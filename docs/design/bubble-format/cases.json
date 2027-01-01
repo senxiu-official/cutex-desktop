@@ -1,0 +1,355 @@
+{
+ "about": "cutex-bubble v1 shared check cases (docs/design/bubble-format.md section 6). kind folder: the files of an unzipped pack; kind zip: a .cutexbubble file. expect: ok or the one error code; warnings: the warning codes expected (ok cases).",
+ "format": "cutex-bubble",
+ "formatVersion": 1,
+ "cases": [
+  {
+   "name": "good-static",
+   "kind": "folder",
+   "path": "cases/good-static",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "good-animated",
+   "kind": "folder",
+   "path": "cases/good-animated",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "good-webp",
+   "kind": "folder",
+   "path": "cases/good-webp",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "good-dark-variant",
+   "kind": "folder",
+   "path": "cases/good-dark-variant",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "good-preview-left-center",
+   "kind": "folder",
+   "path": "cases/good-preview-left-center",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "good-localized-name",
+   "kind": "folder",
+   "path": "cases/good-localized-name",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "good-unknown-field-unused-file",
+   "kind": "folder",
+   "path": "cases/good-unknown-field-unused-file",
+   "expect": "ok",
+   "warnings": [
+    "unknown_field",
+    "unused_file"
+   ]
+  },
+  {
+   "name": "good-low-contrast",
+   "kind": "folder",
+   "path": "cases/good-low-contrast",
+   "expect": "ok",
+   "warnings": [
+    "low_contrast"
+   ]
+  },
+  {
+   "name": "good-zip",
+   "kind": "zip",
+   "path": "cases/good-zip.cutexbubble",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "good-zip-top-folder",
+   "kind": "zip",
+   "path": "cases/good-zip-top-folder.cutexbubble",
+   "expect": "ok",
+   "warnings": []
+  },
+  {
+   "name": "bad_zip-not-a-zip",
+   "kind": "zip",
+   "path": "cases/bad_zip-not-a-zip.cutexbubble",
+   "expect": "bad_zip",
+   "warnings": []
+  },
+  {
+   "name": "bad_zip-encrypted",
+   "kind": "zip",
+   "path": "cases/bad_zip-encrypted.cutexbubble",
+   "expect": "bad_zip",
+   "warnings": []
+  },
+  {
+   "name": "bad_zip-zip64",
+   "kind": "zip",
+   "path": "cases/bad_zip-zip64.cutexbubble",
+   "expect": "bad_zip",
+   "warnings": []
+  },
+  {
+   "name": "bad_path-parent",
+   "kind": "zip",
+   "path": "cases/bad_path-parent.cutexbubble",
+   "expect": "bad_path",
+   "warnings": []
+  },
+  {
+   "name": "bad_path-link",
+   "kind": "zip",
+   "path": "cases/bad_path-link.cutexbubble",
+   "expect": "bad_path",
+   "warnings": []
+  },
+  {
+   "name": "too_many_files",
+   "kind": "zip",
+   "path": "cases/too_many_files.cutexbubble",
+   "expect": "too_many_files",
+   "warnings": []
+  },
+  {
+   "name": "missing_file-manifest",
+   "kind": "folder",
+   "path": "cases/missing_file-manifest",
+   "expect": "missing_file",
+   "warnings": []
+  },
+  {
+   "name": "missing_file-body",
+   "kind": "folder",
+   "path": "cases/missing_file-body",
+   "expect": "missing_file",
+   "warnings": []
+  },
+  {
+   "name": "missing_file-frame",
+   "kind": "folder",
+   "path": "cases/missing_file-frame",
+   "expect": "missing_file",
+   "warnings": []
+  },
+  {
+   "name": "bad_json",
+   "kind": "folder",
+   "path": "cases/bad_json",
+   "expect": "bad_json",
+   "warnings": []
+  },
+  {
+   "name": "bad_format",
+   "kind": "folder",
+   "path": "cases/bad_format",
+   "expect": "bad_format",
+   "warnings": []
+  },
+  {
+   "name": "format_too_new",
+   "kind": "folder",
+   "path": "cases/format_too_new",
+   "expect": "format_too_new",
+   "warnings": []
+  },
+  {
+   "name": "missing_field-density",
+   "kind": "folder",
+   "path": "cases/missing_field-density",
+   "expect": "missing_field",
+   "warnings": []
+  },
+  {
+   "name": "missing_field-light",
+   "kind": "folder",
+   "path": "cases/missing_field-light",
+   "expect": "missing_field",
+   "warnings": []
+  },
+  {
+   "name": "missing_field-padding",
+   "kind": "folder",
+   "path": "cases/missing_field-padding",
+   "expect": "missing_field",
+   "warnings": []
+  },
+  {
+   "name": "missing_field-text-color",
+   "kind": "folder",
+   "path": "cases/missing_field-text-color",
+   "expect": "missing_field",
+   "warnings": []
+  },
+  {
+   "name": "bad_field-id",
+   "kind": "folder",
+   "path": "cases/bad_field-id",
+   "expect": "bad_field",
+   "warnings": []
+  },
+  {
+   "name": "bad_field-short-hex",
+   "kind": "folder",
+   "path": "cases/bad_field-short-hex",
+   "expect": "bad_field",
+   "warnings": []
+  },
+  {
+   "name": "bad_field-density",
+   "kind": "folder",
+   "path": "cases/bad_field-density",
+   "expect": "bad_field",
+   "warnings": []
+  },
+  {
+   "name": "bad_field-side",
+   "kind": "folder",
+   "path": "cases/bad_field-side",
+   "expect": "bad_field",
+   "warnings": []
+  },
+  {
+   "name": "bad_field-padding-too-wide",
+   "kind": "folder",
+   "path": "cases/bad_field-padding-too-wide",
+   "expect": "bad_field",
+   "warnings": []
+  },
+  {
+   "name": "bad_field-frame-ms",
+   "kind": "folder",
+   "path": "cases/bad_field-frame-ms",
+   "expect": "bad_field",
+   "warnings": []
+  },
+  {
+   "name": "bad_field-cover",
+   "kind": "folder",
+   "path": "cases/bad_field-cover",
+   "expect": "bad_field",
+   "warnings": []
+  },
+  {
+   "name": "remote_url",
+   "kind": "folder",
+   "path": "cases/remote_url",
+   "expect": "remote_url",
+   "warnings": []
+  },
+  {
+   "name": "too_big-bytes",
+   "kind": "folder",
+   "path": "cases/too_big-bytes",
+   "expect": "too_big",
+   "warnings": []
+  },
+  {
+   "name": "too_big-pixels",
+   "kind": "folder",
+   "path": "cases/too_big-pixels",
+   "expect": "too_big",
+   "warnings": []
+  },
+  {
+   "name": "too_big-preview",
+   "kind": "folder",
+   "path": "cases/too_big-preview",
+   "expect": "too_big",
+   "warnings": []
+  },
+  {
+   "name": "unknown_type-noise",
+   "kind": "folder",
+   "path": "cases/unknown_type-noise",
+   "expect": "unknown_type",
+   "warnings": []
+  },
+  {
+   "name": "unknown_type-extension",
+   "kind": "folder",
+   "path": "cases/unknown_type-extension",
+   "expect": "unknown_type",
+   "warnings": []
+  },
+  {
+   "name": "refused_type-jpeg",
+   "kind": "folder",
+   "path": "cases/refused_type-jpeg",
+   "expect": "refused_type",
+   "warnings": []
+  },
+  {
+   "name": "refused_type-gif",
+   "kind": "folder",
+   "path": "cases/refused_type-gif",
+   "expect": "refused_type",
+   "warnings": []
+  },
+  {
+   "name": "refused_type-svg",
+   "kind": "folder",
+   "path": "cases/refused_type-svg",
+   "expect": "refused_type",
+   "warnings": []
+  },
+  {
+   "name": "animated_png",
+   "kind": "folder",
+   "path": "cases/animated_png",
+   "expect": "animated_png",
+   "warnings": []
+  },
+  {
+   "name": "animated_webp",
+   "kind": "folder",
+   "path": "cases/animated_webp",
+   "expect": "animated_webp",
+   "warnings": []
+  },
+  {
+   "name": "size_not_density_multiple",
+   "kind": "folder",
+   "path": "cases/size_not_density_multiple",
+   "expect": "size_not_density_multiple",
+   "warnings": []
+  },
+  {
+   "name": "nine_too_big",
+   "kind": "folder",
+   "path": "cases/nine_too_big",
+   "expect": "nine_too_big",
+   "warnings": []
+  },
+  {
+   "name": "nine_not_density_multiple",
+   "kind": "folder",
+   "path": "cases/nine_not_density_multiple",
+   "expect": "nine_not_density_multiple",
+   "warnings": []
+  },
+  {
+   "name": "too_many_frames",
+   "kind": "folder",
+   "path": "cases/too_many_frames",
+   "expect": "too_many_frames",
+   "warnings": []
+  },
+  {
+   "name": "frame_size_mismatch",
+   "kind": "folder",
+   "path": "cases/frame_size_mismatch",
+   "expect": "frame_size_mismatch",
+   "warnings": []
+  }
+ ]
+}

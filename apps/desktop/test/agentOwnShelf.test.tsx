@@ -34,7 +34,7 @@ vi.mock("../src/renderer/src/modules/app", () => ({
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SideBinding } from "../src/renderer/src/modules/slots";
 import type { ItemId } from "../src/renderer/src/modules/types";
-import { adoptInstance, applyOpen, emptyLayout, place, placeSpec, shownCards, takeStrays, visibleCards, type SideInstance, type SideLayout } from "../src/renderer/src/lib/sideLayout";
+import { adoptInstance, applyOpen, emptyLayout, findPage, keepLauncherPage, openLauncherPage, place, placeSpec, shownCards, takeStrays, visibleCards, type SideInstance, type SideLayout } from "../src/renderer/src/lib/sideLayout";
 import { conversationPanes, defaultLayout, focusPane, openBeside } from "../src/renderer/src/lib/paneLayout";
 import { usePanes } from "../src/renderer/src/lib/paneStore";
 import { instanceOwner, liveConversation, peekConvShelf, rememberedInstances, resetConvShelves, startSideStore, switchConversation, syncPeers, useSide } from "../src/renderer/src/lib/sideLayoutStore";
@@ -167,6 +167,33 @@ describe("A: an agent's open goes to its own Shelf", () => {
 });
 
 describe("B: repair on Shelf load", () => {
+  it.each([false, true])("drops the unkept launcher when leaving its conversation (public=%s)", (shared) => {
+    const saved = openLauncherPage(live());
+    const kept = keepLauncherPage(saved.layout, saved.pageId!, "My tools", null);
+    const temporary = openLauncherPage(kept, undefined, shared);
+    useSide.setState({ layout: temporary.layout });
+    usePanes.setState({ layout: defaultLayout({ sidebarOpen: true, sidebarWidth: 256, hostId: "local", sessionId: "alden" }) });
+    switchConversation("local|alden");
+    expect(findPage(live(), temporary.pageId)).toBeNull();
+    usePanes.setState({ layout: defaultLayout({ sidebarOpen: true, sidebarWidth: 256, hostId: "local", sessionId: "eva" }) });
+    switchConversation("local|eva");
+    expect(findPage(live(), temporary.pageId)).toBeNull();
+    expect(findPage(live(), saved.pageId)?.name).toBe("My tools");
+  });
+
+  it("keeps a private launcher in an on-screen peer until that workspace goes away", () => {
+    const left = defaultLayout({ sidebarOpen: true, sidebarWidth: 256, hostId: "local", sessionId: "eva" });
+    usePanes.setState({ layout: openBeside(left, { hostId: "local", sessionId: "alden" }, ++clock) });
+    const temporary = openLauncherPage(live());
+    useSide.setState({ layout: temporary.layout });
+    switchConversation("local|alden");
+    expect(findPage(useSide.getState().peers["local|eva"]!.own, temporary.pageId)).not.toBeNull();
+    usePanes.setState({ layout: defaultLayout({ sidebarOpen: true, sidebarWidth: 256, hostId: "local", sessionId: "alden" }) });
+    syncPeers();
+    switchConversation("local|eva");
+    expect(findPage(live(), temporary.pageId)).toBeNull();
+  });
+
   function bobWithStrays(): { tool: string; stray: string } {
     let own = withKind(emptyLayout(), TOOL, follow);
     own = withKind(own, AGENT_TOOL, agent("alden"), { url: "x" });

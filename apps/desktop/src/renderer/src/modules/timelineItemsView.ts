@@ -16,6 +16,10 @@ export interface TimelineView {
   /** timeline.tool entries shown for this agent (the same gates feed rows, work groups and activity). */
   tools: readonly AppSlotEntry<"timeline.tool">[];
   received: readonly AppSlotEntry<"timeline.received">[];
+  /** The turn of an item in the timeline TimelineBody draws (its own thread only): rows that call the host about an
+   *  item (a browser screenshot) read it here, not from the store's view of the focus pane, so 侧聊 / 投影 / the
+   *  timeline gallery work too (timeline gallery 2026-12-05). Absent: the row reads the store. */
+  turnOf?: (itemId: string) => string | null;
 }
 
 export const TimelineViewContext = createContext<TimelineView | null>(null);

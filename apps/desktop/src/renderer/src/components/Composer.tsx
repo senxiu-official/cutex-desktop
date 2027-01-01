@@ -1,8 +1,19 @@
+import { effectiveModelOf, modalitiesAllowImages } from "../lib/modelModalities";
+import { ClaudeTokenHintLine } from "./ClaudeTokenHint";
+import { useClaudeTokenHints } from "../lib/claudeTokenHint";
+import { FirstConversationHint, chooseAgentFolder } from "./FirstConversationHint";
+import { sessionCwd } from "../lib/sessionCwd";
 import { usesInputLedger } from "../lib/deliveryMode";
-import { deliveryBusy } from "../lib/inputLedger/nextUp";
+import { knownOr } from "../lib/unknownCode";
+import { captureHostAction } from "../lib/hostSwitch";
+import { connectionProblem } from "../lib/runtimeConnection";
+import { composerWork, workBusy } from "../lib/workState";
 import { effortAppliesNextTurn, isEffortChange, turnRunning } from "../lib/effortNextTurn";
 import { ConversationModelControls } from "./ConversationModelControls";
-import { ProfileSwitch } from "./ProfileSwitch";
+import { ProfileSwitch, useWarmProfileSwitch } from "./ProfileSwitch";
+import { FirstChatHints } from "./FirstChatHints";
+import { useFirstChatSessions } from "../lib/firstChatSession";
+import { ComposerNotice } from "./ComposerNotice";
 import { cachedProfileList, loadProfileList } from "../lib/profileSnapshot";
 export { ConversationModelControls, EffortPicker, type FastModeControl } from "./ConversationModelControls";
 export { ProfileSwitch } from "./ProfileSwitch";
@@ -14,30 +25,43 @@ import { isImeComposing } from "../lib/ime";
 //          menu: profile switch on top, models below) · reasoning effort · context-window ring
 // Quota and context are deliberately separate (unlike Claude, which merges them).
 // `/` opens the command palette (lib/slashCommands), `@` the workspace file search (DESIGN §4.3).
+import { IncomingStrip } from "./IncomingStrip";
+import { useRevertPause, useReviewActive } from "../lib/incomingReview";
+import { deliveryPaused } from "../lib/queueResume";
+import { viewKey } from "../lib/viewKey";
+import { requestFork } from "../lib/requestFork";
 import { AgentPausedSection, AgentPausedSendHint } from "./AgentPauseParts";
 import { ProjectPausedSection } from "./ProjectPauseParts";
 import { useProjectPause } from "../lib/projectPause";
-import { useAgentPause } from "../lib/agentPause";
+import { resumeAgentAndQueue, useAgentPause } from "../lib/agentPause";
 import { mentionText, parseDraggedPaths, WORKSPACE_PATHS_MIME } from "../lib/workspaceDrag";
 import { DROP_TINT, dropTint } from "../lib/dropTint";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useId, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowUp, CircleAlert, Clock, Eye, EyeOff, FileText, FolderKanban, Info, Square, SquarePen, X } from "lucide-react";
+import { ArrowUp, Square, X } from "lucide-react";
 import type { AdmissionNextStep, QueueItem } from "@cutex-desktop/protocol";
 import type { SkillMetadata, SkillsListResponse } from "@cutex-desktop/protocol/codex/v2";
 import type { ExtraInput, ModelOption, ProfileItem } from "../../../shared/ipc";
 import { useAgentServiceTier } from "../lib/agentSpeed";
 import { currentSpeedTier, fastModePatch, isFastTier, SESSION_FAST_MODE_FEATURE, speedPatch } from "../../../shared/fastMode";
-import { draftMessageImage, imageInputItems } from "../../../shared/input";
+import { draftMessageImage, imageInputItems, MAX_EXTRA_INPUTS } from "../../../shared/input";
 import { api, bridge } from "../bridge";
 import { useEnglishCatalog, useI18n, type MessageKey } from "../i18n";
 import { zhCN } from "../i18n/zh-CN";
 import { imageFileToDataUrl } from "../lib/images";
+import { pickHostImagesForDraft } from "../lib/draftImagePicker";
 import { useP2Access } from "../lib/p2Access";
 import { senderLabel } from "../lib/systemSenders";
+import { useRegisterRevertSender } from "../lib/revertDraft";
 import { useComposerDraft } from "../lib/composerDrafts";
 import { changedEnd, undoKeyOf, useHistoryBeforeInput } from "../lib/draftUndo";
-import { candidateIndex, composerCandidateKey, mentionPathsFor, startMentionSearch, type MentionResults, agentMentionCandidates, agentMentionInsert, mentionRecentKey, composerMentionTokens, atCategories, atCategoryStep, atEntries, atStripEnter, stepCategory, type AtCategory, PROJECT_RECENT_CONTEXT, projectMentionCandidates, projectMentionInsert, projectRecentKey, mentionGrantFailureOf, isQuickChat, insertMention, mentionAt } from "@cutex-desktop/cutex-client/mentions";
+import { candidateIndex, composerCandidateKey, literalMentionFirst, mentionPathsFor, startMentionSearch, type MentionResults, agentMentionCandidates, agentMentionInsert, mentionRecentKey, composerMentionTokens, atCategories, atCategoryStep, atEntries, atStripEnter, stepCategory, type AtCategory, PROJECT_RECENT_CONTEXT, projectMentionCandidates, projectMentionInsert, projectRecentKey, mentionGrantFailureOf, isQuickChat, insertMention, mentionAt } from "@cutex-desktop/cutex-client/mentions";
 import { recentAgentPicks, rememberAgentPick } from "../lib/agentPickerOptions";
+import { isPeerMention, peerMentionCandidates, peerMentionRow } from "../lib/peerMentions";
+import { readPeerAgentPresentation } from "../../../shared/peers";
+import { useMentionPinyin } from "../lib/useMentionPinyin";
+import { AgentProfileChip } from "./AgentProfileChip";
+import { usePeerDirectories } from "../lib/usePeerDirectories";
+import { peerHostIn } from "../lib/crossHost";
 import { useProfileMentions } from "../lib/useProfileMentions";
 import { paHostKeys, usePaAgentsVersion } from "../lib/paNames";
 import { isMacPlatform } from "../lib/keybindingCore";
@@ -47,7 +71,8 @@ import { clearSubmitRefusal, logDowngrade as logGrantDowngrade, noteSubmitRefusa
 import { MentionGrantNotice } from "./MentionGrantNotice";
 import { compareNames, useNameOrderKey } from "../lib/rosterOrder";
 import { hostKey } from "../lib/hostKeys";
-import { Avatar } from "./Avatar";
+import { MentionAgentAvatar } from "./MentionAgentAvatar";
+import { PeerAccountChip, PeerDirectoryAvatar } from "./PeerAvatar";
 import { AgentMentionInput, type AgentMentionInputHandle } from "./AgentMentionInput";
 import { createComposerEnterTrace, type EnterDecision } from "../lib/composerEnterTrace";
 import { archiveAgent, renameAgent } from "../lib/menus";
@@ -56,6 +81,10 @@ import { claudeModeOf, claudeModePatch, claudeModesOf, claudeToolSwitches, type 
 import { RulesChip } from "./ClaudeRulesChip";
 import { useSizeFlags, widthBelow } from "../lib/sizeFlags";
 import { ComposerToolbarRow } from "./ComposerToolbarRow";
+import { DraftFiles } from "./DraftFiles";
+import { addFiles, draftFilesReady, useFileUsage, fileInputItems, FILE_ATTACHMENTS_PER_MESSAGE, hostTakesFiles, markFilesSent, pickFiles, useDraftFiles } from "../lib/fileUploads";
+import type { FileUploadView } from "../../../shared/fileUploads";
+import { attachmentFailure } from "../lib/attachmentFailure";
 import { ClaudeSkillsImportDialog } from "./ClaudeSkillsImportDialog";
 import { CLAUDE_SKILLS_IMPORT_FEATURE } from "../lib/claudeSkillsImport";
 import { CLAUDE_PERMISSION_RULES_FEATURE } from "../../../shared/ipc";
@@ -63,13 +92,15 @@ import { SESSION_SANDBOX_EXTRAS_FEATURE } from "../../../shared/ipc";
 import { LiveSandboxExtras } from "./LiveSandboxExtras";
 import { PermissionDetail } from "./PermissionDetail";
 import { ClaudeCodeSourcesNote } from "./ClaudeCodeSourcesNote";
-import { useImagePickBlocked } from "../lib/remoteMode";
-import { composerGauges, formatBalance, gaugeChoiceName, gaugeName, gaugesFromRateLimits, latestObservedAt, mergeGauges, observedClock, resetsIn, resetsInCompact, quotaFill, quotaPercent, quotaTextKey, wantsNativeQuotaFallback, windowName, type ComposerGauge, type GaugeChoice, type QuotaGauge, type RateLimitsLike } from "../lib/quota";
+import { folderPickBlockedOn, useImagePickBlocked } from "../lib/remoteMode";
+import { composerGauges, formatBalance, gaugeChoiceName, gaugeName, gaugesFromRateLimits, latestObservedAt, mergeGauges, resetsIn, resetsInCompact, quotaFill, quotaPercent, quotaTextKey, wantsNativeQuotaFallback, windowName, type ComposerGauge, type GaugeChoice, type QuotaGauge, type RateLimitsLike } from "../lib/quota";
 import { appendToken } from "../lib/composerTools";
 import { useModelName } from "../lib/modelDisplay";
 import { setUiPref, useUiPrefs } from "../lib/prefs";
 import { agentFeaturesOf, changesSettingsLive, CLAUDE_SESSION_SKILLS_CAPABILITY, claudeFastMode, isAcpAgent, lacks, maxImageBytes, skillSource, steerAction, type AgentFeatures } from "../lib/agentFeatures";
-import { useObservedModel } from "../lib/observedModelView";
+import { useClaudeModelStatus } from "../lib/observedModelView";
+import { observedModelOf } from "../lib/observedModel";
+import { shownPending } from "../lib/pendingSettings";
 import { answeringModelShown, shownContext, shownEffort, shownModelName } from "../lib/composerShown";
 import { structuralErrorText } from "../lib/structuralGateView";
 import { boundSkills, skillToken, paletteQuery, parseSlash, rankEntries, runSlash, SLASH_COMMANDS, slashSpec, slashUnavailable, type PaletteEntry, type SlashContext } from "../lib/slashCommands";
@@ -86,12 +117,13 @@ import { composerKeyAction, isMultilineDraft, multilineHint, strategyFor } from 
 import { displayKey } from "../lib/shortcuts";
 import { draftSteerPlan, hasImageInput, IMAGE_INPUT_STEERING_FEATURE, imageSteerMode } from "../lib/imageSteer";
 import { queueActionNotice } from "../lib/queueSteer";
+import { insertWithDelegationCheck, joinForInsert, type InsertContext } from "../lib/delegationInsert";
 import { orderedEntries, type TimelineState } from "../lib/timeline";
 import { hasUnlandedTurn, outboxAt, visiblePendingSteers, visibleQueue } from "../lib/legacyDelivery/outbox";
 import { insertFeedbackOf, useQueueInsertFeedback } from "../lib/queueInsertFeedback";
 import { useHeldBusy } from "../lib/legacyDelivery/busyHold";
 import { lastAssistantText, timelineToMarkdown } from "../lib/transcript";
-import { agentState, featuresOf, hostApi, interruptWithFeedback, queueItemText, sidebarOf, useApp, viewOf, type AgentAddress } from "../store";
+import { agentState, featuresOf, hostApi, interruptDraftLimit, interruptWithFeedback, queueItemText, sidebarOf, useApp, viewOf, type AgentAddress } from "../store";
 import { escSteerCount, sendsManyAtOnce, unreadSteers, SUBMIT_SELECTION_MAX } from "../lib/inputLedger/interruptSelection";
 import { useConvFeatures, useConvHost, useConvScope } from "../lib/conversationScope";
 import { formatAutoRetryWait } from "../lib/modelOverloadRetry";
@@ -104,14 +136,20 @@ import { setSettingsHost } from "../lib/settingsHost";
 import { ExperimentalPanel, MemoriesPanel, ProjectMemoryPanel, StatusPanel, type StatusRow } from "./ComposerPanels";
 import { ComposerTools } from "./ComposerTools";
 import { GaugeBar } from "./GaugeBar";
-import { ForecastLine, WhoUses } from "./QuotaInsight";
-import { forecastGauge, forecastText, useQuotaHistory, type ForecastGauge, type QuotaForecast } from "../lib/quotaForecast";
+import { WhoUses } from "./QuotaInsight";
+import { QuotaPanelBody } from "./QuotaPanel";
+import { forecastGauge, forecastText, quotaBarColor, useQuotaHistory, type ForecastGauge, type QuotaForecast } from "../lib/quotaForecast";
 import { attributionForecast, attributionWindow, useAttributionVersion, useQuotaAttribution } from "../lib/quotaAttribution";
 import { ProfileAvatar, type AvatarProfile } from "./ProfileAvatar";
-import { InfoTip, Segmented } from "./settings/Form";
+import { InfoTip } from "./settings/Form";
 import { usePending } from "../lib/usePending";
 import { Ring } from "./Ring";
 import { Menu, Popover } from "./Menu";
+import { AcpPermissionMenu, acpPermissionLabelKey, GeminiApprovalMenu } from "./AcpPermissionMenu";
+import { GeminiAuthorityPanel, GeminiAuthorityPrompt } from "./GeminiAuthority";
+import { geminiApprovalOf, geminiAuthorityPromptDue, geminiAuthorityShown, geminiChoiceWaiting, geminiEffective, nativeChipText } from "../lib/geminiAuthority";
+import { useAuthorityNow, useNativeModeLabel } from "../lib/geminiAuthorityWords";
+import { acpPermissionFields, acpPresetOf, acpSessionPair, acpSessionPermissionsEditable } from "../lib/acpPermissions";
 import { WindowsSandboxMenuNote } from "./WindowsSandboxNotice";
 import { useSessionWindowsSandbox } from "../lib/windowsSandboxView";
 import { useHostPlatform } from "../lib/codeBlockActions";
@@ -122,18 +160,19 @@ import { ImageEditor } from "./ImageEditor";
 import { ComposerActionLayer } from "./ComposerActionLayer";
 import { applyEdit, editableSrc, restoreOriginal } from "../lib/imageEdit";
 import { PendingMessagesSection } from "./PendingMessagesSection";
+import { useSettled } from "../lib/steadyTray";
 import { usePendingMessages } from "../lib/agentMessageStore";
 import { lastFinishedTurnStart } from "../lib/legacyDelivery/agentMessages";
 import { AsksPausedSection, DelegationQueueSection, PauseAsksButton } from "./DelegationQueue";
 import { stopHeld } from "../lib/stopHold";
 import { APPROVAL_AUTO_RULES_FEATURE } from "../lib/approvals";
-import { approvalIdentityRole, declaredAgentCreate, declaredCutexTools } from "../lib/approvalRuleKinds";
+import { useAgentCutexRules } from "../lib/agentCutexRules";
 import { ADMISSION_ORDER_FEATURE, OWNER_YIELD_FEATURE, admittedAskIds, currentTurnOf, pendingSectionMessages, turnGroups } from "../lib/legacyDelivery/admissionOrder";
 import { useUnreadNextStep } from "../lib/legacyDelivery/readInRideAlongs";
 import { reloadOwnerMayPassAsks, useOwnerMayPassAsks } from "../lib/admissionOrderView";
-import { useHostRecords } from "../lib/delegationStore";
+import { loadSessionDelegations, useHostRecords } from "../lib/delegationStore";
 import { useAwaitingDelegation, useDelegationTurn, usePendingDelegations } from "../lib/delegationsView";
-import { delegationJoinIntent, OWNER_JOIN_FEATURE, delegationKeyAction, delegationSendChoices, queueSendNowMode, sendHowFor } from "../lib/delegationTurn";
+import { delegationJoinIntent, delegationTurnUnconfirmed, OWNER_JOIN_FEATURE, delegationKeyAction, delegationSendChoices, queueSendNowMode, sendHowFor } from "../lib/delegationTurn";
 import { confirmDialog, contextMenu } from "../lib/contextMenu";
 import { fileActions } from "../lib/fileActions";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
@@ -141,14 +180,15 @@ import { noteSent } from "../lib/jump";
 import { followAfterSend } from "../lib/stickToBottom";
 import { ComposerTriggers } from "./gutter/ComposerTriggers";
 import { ASKS_PAUSE_FEATURE } from "../lib/asksPause";
-import { QUOTA_CONTINUE_FEATURE } from "../../../shared/quotaContinue";
 import { QUOTA_ATTRIBUTION_FEATURE } from "../../../shared/quotaAttribution";
 import { RESET_CREDITS_FEATURE } from "../../../shared/resetCredits";
 import { quotaExhausted, ResetCreditsLine, ResetOfferSection } from "./ResetCredits";
 import { useResetOffer } from "../lib/resetCredits";
-import { useQuotaContinue } from "../lib/quotaContinue";
+import { quotaContinueSupport, useQuotaContinue, useQuotaStrip } from "../lib/quotaContinue";
 import { pinInSession, repinApplies, useClaudeRuntimePreload } from "../lib/claudeRepin";
 import { runtimeOf } from "../lib/agentList";
+import { voiceHostFeature } from "../../../shared/voice";
+import { VoiceBar, VoiceButton } from "./VoiceCall";
 import { chatModelAndEffort } from "../lib/dshModels";
 import { formatTokens } from "../lib/usage";
 import { QuotaContinueSection } from "./QuotaContinueSection";
@@ -157,13 +197,16 @@ import { DelegationAwaitLine, DelegationSendMenu, DelegationTurnHint, Delegation
 import { SlashPalette, type PaletteRow } from "./SlashPalette";
 import { unlistedModel, composerEfforts } from "../lib/models";
 import { catalogRowFor, claudeIdInfo, claudePickerItems, claudeShortName, observedVersionFor, pinnedName, aliasFieldsOf, aliasResolutionOf, sessionAliasFields, sessionReasoningResolution, withSessionAlias } from "@cutex-desktop/cutex-client/models";
-import { effortText } from "../lib/effortDisplay";
+import { effortName, effortText } from "../lib/effortDisplay";
+import { NextTurnSettings } from "./NextTurnSettings";
 import { sharedResizeObserver } from "../lib/resizeHub";
 import { NoSteerSendHint } from "./NoSteerSendHint";
 import { noSteerHintShown } from "../lib/noSteerHint";
 import { composerPlaceholder, TEXTAREA_PLACEHOLDER_CLASS } from "../lib/composerPlaceholder";
+import { COMPOSER_EDITOR, COMPOSER_TEXTAREA } from "../lib/composerInput";
+import { SEND_ROW_BUTTON } from "./Button";
 import { useOwnerWindow } from "../lib/ownerContext";
-import { Icon } from "@cutex-desktop/ui-icons";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 
 const Bar = GaugeBar;
 
@@ -214,6 +257,8 @@ export function ProfileQuota({ profile, rateLimits, rateLimitsAt, sessionId, bus
     setItems(cached?.profiles ?? null);
     if (!cached) void loadProfileList(quotaHost).then((r) => setItems(r?.profiles ?? null), () => {});
   }, [quotaHost]);
+  // 切换账号's same-service targets, read before the popover opens (its section keeps one shape from the first paint).
+  useWarmProfileSwitch(convHost, sessionId, items?.find((p) => p.name === profile));
   // Known by name but not (yet) in the list: still a face — the initial on the name's colour, never nothing.
   const item: AvatarProfile | undefined = profile ? (items?.find((p) => p.name === profile) ?? { id: profile, name: profile, authKind: "none", cliKind: "", baseUrl: null, appearance: { color: null, effectiveColor: null, providerCategory: null } }) : undefined;
   // cutex has no gauges for this profile (older cutex, or a Claude profile: r202 reads ChatGPT
@@ -280,8 +325,11 @@ export function ProfileQuota({ profile, rateLimits, rateLimitsAt, sessionId, bus
   return (
     <Popover
       triggerTitle={profile ? `${profile} · ${t("composer.quota.title")}` : t("composer.quota.title")}
-      // Widens to its rows so gauge names (「Claude · Fable 7d」) stay whole, up to 28rem / the window.
-      width="w-max min-w-72 max-w-[min(28rem,calc(100vw-2rem))]"
+      // Widens to its rows so gauge names (「Claude · Fable 7d」) stay whole, up to 28rem / the window. The
+      // 352 px floor (popover-style 340–380) is on QuotaPanel: fitViewport sets an inline min-width here.
+      width="w-max max-w-[min(28rem,calc(100vw-2rem))]"
+      // As tall as the room above it (owner 2026-12-17): scrolls only when the window is too short.
+      fillAbove
       align="right"
       openSignal={openSignal}
       trigger={
@@ -294,14 +342,15 @@ export function ProfileQuota({ profile, rateLimits, rateLimitsAt, sessionId, bus
             const fill = quotaFill(g, view);
             const segments = r.members.flatMap((member) => {
               const ratio = quotaFill(member, view);
-              return ratio === null ? [] : [{ id: member.id, ratio, label: [title(member), percentOf(member)].filter(Boolean).join(" · "), stale: member.stale }];
+              return ratio === null ? [] : [{ id: member.id, ratio, label: [title(member), percentOf(member)].filter(Boolean).join(" · "), stale: member.stale, color: quotaBarColor(ratio, view, forecastOf(member)) }];
             });
             return r.balance ? (
               <span key={g.id} className={`trim-cap text-subtle tabular-nums ${g.stale ? "opacity-60" : ""}`} data-tip={g.balance ?? undefined}>{formatBalance(g.balance, true)}</span>
             ) : fill === null ? null : (
               // The ring's hover names the reset too: a narrow composer row hides the countdown text (lib/toolbarFit).
               <span key={g.id} data-quota-ring={g.id} data-merged={r.members.length > 1 ? "" : undefined} className={`flex shrink-0 items-center gap-1 ${g.stale && segments.length < 2 ? "opacity-50" : ""}`} data-tip={ringTitle(r)} aria-label={ringTitle(r)} role="img">
-                <Ring ratio={fill} view={view} segments={segments} />
+                {/* The same colour as the popover's bar and forecast line (owner 2026-12-21). */}
+                <Ring ratio={fill} view={view} color={quotaBarColor(fill, view, forecastOf(g))} segments={segments} />
                 {r.showReset && r.resetAt !== null && <span className="trim-cap text-subtle tabular-nums" data-quota-reset="">{resetsInCompact(r.resetAt)}</span>}
               </span>
             );
@@ -310,111 +359,44 @@ export function ProfileQuota({ profile, rateLimits, rateLimitsAt, sessionId, bus
       }
     >
       {(close) => (
-        <div className="space-y-3 p-2.5">
-          {switcher ? switcher(close) : sessionId && <ProfileSwitch profile={profile} sessionId={sessionId} busy={busy} />}
-          <div className="flex items-center justify-between text-xs text-subtle">
-            <span>{t("composer.quota.title")}</span>
-            <span className="flex items-center gap-2">
-              {profile}
-              {profile && (
-                <button data-tip={t("composer.quota.refresh")} aria-label={t("composer.quota.refresh")} aria-busy={refresh.pending || undefined} data-pending={refresh.pending ? "" : undefined} onClick={() => refresh.run(() => loadQuota(profile, true))} className="press-icon rounded px-0.5 hover:text-foreground">
-                  <Icon name="refresh" size="xs" inline className={refresh.pending ? "animate-spin" : undefined} />
-                </button>
-              )}
-            </span>
-          </div>
-          {gauges.length === 0 && <p className="text-xs text-subtle">{t("composer.quota.none")}</p>}
-          {observed !== null && <p className="-mt-2 text-caption/[inherit] text-subtle">{t("composer.quota.observedAt", { at: observedClock(observed) })}</p>}
-          {/* One grid for every row (subgrid): label | reset | value line up across rows; bars span all three. */}
-          {gauges.length > 0 && (
-            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 gap-y-3">
-              {gauges.map((g) => {
-                const fill = quotaFill(g, view);
-                const percent = quotaPercent(g, view);
-                const forecast = forecastOf(g);
-                return (
-                  <div key={g.id} className={`col-span-4 grid grid-cols-subgrid items-baseline gap-y-1.5 ${g.stale ? "opacity-60" : ""}`} data-tip={g.observedAt ? t("composer.quota.observedAt", { at: observedClock(g.observedAt) }) : undefined}>
-                    {/* The row's two choices (owner 2026-10-28): this gauge's ring and its countdown. A hidden row stays listed, dimmed. */}
-                    {g.kind === "balance" ? (
-                      <span aria-hidden />
-                    ) : (
-                      <span className="flex items-center gap-0.5 self-center">
-                        <button
-                          type="button"
-                          data-quota-ring-toggle={g.id}
-                          aria-pressed={choiceOf(g)?.ring !== false}
-                          data-tip={t("composer.quota.ring")} aria-label={t("composer.quota.ring")}
-                          onClick={() => toggleChoice(g, "ring")}
-                          className={`press-icon rounded p-0.5 hover:bg-surface-2 ${choiceOf(g)?.ring === false ? "text-subtle opacity-60" : "text-muted"}`}
-                        >
-                          {choiceOf(g)?.ring === false ? <EyeOff size={13} /> : <Eye size={13} />}
-                        </button>
-                        <button
-                          type="button"
-                          data-quota-reset-toggle={g.id}
-                          aria-pressed={choiceOf(g)?.reset ?? prefs.quotaResetDefault}
-                          data-tip={t("composer.quota.reset")} aria-label={t("composer.quota.reset")}
-                          onClick={() => toggleChoice(g, "reset")}
-                          className={`press-icon rounded p-0.5 hover:bg-surface-2 ${(choiceOf(g)?.reset ?? prefs.quotaResetDefault) ? "text-muted" : "text-subtle opacity-60"}`}
-                        >
-                          <Clock size={13} />
-                        </button>
-                      </span>
-                    )}
-                    {/* The whole name; past the popover's max width it wraps (two lines at most, the title has the rest). */}
-                    <span data-quota-label={g.id} data-tip={title(g)} className={`line-clamp-2 min-w-0 text-sm break-words ${choiceOf(g)?.ring === false && g.kind !== "balance" ? "opacity-55" : ""}`}>
-                      {title(g)}
-                      {g.stale && <span className="ml-1 text-xs text-warn" data-tip={t("composer.quota.stale")}>~</span>}
-                    </span>
-                    <span className="text-right text-xs whitespace-nowrap text-subtle tabular-nums">{g.resetAt ? t("composer.quota.resets", { in: resetsIn(g.resetAt) }) : ""}</span>
-                    {g.kind === "balance" ? (
-                      <span className="text-right text-xs font-medium whitespace-nowrap tabular-nums" data-tip={g.balance ?? undefined}>{formatBalance(g.balance)}</span>
-                    ) : (
-                      <span className="text-right text-xs font-medium whitespace-nowrap tabular-nums">{percent === null ? "—" : t(quotaTextKey(view), { percent })}</span>
-                    )}
-                    {fill !== null && (
-                      <div className="col-span-4">
-                        <Bar ratio={fill} view={view} />
-                      </div>
-                    )}
-                    {forecast && <ForecastLine forecast={forecast} id={g.id} />}
-                    {g.error && <p className="col-span-4 text-xs text-danger">{g.error}</p>}
-                    {profile && g.id === whoGauge?.id && <WhoUsesFor hostId={quotaHost} profile={profile} gauge={g} refreshKey={observed} close={close} />}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {profile && resetsOn && <ResetCreditsLine hostId={quotaHost} profile={profile} afterReset={() => void loadQuota(profile, true)} />}
-          <div className="space-y-2 border-t border-border pt-2 text-xs text-muted">
-            <label className="flex cursor-pointer items-center justify-between">
-              {t("composer.quota.merge")}
-              <input type="checkbox" checked={prefs.quotaMerge} onChange={(e) => setUiPref("quotaMerge", e.target.checked)} />
-            </label>
-            <label className="flex cursor-pointer items-center justify-between gap-3" data-tip={t("quota.alert.settingHint")}>
-              {t("quota.alert.setting")}
-              <input type="checkbox" data-quota-alert-toggle="" checked={prefs.quotaRunOutAlert} onChange={(e) => setUiPref("quotaRunOutAlert", e.target.checked)} />
-            </label>
-            <div className="flex items-center justify-between gap-2">
-              <span>{t("composer.quota.view")}</span>
-              <Segmented
-                label={t("composer.quota.view")}
-                value={view}
-                options={[
-                  { value: "remaining" as const, label: t("composer.quota.view.remaining") },
-                  { value: "used" as const, label: t("composer.quota.view.used") },
-                ]}
-                onChange={(v) => setUiPref("quotaView", v)}
-              />
-            </div>
-          </div>
-        </div>
+        <QuotaPanelBody
+          top={switcher ? switcher(close) : sessionId ? <ProfileSwitch profile={profile} sessionId={sessionId} busy={busy} /> : null}
+          profile={profile}
+          item={item}
+          hostId={quotaHost}
+          gauges={gauges}
+          observed={observed}
+          view={view}
+          merge={prefs.quotaMerge}
+          runOutAlert={prefs.quotaRunOutAlert}
+          resetDefault={prefs.quotaResetDefault}
+          choices={prefs.quotaGauges}
+          title={title}
+          forecastOf={forecastOf}
+          refreshing={refresh.pending}
+          onRefresh={profile ? () => refresh.run(() => loadQuota(profile, true)) : undefined}
+          who={(g) => (profile && g.id === whoGauge?.id ? <WhoUsesFor hostId={quotaHost} profile={profile} gauge={g} refreshKey={observed} close={close} /> : null)}
+          hint={profile && item?.cliKind === "claude" && (!cutexGauges?.length || cutexGauges.some((g) => g.stale)) ? <ComposerTokenHint hostId={quotaHost} profile={profile} /> : null}
+          credits={profile && resetsOn ? <ResetCreditsLine hostId={quotaHost} profile={profile} afterReset={() => void loadQuota(profile, true)} /> : null}
+          setView={(v) => setUiPref("quotaView", v)}
+          setMerge={(v) => setUiPref("quotaMerge", v)}
+          setRunOutAlert={(v) => setUiPref("quotaRunOutAlert", v)}
+          toggle={toggleChoice}
+          openAccount={profile ? () => { close(); useApp.getState().openSettings("profiles", { profile }); } : undefined}
+          openAll={() => { close(); useApp.getState().openSettings("usage"); }}
+        />
       )}
     </Popover>
   );
 }
 
 /** 「谁在用」 of one window, read while the popover is open (mounted with it); a click opens the agent. */
+/** A Claude profile without a fresh reading: why, when it is the access token (read while the popover is open). */
+function ComposerTokenHint({ hostId, profile }: { hostId: string; profile: string }) {
+  const hint = useClaudeTokenHints(hostId, [profile])[profile];
+  return hint ? <ClaudeTokenHintLine hint={hint} /> : null;
+}
+
 function WhoUsesFor({ hostId, profile, gauge, refreshKey, close }: { hostId: string; profile: string; gauge: QuotaGauge; refreshKey: number | null; close(): void }) {
   const attribution = useQuotaAttribution(hostId, profile, attributionWindow(gauge.windowLabel), true, refreshKey);
   const openAgent = useApp((s) => s.openAgent);
@@ -422,7 +404,9 @@ function WhoUsesFor({ hostId, profile, gauge, refreshKey, close }: { hostId: str
   if (!offered) return null;
   return (
     <WhoUses
+      folded
       attribution={attribution}
+      hostId={hostId}
       onOpenAgent={(sessionId) => {
         close();
         void openAgent(sessionId, hostId);
@@ -492,9 +476,6 @@ const PANELS = new Set<string>(["status", "memories", "experimental"]);
 const POPOVERS = new Set<string>(["model", "permissions", "quota"]);
 /** The settings row below the input: narrow = the Claude rules chip shows its icon only (lib/sizeFlags). */
 const TOOLBAR_SIZES = { narrow: widthBelow(34) } as const;
-// The input row in a very narrow column (Settings side by side at 150 %: the input was 15 px wide, audit 2026-12-01):
-// the input takes the whole row and the stop / send buttons move under it, right-aligned.
-const INPUT_ROW_SIZES = { stack: widthBelow(12) } as const;
 
 /** Command entries with both locales' descriptions as search keywords (zh and en both match; en once loaded). */
 function commandEntries(t: (k: MessageKey, v?: Record<string, string | number>) => string, features: ReadonlySet<string>, agent: AgentFeatures, busy: boolean, en: Readonly<Partial<Record<MessageKey, string>>> | undefined): PaletteItem[] {
@@ -556,8 +537,9 @@ export function Composer({
   const features = useConvFeatures();
   const ledgerMode = usesInputLedger([...features]);
   const ledger = useApp(s => agentState(s.inputs, hostId, sessionId));
-  const busy = ledgerMode ? deliveryBusy(ledger?.delivery) : legacyBusy;
-  const running = turnRunning(ledgerMode, ledger?.delivery, legacyBusy);
+  const session = useApp((s) => [...(sidebarOf(s, hostId)?.active ?? []), ...(sidebarOf(s, hostId)?.retired ?? [])].find((r) => r.cutexSessionId === sessionId));
+  const { busy, held } = composerWork(session, ledgerMode ? ledger?.delivery : undefined, !ledgerMode && legacyBusy);
+  const running = !connectionProblem(session) && turnRunning(ledgerMode, ledger?.delivery, legacyBusy);
   const approvalRulesFeature = features.has(APPROVAL_AUTO_RULES_FEATURE);
   const runtimeGeneration = useApp((s) => viewOf(s, hostId, sessionId)?.runtimeGeneration ?? 0);
   const uiSignal = useApp((s) => s.uiSignal);
@@ -574,7 +556,7 @@ export function Composer({
     if (text) notifyHere(text, "error");
   };
   const signalHere = (target: string, arg?: string) => useApp.getState().signal(target, arg, here);
-  const { text, setText, images, setImages, pickedSkills, setPickedSkills, clearDraft, captureDraft, undoDraft, redoDraft, groupDraft, markDraftStep, endDraftHistory, endDraftComposition } = useComposerDraft(hostId, sessionId);
+  const { reverted, text, setText, images, setImages, pickedSkills, setPickedSkills, clearDraft, captureDraft, undoDraft, redoDraft, groupDraft, markDraftStep, endDraftHistory, endDraftComposition } = useComposerDraft(hostId, sessionId);
   // Set only while the owner's own input (typing, IME) is being applied: that text change coalesces into undo bursts;
   // every other text change (picks, inserts, commands) is an undo step of its own (lib/composerDrafts).
   const typing = useRef<{ composing: boolean } | null>(null);
@@ -584,19 +566,28 @@ export function Composer({
   };
   const { sendKeys, delegationSteerKeys, queueSectionStrip, queuePanelFold, multilineEnterNewline, atMentionOrder: atOrder } = useUiPrefs();
   // The running turn handles a delegation (agent-asks): hint, guarded shortcuts, send menu.
-  const runningDelegation = useDelegationTurn(timeline);
+  // Input ledger: the host's running turn decides (lib/delegationTurn currentDelegationTurn), not the timeline's ASK row.
+  const runningDelegation = useDelegationTurn(timeline, ledgerMode ? (ledger?.delivery?.turn ?? null) : undefined, sessionId);
   // Idle on purpose: the handler ended its turn with delegation_await (say so, never a plain idle or working look).
   const awaitingAsk = useAwaitingDelegation(sessionId);
-  const delegation = busy && (!ledgerMode || (ledger?.delivery?.turn?.kind === "ask" && ledger.delivery.turn.askId === runningDelegation?.askId)) ? runningDelegation : null;
-  const guardKeys = { delegation: !!delegation, allowSteerKeys: delegationSteerKeys };
+  const delegation = busy ? runningDelegation : null;
+  // The host runs a turn the composer cannot classify yet (lib/delegationTurn delegationTurnUnconfirmed): say so, and
+  // keep steer keys from sending a plain 插话 the host would refuse; 插入 re-reads first (confirmDelegationThen).
+  const delegationUnconfirmed = busy && ledgerMode && delegationTurnUnconfirmed(ledger?.delivery, runningDelegation);
+  const guardKeys = { delegation: !!delegation || delegationUnconfirmed, allowSteerKeys: delegationSteerKeys };
   // 「多行时 Enter 换行」 (lib/sendKeys): on, and the draft already has a line break.
   const multilineNewline = multilineEnterNewline && isMultilineDraft(text);
   const ctrlEnter = displayKey("Ctrl+Enter", bridge.platform === "darwin");
   const multilineHintText = t(`composer.multilineHint.${multilineHint(sendKeys, busy, !!delegation && !delegationSteerKeys)}` as MessageKey, { key: ctrlEnter });
   // The send button's key: Enter, or Ctrl/Cmd+Enter in a multi-line draft — none where the button queues and no key does.
   const sendButtonKey = !multilineNewline ? "Enter" : !busy || (sendKeys === "cli" && !delegation) ? ctrlEnter : null;
-  const joinIntent = delegationJoinIntent(delegation, timeline?.activeTurnId, runtimeGeneration, features);
+  // The host's turn id and runtime generation when it reports them: the timeline's may lag (a compaction, a reload).
+  const joinIntent = delegationJoinIntent(delegation, ledger?.delivery?.turn?.turnId ?? timeline?.activeTurnId, ledger?.delivery?.runtimeGeneration ?? runtimeGeneration, features);
   const canJoin = features.has(OWNER_JOIN_FEATURE) && !!joinIntent;
+  const unconfirmedTurn = delegationUnconfirmed ? ledger?.delivery?.turn?.turnId ?? null : null;
+  useEffect(() => {
+    if (unconfirmedTurn) void loadSessionDelegations(sessionId, true, hostId).catch(() => {});
+  }, [unconfirmedTurn, sessionId, hostId]);
   const pendingSteers = useApp((s) => agentState(s.pendingSteers, hostId, sessionId));
   // Input ledger: the unread 插话 are ledger records (the old pendingSteers list stays empty). A cli-preset Esc sends
   // them (all on a host that sends several at once, one alone on any host; several on an older host: Esc just stops).
@@ -645,9 +636,16 @@ export function Composer({
     const row = [...(sidebarOf(s, hostId)?.active ?? []), ...(sidebarOf(s, hostId)?.retired ?? [])].find((r) => r.cutexSessionId === sessionId);
     return !!row && runtimeOf(row) === "claude";
   });
-  const pendingMessages = usePendingMessages(sessionId, (id) => !!timeline?.entries.has(id), timeline?.entries.size ?? 0, timeline?.turns, claudeRecipient);
+  const pendingMessages = usePendingMessages(hostId, sessionId, (id) => !!timeline?.entries.has(id), timeline?.entries.size ?? 0, timeline?.turns, claudeRecipient);
   // The 待读留言 section's rows: with admission-order those the turn frame (nextStep) does not list (notes).
-  const sectionMessages = useMemo(() => pendingSectionMessages(features, pendingMessages, admission?.nextStep), [features, pendingMessages, admission]);
+  const allSectionMessages = useMemo(() => pendingSectionMessages(features, pendingMessages, admission?.nextStep), [features, pendingMessages, admission]);
+  // 待读留言 the agent reads at its next step usually go within a moment: they show once they have stayed, so a quick one
+  // never moves the conversation (lib/steadyTray); a failure shows at once.
+  const settledMessages = useSettled(allSectionMessages.map((m) => m.messageId), undefined, (id) => {
+    const sentAt = allSectionMessages.find((m) => m.messageId === id)?.sentAt;
+    return typeof sentAt === "number" ? sentAt * 1000 : null;
+  });
+  const sectionMessages = useMemo(() => allSectionMessages.filter((m) => m.state === "failed" || settledMessages.has(m.messageId)), [allSectionMessages, settledMessages]);
   // A stop's hold (origin ownerStop) only matters while something waits behind it: with nothing held the
   // 「委托已随停止暂停」 strip stays out of the way (the owner's own 暂停委托 always shows).
   const pauseOrigin = useApp((s) => viewOf(s, hostId, sessionId)?.asksPaused?.origin ?? null);
@@ -659,8 +657,9 @@ export function Composer({
   const lastTurn = timeline?.turns[timeline.turns.length - 1];
   const followUp = lastTurn?.status !== "interrupted" && (hasUnlandedTurn(outbox) || shownQueue.length > paused.items.length || (!asksPaused && !!groups?.turns.some((r) => r.kind === "ask")));
   const legacyBusyLook = useHeldBusy(ledgerMode ? false : busy, ledgerMode ? false : followUp);
-  const busyLook = ledgerMode ? deliveryBusy(ledger?.delivery) : legacyBusyLook;
-  const awaiting = !busyLook && !delegation ? awaitingAsk : null;
+  const busyLook = ledgerMode ? busy : workBusy(session, legacyBusyLook);
+  // A stalled delegation listed in 接下来 (r357, registry 2.24) is not repeated over the input.
+  const awaiting = !busyLook && !delegation && !(awaitingAsk && pendingDelegations.some((p) => p.askId === awaitingAsk.askId)) ? awaitingAsk : null;
   const [caret, setCaret] = useState(0);
   const [sending, setSending] = useState(false);
   const [traceEnter] = useState(() => createComposerEnterTrace(sessionId,
@@ -688,42 +687,42 @@ export function Composer({
   const useRichInput = richInput || hasMentionAtoms;
   useEffect(() => { if (hasMentionAtoms) setRichInput(true); }, [hasMentionAtoms]);
   useEffect(() => setRichInput(false), [sessionId, hostId]);
-  // The input grows with its wrapped text (not only its line breaks) up to max-h-60, then scrolls:
-  // counting "\n" alone left long wrapped paragraphs scrolling inside a short box (owner 2026-10-18).
+  // The input grows with its wrapped text (not only its line breaks) up to max-h-60, then scrolls (owner 2026-10-18).
   // In a short pane the cap is lower (`--composer-input-max`, set by Conversation; lib/shortPane composerInputMax).
+  // The browser does the growing (lib/composerInput COMPOSER_TEXTAREA, `field-sizing: content`; the rich input is a
+  // block that is as tall as its text): no height is written here, so the box never collapses for a moment on a key
+  // and typing does no layout in script (typing flicker study, 2026-12-24).
+  // Typing at the end of a draft taller than the cap keeps the caret line in view, also after a change that was not
+  // typed (a pick, an insert) and when the cap itself changes (the pane resized, 「接下来」 folded): no input event then
+  // for the browser to scroll to the caret.
+  const followCaret = useCallback(() => {
+    const control = textarea.current;
+    const el = control && "element" in control ? control.element : control;
+    if (!control || !el || el.ownerDocument.activeElement !== el || control.selectionEnd < control.value.length) return;
+    if (el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight;
+  }, []);
+  // Also after typed changes: the browser's own caret reveal stops at the last line and leaves the bottom padding
+  // hidden, so the box would sit 0 or 6 px from its end depending on what changed it last (probe 2026-12-24). Reading
+  // scrollHeight here adds no layout: the browser lays out the grown box before the paint anyway.
+  useLayoutEffect(followCaret, [text, followCaret]);
   useLayoutEffect(() => {
     const control = textarea.current;
     const el = control && "element" in control ? control.element : control;
-    if (!control || !el) return;
-    // Typing at the end of a draft taller than the cap keeps the caret line in view, also when the cap itself changes
-    // (the pane resized, 「接下来」 folded): no input event then for the browser to scroll to the caret.
-    const followCaret = () => {
-      if (el.ownerDocument.activeElement === el && control.selectionEnd >= control.value.length) el.scrollTop = el.scrollHeight;
-    };
-    const fit = () => {
-      el.style.height = "auto";
-      el.style.height = `${el.scrollHeight}px`;
-      followCaret();
-    };
-    fit();
-    let width = el.clientWidth;
+    if (!el) return;
     let height = el.clientHeight;
     const ro = sharedResizeObserver(() => {
-      if (el.clientWidth !== width) {
-        width = el.clientWidth;
-        fit();
-      } else if (el.clientHeight !== height) followCaret();
+      if (el.clientHeight !== height) followCaret();
       height = el.clientHeight;
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [text, useRichInput]);
+  }, [useRichInput, followCaret]);
 
   const online = !!timeline?.threadId;
   // The runtime itself (a thread id also comes from the offline history reader): models are asked
   // again when it comes up, and an offline agent's chips say "start it first" instead of loading.
   const runtimeStatus = useApp((s) => sidebarOf(s, hostId)?.active.find((r) => r.cutexSessionId === sessionId)?.runtime.status ?? null);
-  const runtimeDown = offlineRuntime(runtimeStatus);
+  const runtimeDown = runtimeStatus !== "starting" && (!!connectionProblem(session) || offlineRuntime(runtimeStatus));
   useEffect(() => {
     if (!online || runtimeDown) return;
     void loadModels(false, sessionId, hostId);
@@ -733,6 +732,8 @@ export function Composer({
   // Notices from commands / store actions: visible for a few seconds — those about this agent, and
   // those about none in particular while this conversation has the focus (lib/uiSignal meantHere).
   const focused = scope?.focused ?? true;
+  const noticeHere = !!shownNotice && meantHere(shownNotice.agent, here, focused);
+  const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!notice || Date.now() - notice.nonce > 5000) return; // nonce is a timestamp; skip stale ones on remount
     if (!meantHere(notice.agent, here, focused)) return;
@@ -757,19 +758,51 @@ export function Composer({
   const mode = permissionModeOf(settings);
   const effective = effectivePermissions(settings);
   const collabMode = settings?.collaborationMode?.mode ?? "default";
-  const session = useApp((s) => [...(sidebarOf(s, hostId)?.active ?? []), ...(sidebarOf(s, hostId)?.retired ?? [])].find((r) => r.cutexSessionId === sessionId));
   const { serviceTier: agentServiceTier } = useAgentServiceTier(hostId, session);
+  // Claude agents (claude-runtime-features): hide what the adapter reports as unsupported.
+  const agent = useMemo(() => agentFeaturesOf(session), [session]);
+  // The Claude adapter's model status: the answering model, and a model / effort switch pending for the next turn.
+  const modelStatus = useClaudeModelStatus(sessionId, agent, online, timeline);
+  // A switch the runtime deferred to the next turn (lib/pendingSettings): the pickers keep the pair the running turn
+  // uses — the effective fields the status reports, else the thread settings (kept at the effective pair on a
+  // nextTurn answer) — and the pending pair shows beside them.
+  const pendingShown = shownPending(timeline?.pendingSettings, modelStatus);
+  const liveSettings = pendingShown?.effective ? { ...(settings ?? {}), ...(pendingShown.effective.model ? { model: pendingShown.effective.model } : {}), ...(pendingShown.effective.effort ? { effort: pendingShown.effective.effort } : {}) } : settings;
   // The chat's live model (threadSettings). DSH: else the session's model default (cutex model_defaults, where a
   // change on the chat lands too) — never the creation value of its launch binding.
-  const { model: currentModel, effort: currentEffort } = chatModelAndEffort(settings, session ? runtimeOf(session) : null, session?.runtimeDefaults);
+  const { model: currentModel, effort: currentEffort } = chatModelAndEffort(liveSettings, session ? runtimeOf(session) : null, session?.runtimeDefaults);
   const modelUnavailable = !runtimeDown && unlistedModel(models, currentModel, modelsReady === runtimeGeneration);
   const modelInfo = models?.find((m) => m.model === currentModel || m.id === currentModel);
   // Claude (docs/design/024-model-list.md): one row per real model, aliases folded in.
   const claudeList = !!session && runtimeOf(session) === "claude";
-  // Claude agents (claude-runtime-features): hide what the adapter reports as unsupported.
-  const agent = useMemo(() => agentFeaturesOf(session), [session]);
+  // Kimi / DSH: the session's own sandbox / approval, used from its next start (lib/acpPermissions).
+  const acpPermissionsEditable = isAcpAgent(agent) && acpSessionPermissionsEditable(agent.runtime === "kimi" || agent.runtime === "dsh" ? agent.runtime : null, features);
+  // Gemini's session approval (cutex runtime-create-permissions-v1: the session's approvalPolicy reaches its adapter).
+  const geminiApprovalEditable = agent?.runtime === "antigravity" && !!acpPermissionFields("antigravity", features)?.approval;
+  // Who approves Gemini's own tools (owner 2026-12-10, lib/geminiAuthority): only on a host that offers the choice.
+  const geminiState = geminiApprovalOf(session);
+  const geminiAuthority = geminiAuthorityShown(agent?.runtime, features, geminiState) ? geminiState : null;
+  // The chip names what the running agy applied; a saved change waiting for the turn's end is said in its hover.
+  const geminiNative = geminiAuthority && geminiEffective(geminiAuthority).authority === "native" ? geminiAuthority : null;
+  const authorityNow = useAuthorityNow();
+  const nativeModeLabel = useNativeModeLabel();
+  const geminiChipTip = geminiNative ? [
+    t("antigravity.authority.chipTip", { mode: nativeModeLabel(geminiEffective(geminiNative).nativeMode, geminiNative.nativeModeNames) }),
+    ...(geminiChoiceWaiting(geminiNative) === "turn" ? [t("antigravity.authority.chipNext", { next: authorityNow(geminiNative, { authority: geminiNative.authority, nativeMode: geminiNative.nativeMode ?? "default" }) })] : []),
+  ].join("\n") : undefined;
+  const ownerHasWritten = useMemo(() => !!geminiAuthority && !geminiAuthority.authorityChosen && !!timeline && [...timeline.entries.values()].some((e) => e.kind === "user"),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [geminiAuthority?.authorityChosen, !!geminiAuthority, timeline, entryCount]);
+  const geminiPromptDue = geminiAuthorityPromptDue(geminiAuthority, ownerHasWritten);
+  const [rulesOpen, setRulesOpen] = useState(0);
+  /** /status: 「Gemini 工具许可 · 询问」, the raw value when unknown. */
+  const geminiApprovalStatus = () => {
+    const raw = (session?.runtimeDefaults as Record<string, unknown> | null | undefined)?.approvalPolicy;
+    const value = raw === "never" ? t("antigravity.approval.never") : raw === "on-request" ? t("antigravity.approval.onRequest") : typeof raw === "string" && raw ? raw : null;
+    return geminiApprovalEditable && value ? `${t("antigravity.permission.chip")} · ${value}` : t("antigravity.permission.chip");
+  };
   // The model that actually answered (Claude adapters with modelObservation).
-  const observedModel = useObservedModel(sessionId, agent, online, timeline, currentModel);
+  const observedModel = modelStatus ? observedModelOf(modelStatus, currentModel) : null;
   // Alias names (owner 2026-11-23: 「Opus 5.5」): the version from the SDK handshake — the session's own evidence for its
   // current model (replacing the row's alias fields as a whole), else the model/list row's (cutex-client models/modelResolution) —
   // else from the catalog name of the model that last answered, else 「Opus」.
@@ -807,10 +840,25 @@ export function Composer({
   // Never a 「…」 or 「默认」: the live level, else the host's resolution, else the runtime's default for this model, else
   // the last one seen, else 「—」 with 未上报 / 不支持 (lib/composerShown).
   const effortShown = shownEffort(hostId, sessionId, currentModel, currentEffort, effortsEmpty === "unlisted" ? null : modelInfo, { resolution: sessionReasoningResolution(session?.runtimeDefaults), claude: claudeList });
-  const modelLabel = shownModelName(hostId, sessionId, modelShown, models?.find((m) => m.isDefault));
+  const defaultRow = !modelShown ? models?.find((m) => m.isDefault) : undefined;
+  const modelLabel = shownModelName(hostId, sessionId, modelShown, defaultRow && {
+    model: defaultRow.model, displayName: modelName(defaultRow.model, defaultRow.displayName, profile),
+  });
+  const modelText = modelLabel || (runtimeStatus === "starting" ? "…" : runtimeDown ? "—" : t("composer.model.default"));
+  // A switch the runtime deferred to the next turn (lib/pendingSettings): the pickers keep the running turn's pair, the
+  // pending one shows beside them (only the fields that change).
+  const pendingSettings = pendingShown?.pending ?? null;
+  const pendingModelName = (id: string | null | undefined) => (id ? modelName(id, (claudeList && claudeIds ? claudeShortName(claudeIds, id, t) : null) ?? models?.find((m) => m.model === id || m.id === id)?.displayName, profile) || id : t("composer.model.default"));
+  const pendingEffortName = (e: string | null | undefined) => (e && !(claudeAgent && e === "none") ? effortName(t, e) : "—");
+  const pendingPair = pendingSettings ? {
+    pending: [...("model" in pendingSettings ? [pendingModelName(pendingSettings.model)] : []), ...("effort" in pendingSettings ? [pendingEffortName(pendingSettings.effort)] : [])].join(" · "),
+    current: [...("model" in pendingSettings ? [modelLabel || "—"] : []), ...("effort" in pendingSettings ? [effortShown.level ? effortName(t, effortShown.level) : "—"] : [])].join(" · "),
+  } : null;
+  const pendingLine = pendingPair ? t("composer.settings.nextTurnLabel", { pair: pendingPair.pending }) : undefined;
   // 额度用完 · HH:MM 自动继续 · 取消 (claude-quota-auto-continue, lib/quotaContinue).
-  const quotaApplies = useApp((s) => featuresOf(s, hostId).has(QUOTA_CONTINUE_FEATURE)) && !!session && runtimeOf(session) === "claude";
+  const quotaApplies = useApp((s) => !!session && quotaContinueSupport(session, featuresOf(s, hostId)) === "ok");
   const quotaView = useQuotaContinue(hostId, sessionId, quotaApplies);
+  const quotaStrip = useQuotaStrip(hostId, quotaView);
   // 额度用完 · 有 N 张重置券 · 用一张 (profile-reset-credits): read only once a window is used up.
   const composerQuotas = useHostQuotas(hostId);
   const loadComposerQuota = useHostLoadQuota(hostId);
@@ -829,7 +877,18 @@ export function Composer({
   const liveExtras = !isAcpAgent(agent) && liveExtrasApply({ feature: liveExtrasFeature, claude: !!session && runtimeOf(session) === "claude", online, settings });
   const noSteer = lacks(agent, "turnSteer");
   const cannotInsert = noSteer || (!!delegation && !canJoin);
-  const placeholder = composerPlaceholder(t, { delegation: !!delegation, awaiting: !!awaiting, busy: busyLook, noSteer, name });
+  const firstChat = useFirstChatSessions(s => s[hostId]?.id === sessionId ? s[hostId] : undefined);
+  const greeting = !!firstChat && !timeline?.turns.length && !busyLook && !delegation && !awaiting;
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (!greeting || !focused || greeted.current) return;
+    const frame = win.requestAnimationFrame(() => {
+      greeted.current = true;
+      if (win.document.activeElement === win.document.body) textarea.current?.focus();
+    });
+    return () => win.cancelAnimationFrame(frame);
+  }, [greeting, focused, win]);
+  const placeholder = greeting ? t("firstChat.prompt") : composerPlaceholder(t, { delegation: !!delegation, awaiting: !!awaiting, busy: busyLook, noSteer, name });
   // image-input-steering (lib/imageSteer): what an explicit 插话 with images does on this agent.
   const imageSteerFeature = features.has(IMAGE_INPUT_STEERING_FEATURE);
   const imageSteering = imageSteerMode(features, session);
@@ -838,16 +897,18 @@ export function Composer({
   const claudeMode = claudeModes ? claudeModeOf(settings) : null;
   const claudeRulesFeature = useApp((s) => featuresOf(s, hostId).has(CLAUDE_PERMISSION_RULES_FEATURE)) && agent.map?.permissionRules === true;
   const [toolbarRef, toolbarFlags] = useSizeFlags(TOOLBAR_SIZES);
-  const [inputRowRef, inputRowFlags] = useSizeFlags(INPUT_ROW_SIZES);
   // Skill picker source: Codex catalog, the Claude agent's own managed catalog (cutex claude-session-skills), or none.
   const sessionSkillsCap = useApp((s) => featuresOf(s, hostId).has(CLAUDE_SESSION_SKILLS_CAPABILITY));
   const skillsFrom = skillSource(agent, { has: (f) => f === CLAUDE_SESSION_SKILLS_CAPABILITY && sessionSkillsCap });
   const noSkills = skillsFrom === null;
   const skillsImport = useApp((s) => featuresOf(s, hostId).has(CLAUDE_SKILLS_IMPORT_FEATURE)) && skillsFrom === "claude";
   const unsupportedHint = t("composer.tools.agentUnsupported");
-  // A model missing from the list (stale catalog, list not loaded) is unknown, not text-only:
-  // allow images and let the native refuse them.
-  const canImages = (modelInfo ? !!modelInfo.inputModalities?.includes("image") : true) && !lacks(agent, "imageInput");
+  // A model missing from the list, or listed without its modalities, is unknown, not text-only: allow images and
+  // let the native refuse them (lib/modelModalities). Only an explicit list without "image" blocks. The model is the
+  // one the Native reported running (r331 runtime.effectiveModel), else the chat's.
+  const imageModel = effectiveModelOf(session) ?? currentModel;
+  const imageModelInfo = imageModel === currentModel ? modelInfo : models?.find((m) => m.model === imageModel || m.id === imageModel);
+  const canImages = modalitiesAllowImages(imageModelInfo?.inputModalities) && !lacks(agent, "imageInput");
   // The images go to the composer's host (the open agent's), not the focus host.
   const imagePickBlocked = useImagePickBlocked(hostId);
   // users-p2-access: a non-owner attaches images only with send (main uploads them, cutex refuses any
@@ -855,38 +916,15 @@ export function Composer({
   const imagesAllowed = useP2Access(hostId).attachments;
   const hostRow = useApp((s) => sidebarOf(s, hostId)?.hostRows[sessionId]);
   const projectSummary = useApp((s) => (hostRow?.projectId ? sidebarOf(s, hostId)?.projects?.projects.find((p) => p.project_id === hostRow.projectId) : undefined));
-  // Older snapshots omit the canonical Operator projection; then the identity
-  // stays unknown rather than being inferred from a broader capability.
-  const projectOperatorIds = useApp((s) => hostRow?.projectId ? sidebarOf(s, hostId)?.projectOperators?.[hostRow.projectId] : undefined);
   const project = hostRow?.projectId ? { id: hostRow.projectId, name: projectSummary?.presentation.display_name ?? hostRow.projectId } : null;
-  const isDirector = projectSummary ? projectSummary.director_cutex_session_id === sessionId : hostRow?.projectId ? null : false;
-  const identityRole = approvalIdentityRole(isDirector, projectOperatorIds, sessionId);
-  const ruleCapabilityFacts = useMemo(() => ({
-    formalAgent: session ? !isQuickChat(session, hostRow) : null,
-    hostFeatures: features,
-    isDirector,
-    declaredTools: declaredCutexTools(session?.native.schema),
-    agentCreate: declaredAgentCreate(session?.native.schema),
-  }), [session, hostRow, features, isDirector]);
-  const cutexRulesProps = useMemo(() => approvalRulesFeature ? {
-    hostId,
-    api: hostApi(hostId),
-    sessionId,
-    displayName: name,
-    profile,
-    projectId: project?.id ?? null,
-    runtimeGeneration,
-    turnId: timeline?.activeTurnId ?? null,
-    capabilityFacts: ruleCapabilityFacts,
-    identityRole,
-    onOpenProject: project ? () => services.ui.openPage("projects.page", { project: project.id, ...hostPageParam(hostId) }) : undefined,
-  } : undefined, [approvalRulesFeature, hostId, sessionId, name, profile, project?.id, runtimeGeneration, timeline?.activeTurnId, ruleCapabilityFacts, identityRole]);
+  // The Cutex rules panel's facts (identity, project, declared tools): shared with the agent page's 权限 (lib/agentCutexRules).
+  const cutexRulesProps = useAgentCutexRules(hostId, sessionId, { displayName: name, profile, turnId: timeline?.activeTurnId ?? null }) ?? undefined;
 
   // ---------- palette / mention state ----------
   const query = paletteDismissed === text ? null : paletteQuery(text);
   const paletteOpen = query !== null;
   const loadSkills = () => {
-    const cwd = session?.cwd;
+    const cwd = sessionCwd(session);
     const request = skillsFrom === "claude" ? hostApi(hostId).sessionSkills(sessionId) : hostApi(hostId).codexRequest("skills/list", cwd ? { cwds: [cwd] } : {});
     request.then(
       (r) => {
@@ -903,7 +941,7 @@ export function Composer({
     if (!paletteOpen || allSkills) return;
     loadSkills();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paletteOpen, allSkills, session?.cwd]);
+  }, [paletteOpen, allSkills, sessionCwd(session)]);
   const skills = useMemo(() => allSkills?.filter((s) => s.enabled) ?? null, [allSkills]);
   // English keywords: the en catalog loads when the palette first opens (i18n); the list ranks again when it arrives.
   const enCatalog = useEnglishCatalog(paletteOpen);
@@ -936,15 +974,26 @@ export function Composer({
   const mentionHosts = useApp(s => s.hosts);
   const mentionDaemon = useApp(s => s.daemon);
   const mentionNameOrder = useNameOrderKey();
-  const mentionAgents = useMemo(() => {
+  // Agents of hosts this desktop is not connected to, from this host's peer directory (lib/peerMentions): searched only.
+  const connectedPeer = useCallback((instanceId: string) => !!peerHostIn({ hosts: mentionHosts, byHost: mentionByHost, daemon: mentionDaemon }, instanceId), [mentionHosts, mentionByHost, mentionDaemon]);
+  const peerDirs = usePeerDirectories(hostId, mentionOpen && !!mention?.query, connectedPeer);
+  const pinyinMatch = useMentionPinyin(mentionOpen ? mention?.query ?? "" : "");
+  const connectedAgents = useMemo(() => {
     if (!mentionOpen) return [];
     const focus = mentionHosts?.active ?? "local";
     const ids = new Set([focus, ...(mentionHosts?.hosts?.map(host => host.id) ?? Object.keys(mentionByHost ?? {}))]);
-    return agentMentionCandidates([...ids].map(id => ({ id, label: mentionHosts?.hosts.find(host => host.id === id)?.label ?? id,
-      connected: (id === focus ? mentionDaemon : mentionByHost?.[id]?.daemon)?.kind === "connected",
-      sidebar: id === focus ? mentionSidebar : mentionByHost?.[id]?.sidebar ?? null,
-    })), hostId, sessionId, mention?.query ?? "", 50, recentAgentPicks("mention", "*"), compareNames);
-  }, [mentionOpen, mention?.query, mentionSidebar, mentionByHost, mentionHosts, mentionDaemon, hostId, sessionId, mentionNameOrder]);
+    return agentMentionCandidates([...ids].map(id => {
+      const daemon = id === focus ? mentionDaemon : mentionByHost?.[id]?.daemon;
+      return { id, label: mentionHosts?.hosts.find(host => host.id === id)?.label ?? id,
+        connected: daemon?.kind === "connected", instanceId: daemon?.kind === "connected" ? daemon.instanceId : null,
+        sidebar: id === focus ? mentionSidebar : mentionByHost?.[id]?.sidebar ?? null };
+    }), hostId, sessionId, mention?.query ?? "", 50, recentAgentPicks("mention", "*"), compareNames, pinyinMatch);
+  }, [mentionOpen, mention?.query, mentionSidebar, mentionByHost, mentionHosts, mentionDaemon, hostId, sessionId, mentionNameOrder, pinyinMatch]);
+  const mentionAgents = useMemo(() => {
+    if (!mentionOpen || !mention?.query || !peerDirs.length) return connectedAgents;
+    const peers = peerMentionCandidates(peerDirs, mention.query, recentAgentPicks("mention", "*"), compareNames, 20, pinyinMatch);
+    return [...connectedAgents, ...peers].sort(literalMentionFirst);
+  }, [connectedAgents, peerDirs, mentionOpen, mention?.query, mentionNameOrder, pinyinMatch]);
   useEffect(() => {
     setMentionResults(null);
     if (!mentionOpen || !mention?.query || !features.has("workspace-fs")) return;
@@ -979,7 +1028,7 @@ export function Composer({
   const mentionPopupOpen = mentionOpen || profileMention.open;
   const popupCount = paletteOpen ? paletteItems.length : profileMention.open ? profileMention.rows.length : mentionOpen ? atList.entries.length : 0;
   const selectedCandidate = candidateIndex(selected, popupCount) ?? 0;
-  const atEntryKey = (e: (typeof atList.entries)[number]) => e.kind === "agent" ? `agent:${e.agent.id}` : e.kind === "profile" ? e.profile.key : e.kind === "project" ? `project:${e.project.hostId}:${e.project.id}` : e.kind === "artifact" ? `artifact:${e.artifact.artifactId}` : `file:${e.path}`;
+  const atEntryKey = (e: (typeof atList.entries)[number]) => e.kind === "agent" ? `agent:${encodeURIComponent(e.agent.hostId)}:${e.agent.id}` : e.kind === "profile" ? e.profile.key : e.kind === "project" ? `project:${e.project.hostId}:${e.project.id}` : e.kind === "artifact" ? `artifact:${e.artifact.artifactId}` : `file:${e.path}`;
   // Reset on a changed list, not on an unrelated sidebar refresh returning equivalent entries.
   const candidateListKey = JSON.stringify(paletteOpen ? paletteItems.map((item) => item.key) : profileMention.open ? profileMention.rows.map(row => row.key) : atList.entries.map(atEntryKey));
   useEffect(() => setSelected(0), [query, mention?.query, profileMention.query, candidateListKey]);
@@ -1036,7 +1085,7 @@ export function Composer({
     setPlan: (on) => setCollabMode(on ? "plan" : "default", sessionId, hostId),
     rename: async (value) => void (session && (await renameAgent(session, t, value))),
     archive: async () => void (session && (await archiveAgent(session, t))),
-    fork: () => useApp.getState().forkSession(sessionId, null, hostId),
+    fork: () => requestFork(sessionId, null, hostId),
     side: (text) => void openSide(SIDE_CHAT_COMPONENT, { text }, { focus: true }),
     newAgent: () => services.ui.openPage("agent-config.newAgent", hostRow?.projectId ? { project: hostRow.projectId, host: hostId } : { host: hostId }),
     openDiff: () => void openChanges(),
@@ -1171,7 +1220,8 @@ export function Composer({
       profileMentionFocus.current = caretAt;
       return;
     }
-    if (entry.kind === "agent") grants.pickedAgent(entry.agent);
+    // A peer-directory agent is a reference only: sharing needs its own host, which this desktop does not reach.
+    if (entry.kind === "agent" && !isPeerMention(entry.agent)) grants.pickedAgent(entry.agent);
     const atom = entry.kind === "agent" ? (() => {
       rememberAgentPick("mention", "*", mentionRecentKey(entry.agent.hostId, entry.agent.id));
       return agentMentionInsert(entry.agent, hostId);
@@ -1193,6 +1243,31 @@ export function Composer({
   };
 
   // ---------- images ----------
+  // 上传文件 (shared file transfer 1C): plain files go to the agent's host as they are added; the message carries them.
+  const draftFiles = useDraftFiles(hostId, sessionId);
+  const takesFiles = hostTakesFiles(features);
+  const fileUsage = useFileUsage(hostId, sessionId, draftFiles, takesFiles && draftFiles.length > 0);
+  const reportAdded = (added: FileUploadView[]) => {
+    for (const f of added) {
+      if (f.errorCode === "tooLarge") notifyHere(t("fileUpload.tooLarge", { name: f.name }), "error");
+      else if (f.errorCode === "unreadable") notifyHere(t("fileUpload.unreadableNamed", { name: f.name }), "error");
+    }
+    if (added.some(f => f.errorCode === "tooMany")) {
+      notifyHere(t("fileUpload.tooMany", { n: FILE_ATTACHMENTS_PER_MESSAGE }), "error");
+    }
+  };
+  const uploadFiles = async (files?: File[]) => {
+    if (!takesFiles) { notifyHere(t("fileUpload.unsupportedHost"), "error"); return; }
+    const room = FILE_ATTACHMENTS_PER_MESSAGE - draftFiles.length;
+    if (room <= 0) { notifyHere(t("fileUpload.tooMany", { n: FILE_ATTACHMENTS_PER_MESSAGE }), "error"); return; }
+    try {
+      const added = files ? await addFiles(hostId, sessionId, files) : await pickFiles(hostId, sessionId);
+      if (files && added.length < files.length) notifyHere(t("fileUpload.noPath"), "error");
+      reportAdded(added);
+    } catch (e) {
+      notifyHere(attachmentFailure("file", e), "error");
+    }
+  };
   const addImageFiles = async (files: File[]) => {
     const target = captureDraft();
     const imgs = files.filter((f) => f.type.startsWith("image/"));
@@ -1233,7 +1308,7 @@ export function Composer({
     const target = captureDraft();
     try {
       // Picked on the agent's host's connection (a remote host uploads only the files it handed out).
-      for (const p of await hostApi(hostId).pickImages(maxImageBytes(agent))) {
+      for (const p of await pickHostImagesForDraft(hostId, hostApi(hostId), target.signal, maxImageBytes(agent))) {
         if (p.error) notifyHere(t(p.error === "tooLarge" ? "composer.image.tooLarge" : "composer.image.unreadable", { name: p.name }), "error");
         else if (p.shrunk && p.preview) { const url = p.preview; target.setImages((prev) => [...prev, { id: `img-${++imageSeq}`, name: p.name, preview: url, source: { kind: "data", url } }]); }
         else target.setImages((prev) => [...prev, { id: `img-${++imageSeq}`, name: p.name, preview: p.preview, pickedLocally: true, source: { kind: "path", path: p.path } }]);
@@ -1244,6 +1319,13 @@ export function Composer({
   };
   const onPaste = (e: ClipboardEvent<HTMLElement>) => {
     const files = [...e.clipboardData.files];
+    const others = files.filter((f) => !f.type.startsWith("image/"));
+    if (others.length) {
+      e.preventDefault();
+      void uploadFiles(others);
+      if (others.length < files.length) void addImageFiles(files);
+      return;
+    }
     if (files.some((f) => f.type.startsWith("image/"))) {
       e.preventDefault();
       void addImageFiles(files);
@@ -1285,7 +1367,10 @@ export function Composer({
     const files = [...e.dataTransfer.files];
     if (files.length === 0) return;
     e.preventDefault();
-    void addImageFiles(files);
+    // Images keep the image path (the model sees them); other files are uploaded as plain attachments.
+    const others = files.filter((f) => !f.type.startsWith("image/"));
+    if (others.length) void uploadFiles(others);
+    if (others.length < files.length) void addImageFiles(files);
   };
 
   // ---------- send ----------
@@ -1318,35 +1403,24 @@ export function Composer({
     },
   );
 
-  // The tray's per-item 插入 during a delegation turn (setting off): 加入此委托 (with the warning) or
-  // keep it queued — the same guard as the steer shortcuts.
+  // 插入 / 全部合并插入 while the agent may run a delegation turn (lib/delegationInsert): 加入此委托 / 保持排队, a re-read
+  // while the composer cannot tell, and 加入此委托 on the spot after a host delegationTurn refusal (owner 2026-12-17).
+  const insertContext = (): InsertContext => ({
+    hostId, sessionId, delegation, joinIntent, unconfirmed: delegationUnconfirmed, allowSteerKeys: delegationSteerKeys,
+    notify: (text) => notifyHere(text),
+    confirmJoin: (preview) => confirmDialog(t("delegationTurn.joinQueuedConfirm", { text: preview.slice(0, 80) }), false, { ok: t("delegationTurn.choice.join"), cancel: t("delegationTurn.keepQueued") }),
+  });
   const sendQueuedNow = async (item: QueueItem) => {
-    // This agent, as of the click: the confirm below may stay open while the owner switches agents.
+    // This agent, as of the click: the confirm may stay open while the owner switches agents.
     const agentId = sessionId;
-    const joinDelegation = delegation ? joinIntent : undefined;
-    if (delegation && !canJoin) throw new Error(t("queue.steer.joinChanged"));
-    if (queueSendNowMode(guardKeys) === "confirm") {
-      const join = await confirmDialog(t("delegationTurn.joinQueuedConfirm", { text: queueItemText(item).slice(0, 80) }), false, {
-        ok: t("delegationTurn.choice.join"),
-        cancel: t("delegationTurn.keepQueued"),
-      });
-      if (!join) return;
-    }
-    await queueSendNow(item, agentId, hostId, joinDelegation);
+    await insertWithDelegationCheck(insertContext(), queueItemText(item), (join, refusal) => queueSendNow(item, agentId, hostId, join, refusal ? { delegationRefusal: refusal } : undefined));
   };
 
   // 「全部合并插入」: the same delegation-turn guard as 插入, then one merged insert.
   const mergeQueuedNow = async (list: QueueItem[]) => {
     const agentId = sessionId;
-    const joinDelegation = delegation ? joinIntent : undefined;
-    if (delegation && !canJoin) throw new Error(t("queue.steer.joinChanged"));
-    if (queueSendNowMode(guardKeys) === "confirm") {
-      const join = await confirmDialog(t("delegationTurn.joinQueuedConfirm", { text: list.map(queueItemText).join(" / ").slice(0, 80) }), false, {
-        ok: t("delegationTurn.choice.join"),
-        cancel: t("delegationTurn.keepQueued"),
-      });
-      if (!join) return;
-    }
+    const joinDelegation = await joinForInsert(insertContext(), list.map(queueItemText).join(" / "));
+    if (joinDelegation === null) return;
     await useApp.getState().queueMergeInsert(list, agentId, hostId, joinDelegation);
   };
 
@@ -1361,9 +1435,20 @@ export function Composer({
   /** `explicit`: an explicit 插话 (Ctrl+Enter), not the 插话优先 preset's plain Enter (lib/imageSteer draftSteerPlan). */
   const send = async (how: "send" | "steer" | "join" | "queue" | "interruptSend", enterDecision?: (decision: EnterDecision) => void, explicit = false) => {
     const trimmed = text.trim();
-    if (!trimmed && images.length === 0) { enterDecision?.("no-content"); return; }
+    if (!trimmed && images.length === 0 && draftFiles.length === 0) { enterDecision?.("no-content"); return; }
+    if (draftFiles.length > FILE_ATTACHMENTS_PER_MESSAGE) {
+      notifyHere(t("fileUpload.tooMany", { n: FILE_ATTACHMENTS_PER_MESSAGE }), "error");
+      enterDecision?.("unhandled");
+      return;
+    }
+    // Files still on their way (or failed) hold the message: it goes once every file is on the host.
+    if (!draftFilesReady(draftFiles)) {
+      notifyHere(t(draftFiles.some((f) => f.state === "failed") ? "fileUpload.failedHoldsSend" : "fileUpload.waitForUploads"), "error");
+      enterDecision?.("unhandled");
+      return;
+    }
     if (sending) { enterDecision?.("interrupt-busy"); return; }
-    const command = images.length === 0 ? parseSlash(trimmed) : null;
+    const command = images.length === 0 && draftFiles.length === 0 ? parseSlash(trimmed) : null;
     if (command) {
       enterDecision?.("command");
       setText("", { history: "none" });
@@ -1378,6 +1463,12 @@ export function Composer({
       enterDecision?.("unhandled");
       return;
     }
+    const extra: ExtraInput[] = [...imageInputItems(images), ...fileInputItems(draftFiles), ...(noSkills ? [] : boundSkills(text, pickedSkills)).map((s) => ({ type: "skill" as const, name: s.name, path: s.path }))];
+    if (extra.length > MAX_EXTRA_INPUTS) {
+      notifyHere(t("composer.extraLimit", { n: MAX_EXTRA_INPUTS }), "error");
+      enterDecision?.("unhandled");
+      return;
+    }
     const draft = profileMention.sendText();
     lastSend.current = how;
     if (grants.on && useMentionGrants.getState().sending[grants.draft]?.phase === "preparing") { enterDecision?.("interrupt-busy"); return; }
@@ -1389,7 +1480,6 @@ export function Composer({
     noteSent(sessionId);
     // The timeline goes to the bottom and follows the new bubble / queue entry (lib/stickToBottom).
     followAfterSend(sessionId);
-    const extra: ExtraInput[] = [...imageInputItems(images), ...(noSkills ? [] : boundSkills(text, pickedSkills)).map((s) => ({ type: "skill" as const, name: s.name, path: s.path }))];
     // No same-turn steering (Claude): a steer waits in the queue instead (cutex would queue it too).
     const wantsJoin = how === "join" || (how === "steer" && !!delegation);
     const joinDelegation = wantsJoin && canJoin && !noSteer ? joinIntent : undefined;
@@ -1410,11 +1500,21 @@ export function Composer({
       enterDecision?.("interrupt-busy");
       return;
     }
+    const merge = grantPlan.kind !== "ready" && strategy === "interrupt" && features.has("queue-pause") && pendingSteers?.some(p => (p.state ?? "waiting") === "waiting");
+    if (merge) {
+      const limit = interruptDraftLimit(useApp.getState(), hostId, sessionId, extra);
+      if (limit) {
+        notifyHere(limit, "error");
+        enterDecision?.("interrupt-busy");
+        return;
+      }
+    }
     // Optimistic (lib/outbox): the draft leaves the composer at once and shows up where it will land
     // (queue tray / steers / timeline) as 发送中…; a failure stays there with retry / edit / discard.
+    markFilesSent(hostId, sessionId, draftFiles.map(f => f.id));
     clearDraft();
     // Ctrl+Shift+Enter with steers waiting: they and this text go out as one message (no pause).
-    if (grantPlan.kind !== "ready" && strategy === "interrupt" && features.has("queue-pause") && pendingSteers?.some((p) => (p.state ?? "waiting") === "waiting")) {
+    if (merge) {
       setSending(true);
       try {
         enterDecision?.("dispatched");
@@ -1430,11 +1530,19 @@ export function Composer({
     enterDecision?.("dispatched");
     if (grantPlan.kind === "ready") {
       // The draft left the composer; a grant refusal brings it back whole (text and chips) with the reason beside the chip.
+      const grantBinding = captureHostAction(hostId);
       const grantDraft = grants.draft;
       grants.clear();
       void submit(draft, imagePlan === "refuse" ? "queue" : strategy, extra, { sessionId, hostId, joinDelegation, keepFailed: false, clientUserMessageId: grantPlan.messageId, mentionGrants: grantPlan.mentionGrants })
         .then(result => {
-          if (result) noteGrantsSent({ hostId, messageId: grantPlan.messageId, items: grantPlan.items, receipt: result?.mentionGrantReceipt ?? null });
+          if (!result || !grantBinding()) return;
+          const messageId = grantPlan.messageId;
+          const receipt = result.mentionGrantReceipt?.messageId === messageId ? result.mentionGrantReceipt : null;
+          if (result.disposition === "received") {
+            // The host has the message. The grant may still be awaiting dispatch.
+            noteGrantsSent({ hostId, recipientSessionId: sessionId, messageId, items: grantPlan.items,
+              receipt: { messageId, state: "pending", grantIds: [] } });
+          } else noteGrantsSent({ hostId, messageId, items: grantPlan.items, receipt });
         }, error => {
           const refusal = mentionGrantFailureOf(error);
           if (!refusal) return;
@@ -1527,7 +1635,7 @@ export function Composer({
     const keyAction = composerKeyAction(
       sendKeys,
       { key: e.key, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey, alt: e.altKey },
-      { busy, hasContent: !!text.trim() || images.length > 0, pendingSteers: steersWaiting, collapsedSelection: el.selectionStart === el.selectionEnd, multilineNewline },
+      { busy, held, hasContent: !!text.trim() || images.length > 0, pendingSteers: steersWaiting, collapsedSelection: el.selectionStart === el.selectionEnd, multilineNewline },
     );
     if (!keyAction) { report((e.shiftKey || multilineNewline) && !e.ctrlKey && !e.metaKey && !e.altKey ? "newline" : "unhandled"); return; }
     const action = delegationKeyAction(keyAction, guardKeys);
@@ -1550,15 +1658,24 @@ export function Composer({
   const profileGroup = groupLabel(t("mention.profileGroup"), { shown: atList.profiles, total: profileTotal, cut: profileTotal > atList.profiles.length });
   const projectGroup = groupLabel(t("mention.projects"), atList.projects);
   // 提及共享: an agent outside this project or host is reached only through a grant (the chip offers one).
-  const unreachable = (agent: { sameProject: boolean; hostId: string }) => grants.on && (!agent.sameProject || agent.hostId !== hostId);
+  const unreachable = (agent: { sameProject: boolean; hostId: string }) => grants.on && !isPeerMention(agent) && (!agent.sameProject || agent.hostId !== hostId);
   const mentionRows: PaletteRow[] = atList.entries.map((e): PaletteRow => {
     if (e.kind === "agent") {
       const agent = e.agent;
+      const presence = t(`mention.${agent.presence}`);
+      const peer = isPeerMention(agent);
+      const directoryAgent = peer ? peerMentionRow(agent) : null;
+      const presentation = readPeerAgentPresentation(directoryAgent?.presentation);
+      const account = presentation?.accountDisplayName;
+      const meta = peer ? (account ? <PeerAccountChip name={account} badgeColor={presentation?.badgeColor} /> : undefined)
+        : agent.session.profile ? <AgentProfileChip profile={agent.session.profile} hostId={agent.hostId} /> : undefined;
       return { key: atEntryKey(e), label: agent.label, group: agentGroupLabel,
-        description: `${agent.sameProject ? t("mention.sameProject") + " · " : ""}${t(`mention.${agent.presence}`)}`,
+        description: peer ? t("mention.peerDirectory", { host: mentionHosts?.hosts.find(h => h.id === hostId)?.label ?? hostId, presence }) : `${agent.sameProject ? t("mention.sameProject") + " · " : ""}${presence}`,
         tag: unreachable(agent) ? t("mention-grants.at.unreachable") : undefined,
-        ariaLabel: (unreachable(agent) ? t("mention-grants.at.unreachableLabel", { name: agent.label }) : t("mention.agentMention", { name: agent.label })) + ` · ${t(`mention.${agent.presence}`)}`,
-        icon: <Avatar name={agent.name} seed={agent.id} avatar={agent.session.avatar} size={20} status={{presence:agent.presence}} /> };
+        ariaLabel: [unreachable(agent) ? t("mention-grants.at.unreachableLabel", { name: agent.label }) : t("mention.agentMention", { name: agent.label }), presence, account].filter(Boolean).join(" · "),
+        meta,
+        icon: peer ? <PeerDirectoryAvatar hostId={hostId} peerId={agent.hostInstanceId} agent={directoryAgent} name={agent.name} size={20} />
+          : <MentionAgentAvatar hostId={agent.hostId} session={agent.session} name={agent.name} size={20} status={{ presence: agent.presence }} /> };
     }
     if (e.kind === "profile") {
       const row = e.profile;
@@ -1573,14 +1690,14 @@ export function Composer({
       return { key: atEntryKey(e), label, group: projectGroup,
         description: `${p.current ? t("mention.currentProject") + " · " : ""}${director}`,
         ariaLabel: t("mention.projectMention", { name: label }) + ` · ${director}`,
-        icon: <FolderKanban size={16} className="text-subtle" /> };
+        icon: <Icon name="project" size="md" className="text-subtle" /> };
     }
     if (e.kind === "artifact") {
       const a = e.artifact;
       return { key: atEntryKey(e), label: `${a.name} v${a.version}`, description: a.projectName, group: t("mention-grants.at.cat.artifacts"),
         tag: a.unreachable ? t("mention-grants.at.unreachable") : undefined,
         ariaLabel: a.unreachable ? t("mention-grants.at.unreachableLabel", { name: a.name }) : a.name,
-        icon: <FileText size={16} className="text-subtle" /> };
+        icon: <Icon name="artifact" size="md" className="text-subtle" /> };
     }
     const p = e.path, slash = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
     return { key: atEntryKey(e), group: t("mention.title"), label: slash >= 0 ? p.slice(slash + 1) : p, description: slash >= 0 ? p.slice(0, slash) : undefined };
@@ -1623,12 +1740,14 @@ export function Composer({
     return [
       { label: t("slash.status.model"), value: modelShown ? (currentModel && modelShown !== currentModel ? `${modelShown} (${currentModel})` : modelShown) : "—" },
       { label: t("slash.status.effort"), value: effortText(t, effortShown) },
-      { label: t("slash.status.permissions"), value: agent.runtime === "kimi" ? t("kimi.permission.chip") : agent.runtime === "antigravity" ? t("antigravity.permission.chip") : mode ? t(`composer.mode.${mode}` as MessageKey) : "—", tone: agent.runtime !== "kimi" && agent.runtime !== "antigravity" && mode === "full" ? "warn" : undefined },
+      acpPermissionsEditable
+        ? { label: t("slash.status.permissions"), value: t(acpPermissionLabelKey(acpPresetOf(acpSessionPair(session?.runtimeDefaults as Record<string, unknown> | null | undefined)))) }
+        : { label: t("slash.status.permissions"), value: agent.runtime === "kimi" ? t("kimi.permission.chip") : agent.runtime === "antigravity" ? geminiApprovalStatus() : mode ? t(`composer.mode.${mode}` as MessageKey) : "—", tone: agent.runtime !== "kimi" && agent.runtime !== "antigravity" && mode === "full" ? "warn" : undefined },
       { label: t("slash.status.collab"), value: t(collabMode === "plan" ? "composer.collab.plan" : "composer.collab.default"), tone: collabMode === "plan" ? "accent" : undefined },
       { label: t("slash.status.profile"), value: profile ?? t("composer.quota.noProfile") },
-      { label: t("slash.status.cwd"), value: settings?.cwd ?? session?.cwd ?? "—" },
+      { label: t("slash.status.cwd"), value: settings?.cwd ?? sessionCwd(session) ?? "—" },
       { label: t("slash.status.context"), value: usage?.window ? `${k(usage.used)} / ${k(usage.window)} (${Math.round((usage.used / usage.window) * 100)}%)` : "—" },
-      { label: t("slash.status.goal"), value: timeline?.goal ? `${timeline.goal.objective} · ${t(`goal.status.${timeline.goal.status}` as MessageKey)}` : "—" },
+      { label: t("slash.status.goal"), value: timeline?.goal ? `${timeline.goal.objective} · ${knownOr(t, "goal.status", timeline.goal.status, "goal.status.other")}` : "—" },
       { label: t("slash.status.runtime"), value: session ? `${session.runtime.status}${busy ? ` · ${t("slash.status.busy")}` : ""}` : "—" },
       { label: t("slash.status.thread"), value: timeline?.threadId ?? "—" },
     ];
@@ -1645,14 +1764,35 @@ export function Composer({
   };
 
   const sig = (kind: PopoverKind) => (popoverSignal?.kind === kind ? popoverSignal.nonce : 0);
-  const hasContent = !!text.trim() || images.length > 0;
+  const hasContent = !!text.trim() || images.length > 0 || draftFiles.length > 0;
   // 暂停智能体 (agent-pause): a send queues; 继续并发送 resumes first.
   const agentPause = useAgentPause(hostId, sessionId);
+  const revertPause = useRevertPause(hostId, sessionId);
   // A project pause holds the member too (lib/projectPause): its row with 恢复项目, and the queue's resume says why it can't help.
   const projectPause = useProjectPause(hostId, sessionId);
+  const reviewing = useReviewActive(hostId, sessionId);
+  const sendingPaused = ledgerMode ? stopHold || deliveryPaused(ledger?.delivery)
+    : !queueHandoff && !paused.steers.length && (stopHold || queuePause?.reason === "interrupted");
+  const resumeWithAgent = !!agentPause && !projectPause && !reviewing && sendingPaused;
+  const [resumingQueue, setResumingQueue] = useState<string | null>(null);
+  const resumeKey = viewKey(hostId, sessionId);
+  const hideSendingResume = resumeWithAgent || resumingQueue === resumeKey;
+  const resumeBoth = async () => {
+    setResumingQueue(resumeKey);
+    try {
+      await resumeAgentAndQueue(hostId, sessionId);
+    } finally {
+      setResumingQueue(key => key === resumeKey ? null : key);
+    }
+  };
   const projectBlock = projectPause ? t("projectPause.blocked", { project: projectPause.name }) : null;
+  useRegisterRevertSender(hostId, sessionId, { reverted, text, images, pickedSkills },
+    projectBlock || (agentPause ? t("conversation.incoming.afterResume") : sending ? t("conversation.incoming.busy") : ""),
+    () => void send("send"));
   return (
-    <div className="side-col side-col-composer flex min-h-0 w-full flex-col px-4 pb-3">
+    <div ref={rootRef} className="side-col side-col-composer relative flex min-h-0 w-full flex-col px-4 pb-3">
+      <FirstConversationHint hostId={hostId} sessionId={sessionId} timeline={timeline} timelineRev={timelineRev}
+        records={ledgerMode ? ledger?.records : undefined} draft={text} cwd={sessionCwd(session)} inProject={!!hostRow?.projectId} canCreate={features.has("human-create-agent")} />
       {importingSkills && <ClaudeSkillsImportDialog hostId={hostId} onClose={() => setImportingSkills(false)} onImported={loadSkills} />}
       {/* 在主界面调整: the input card is the 输入区 region (its panel opens above it, components/CustomizeHost). */}
       <div className="group/inputcard relative flex min-h-0 flex-col rounded-inner" data-customize-region="composer">
@@ -1689,7 +1829,12 @@ export function Composer({
         {panel === "memories" && timeline?.threadId && <MemoriesPanel sessionId={sessionId} threadId={timeline.threadId} onClose={() => setPanel(null)} />}
         {panel === "projectMemory" && project && <ProjectMemoryPanel projectId={project.id} projectName={project.name} onClose={() => setPanel(null)} />}
         {panel === "experimental" &&<ExperimentalPanel sessionId={sessionId} threadId={timeline?.threadId ?? null} onClose={() => setPanel(null)} />}
+        {/* Once, after the owner's first message to a Gemini agent that has no choice recorded (owner 2026-12-10). */}
+        {geminiPromptDue && <GeminiAuthorityPrompt hostId={hostId} sessionId={sessionId} onOpenPanel={() => setRulesOpen((n) => n + 1)} />}
         {/* Queue tray: a card stacked on the input box (the box overlaps its bottom edge), outside the input. */}
+        <IncomingStrip hostId={hostId} sessionId={sessionId} />
+        {/* A revert can outlive the Shelf page and a folded queue. Keep its pause and return action in view. */}
+        {agentPause && !projectPause && revertPause && <AgentPausedSection hostId={hostId} sessionId={sessionId} revertPause={revertPause} />}
         <QueuePanel
           sessionId={sessionId}
           hostId={hostId}
@@ -1711,6 +1856,7 @@ export function Composer({
           pausedHint={hasContent ? t(busy && sendKeys !== "cli" && paused.items.length > 0 ? "paused.composerHintQueue" : "paused.composerHint", { n: paused.count }) : null}
           onResumePaused={() => void pausedAction(() => useApp.getState().resumePaused(sessionId, hostId))}
           resumeBlocked={projectBlock}
+          resumeWithAgent={hideSendingResume}
           onRestorePaused={() => void pausedAction(() => useApp.getState().restorePaused(sessionId, hostId))}
           onClearPaused={() => void pausedAction(() => useApp.getState().discardPaused(sessionId, hostId))}
           items={shownQueue}
@@ -1763,15 +1909,17 @@ export function Composer({
             // agent's row with 继续 waits until the project resumes instead of resuming and bouncing back.
             projectPause ? { node: <ProjectPausedSection hostId={hostId} sessionId={sessionId} railed={!!groups} />, chip: { kind: "projectPaused", warn: true } } : null,
             // 智能体已暂停 · 继续 (agent-pause): before everything else that waits, since it holds all of it.
-            agentPause && !projectPause ? { node: <AgentPausedSection hostId={hostId} sessionId={sessionId} railed={!!groups} />, chip: { kind: "agentPaused", warn: true }, control: "agentPaused" } : null,
+            agentPause && !projectPause && !revertPause ? { node: <AgentPausedSection hostId={hostId} sessionId={sessionId} railed={!!groups} resumeBoth={resumeWithAgent ? resumeBoth : undefined} />, chip: { kind: "agentPaused", warn: true }, control: "agentPaused" } : null,
             // Slot 2: 委托已暂停 · 继续 (asks-pause-v2).
-            !ledgerMode && showAsksPaused ? { node: <AsksPausedSection sessionId={sessionId} railed={!!groups} />, chip: { kind: "asksPaused", warn: true } } : null,
+            !ledgerMode && showAsksPaused && !(hideSendingResume && pauseOrigin === "ownerStop") ? { node: <AsksPausedSection sessionId={sessionId} railed={!!groups} />, chip: { kind: "asksPaused", warn: true } } : null,
             // Slot 3: 额度用完 · HH:MM 自动继续 · 取消 (claude-quota-auto-continue).
-            quotaView?.pending ? { node: <QuotaContinueSection hostId={hostId} sessionId={sessionId} view={quotaView} />, chip: { kind: "quota", warn: true }, control: "scheduledContinue" } : null,
+            quotaStrip ? { node: <QuotaContinueSection hostId={hostId} sessionId={sessionId} view={quotaView!} focusInput={() => textarea.current?.focus()} />, chip: { kind: "quota", warn: true }, control: "scheduledContinue" } : null,
             // Slot 4: 额度用完 · 有 N 张重置券 · 用一张 (profile-reset-credits; confirm dialog first).
             showResetOffer && profile ? { node: <ResetOfferSection hostId={hostId} profile={profile} afterReset={() => void loadComposerQuota(profile, true)} />, chip: { kind: "quota", warn: true }, control: "resetCredit" } : null,
           ]}
         />
+        {/* 语音对话: the call on this agent (phase, 直连/经代理, mute, microphone, captions) or why it just ended. */}
+        <VoiceBar sessionId={sessionId} />
         <div
           // A file / workspace path over it: the accent border; 框线+底色 also tints it (lib/dropTint).
           onDragOver={(e) => {
@@ -1786,6 +1934,7 @@ export function Composer({
           className={`relative rounded-inner border bg-surface px-3 py-2 focus-within:border-accent/60 ${INPUT_IN_CARD} ${dragOver ? `border-accent ${DROP_TINT}` : "border-border"}`}
           style={dragOver ? INPUT_DROP_TINT : undefined}
         >
+          <DraftFiles files={draftFiles} usage={fileUsage} />
           {images.length > 0 && (
             <div className="flex flex-wrap gap-2 pt-1 pb-1.5">
               {images.map((img) => {
@@ -1814,9 +1963,9 @@ export function Composer({
                     data-tip={t("imageEdit.editShort")} aria-label={t("imageEdit.editShort")}
                     className="press-solid reveal-focus absolute top-0.5 left-0.5 rounded-full bg-black/60 p-0.5 text-white opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
                   >
-                    <SquarePen size={10} />
+                    <ICONS.edit size={10} />
                   </button>
-                  {img.original && <span data-tip={t("imageEdit.edited")} aria-label={t("imageEdit.edited")} className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-black/60 p-0.5 text-white group-hover:opacity-0"><SquarePen size={8} aria-hidden /></span>}
+                  {img.original && <span data-tip={t("imageEdit.edited")} aria-label={t("imageEdit.edited")} className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-black/60 p-0.5 text-white group-hover:opacity-0"><ICONS.edit size={8} aria-hidden /></span>}
                   <button
                     onClick={() => setImages((prev) => prev.filter((x) => x.id !== img.id))}
                     data-tip={t("composer.image.remove")} aria-label={t("composer.image.remove")}
@@ -1840,8 +1989,11 @@ export function Composer({
             }}
             onRestore={editing.original ? () => { restoreImage(editingImage.id, editingImage.target); setEditingImage(null); } : undefined}
           />}
-          {delegation && <DelegationTurnHint turn={delegation} draft={hasContent} />}
-          {awaiting && hasContent && <DelegationAwaitLine d={awaiting} draft />}
+          {/* Unconfirmed (the record not loaded: no attempt, requester unknown): only the checking line, no guessed requester. */}
+          {delegation && !delegationUnconfirmed && <DelegationTurnHint turn={delegation} draft={hasContent} />}
+          {/* The host runs a turn the composer cannot classify yet (owner 2026-12-17): never a silent plain 插话. */}
+          {delegationUnconfirmed && <p data-delegation-checking="" role="status" className="px-3 pt-1.5 text-xs text-muted">{t("delegationTurn.checking")}</p>}
+          {awaiting && hasContent && <DelegationAwaitLine d={awaiting} host={hostId} draft />}
           {overloadRetry?.phase === "pending" && <div role="status" className="pb-1.5 text-caption text-muted group-has-[[data-auto-retry-explained]]/inputcard:hidden" data-testid="composer-auto-retry-owner-order">
             {formatAutoRetryWait(t, overloadRetry, "queue.autoRetryOwnerOrder")}
           </div>}
@@ -1853,9 +2005,9 @@ export function Composer({
             onShare={(link) => void grants.shareOffered(link, () => draftNow.current, (next, at) => { markDraftStep(); draftNow.current = next; setText(next); setCaret(at); profileMentionFocus.current = at; })} />}
           <ComposerActionLayer layerRef={setActionPanel} />
           <ComposerActions host={actions} sessionId={sessionId} hostId={hostId} button={actionButtons} panel={actionPanel} />
-          <div ref={inputRowRef} data-input-stacked={inputRowFlags.stack ? "" : undefined} className={`relative flex items-end gap-2 ${inputRowFlags.stack ? "flex-wrap justify-end gap-y-1 [&>[data-composer-input]]:basis-full" : ""}`}>
-            {delegation && !hasContent && <DelegationTurnOverlay turn={delegation} />}
-            {awaiting && !hasContent && <DelegationAwaitLine d={awaiting} draft={false} />}
+          <div data-input-row="" className="relative flex flex-col gap-1">
+            {delegation && !delegationUnconfirmed && !hasContent && <DelegationTurnOverlay turn={delegation} />}
+            {awaiting && !hasContent && <DelegationAwaitLine d={awaiting} host={hostId} draft={false} />}
             {useRichInput ? <AgentMentionInput
               data-composer-input
               ref={textarea as React.Ref<AgentMentionInputHandle>}
@@ -1876,8 +2028,7 @@ export function Composer({
               aria-controls={mentionPopupOpen ? mentionListId : undefined}
               aria-activedescendant={mentionPopupOpen && popupCount > 0 ? `${mentionListId}-${selectedCandidate}` : undefined}
               placeholder={placeholder}
-              // Two lines + padding: exactly the textarea's rows={2} box, so the swap on the first @ does not jump (owner 2026-10-25).
-              className="max-h-[min(15rem,var(--composer-input-max,15rem))] min-h-[calc(2lh+0.5rem)] min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words bg-transparent py-1 pr-2.5 outline-none"
+              className={COMPOSER_EDITOR}
             /> : <textarea
               data-composer-input
               aria-label={t("mention.inputLabel")}
@@ -1896,49 +2047,64 @@ export function Composer({
               onCompositionEnd={endDraftComposition}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
-              rows={2}
+              rows={1}
               placeholder={placeholder}
-              className={`max-h-[min(15rem,var(--composer-input-max,15rem))] flex-1 resize-none bg-transparent py-1 pr-2.5 outline-none ${TEXTAREA_PLACEHOLDER_CLASS}`}
+              className={`${COMPOSER_TEXTAREA} ${TEXTAREA_PLACEHOLDER_CLASS}`}
             />}
-            {/* The send menu's slot (its 26 px chevron) stays for the whole delegation turn: the first keystroke and a send
-                never change the input's width (flicker recorder 2026-10-26: ±34 px per draft). Before ■, so ■ and ↑ stay a
-                pair and the empty slot is just input room (owner 2026-12-03: between them it read as a missing button). */}
-            {delegation && (
-              <span className="flex w-6.5 shrink-0 justify-center" data-delegation-menu-slot="">
-                {hasContent && <DelegationSendMenu choices={delegationSendChoices(!noSteer && canJoin)} disabled={sending} onPick={(c) => void send(sendHowFor(c))} />}
-              </span>
-            )}
-            {/* Stop: a fixed round slot, empty while idle, so a turn starting or ending never changes the input's
-                width (the 「■ 停止」 pill used to appear beside it and rewrap the draft; flicker recorder 2026-10-26). */}
-            <span className="mb-0.5 flex size-7 shrink-0" data-stop-slot="">
-              {busyLook && (
+            {/* 发送区 A (owner 2026-12-24): the buttons have their own row at the bottom of the box, so the text uses the whole
+                width and never runs beside them; nothing is reserved for ■ while idle (the row's width no longer moves the
+                text). 语音 · ⌄ · ■ · ↑ (review 2026-12-24): one shape (SEND_ROW_BUTTON), 4 px apart; the send menu's chevron (a
+                delegation turn) sits with the send buttons, ■ and ↑ stay adjacent (owner 2026-12-03). The row's free left part
+                is part of the input: a press there focuses it (and keeps the caret), as the box's padding does. */}
+            <div
+              data-send-row=""
+              className="flex items-center justify-end gap-1"
+              onMouseDown={(e) => {
+                if (e.target !== e.currentTarget || e.button !== 0) return;
+                e.preventDefault();
+                textarea.current?.focus();
+              }}
+            >
+              {/* 语音对话: always there (off with the reason on hover when this agent / host cannot). */}
+              <VoiceButton hostId={hostId} sessionId={sessionId} agentName={name} runtime={session ? runtimeOf(session) : null} feature={voiceHostFeature(features)} online={online} runtimeGeneration={runtimeGeneration} />
+              {delegation && hasContent && (
+                <span className="flex w-6.5 shrink-0 justify-center" data-delegation-menu-slot="">
+                  <DelegationSendMenu choices={delegationSendChoices(!noSteer && canJoin)} disabled={sending} onPick={(c) => void send(sendHowFor(c))} />
+                </span>
+              )}
+              {(busyLook || held) && (
                 <button
                   onClick={() => void interruptWithFeedback(t, sessionId, hostId)}
                   // Held through a turn boundary (no turn to stop for a moment): inert, looks the same.
-                  disabled={!busy}
+                  disabled={!busy && !held}
                   data-tip={t("composer.stopHint")}
                   aria-label={t("composer.stop")}
-                  className="press-solid flex size-7 items-center justify-center rounded-full bg-foreground text-background transition-colors hover:bg-foreground/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
+                  data-stop-button=""
+                  className={`${SEND_ROW_BUTTON} bg-foreground text-background hover:bg-foreground/85 disabled:opacity-40`}
                 >
-                  <Square size={11} fill="currentColor" strokeWidth={0} aria-hidden />
+                  <Square size={12} fill="currentColor" strokeWidth={0} aria-hidden />
                 </button>
               )}
-            </span>
-            {/* Send: a filled button (disabled while empty); Enter sends in both key presets (lib/sendKeys), the tooltip names it.
-                Always there, also while a turn runs: the first keystroke / a send never shifts the input's width. */}
-            <button
-              onClick={() => void send(busy && sendKeys === "cli" ? (delegation && !delegationSteerKeys ? "queue" : "steer") : "send")}
-              disabled={!hasContent || sending}
-              data-tip={`${delegation ? t("delegationTurn.choice.queue") : busy ? (sendKeys === "cli" && !noSteer ? t("composer.steerSend") : t("composer.queueSend")) : t("composer.send")}${sendButtonKey ? ` · ${sendButtonKey}` : ""}`}
-              aria-label={delegation ? t("delegationTurn.choice.queue") : busy ? (sendKeys === "cli" && !noSteer ? t("composer.steerSend") : t("composer.queueSend")) : t("composer.send")}
-              className="press-solid mb-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition-colors hover:bg-accent/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:bg-surface-2 disabled:text-subtle"
-            >
-              <ArrowUp size={15} strokeWidth={2.25} />
-            </button>
+              {/* Send: the primary button; with nothing to send only a faint arrow (no dark disc). Enter sends in both key
+                  presets (lib/sendKeys), the tooltip names it. Always there, also while a turn runs. */}
+              <button
+                onClick={() => void send(busy && sendKeys === "cli" ? (delegation && !delegationSteerKeys ? "queue" : "steer") : "send")}
+                disabled={!hasContent || sending}
+                data-tip={`${delegation ? t("delegationTurn.choice.queue") : busy ? (sendKeys === "cli" && !noSteer ? t("composer.steerSend") : t("composer.queueSend")) : t("composer.send")}${sendButtonKey ? ` · ${sendButtonKey}` : ""}`}
+                aria-label={delegation ? t("delegationTurn.choice.queue") : busy ? (sendKeys === "cli" && !noSteer ? t("composer.steerSend") : t("composer.queueSend")) : t("composer.send")}
+                data-send-button=""
+                className={`${SEND_ROW_BUTTON} bg-accent text-on-accent hover:bg-accent/85 disabled:bg-transparent disabled:text-subtle`}
+              >
+                <ArrowUp size={16} strokeWidth={2.25} />
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
+      {firstChat && <FirstChatHints onOpen={signalHere} session={firstChat} profile={profile} model={currentModel}
+        sandbox={settings?.sandboxPolicy?.type} approval={settings?.approvalPolicy}
+        extraRoots={!!effective?.writableRoots.length || !!effective?.profile} claudeMode={claudeMode} />}
       <ComposerToolbarRow sizeRef={toolbarRef} left={<>
         {/* Gutter items when the gutters are too narrow for them (§19.2). */}
         <ComposerTriggers hostId={hostId} sessionId={sessionId} side="left" />
@@ -1947,6 +2113,8 @@ export function Composer({
           imagePickBlocked={!imagesAllowed ? t("users.access.noImages") : imagePickBlocked ? t("remote.noAttachments") : null}
           canFiles={features.has("workspace-fs")}
           onPickImages={() => void pickImages()}
+          onOpenFolder={features.has("human-create-agent") && !folderPickBlockedOn(hostId) ? () => void chooseAgentFolder(hostId, t) : undefined}
+          uploadFiles={{ disabledReason: takesFiles ? null : t("fileUpload.unsupportedHost"), onClick: () => void uploadFiles() }}
           onMention={() => {
             setText((prev) => appendToken(prev, "@"));
             focusEnd();
@@ -1960,7 +2128,7 @@ export function Composer({
           onInsertSkill={(s) => pickSkill(s, "append")}
           plan={{ available: planAvailable, on: collabMode === "plan", disabledReason: online ? null : t("composer.tools.needsOnline"), set: (on) => void setPlan(on) }}
           goal={{
-            label: timeline?.goal ? t(`goal.status.${timeline.goal.status}` as MessageKey) : t("composer.tools.goal.unset"),
+            label: timeline?.goal ? knownOr(t, "goal.status", timeline.goal.status, "goal.status.other") : t("composer.tools.goal.unset"),
             disabledReason: lacks(agent, "goals") ? unsupportedHint : online ? null : t("composer.tools.needsOnline"),
             onClick: () => {
               if (timeline?.goal) return signalHere("goal");
@@ -1985,9 +2153,18 @@ export function Composer({
         />
         <span ref={setActionButtons} className="contents" data-composer-action-buttons="" />
         {isAcpAgent(agent) ? (
-          // Kimi / Gemini: no permission modes — the runtime's own tool approval decides (no OS sandbox); say so here.
+          acpPermissionsEditable && (agent.runtime === "kimi" || agent.runtime === "dsh") ? (
+            <AcpPermissionMenu hostId={hostId} sessionId={sessionId} session={session} runtime={agent.runtime} openSignal={sig("permissions")} />
+          ) : agent.runtime === "antigravity" && geminiNative ? (
+            // agy native: agy's own mode decides; the chip names it (「agy · auto」) and 规则 changes it.
+            <span data-acp-permission="antigravity" data-gemini-native-chip="" data-guide-target="composer-mode" data-tip={geminiChipTip} className="trim-cap whitespace-nowrap">{nativeChipText(geminiNative)}</span>
+          ) : agent.runtime === "antigravity" && geminiApprovalEditable ? (
+            // Gemini: only its tool approval (no workspace sandbox), from its next start (owner 2026-12-10).
+            <GeminiApprovalMenu hostId={hostId} sessionId={sessionId} session={session} noSandbox={agent.map?.osSandbox === false} openSignal={sig("permissions")} />
+          ) : // Gemini (and Kimi / DSH on a host that cannot change them): the runtime's own tool approval decides; say so here.
           agent.runtime === "kimi" || agent.runtime === "antigravity" ? (
-            <span data-acp-permission={agent.runtime} className="trim-cap inline-flex items-center gap-1 whitespace-nowrap text-subtle">
+            // runtime-create-permissions-v1: no OS / workspace sandbox is said in the hover, not as an orange suffix (owner 2026-12-10).
+            <span data-acp-permission={agent.runtime} data-acp-no-sandbox={agent.map?.osSandbox === false ? "" : undefined} data-tip={agent.map?.osSandbox === false ? t("acpPermission.noWorkspaceSandbox") : undefined} className="trim-cap inline-flex items-center gap-1 whitespace-nowrap text-subtle">
               {t(agent.runtime === "kimi" ? "kimi.permission.chip" : "antigravity.permission.chip")}
               <InfoTip id={`composer-${agent.runtime}-permission`}>{t(agent.runtime === "kimi" ? "kimi.permission.info" : "antigravity.permission.info")}</InfoTip>
             </span>
@@ -2033,7 +2210,7 @@ export function Composer({
         />
         )}
         {/* One rules entry: Claude permissions beside Cutex rules, or Cutex alone for Codex. */}
-        {(claudeAgent || approvalRulesFeature) && (
+        {(claudeAgent || approvalRulesFeature || !!geminiAuthority) && (
           <RulesChip
             hostId={hostId}
             sessionId={sessionId}
@@ -2042,6 +2219,8 @@ export function Composer({
             rulesFeature={claudeRulesFeature}
             cutex={cutexRulesProps}
             iconOnly={toolbarFlags.narrow}
+            extra={geminiAuthority ? <GeminiAuthorityPanel hostId={hostId} sessionId={sessionId} state={geminiAuthority} /> : undefined}
+            openSignal={rulesOpen}
           />
         )}
         {!isAcpAgent(agent) && collabMode === "plan" && (
@@ -2051,7 +2230,7 @@ export function Composer({
             className="press-solid ml-0.5 flex items-center gap-1 rounded-md bg-accent/15 px-1.5 py-0.5 text-xs text-accent hover:bg-accent/25"
           >
             {t("composer.collab.plan")}
-            <X size={11} />
+            <Icon name="close" size="xs" />
           </button>
         )}
       </>} right={<>
@@ -2060,13 +2239,13 @@ export function Composer({
           <ConversationModelControls runtime={agent.runtime} live={changesSettingsLive(agent)}
             model={{
               profile, models: modelItems, current: currentModel, unavailable: modelUnavailable,
-              label: modelLabel || (runtimeDown ? "—" : t("composer.model.default")),
+              label: modelText,
               trigger: <span className="flex min-w-0 items-center gap-1">
-                <span className="trim-cap max-w-40 truncate">{modelLabel || (runtimeDown ? "—" : t("composer.model.default"))}</span>
+                <span className="trim-cap max-w-40 truncate">{modelText}</span>
               </span>,
               // No alias / model id lines (owner 2026-11-18); a different answering model is the one exception.
               triggerTitle: [runtimeDown ? `${t("composer.modelTitle")} · ${t("composer.model.offline")}` : t("composer.modelTitle"), observedShown ? t("composer.model.observed", { model: observedShown }) : null].filter(Boolean).join("\n"),
-              note: runtimeDown ? t("composer.model.offline") : [observedShown ? t("composer.model.observed", { model: observedShown }) : null, effortNextTurn].filter(Boolean).join(" · ") || undefined,
+              note: runtimeDown ? t("composer.model.offline") : [observedShown ? t("composer.model.observed", { model: observedShown }) : null, pendingLine ?? effortNextTurn].filter(Boolean).join(" · ") || undefined,
               onOpen: () => void loadModels(true, sessionId, hostId),
               onSelect: model => void updateSettings({ model }, sessionId, hostId),
               openSignal: sig("model"),
@@ -2075,32 +2254,19 @@ export function Composer({
               effort: effortShown.level, none: effortShown.none, skipped: effortShown.skipped, efforts, claude: claudeAgent,
               // A running Claude turn keeps its effort: said in the panel and once more after the change.
               onChange: effort => { if (isEffortChange(effort, currentEffort)) void updateSettings({ effort }, sessionId, hostId).then(ok => { if (ok && effortNextTurn) notifyHere(effortNextTurn, "info"); }); },
-              nextTurn: effortNextTurn,
+              nextTurn: pendingLine ?? effortNextTurn,
               offline: runtimeDown ? t("composer.model.offline") : undefined,
               empty: effortsEmpty === "none" ? t("composer.effort.noneOffered") : effortsEmpty === "unlisted" ? t("composer.effort.unlisted") : undefined,
               onOpen: effortsEmpty === "unlisted" && !runtimeDown ? () => void loadModels(true, sessionId, hostId) : undefined,
               speed: speedTiers && session ? { tiers: speedTiers, current: currentSpeedTier(agentServiceTier, speedTiers), onSelect: tier => void updateSettings(speedPatch(tier), sessionId, hostId) } : undefined,
               fast: fastTier && session ? { on: isFastTier(settings?.serviceTier, fastTier), onToggle: on => void updateSettings(fastModePatch(on, fastTier), sessionId, hostId) } : undefined,
             }} />
+          {pendingPair && !runtimeDown && <NextTurnSettings pending={pendingPair.pending} current={pendingPair.current} compact={toolbarFlags.narrow} />}
           <ContextMeter usage={shownContext(hostId, sessionId, timeline?.contextUsage ?? null)} billingUnavailable={lacks(agent, "billingUsage")} canCompact={!lacks(agent, "compact")} onCompact={() => void compact(sessionId, hostId)} />
       </>} tail={<ComposerTriggers hostId={hostId} sessionId={sessionId} side="right" />} />
-      {/* A reserved status line outside the input and toolbar. Notices neither cover other
-          conversation controls nor change the input's geometry when they appear or disappear. */}
-      <div className="flex h-5 min-w-0 items-center justify-end" data-testid="composer-notice-slot">
-        {/* 「多行时 Enter 换行」 in effect: what Ctrl/Cmd+Enter does now and how to queue (a notice takes the line first). */}
-        {multilineNewline && !(shownNotice && meantHere(shownNotice.agent, here, focused)) && (
-          <span className="min-w-0 truncate text-xs text-subtle" data-testid="composer-multiline-hint">{multilineHintText}</span>
-        )}
-        {shownNotice && meantHere(shownNotice.agent, here, focused) && (
-          // The one toast face (040 §2.1), sized to the reserved line: an error leads with a danger icon, not a red box.
-          <div role="status" data-tip={shownNotice.text} data-tip-overflow="" data-tone={shownNotice.tone === "error" ? "error" : undefined}
-            className="float float-toast h-5 max-w-full gap-1.5 py-0 pr-2 pl-1.5 text-xs"
-            data-testid="composer-notice">
-            {shownNotice.tone === "error" ? <CircleAlert size={12} aria-hidden data-toast-icon="" /> : <Info size={12} aria-hidden data-toast-icon="" />}
-            <span className="min-w-0 truncate">{shownNotice.text}</span>
-          </div>
-        )}
-      </div>
+      {/* A notice (已中断, 已复制, an error) or, in 「多行时 Enter 换行」, what Ctrl/Cmd+Enter does now: a float above the
+          composer that takes no room (components/ComposerNotice; owner 2026-12-04: no blank row, no jump). */}
+      <ComposerNotice anchor={rootRef} notice={noticeHere ? shownNotice : null} hint={multilineNewline ? multilineHintText : null} />
     </div>
   );
 }

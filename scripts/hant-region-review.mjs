@@ -2,6 +2,37 @@
 // code spans, links, paths and ASCII product/API names are protected by the generator.
 // Keep regional wording here, rather than editing generated catalogs.
 export const reviewed = {
+  // zh-Hant-CN keeps mainland terms (設置, 文件, 加載): fix only OpenCC cn→t character choices here.
+  CN: {
+    phrases: [
+      // Modern forms used in every region: 核對 / 審核, 才, 個.
+      ["覈", "核"], ["纔", "才"], ["箇", "個"],
+      // 账号 (the renamed Profile, owner 2026-12-15: 繁体用「帳號」) in every region.
+      ["賬號", "帳號"],
+      // 发 split from its word becomes 髮 (hair) or 后 (queen): 中斷發往, 包括發生, {n} 天後.
+      ["髮", "發"], ["天后", "天後"],
+      ["菸灰", "煙灰"], ["回復", "回覆"],
+      // Merge into (并进), not side by side.
+      ["並進", "併進"], ["會合並顯示", "會合併顯示"],
+      // 回合 + 并 (turn and …): 中斷當前回合並暫停.
+      ["回合併", "回合並"],
+      ["發布", "發佈"], ["布局", "佈局"],
+    ],
+    patterns: [
+      // OpenCC reads 并发送 as 併 (merge); in 打断并发送 / 创建并发送 it is 並 (and). 合併 stays.
+      // Also 并为 (and … as) and 并发 (concurrent: 並發數).
+      ["(?<!合)併(?=發|傳送|爲)", "並"],
+      ["隻(?=影響|有|能|讀|在|對|會|允許|需|用|顯示|保留|接受)", "只"],
+      // 复制 after a split: 上覆制 / 不復制 / 被複制.
+      ["[覆復複]制", "複製"],
+      // 里 left unconverted after a space or a split word (窗格里, 高級 里).
+      ["(?<![公英千海鄰])里(?!程)", "裏"],
+      // Weeks: {n} 周, 4 周, 周額度, 按周. 周圍 / 四周 stay.
+      // Prose is converted between placeholders, so "{n} 周" reaches here as " 周".
+      ["(?<=^ ?|\\d ?)周", "週"], ["周(?=額度)", "週"], ["按周", "按週"],
+    ],
+    keys: {},
+  },
   TW: {
     // Convert reload before OpenCC's ambiguous 重載→過載 mapping. Real 过载 stays 過載.
     sourcePhrases: [["重载", "重新加载"]],
@@ -37,6 +68,16 @@ export const reviewed = {
       "shortcuts.conflict.composer": "輸入框和文字方塊要用這個按鍵（傳送、換行、編輯）。",
       "shortcuts.conflict.reserved": "這是系統保留的按鍵，應用程式收不到或會誤觸。",
       "turnError.refreshTokenReused": "並行更新衝突；下一則訊息會自動重試",
+      "searchX.moreOnPage": "在訊息搜尋頁按傳送方、類型、時間篩選",
+      // 清理的項目 are entries to clean, not 專案 (projects), which twp makes of every 项目.
+      "storage.cleanup.empty": "沒有符合條件的項目。",
+      "storage.cleanup.partialEmpty": "本次已檢查的項目中，沒有符合條件的項目。",
+      "storage.cleanup.partialNotice": "本次只檢查了一部分項目，下面的數量和空間只算已檢查的部分。",
+      "storage.cleanup.nativeNoneMore": "請繼續檢查其餘項目。",
+      "storage.cleanup.pageNotice": "第 {n} 批：項目較多，這次只列出了一部分，下面的數量和空間只算這一批。",
+      "storage.cleanup.pageRestEligible": "能清理的排在前面。刪除這一批後再左鍵點選「預覽清理」，會接著列出剩下能清理的項目；也可以先繼續檢查下一批。",
+      "storage.cleanup.pageRestListed": "能清理的已經全部列出，後面的項目都不能清理，只能檢視。",
+      "storage.cleanup.pageViewRest": "檢視其餘項目",
     },
   },
   HK: {

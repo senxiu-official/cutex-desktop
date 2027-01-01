@@ -10,16 +10,19 @@ import {
   PORTRAIT_FILE_LIMIT, type PortraitCollection, type PortraitCollectionIndex, type PortraitCollectionsRequest,
   type PortraitCollectionsView, type PortraitFile,
 } from "../shared/portraitCollections";
-import { DEFAULT_MODULES_REPO, MODULE_PACK_TEST_PUBLIC_KEY, PACK_PATH_RE } from "../shared/modulePacks";
+import { PROJECT_REPO } from "../shared/project";
+import { MODULE_PACK_TEST_PUBLIC_KEY, PACK_PATH_RE } from "../shared/modulePacks";
+import { feedCacheKey } from "./feedCache";
 import { download } from "./binaryUpdate";
 import { writeFileAtomic } from "./fileWrites";
 import { parsePublicKey, releaseKeyring, verifyData } from "./minisign";
 import { fetchCapped, readTar } from "./modulePacks";
 import { isPlainDir, readFileSafe } from "./portraitPacks";
+import { removeResourceTemps } from "./resourceStaging";
 import type { Transport } from "./updateTransport";
 
 export function portraitCollectionSource(releasePage: string | null, packaged: boolean, fixture?: string) {
-  const repo = githubRepoOf(releasePage) ?? DEFAULT_MODULES_REPO;
+  const repo = githubRepoOf(releasePage) ?? PROJECT_REPO;
   let url = `${GITHUB_WEB}/${repo.owner}/${repo.repo}/releases/download/${PORTRAIT_COLLECTIONS_RELEASE}/${INDEX}`;
   const keys = [...releaseKeyring()];
   const extraOrigins: string[] = [];
@@ -81,9 +84,77 @@ function payload(manifest: unknown, files: Map<string, PortraitFile>, theme?: st
   return { id: DEFAULT_PORTRAIT_PACK, ...pack };
 }
 
+interface LegacySet extends Installed {
+  receipt: string;
+  complete: boolean;
+  folders: Set<string>;
+}
+
+async function legacySets(root: string, proof: string): Promise<LegacySet[]> {
+  const { manifest, files, starterIds } = JSON.parse(await readFile(proof, "utf8")) as {
+    manifest: { entries: { id: string; avatarPath: string; previewPath: string }[] };
+    files: PortraitFile[];
+    starterIds?: string[];
+  };
+  const create = (data: unknown, items: PortraitFile[], complete: boolean): LegacySet => {
+    const expected = new Map(items.map(file => [file.path, file]));
+    if (expected.size !== items.length || items.some(file => !PACK_PATH_RE.test(file.path))) throw Error("invalid legacy file list");
+    const dir = join(root, complete ? "legacy" : "legacy-starter");
+    const folders = new Set<string>();
+    for (const path of expected.keys()) {
+      for (let index = path.indexOf("/"); index !== -1; index = path.indexOf("/", index + 1)) folders.add(path.slice(0, index + 1));
+    }
+    return { dir, pack: payload(data, expected), files: expected, folders, version: 0, complete, receipt: sha(Buffer.from(JSON.stringify(items))) };
+  };
+  const sets = [create(manifest, files, true)];
+  if (starterIds) {
+    const ids = new Set(starterIds);
+    const entries = manifest.entries.filter(entry => ids.has(entry.id));
+    if (!entries.length || entries.length !== starterIds.length) throw Error("invalid legacy starter list");
+    const paths = new Set(entries.flatMap(entry => [entry.avatarPath, entry.previewPath]));
+    sets.push(create({ ...manifest, entries, total: entries.length }, files.filter(file => paths.has(file.path)), false));
+  }
+  return sets;
+}
+
+async function legacySource(dir: string, known: LegacySet) {
+  const paths = new Set<string>();
+  const visit = async (prefix: string) => {
+    const folder = join(dir, prefix);
+    if (!await isPlainDir(folder)) throw Error("unreadable legacy portrait directory");
+    for (const entry of await readdir(folder, { withFileTypes: true })) {
+      const path = prefix + entry.name;
+      if (known.folders.has(path + "/")) await visit(path + "/");
+      else if (known.files.has(path)) {
+        if (!entry.isFile()) throw Error("unreadable legacy portrait file");
+        paths.add(path);
+      }
+    }
+  };
+  await visit("");
+  return paths;
+}
+
+async function recordLegacy(set: LegacySet) {
+  if ((await readAt(set.dir, "receipt", 64))?.toString() !== set.receipt) {
+    const temporary = join(set.dir, `.receipt-${randomUUID()}`);
+    await writeFile(temporary, set.receipt, { flag: "wx", flush: true });
+    await rename(temporary, join(set.dir, "receipt"));
+  }
+}
+
 export class PortraitCollectionStore {
-  private proof: Proof | null = null;
-  private legacy: Installed | null = null;
+  // The last signed bytes still guard against rollback or equivocation across a repository move.
+  // Only a catalogue fetched from this source can advertise or install a new collection.
+  private lastProof: Proof | null = null;
+  private currentSource = false;
+
+  private get proof(): Proof | null {
+    return this.currentSource ? this.lastProof : null;
+  }
+
+  private legacy: LegacySet | null = null;
+  private migrationPending = false;
   private readonly installed = new Map<string, Installed>();
   private loaded: Promise<void> | null = null;
   private operation: PortraitCollectionsView["operation"] = null;
@@ -96,7 +167,7 @@ export class PortraitCollectionStore {
     source: ReturnType<typeof portraitCollectionSource>;
     transport: Transport;
     legacyProof?: string;
-    legacyRoots?: () => readonly LegacyPortraitRoot[];
+    legacyRoots?: () => readonly LegacyPortraitRoot[] | Promise<readonly LegacyPortraitRoot[]>;
     log?: (message: string) => void;
     onChange?: (view: PortraitCollectionsView, packsChanged: boolean) => void;
   }) {}
@@ -123,6 +194,7 @@ export class PortraitCollectionStore {
     const root = this.deps.root;
     await mkdir(root, { recursive: true });
     if (!await isPlainDir(root)) throw Error("invalid portrait collection directory");
+    await removeResourceTemps(root, ["legacy", "stage"]);
     try {
       const saved = JSON.parse((await readAt(root, "state.json", 64 * 1024))!.toString("utf8"));
       if (Number.isSafeInteger(saved.sequence) && saved.sequence >= 0) this.sequence = saved.sequence;
@@ -133,7 +205,10 @@ export class PortraitCollectionStore {
     try {
       const cache = JSON.parse((await readAt(root, "catalog.json", 2 * 1024 * 1024))!.toString("utf8"));
       const proof = this.verify(Buffer.from(cache.bytes, "base64"), cache.signature);
-      if (proof.index.sequence >= this.sequence) this.proof = proof;
+      if (proof.index.sequence >= this.sequence) {
+        this.lastProof = proof;
+        this.currentSource = cache.source === feedCacheKey(this.deps.source.url);
+      }
     } catch { /* Catalogue can be refreshed without touching installed packs. */ }
     await Promise.all(Object.entries(this.active).map(async ([theme, versions]) => {
       for (const version of versions) {
@@ -161,22 +236,32 @@ export class PortraitCollectionStore {
   private async restoreLegacy() {
     if (!this.deps.legacyProof) return;
     const { root } = this.deps;
-    const target = join(root, "legacy");
+    this.migrationPending = true;
     try {
-      const { manifest, files } = JSON.parse(await readFile(this.deps.legacyProof, "utf8")) as { manifest: unknown; files: PortraitFile[] };
-      const expected = new Map(files.map(file => [file.path, file]));
-      const pack = payload(manifest, expected);
-      if (await lstat(target).catch(() => null)) {
+      const sets = await legacySets(root, this.deps.legacyProof);
+      for (const set of sets) {
+        const exists = await lstat(set.dir).catch(error => { if (error.code !== "ENOENT") throw error; return null; });
+        if (!exists) continue;
         try {
-          await this.verifyFiles(target, files);
-          this.legacy = { dir: target, version: 0, files: expected, pack };
-          await this.removeQuarantinedLegacy();
-          return;
+          await this.verifyFiles(set.dir, [...set.files.values()]);
         } catch {
-          await rename(target, join(root, `.legacy-invalid-${randomUUID()}`));
+          await rename(set.dir, join(root, `.legacy-invalid-${randomUUID()}`));
+          continue;
         }
+        this.legacy = set;
+        await recordLegacy(set);
+        break;
       }
-      for (const { dir, label } of this.deps.legacyRoots?.() ?? []) {
+      for (const { dir, label } of await this.deps.legacyRoots?.() ?? []) {
+        if (this.legacy?.complete) break;
+        const paths = await legacySource(dir, sets[0]!).catch(error => {
+          this.deps.log?.(`cannot inventory ${JSON.stringify(label)}: ${error.message}`);
+          return null;
+        });
+        if (!paths) continue;
+        const set = sets.find(candidate => candidate.files.size === paths.size && [...paths].every(path => candidate.files.has(path)));
+        if (!set || (this.legacy && !set.complete)) continue;
+        const files = [...set.files.values()];
         const staging = join(root, `.legacy-${randomUUID()}`);
         try {
           await mkdir(staging);
@@ -184,36 +269,46 @@ export class PortraitCollectionStore {
             const bytes = await readAt(dir, file.path, file.size);
             if (!bytes) throw Error("legacy portrait is missing or unreadable");
             if (!matches(bytes, file)) throw new LegacyDigestMismatch();
-            await put(staging, file.path, bytes);
+            await put(staging, file.path, bytes, true);
           });
           await this.verifyFiles(staging, files);
-          await rename(staging, target);
-          this.legacy = { dir: target, version: 0, files: expected, pack };
-          await this.removeQuarantinedLegacy();
-          return;
+          await recordLegacy({ ...set, dir: staging });
+          await rename(staging, set.dir);
+          this.legacy = set;
         } catch (error) {
           if (error instanceof LegacyDigestMismatch) this.deps.log?.(`skipped legacy release root ${JSON.stringify(label)}: digest mismatch`);
         } finally {
           await rm(staging, { recursive: true, force: true }).catch(() => {});
         }
       }
-    } catch { /* Legacy source is optional on a new install. */ }
+      if (this.legacy?.complete) await removeResourceTemps(root, ["legacy-invalid"]);
+      this.migrationPending = false;
+    } catch (error) {
+      this.deps.log?.(`portrait migration pending: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
-  private async removeQuarantinedLegacy() {
-    const { root } = this.deps;
-    for (const name of await readdir(root).catch(() => [])) {
-      if (/^\.legacy-invalid-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(name)) {
-        await rm(join(root, name), { recursive: true, force: true }).catch(() => {});
-      }
+  async beforeMaintenance(): Promise<void> {
+    await this.ready();
+    if (!this.deps.legacyProof) return;
+    const saved = this.legacy;
+    if (this.migrationPending) throw Error("portrait migration incomplete; old releases retained");
+    const sets = await legacySets(this.deps.root, this.deps.legacyProof);
+    if (saved && !sets.some(set => set.receipt === saved.receipt)) throw Error("portrait migration proof changed");
+    for (const { dir } of await this.deps.legacyRoots?.() ?? []) {
+      const paths = await legacySource(dir, sets[0]!);
+      if ([...paths].some(path => !saved?.files.has(path))) throw Error("portraits not yet preserved; old releases retained");
     }
+    if (!saved) return;
+    if ((await readAt(saved.dir, "receipt", 64))?.toString() !== saved.receipt) throw Error("missing portrait migration receipt");
+    await this.verifyFiles(saved.dir, [...saved.files.values()]);
   }
 
   ready(): Promise<void> { return this.loaded ??= this.restore(); }
 
   view(): PortraitCollectionsView {
     const rows = new Map((this.proof?.index.collections ?? []).map(row => [row.theme, row]));
-    const installedThemes = new Set([...(this.legacy?.pack.themes.map(t => t.id) ?? []), ...this.installed.keys()]);
+    const installedThemes = new Set([...(this.legacy?.complete ? this.legacy.pack.themes.map(t => t.id) : []), ...this.installed.keys()]);
     return {
       checked: !!this.proof,
       themes: [...new Set([...rows.keys(), ...installedThemes])].map(theme => ({
@@ -286,12 +381,14 @@ export class PortraitCollectionStore {
       ]);
     } catch { throw new CollectionError("index_unavailable"); }
     const proof = this.verify(bytes, signature);
-    if (proof.index.sequence < Math.max(this.sequence, this.proof?.index.sequence ?? 0) || (this.proof && proof.index.sequence === this.proof.index.sequence && !bytes.equals(this.proof.bytes))) {
+    const previous = this.lastProof;
+    if (proof.index.sequence < Math.max(this.sequence, previous?.index.sequence ?? 0) || (previous && proof.index.sequence === previous.index.sequence && !bytes.equals(previous.bytes))) {
       throw new CollectionError("index_rollback");
     }
-    writeFileAtomic(join(root, "catalog.json"), JSON.stringify({ bytes: bytes.toString("base64"), signature }));
+    writeFileAtomic(join(root, "catalog.json"), JSON.stringify({ source: feedCacheKey(source.url), bytes: bytes.toString("base64"), signature }));
     this.save(this.active, proof.index.sequence);
-    this.proof = proof;
+    this.lastProof = proof;
+    this.currentSource = true;
   }
 
   private async install(theme: string): Promise<boolean> {
@@ -366,10 +463,10 @@ async function batchFiles(files: readonly PortraitFile[], run: (file: PortraitFi
   }
 }
 
-async function put(dir: string, path: string, bytes: Buffer | string) {
+async function put(dir: string, path: string, bytes: Buffer | string, flush = false) {
   const parts = path.split("/");
   await mkdir(join(dir, ...parts.slice(0, -1)), { recursive: true });
-  await writeFile(join(dir, ...parts), bytes, { flag: "wx" });
+  await writeFile(join(dir, ...parts), bytes, { flag: "wx", flush });
 }
 
 async function verifiedArchive(path: string, row: PortraitCollection) {

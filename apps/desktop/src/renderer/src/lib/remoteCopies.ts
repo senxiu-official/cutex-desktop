@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { hostTakesFiles } from "./fileUploads";
 import type { CopySource, CopyState } from "../../../shared/remoteCopies";
 import type { CopyRequest, DownloadFolder, PreparedCopy } from "../../../shared/remoteCopyRequests";
 import type { ArtifactScope, ArtifactVersion } from "../../../shared/artifactStore";
@@ -45,14 +46,24 @@ export async function runCopyAction(request: CopyRequest) {
   catch (error) { useCopies.setState({ error: String(error) }); }
 }
 let intent = 0;
-export async function requestCopy(hostId: string, path: string, scope?: WorkspaceScope, artifact?: CopySource["artifact"], replaceId?: string, savedSource?: CopySource) {
+/** A session's plain attachment (shared file transfer 1C) can be saved from a host that serves them. */
+export function canSaveFile(hostId: string): boolean {
+  const app = useApp.getState();
+  if (!app.features || !app.byHost) return false;
+  return app.hosts?.hosts.some(h => h.id === hostId) === true && hostTakesFiles(featuresOf(app, hostId));
+}
+/** 下载 on a file card: the committed bytes into the download folder (progress and errors on the 下载 page). */
+export function saveFileAttachment(hostId: string, sessionId: string, fileId: string, name: string) {
+  return requestCopy(hostId, name, undefined, undefined, undefined, undefined, { sessionId, fileId });
+}
+export async function requestCopy(hostId: string, path: string, scope?: WorkspaceScope, artifact?: CopySource["artifact"], replaceId?: string, savedSource?: CopySource, file?: CopySource["file"]) {
   const n = ++intent;
   openSide(COPIES, {}, { binding: { kind: "host", hostId } });
   useCopies.setState({ pending: null, error: null, busy: true });
   try {
-    if (!(artifact ? canSaveArtifact(hostId) : canDownload(hostId))) throw new Error(translate(artifact ? "remote-copies.missingArtifacts" : "remote-copies.missingFeature"));
+    if (!(file ? canSaveFile(hostId) : artifact ? canSaveArtifact(hostId) : canDownload(hostId))) throw new Error(translate(file ? "fileUpload.unsupportedHost" : artifact ? "remote-copies.missingArtifacts" : "remote-copies.missingFeature"));
     const host = useApp.getState().hosts?.hosts.find(h => h.id === hostId);
-    const source: CopySource = savedSource ?? { hostId, hostLabel: host?.label ?? hostId, hostIdentity: "", path, ...(scope ? { scope } : {}), ...(artifact ? { artifact } : {}) };
+    const source: CopySource = savedSource ?? { hostId, hostLabel: host?.label ?? hostId, hostIdentity: "", path, ...(scope ? { scope } : {}), ...(artifact ? { artifact } : {}), ...(file ? { file } : {}) };
     const expectedBinding = binding(hostId);
     const prepared = await copyCall<PreparedCopy>({ kind: "inspect", source, binding: expectedBinding });
     if (n !== intent) return;

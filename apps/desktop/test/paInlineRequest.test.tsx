@@ -11,14 +11,15 @@ const fx = vi.hoisted(() => ({
   paRequest: vi.fn(), confirm: vi.fn(), cancel: vi.fn(), refresh: vi.fn(), scopeRules: vi.fn(), saveScopeRules: vi.fn(), ask: vi.fn(),
 }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}${JSON.stringify(vars)}` : key) }) }));
-vi.mock("../src/renderer/src/lib/conversationScope", () => ({ useConvHost: () => "h" }));
+vi.mock("../src/renderer/src/lib/conversationScope", () => ({ useConvHost: () => "h", useConvSession: () => null }));
+vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => ({ paRequest: fx.paRequest }) }));
 vi.mock("../src/renderer/src/lib/personalAssistantStore", async (importOriginal) => {
   const real = await importOriginal<typeof import("../src/renderer/src/lib/personalAssistantStore")>();
   return { ...real, confirmRequest: fx.confirm, cancelRequest: fx.cancel, refreshRequests: fx.refresh };
 });
 vi.mock("../src/renderer/src/modules/personal-assistants/paHooks", () => ({
-  usePaHosts: () => [{ hostId: "h", featureSet: new Set(["personal-assistants-scope-rules-v1"]) }],
+  usePaHosts: () => [{ hostId: "h", instanceId: "i1", featureSet: new Set(["personal-assistants-scope-rules-v1"]) }],
   sessionName: (_h: unknown, id: string | null) => (id === "eva" ? "Eva" : id),
   projectName: (_h: unknown, id: string) => id,
   paErrorText: (e: unknown) => String(e instanceof Error ? e.message : e),
@@ -148,7 +149,7 @@ describe("acting on it", () => {
     fx.scopeRules.mockResolvedValue({ revision: 7, rules: [], effective: [] });
     fx.saveScopeRules.mockResolvedValue({ revision: 8, rules: [], effective: [] });
     await render(call(req()));
-    await clickSel("[data-pa-inline-auto] input");
+    await clickSel("[data-pa-inline-auto] [role=switch]");
     await clickSel("[data-pa-inline-send]");
     expect(fx.saveScopeRules).toHaveBeenCalledTimes(1);
     const [, id, body] = fx.saveScopeRules.mock.calls[0]!;

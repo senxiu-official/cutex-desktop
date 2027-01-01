@@ -8,6 +8,8 @@ import { expect, it } from "vitest";
 import { readTar } from "../src/main/modulePacks";
 import { PortraitCollectionStore, portraitCollectionSource } from "../src/main/portraitCollections";
 import { nodeTransport } from "../src/main/updateTransport";
+import { legacyAppRoots } from "../src/main/releaseMaintenance";
+import { MAC_ARCHIVED_BUNDLE } from "../src/shared/releases";
 import { parsePortraitCollectionIndex } from "../src/shared/portraitCollections";
 import { signMinisig } from "../scripts/module-packs/minisign.mjs";
 import { writeTarGz } from "../scripts/module-packs/tar.mjs";
@@ -17,13 +19,63 @@ const root = join(import.meta.dirname, "../src/renderer");
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const describe = (path: string, data: Buffer) => ({ path, size: data.length, sha256: hash(data) });
 
+it.runIf(process.env.CUTEX_TEST_PREVIOUS_RENDERER)("preserves every prior starter WebP across an offline upgrade and restart", async () => {
+  const previous = join(process.env.CUTEX_TEST_PREVIOUS_RENDERER!, "avatars/portraits/kit-20261029");
+  const proof = join(import.meta.dirname, "../out/renderer/portrait-legacy.json");
+  const saved = await mkdtemp(join(tmpdir(), "cutex-starter-upgrade-"));
+  try {
+    const paths = (await readdir(previous, { recursive: true })).filter(path => path.endsWith(".webp")).sort();
+    expect(paths).toHaveLength(248);
+    const snapshot = async (dir: string) => {
+      const hashes = [];
+      let bytes = 0;
+      for (const path of paths) {
+        const data = await readFile(join(dir, path));
+        hashes.push(`${path.replaceAll("\\", "/")} ${hash(data)}`);
+        bytes += data.length;
+      }
+      return { files: hashes.length, bytes, digest: hash(Buffer.from(hashes.join("\n"))) };
+    };
+    const before = await snapshot(previous);
+    const base = { root: saved, source: portraitCollectionSource(null, true), transport: nodeTransport(), legacyProof: proof };
+    const upgrading = new PortraitCollectionStore({ ...base, legacyRoots: () => [{ dir: previous, label: "previous" }] });
+    await upgrading.beforeMaintenance();
+    const offline = new PortraitCollectionStore(base);
+    await offline.beforeMaintenance();
+    expect(offline.view().themes).toEqual([]);
+    expect(offline.packs()[0]?.themes.flatMap(theme => theme.entries)).toHaveLength(124);
+    const after = await snapshot(join(saved, "legacy-starter"));
+    expect(after).toEqual(before);
+    console.info("Offline portrait upgrade", JSON.stringify({ before, after }));
+  } finally {
+    await rm(saved, { recursive: true, force: true });
+  }
+}, 60_000);
+
 it("retains 124 starter pictures, all default families, all onboarding covers and hard-coded mock refs", async () => {
   const manifest = portraitManifest(root);
   const starter = starterManifest(manifest, await readFile(join(root, "src/dev/mockBridge.ts"), "utf8"));
   expect(starter.total).toBe(124);
+  const snapshot = await Promise.all(starter.entries.map(async entry => {
+    const source = join(root, "public/avatars/portraits/kit-20261029");
+    return [entry.id, entry.avatarPath, hash(await readFile(join(source, entry.avatarPath))), entry.previewPath, hash(await readFile(join(source, entry.previewPath)))];
+  }));
+  expect(hash(Buffer.from(JSON.stringify(snapshot))), "Keep the released starter IDs and bytes verifiable before adding another revision")
+    .toBe("4a0bf8fac1223a43c1e3e487998fe166650a99561046999443dbbed8011a7e00");
   expect(starter.themes).toHaveLength(20);
   expect(starterManifest(manifest, "")).toEqual(starter);
   expect(() => starterManifest(manifest, '"portrait:kit-20261029/great-ming/gpt/06"')).toThrow(/new mock/);
+});
+
+it("keeps pinned portrait repositories and ignores development fixtures in packaged builds", () => {
+  const fixture = "http://127.0.0.1:9/portraits.json";
+  const official = portraitCollectionSource(null, true, fixture);
+  expect(official.url).toBe("https://github.com/senxiu-official/tethys-une/releases/download/portrait-collections/portraits.json");
+  expect(official.extraOrigins).toEqual([]);
+  for (const repo of ["senxiu-official/cutex-desktop", "example/private"]) {
+    const base = `https://github.com/${repo}/releases`;
+    expect(portraitCollectionSource(base, true, fixture).url).toBe(`${base}/download/portrait-collections/portraits.json`);
+  }
 });
 
 it("verifies loopback downloads, retains two revisions, and reopens the last verified copy offline", async () => {
@@ -58,6 +110,12 @@ it("verifies loopback downloads, retains two revisions, and reopens the last ver
     expect(parsePortraitCollectionIndex(index, () => true).collections).toHaveLength(1);
     expect((await store.request({ op: "install", theme })).themes[0]?.installed).toBe(1);
     expect((await store.image("kit-20261029", theme, "gpt/02", "full"))?.startsWith("data:image/webp;")).toBe(true);
+    // A different index on the same origin must not inherit download links, even from a valid signature.
+    const moved = new PortraitCollectionStore({ ...options, source: portraitCollectionSource(null, false, `${origin}/other/portraits.json`) });
+    expect(await moved.request({ op: "state" })).toMatchObject({ checked: false, themes: [{ installed: 1, available: null }] });
+    publish(2, 2);
+    for (const suffix of ["", ".minisig"]) assets.set(`/other/portraits.json${suffix}`, assets.get(`/portraits.json${suffix}`)!);
+    expect((await moved.request({ op: "check" })).error?.code).toBe("index_rollback");
     publish(3, 2);
     await store.request({ op: "check" });
     assets.set(`/${theme}-2.tar.gz`, Buffer.alloc(archive.length));
@@ -66,7 +124,7 @@ it("verifies loopback downloads, retains two revisions, and reopens the last ver
     expect((await store.request({ op: "check" })).error?.code).toBe("index_rollback");
     assets.clear();
     const reopened = new PortraitCollectionStore(options);
-    expect((await reopened.request({ op: "state" })).themes[0]?.installed).toBe(1);
+    expect(await reopened.request({ op: "state" })).toMatchObject({ checked: true, themes: [{ installed: 1, available: 2 }] });
     expect(reopened.packs()[0]?.themes[0]?.entries[0]?.stem).toBe("gpt/02");
     const themeDir = join(path, theme);
     await mkdir(join(themeDir, "unrelated"));
@@ -131,6 +189,7 @@ it("keeps a verified legacy copy offline, then quarantines and replaces a damage
     await writeFile(join(legacy, ...relative), corrupted);
     const damaged = new PortraitCollectionStore(options);
     expect((await damaged.request({ op: "state" })).themes).toEqual([]);
+    await expect(damaged.beforeMaintenance()).rejects.toThrow(/retained/);
     expect(logs).toEqual(['skipped legacy release root "old-releases/previous": digest mismatch']);
     const [quarantine] = await readdir(installed);
     expect(quarantine).toMatch(/^\.legacy-invalid-/);
@@ -140,6 +199,110 @@ it("keeps a verified legacy copy offline, then quarantines and replaces a damage
     expect((await recovered.request({ op: "state" })).themes[0]?.installed).toBe(0);
     expect(await readdir(installed)).toEqual(["legacy"]);
     expect(await readFile(join(installed, "legacy", ...relative))).toEqual(image);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+it("keeps exactly the trusted starter subset offline and only releases old data after verification", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "cutex-portrait-starter-"));
+  try {
+    const pack = "kit-20261029";
+    const original = join(temp, "old-release");
+    const saved = join(temp, "profile");
+    const proof = join(temp, "proof.json");
+    const entries = portraitManifest(root).entries.filter(entry => ["great-ming/gpt/02", "great-ming/gpt/03"].includes(entry.id));
+    expect(entries).toHaveLength(2);
+    const starter = entries[0]!;
+    const source = join(root, "public/avatars/portraits", pack);
+    const files = await Promise.all(entries.flatMap(entry => [entry.avatarPath, entry.previewPath]).map(async path => describe(path, await readFile(join(source, path)))));
+    await writeFile(proof, JSON.stringify({ manifest: { schemaVersion: 1, entries }, files, starterIds: [starter.id] }));
+    const roots: { dir: string; label: string }[] = [];
+    const open = () => new PortraitCollectionStore({
+      root: saved, source: portraitCollectionSource(null, false), transport: nodeTransport(), legacyProof: proof,
+      legacyRoots: async () => roots,
+    });
+    const fresh = open();
+    await fresh.beforeMaintenance();
+    expect(fresh.packs()).toEqual([]);
+    expect(await readdir(saved)).toEqual([]);
+    roots.push({ dir: original, label: "previous" });
+    const copy = async (path: string) => {
+      await mkdir(join(original, ...path.split("/").slice(0, -1)), { recursive: true });
+      await writeFile(join(original, path), await readFile(join(source, path)));
+    };
+    await copy(starter.avatarPath);
+    await expect(open().beforeMaintenance()).rejects.toThrow(/retained/);
+    await copy(starter.previewPath);
+    await expect(fresh.beforeMaintenance()).rejects.toThrow(/retained/);
+    const abandoned = ".legacy-a29f172e-61a4-4373-a49b-898d34981da4";
+    await mkdir(join(saved, abandoned));
+    await mkdir(join(saved, ".legacy-interrupted"));
+    const upgraded = open();
+    await upgraded.beforeMaintenance();
+    expect(await readdir(saved)).not.toContain(abandoned);
+    expect(await readdir(saved)).toContain(".legacy-interrupted");
+    expect(upgraded.view().themes).toEqual([]);
+    expect(upgraded.packs()[0]?.themes[0]?.entries.map(entry => entry.stem)).toEqual(["gpt/02"]);
+    const stored = join(saved, "legacy-starter");
+    for (const path of [starter.avatarPath, starter.previewPath]) {
+      expect(await readFile(join(stored, path))).toEqual(await readFile(join(original, path)));
+    }
+    await rm(join(stored, "receipt"));
+    await expect(upgraded.beforeMaintenance()).rejects.toThrow(/receipt/);
+    const recovered = open();
+    await recovered.beforeMaintenance();
+    await writeFile(join(stored, starter.avatarPath), Buffer.from("damaged"));
+    await expect(recovered.beforeMaintenance()).rejects.toThrow(/invalid installed/);
+    await open().beforeMaintenance();
+    roots.length = 0;
+    await rm(original, { recursive: true });
+    const offline = open();
+    await offline.beforeMaintenance();
+    expect(await offline.image(pack, "great-ming", "gpt/02", "full")).toBe(`data:image/webp;base64,${(await readFile(join(source, starter.avatarPath))).toString("base64")}`);
+    expect(await offline.image(pack, "great-ming", "gpt/03", "full")).toBeNull();
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});
+
+it.each([
+  { name: "allows cleanup after an interrupted delete when all recognized pictures are saved", extra: false },
+  { name: "blocks cleanup when a partial source still holds an unsaved recognized picture", extra: true },
+])("$name", async ({ extra }) => {
+  const temp = await mkdtemp(join(tmpdir(), "cutex-old-portraits-"));
+  try {
+    const current = join(temp, "releases", "running");
+    const resources = process.platform === "darwin" ? [MAC_ARCHIVED_BUNDLE, "Contents", "Resources"] : ["resources"];
+    const previous = join(temp, "old-releases", "previous", ...resources, "app", "pictures");
+    const deleting = join(temp, "old-releases", "older.deleting", ...resources, "app", "pictures");
+    const entries = portraitManifest(root).entries.filter(entry => ["great-ming/gpt/02", "great-ming/gpt/03"].includes(entry.id));
+    const [starter, other] = entries;
+    const read = (path: string) => readFile(join(root, "public/avatars/portraits/kit-20261029", path));
+    const files = await Promise.all(entries.flatMap(entry => [entry.avatarPath, entry.previewPath]).map(async path => describe(path, await read(path))));
+    const proof = join(temp, "proof.json");
+    await writeFile(proof, JSON.stringify({ manifest: { schemaVersion: 1, entries }, files, starterIds: [starter!.id] }));
+    const copy = async (dir: string, path: string) => {
+      await mkdir(join(dir, ...path.split("/").slice(0, -1)), { recursive: true });
+      await writeFile(join(dir, path), await read(path));
+    };
+    const roots = () => legacyAppRoots(current, "pictures");
+    const open = () => new PortraitCollectionStore({
+      root: join(temp, "profile"), source: portraitCollectionSource(null, true), transport: nodeTransport(),
+      legacyProof: proof, legacyRoots: roots,
+    });
+    await copy(previous, starter!.avatarPath);
+    await copy(previous, starter!.previewPath);
+    await writeFile(join(previous, "unrelated.txt"), "ignore");
+    await open().beforeMaintenance();
+    await copy(deleting, other!.avatarPath);
+    await rm(join(previous, starter!.previewPath));
+    if (extra) await copy(previous, other!.avatarPath);
+    expect((await roots()).map(item => item.dir)).toEqual([previous]);
+    const restarted = open();
+    if (extra) await expect(restarted.beforeMaintenance()).rejects.toThrow(/retained/);
+    else await expect(restarted.beforeMaintenance()).resolves.toBeUndefined();
+    expect(restarted.packs()[0]?.themes[0]?.entries.map(entry => entry.stem)).toEqual(["gpt/02"]);
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

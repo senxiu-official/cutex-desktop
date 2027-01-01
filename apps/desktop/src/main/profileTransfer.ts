@@ -1,12 +1,11 @@
 // Copy a profile to another host (cutex `profile-transfer`): host A's `POST /v2/profiles/{p}/export`,
 // then host B's `POST /v2/profiles/import`, both from main. The bundle (which may hold an API key) only
 // lives in this function's locals: it is never logged, never put in an error, never sent to the
-// renderer. Errors are reduced to {code, message, status} with any key redacted; the error log gets
-// the same reduced record (no bundle, no response details).
+// renderer. The result and the error log use the same fixed descriptions for known failures.
 import { CutexApiError } from "@cutex-desktop/cutex-client";
+import { credentialErrorCode } from "./credentialFailures";
 import {
   parseTransferWarnings,
-  redactSecrets,
   type ProfileCredentialKind,
   type ProfileTransferRequest,
   type ProfileTransferResult,
@@ -36,19 +35,23 @@ export type TransferLog = (record: { source: string; message: string; [key: stri
 const KINDS: readonly ProfileCredentialKind[] = ["apiKey", "chatgpt", "claude", "none"];
 const kindOf = (value: unknown): ProfileCredentialKind => (KINDS.includes(value as ProfileCredentialKind) ? (value as ProfileCredentialKind) : "none");
 
-/** Every string value under `credentials` (the API key), for redaction. */
-function secretsOf(bundle: unknown): string[] {
-  const credentials = (bundle as { credentials?: unknown } | null)?.credentials;
-  if (!credentials || typeof credentials !== "object") return [];
-  return Object.values(credentials as Record<string, unknown>).filter((v): v is string => typeof v === "string" && v.length >= 8 && v !== "apiKey");
-}
+const TRANSFER_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  invalid_request: "The host rejected the profile copy request.",
+  unsupported_bundle: "The target host does not support this profile bundle.",
+  profile_name_conflict: "A profile with this name already exists on the target host.",
+  profile_not_found: "The source profile is no longer available.",
+  profile_store_unavailable: "The host could not open its profile store.",
+  credentials_loopback_only: "Copy credentials using a local or SSH connection.",
+};
+const TRANSFER_FAILURE_CODES = Object.keys(TRANSFER_FAILURE_MESSAGES);
 
-function reduce(error: unknown, secrets: readonly string[]): { code: string; message: string; status?: number } {
-  const clip = (s: string) => redactSecrets(s, secrets).slice(0, 500);
-  // CutexApiError's message is "<code>: <cutex message>"; the code is its own field here.
-  if (error instanceof CutexApiError) return { code: error.code, message: clip(error.message.replace(`${error.code}: `, "")), status: error.status };
-  if (error instanceof Error) return { code: error.name === "CutexUnreachableError" ? "unreachable" : "error", message: clip(error.message) };
-  return { code: "error", message: clip(String(error)) };
+function reduce(error: unknown): { code: string; message: string; status?: number } {
+  if (error instanceof CutexApiError) {
+    const code = credentialErrorCode(error, TRANSFER_FAILURE_CODES);
+    return { code, message: TRANSFER_FAILURE_MESSAGES[code] ?? "The host could not copy the profile.", status: error.status };
+  }
+  if (error instanceof Error && error.name === "CutexUnreachableError") return { code: "unreachable", message: "The host could not be reached." };
+  return { code: "error", message: "The host could not copy the profile." };
 }
 
 export async function transferProfile(
@@ -65,10 +68,9 @@ export async function transferProfile(
   try {
     exported = await source.exportBundle(request.profile, request.includeApiKey === true);
   } catch (error) {
-    return fail("export", reduce(error, []));
+    return fail("export", reduce(error));
   }
   let bundle: unknown = exported?.bundle;
-  const secrets = secretsOf(bundle);
   exported = null;
   if (!bundle || typeof bundle !== "object") return fail("export", { code: "bad_bundle", message: "the source host answered without a profile bundle" });
   try {
@@ -84,7 +86,7 @@ export async function transferProfile(
       warnings: parseTransferWarnings(reply?.warnings),
     };
   } catch (error) {
-    return fail("import", reduce(error, secrets));
+    return fail("import", reduce(error));
   } finally {
     bundle = null;
   }

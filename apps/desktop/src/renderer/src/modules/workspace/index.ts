@@ -1,7 +1,8 @@
 // 工作区 (docs/desktop-modules.md §18.8, §18.6): the selected agent's files, git changes and file previews as
 // right-side cards — the old side pane's 文件 / 变更 / 预览 tabs, each its own card. The diff of a
 // changed file opens in the diff card (module `diff`).
-import { FileText, FolderTree, GitCompare, LocateFixed } from "lucide-react";
+import { FolderTree } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { revealHostInTree, revealInTree } from "../../lib/sideOpen";
 import { defineModule } from "../slots";
 import { ChangesBody } from "./Changes";
@@ -23,13 +24,13 @@ export default defineModule({
   titleKey: "workspace.title",
   descriptionKey: "workspace.description",
   contributes: {
-    "settings.section": [{ id: "workspace.viewerSettings", page: "sides", order: 440, titleKey: "workspace.preview", keywords: ["workspace.autoRefresh", "workspace.autoRefreshHint"], Section: ViewerSettings }],
+    "settings.section": [{ id: "workspace.viewerSettings", page: "conversation", order: 440, titleKey: "workspace.preview", keywords: ["workspace.autoRefresh", "workspace.autoRefreshHint"], Section: ViewerSettings }],
     // 在文件树中显示 (docs/design/019 §3) on a file's tab menu / reference card: the 预览 and git diff tabs.
     "ref.action": [
       {
         id: "workspace.revealInTree",
         titleKey: "workspace.revealInTree",
-        icon: LocateFixed,
+        icon: ICONS.locate,
         kinds: [PREVIEW, "diff.view"],
         run: (ref) => {
           const path = ref.params.path;
@@ -66,7 +67,7 @@ export default defineModule({
         id: CHANGES,
         requires: { capabilities: [WORKSPACE_FS] },
         titleKey: "workspace.changes",
-        icon: GitCompare,
+        icon: ICONS.diff,
         instances: "singleton",
         defaultBinding: "follow",
         placement: { home: "workspace", order: 200 },
@@ -82,7 +83,7 @@ export default defineModule({
         id: PREVIEW,
         tabRow: "always",
         titleKey: "workspace.preview",
-        icon: FileText,
+        icon: ICONS.artifact,
         instances: "multi",
         defaultBinding: "agent",
         transient: true,

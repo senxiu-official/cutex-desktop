@@ -3,8 +3,8 @@
 // home "reference", prefer a page already holding one, else the page in view — the one default that
 // follows the hand, so a quick look lands where the owner is and the next one replaces it; keep it
 // open (pin) to keep it. State = the ref itself (≤ 1 KiB, no content). Its refs are `turn` refs.
-import { TextQuote } from "lucide-react";
 import { useApp } from "../../store";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { REF_MAX_SNIPPET, turnTitle } from "../../lib/refs";
 import { TURN_PEEK, type TurnPeekParams } from "../../lib/sideKinds";
 import type { Json } from "../types";
@@ -32,7 +32,7 @@ function parse(raw: Json): TurnPeekParams | null {
 export const turnPeekComponent: SideComponentItem<TurnPeekParams, TurnPeekParams> = {
   id: TURN_PEEK,
   titleKey: "conversation.turnPeek",
-  icon: TextQuote,
+  icon: ICONS.turnPeek,
   instances: "multi",
   defaultBinding: "host",
   placement: { home: "reference", prefer: [{ containing: TURN_PEEK }, "active"], order: 150 },

@@ -2,12 +2,13 @@
 // and 独立 or a project (the shared searchable picker); a running chat is stopped first, after the owner's click.
 // The conversation, its history and the session ID stay; on success the sidebar shows it as an agent in place.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { closeDialog } from "../lib/contextMenu";
 import { captureHostAction, onHostReset } from "../lib/hostSwitch";
 import { isImeComposing } from "../lib/ime";
 import { useUiPrefs } from "../lib/prefs";
+import { messageWithCode } from "../lib/unknownCode";
 import { securityProjectIds } from "../lib/securityPicker";
 import { chatRunning, newPromoteRequest, promoteNameProblem, sendPromote, sessionOn, stopChat, takenNamesOn, type PromoteOutcome } from "../lib/quickChatPromote";
 import { isQuickChat } from "@cutex-desktop/cutex-client/mentions";
@@ -109,7 +110,10 @@ export function QuickChatPromoteDialog({ sessionId, hostId, resolve }: { session
     ? t("promote.error.incomplete")
     : outcome.error.code === "stop"
       ? t("promote.error.stopFailed", { message: outcome.error.message })
-      : t(promoteErrorKey(outcome.error.code) as MessageKey, { message: outcome.error.message }));
+      : promoteErrorKey(outcome.error.code) === "promote.error.other"
+        // A code without words of its own stays beside the host's message (bugs §16).
+        ? t("promote.error.other", { message: messageWithCode(t, outcome.error.message, outcome.error.code) })
+        : t(promoteErrorKey(outcome.error.code) as MessageKey, { message: outcome.error.message }));
   const nameHint = problem === "taken" ? t("promote.name.taken") : problem === "tooLong" ? t("promote.name.tooLong", { max: FORMAL_NAME_MAX }) : problem === "control" ? t("promote.name.control") : null;
   const blocked = !!busy || !session || !stillChat || (!pending && !!problem);
   return (
@@ -163,7 +167,7 @@ export function QuickChatPromoteDialog({ sessionId, hostId, resolve }: { session
       <div className="flex items-center justify-end gap-2">
         {busy && (
           <span className="mr-auto flex items-center gap-1.5 text-xs text-muted">
-            <LoaderCircle size={12} className="animate-spin" />
+            <Icon name="loading" size="xs" className="animate-spin" />
             {t(busy === "stopping" ? "promote.stopping" : "promote.promoting")}
           </span>
         )}

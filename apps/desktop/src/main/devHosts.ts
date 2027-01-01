@@ -1,3 +1,4 @@
+import { desktopEnv } from "../shared/productEnv";
 // DEV ONLY: direct loopback hosts for multi-host checks against isolated local daemons (e.g. two
 // `cutex instance init` homes) without SSH. `CUTEX_DESKTOP_DEV_HOSTS` = JSON array of
 // `{id, name, baseUrl, tokenFile}`; honoured only when the app is not packaged (a packaged build
@@ -71,7 +72,7 @@ export function devHostsFrom(value: string | undefined, packaged: boolean, warn:
 
 /** The dev hosts of this process (dev runs only). */
 export function loadDevHosts(env: NodeJS.ProcessEnv = process.env): DevHostConfig[] {
-  return devHostsFrom(env[DEV_HOSTS_ENV], app.isPackaged !== false);
+  return devHostsFrom(desktopEnv(env, "DEV_HOSTS"), app.isPackaged !== false);
 }
 
 /** Reads the host's token (main only). Throws a message without the file's content. */

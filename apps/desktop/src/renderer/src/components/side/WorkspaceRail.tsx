@@ -10,6 +10,7 @@
 // Used while a conversation is maximised / full screen (§24.16): the other workspace shows this way (`always`);
 // a click focuses it, which puts the layout back. Beside two workspaces both Shelves are live (owner 2026-10-21,
 // components/side/SideArea WsShelfBox under lib/shelfSourceContext): this rail is not drawn there any more.
+import { useIconBindings, pageIconKey } from "../../lib/iconPacks";
 import { Share2 } from "lucide-react";
 import { PRESS_ICON } from "../Button";
 import { useI18n } from "../../i18n";
@@ -17,9 +18,11 @@ import type { ItemId } from "../../modules/types";
 import { focusConversationPane } from "../../lib/paneStore";
 import { pageLabel } from "../../lib/sideActions";
 import { useSideRegistry } from "../../lib/sideComponents";
-import { COLLAPSED_SHELF_WIDTH, type ShelfSide } from "../../lib/sideLayout";
-import { pageIcon } from "../../lib/shelfIcons";
+import { NARROW_RAIL_BOX, type ShelfSide } from "../../lib/sideLayout";
+import { pageGlyph, pageInkStyle } from "../../lib/shelfIcons";
+import { GlyphView } from "./PagePopover";
 import { openShelfPage } from "../../lib/shelves";
+import { useSide } from "../../lib/sideLayoutStore";
 import { useWorkspaceDrag } from "../../lib/workspaces";
 import { useConvRailPages } from "../../lib/workspaceRowView";
 import { RailOwner } from "./ShelfRail";
@@ -29,6 +32,9 @@ const BTN = `relative flex size-[34px] shrink-0 items-center justify-center roun
 export function WorkspaceRail({ paneId, hostId, sessionId, name, order, at = "right", always = false }: { paneId: string; hostId: string; sessionId: string | null; name: string; order: number; at?: ShelfSide; always?: boolean }) {
   const { t } = useI18n();
   const registry = useSideRegistry();
+  const tabInfo = useSide((s) => s.tabInfo);
+  const privateIcons = useIconBindings();
+  const iconScope = useSide(s => s.scope);
   const hot = useWorkspaceDrag((s) => s.outcome?.kind === "project" && s.outcome.paneId === paneId);
   const pages = useConvRailPages(hostId, sessionId);
   const kindIcon = (kind: string) => registry.get(kind as ItemId)?.item.icon ?? null;
@@ -38,7 +44,7 @@ export function WorkspaceRail({ paneId, hostId, sessionId, name, order, at = "ri
   // workspace while a conversation is maximised / full screen, §24.16): its avatar at least, to get back to it.
   if (!pages.length && !always) return null;
   return (
-    <div data-ws-shelf={paneId} data-ws-rail="" data-ws-rail-at={at} data-ws-strip={always ? "" : undefined} className={`${always ? "panel-fold " : ""}relative flex shrink-0 ${at === "left" ? "pr-2" : "justify-end pl-2"}`} style={{ width: COLLAPSED_SHELF_WIDTH, order }}>
+    <div data-ws-shelf={paneId} data-ws-rail="" data-ws-rail-at={at} data-ws-strip={always ? "" : undefined} className={`${always ? "panel-fold " : ""}relative flex shrink-0 ${at === "left" ? "pr-2" : "justify-end pl-2"}`} style={{ width: NARROW_RAIL_BOX, order }}>
       <nav
         aria-label={tip}
         data-tip={tip}
@@ -49,7 +55,7 @@ export function WorkspaceRail({ paneId, hostId, sessionId, name, order, at = "ri
       >
         <RailOwner hostId={hostId} sessionId={sessionId} onClick={focus} />
         {pages.map((page) => {
-          const Icon = pageIcon(page, kindIcon);
+          const glyph = pageGlyph(page, kindIcon, (id) => tabInfo[id]);
           let label = page.id;
           try {
             label = pageLabel(page);
@@ -68,7 +74,7 @@ export function WorkspaceRail({ paneId, hostId, sessionId, name, order, at = "ri
               }}
               className={BTN}
             >
-              <Icon size={17} />
+              <GlyphView privateKey={pageIconKey(privateIcons, iconScope, page)} glyph={glyph} size="md" ink={pageInkStyle(page.color)} />
               {page.shared && (
                 <span aria-hidden className="absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-background text-subtle ring-1 ring-border">
                   <Share2 size={8} />

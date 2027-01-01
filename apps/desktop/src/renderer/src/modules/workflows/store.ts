@@ -4,6 +4,7 @@
 // a missed event while something is open.
 import { useEffect } from "react";
 import { create } from "zustand";
+import { lendOverlayCounts } from "../../lib/altOverlayCounts";
 import { WORKFLOWS_FEATURE, isWorkflowRunOpen, workflowChangeOf, type WorkflowRunSummary, type WorkflowRunView } from "../../../../shared/workflows";
 import { bridge } from "../../bridge";
 import { featuresOf, useApp } from "../../store";
@@ -108,6 +109,10 @@ function schedule(hostId: string, runId: string | null) {
 
 /** Module activation: follow workflow / approval events of every connected host until the module stops. */
 export function startWorkflowSync(ctx: ModuleContext): void {
+  lendOverlayCounts(ctx.signal, "workflows", host => {
+    const runs = useWorkflowCache.getState().lists[host]?.runs ?? [];
+    return { pending: runs.filter(r => r.state === "pendingApproval").length, running: runs.filter(r => r.state === "running").length };
+  });
   if (typeof bridge?.on !== "function") return;
   const off = bridge.on("hostEvent", ({ hostId, envelope }) => {
     const change = workflowChangeOf(envelope);

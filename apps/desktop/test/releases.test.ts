@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync, existsSync, readFileSync, cpSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ARCHIVE_MIN_AGE_MS,
   archiveName,
@@ -11,6 +11,7 @@ import {
   isDirectChild,
   launcherReleaseDir,
   MAC_ARCHIVED_BUNDLE,
+  macLauncherFile,
   MOVED_AT_FILE,
   NO_INDEX_MARKER,
   nodeReleaseOps,
@@ -20,6 +21,7 @@ import {
   safeChildName,
   staleLauncherTemps,
   syncMacLauncher,
+  syncMacLauncherAsync,
   LAUNCHER_INSTALL_FILE,
   launcherSidecarRelease,
   sidecarReleaseDir,
@@ -221,6 +223,9 @@ describe("archiveOldReleases (real files)", () => {
   });
 });
 
+const launcherCopy = vi.hoisted(() => vi.fn());
+vi.mock("node:child_process", async original => ({ ...await original<object>(), execFile: launcherCopy }));
+
 describe("syncMacLauncher (real files, cp stands in for clonefile)", () => {
   let root: string;
   let base: string;
@@ -255,6 +260,172 @@ describe("syncMacLauncher (real files, cp stands in for clonefile)", () => {
     point(b);
     expect(syncMacLauncher(ops(), { launcherDir: apps, baseDir: base, tag: "2" }).action).toBe("refreshed");
     expect(launcherRelease()).toBe(b);
+    expect(readdirSync(apps)).toEqual(["Cutex.app"]);
+  });
+
+  it.each(["sync", "async"] as const)("keeps the previous name available through a renamed bundle switch and interrupted sidecar commit (%s)", async mode => {
+    const refresh = async (io: LauncherOps, options: Parameters<typeof syncMacLauncher>[1]) => {
+      if (mode === "sync") return syncMacLauncher(io, options);
+      return syncMacLauncherAsync(io, options, async (from, to) => io.clone(from, to), async path => io.removeTree(path));
+    };
+    const previous = release("0.3.0.noindex", join(base, "releases", "0.3.0.noindex"));
+    point(previous);
+    const options = { launcherDir: apps, baseDir: base, tag: "3" };
+    expect((await refresh(ops(), options)).action).toBe("created");
+    const bundle = "TethysUNE.app";
+    const dest = join(base, "releases", "0.3.1.noindex");
+    const dir = join(dest, bundle, "Contents", "Resources", "app");
+    mkdirSync(dir, { recursive: true });
+    const meta = JSON.stringify({ version: "0.3.1", commit: "a".repeat(40), releasePage: "https://example.org/release" });
+    writeFileSync(join(dir, "package.json"), meta);
+    point(dest);
+    // The macOS launcher code writes POSIX paths (shared/releases.ts macLauncherStyle), also when this test runs on Windows.
+    const sidecar = `${apps}/${macLauncherFile(bundle)}`;
+    const io = ops();
+    const crash = { ...io, rename(from: string, to: string) {
+      if (to === sidecar) throw new Error("interrupted");
+      io.rename(from, to);
+    } };
+    expect((await refresh(crash, { ...options, bundle })).action).toBe("failed");
+    expect(launcherRelease()).toBe(previous);
+    expect(await refresh(io, { ...options, bundle })).toMatchObject({ action: "current", launcher: apps + "/" + bundle });
+    expect(readFileSync(join(apps, bundle, "Contents", "Resources", "app", "package.json"), "utf8")).toBe(meta);
+    expect(JSON.parse(readFileSync(sidecar, "utf8"))).toEqual({ releaseDir: realpathSync(dest) });
+    expect(existsSync(sidecar + ".pending")).toBe(false);
+    point(previous);
+    expect((await refresh(io, options)).action).toBe("current");
+    expect(() => macLauncherFile("../another.app")).toThrow();
+  });
+
+  it("refuses mixed generations in one release", () => {
+    const d = release("mixed", join(base, "releases", "mixed"));
+    mkdirSync(join(d, "TethysUNE.app"));
+    point(d);
+    expect(syncMacLauncher(ops(), { launcherDir: apps, baseDir: base, tag: "3" }).action).toBe("failed");
+    expect(existsSync(apps)).toBe(false);
+  });
+
+  it("keeps the old launcher live during async cloning and rechecks current before swapping", async () => {
+    const a = release("a", join(base, "releases", "a"));
+    const b = release("b", join(base, "releases", "b"));
+    point(a);
+    const opts = { launcherDir: apps, baseDir: base, tag: "async" };
+    const io = ops();
+    const remove = async (path: string) => io.removeTree(path);
+    const clone = async (from: string, to: string) => io.clone(from, to);
+    expect((await syncMacLauncherAsync(io, opts, clone, remove)).action).toBe("created");
+    point(b);
+    let finish!: () => void;
+    const pending = syncMacLauncherAsync(io, opts, async (from, to) => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      io.clone(from, to);
+    }, remove);
+    expect(launcherRelease()).toBe(a);
+    point(a);
+    finish();
+    expect((await pending).action).toBe("current");
+    expect(launcherRelease()).toBe(a);
+    point(b);
+    expect((await syncMacLauncherAsync(io, opts, clone, remove)).action).toBe("refreshed");
+    expect(launcherRelease()).toBe(b);
+    expect(readdirSync(apps)).toEqual(["Cutex.app"]);
+  });
+
+  it("terminates only the running copy and waits for its close before removing the incomplete bundle", async () => {
+    const { ReleaseMaintenance } = await import("../src/main/releaseMaintenance");
+    const a = release("a", join(base, "releases", "a"));
+    const b = release("b", join(base, "releases", "b"));
+    point(a);
+    syncMacLauncher(ops(), { launcherDir: apps, baseDir: base, tag: "1" });
+    point(b);
+    const maintenance = new ReleaseMaintenance({
+      baseDir: base, releaseDir: b, releasesDir: join(base, "releases"), currentLink: join(base, "current"),
+      launcher: ["Cutex.app", "Contents", "MacOS", "Cutex"],
+    }, () => {});
+    vi.spyOn(maintenance, "launcherDir").mockReturnValue(apps);
+    const userPath = join(apps, ".Cutex.app.new-user");
+    writeFileSync(userPath, "personal");
+    const kill = vi.fn();
+    let closed!: () => void, copied!: () => void, temporary!: string;
+    const started = new Promise<void>(resolve => { copied = resolve; });
+    launcherCopy.mockImplementationOnce((_cmd, args, _options, callback) => {
+      temporary = args[2];
+      mkdirSync(temporary);
+      closed = () => callback(null);
+      copied();
+      return { kill };
+    });
+    const task = maintenance.syncLauncherAtStartup();
+    await started;
+    const stopped = maintenance.stopLauncherAtQuit();
+    expect(kill).toHaveBeenCalledOnce();
+    expect(existsSync(temporary)).toBe(true);
+    closed(); // Even a successful close racing quit must not publish.
+    await stopped;
+    expect(existsSync(temporary)).toBe(false);
+    expect(launcherRelease()).toBe(a);
+    expect(readFileSync(userPath, "utf8")).toBe("personal");
+    await task;
+    await maintenance.syncLauncherAtStartup();
+    expect(launcherCopy).toHaveBeenCalledOnce();
+  });
+
+  it("bounds the quit wait and reclaims an interrupted startup copy on the next start", async () => {
+    const { ReleaseMaintenance } = await import("../src/main/releaseMaintenance");
+    const current = release("a", join(base, "releases", "a"));
+    point(current);
+    const start = () => {
+      const service = new ReleaseMaintenance({
+        baseDir: base, releaseDir: current, releasesDir: join(base, "releases"), currentLink: join(base, "current"),
+        launcher: ["Cutex.app", "Contents", "MacOS", "Cutex"],
+      }, () => {});
+      vi.spyOn(service, "launcherDir").mockReturnValue(apps);
+      return service;
+    };
+    let copied!: () => void, closed!: () => void, temporary!: string;
+    const started = new Promise<void>(resolve => { copied = resolve; });
+    launcherCopy.mockImplementationOnce((_cmd, args, _options, callback) => {
+      temporary = args[2];
+      mkdirSync(temporary);
+      closed = () => callback(Error("interrupted"));
+      copied();
+      return { kill: vi.fn() };
+    });
+    const first = start();
+    const task = first.syncLauncherAtStartup();
+    await started;
+    vi.useFakeTimers();
+    try {
+      let done = false;
+      const stopping = first.stopLauncherAtQuit()!.then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(2499);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(done).toBe(true);
+      await stopping;
+      expect(existsSync(temporary)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    // The prior process exited before its close callback. The next one already has a current launcher.
+    ops().clone(join(current, "Cutex.app"), join(apps, "Cutex.app"));
+    await start().syncLauncherAtStartup();
+    expect(existsSync(temporary)).toBe(false);
+    expect(launcherRelease()).toBe(current);
+    closed();
+    await task;
+    expect(launcherRelease()).toBe(current);
+  });
+
+  it("does not replace a foreign launcher installed while the startup copy was running", async () => {
+    point(release("a", join(base, "releases", "a")));
+    const io = ops();
+    const result = await syncMacLauncherAsync(io, { launcherDir: apps, baseDir: base, tag: "async" }, async (from, to) => {
+      io.clone(from, to);
+      mkdirSync(join(apps, "Cutex.app", "Contents"), { recursive: true });
+    }, async path => io.removeTree(path));
+    expect(result.action).toBe("foreign");
+    expect(readdirSync(join(apps, "Cutex.app", "Contents"))).toEqual([]);
     expect(readdirSync(apps)).toEqual(["Cutex.app"]);
   });
 
@@ -330,7 +501,23 @@ describe("syncMacLauncher (real files, cp stands in for clonefile)", () => {
   });
 
   it("finds leftover temporaries", () => {
-    expect(staleLauncherTemps([".Cutex.app.new-12", ".Cutex.app.old-9", "Cutex.app", "Other.app", ".DS_Store"])).toEqual([".Cutex.app.new-12", ".Cutex.app.old-9"]);
+    const staging = [".Cutex.app.new-12", ".Cutex.app.old-9", ".TethysUNE.app.new-12-" + "a".repeat(32)];
+    expect(staleLauncherTemps([...staging, ".Cutex.app.new-user", "Cutex.app", "Other.app", ".DS_Store"])).toEqual(staging);
+  });
+
+  it("does not overwrite a foreign receipt or a temporary left by another installation", () => {
+    point(release("a", join(base, "releases", "a")));
+    const opts = { launcherDir: apps, baseDir: base, tag: "22" };
+    const tmp = join(apps, ".Cutex.app.new-22");
+    mkdirSync(tmp, { recursive: true });
+    writeFileSync(join(tmp, "mine"), "keep");
+    expect(syncMacLauncher(ops(), opts).action).toBe("failed");
+    expect(readFileSync(join(tmp, "mine"), "utf8")).toBe("keep");
+    const receipt = join(apps, LAUNCHER_INSTALL_FILE);
+    const foreign = JSON.stringify({ releaseDir: "/another/releases/a" });
+    writeFileSync(receipt, foreign);
+    expect(syncMacLauncher(ops(), { ...opts, tag: "23" }).action).toBe("foreign");
+    expect(readFileSync(receipt, "utf8")).toBe(foreign);
   });
 });
 
@@ -351,6 +538,14 @@ describe("ReleaseMaintenance (main process, real files)", () => {
     writeFileSync(join(d, "sub", "blob"), Buffer.alloc(bytes));
     writeFileSync(join(d, MOVED_AT_FILE), new Date(Date.now() - movedDaysAgo * 86_400_000).toISOString());
   };
+
+  it("distinguishes a missing archive from a failed read", async () => {
+    const { ReleaseMaintenance } = await import("../src/main/releaseMaintenance");
+    const maintenance = new ReleaseMaintenance(layoutFor(join(base, "releases", "cur")), () => {});
+    expect(await maintenance.measure()).toEqual({ count: 0, bytes: 0 });
+    writeFileSync(maintenance.oldReleasesDir, "occupied");
+    await expect(maintenance.measure()).rejects.toThrow();
+  });
 
   it("deletes only releases moved more than 30 days ago, all on request, and measures the rest", async () => {
     const { ReleaseMaintenance } = await import("../src/main/releaseMaintenance");

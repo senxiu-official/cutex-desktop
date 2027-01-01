@@ -5,11 +5,13 @@
 // changed in 权限 (the summary line says how it is made: rules and exceptions). Each row also carries the former page's
 // 项目状态 (owner 2026-11-29, folded in from 议程): its Director seat and term, archived, or why it could not be read.
 import { useEffect, useMemo, useState } from "react";
-import { FolderKanban, ListFilter, MessageSquare } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { CountBadge, Tag } from "../../components/Tag";
 import { IconBtn } from "../../components/Button";
 import { ProjectBadge } from "../../components/ProjectBadge";
+import { projectIcon } from "../../lib/projectIcons";
+import { useProjectIcons } from "../../lib/projectIconSync";
 import { InfoTip } from "../../components/settings/Form";
 import type { PaAgendaProject, PaAssistant, PaProjectRef, PaRequest } from "../../../../shared/personalAssistants";
 import { hostApi } from "../../lib/hostLists";
@@ -24,7 +26,36 @@ import { phase1 } from "./phase1Api";
 import { PA_DEFAULT_ROLE, PA_PROJECT_SCOPE_FEATURE, type PaRole } from "./phase1Contract";
 import { projectScopeOf } from "./scopeRules";
 import { refKey } from "../../lib/personalAssistants";
-import { usePaTick, projectName, type PaHost } from "./paHooks";
+import { usePaTick, projectName, sessionName, type PaHost } from "./paHooks";
+import { useLongList, type LongList } from "../../lib/longList";
+import { FilterNone, LongListBar } from "../../components/LongListBar";
+
+/**
+ * The Shelf's project lists as a long list (长列表 C, docs/ui/long-list.md): a filter once long on what a row shows — the
+ * project's name, its host and its status line as ProjectRow picks it (review baad8760d): the agenda's issue, else its
+ * archived / Director / 主管空缺, else the sidebar's Director or 主管空缺. `whereOf`: the host a project is on;
+ * `statusOf`: the agenda's status once read.
+ */
+export function useProjectSearch(refs: readonly PaProjectRef[], whereOf: (ref: PaProjectRef) => PaHost | undefined, statusOf: (ref: PaProjectRef) => PaAgendaProject | null = () => null): LongList<PaProjectRef> {
+  const { t } = useI18n();
+  return useLongList(refs, { page: Infinity, text: (ref) => {
+    const where = whereOf(ref);
+    const status = statusOf(ref);
+    const directorWords = (id: string | null | undefined) => (id ? t("personal-assistants.shelf.projects.director", { name: sessionName(where, id) ?? id }) : t("personal-assistants.shelf.projects.noDirector"));
+    const line = status?.issue ? [t("personal-assistants.today.projectIssue", { issue: status.issue })]
+      : status ? [status.lifecycle === "archived" ? t("personal-assistants.today.projectArchived") : null, directorWords(status.director?.sessionId)]
+      : [directorWords(where?.projects.find((p) => p.project_id === ref.projectId)?.director_cutex_session_id)];
+    return [projectName(where, ref.projectId), where?.label, ...line];
+  } });
+}
+
+/** The bar over a Shelf project list, and 「没有匹配的项」 under a query that keeps none. `loadedOnly`: more pages exist. */
+export function ProjectSearchBar({ search, loadedOnly = false }: { search: LongList<PaProjectRef>; loadedOnly?: boolean }) {
+  return <div className="px-3">
+    <LongListBar list={search} loadedOnly={loadedOnly} />
+    {search.query && search.total > 0 && !search.matched.length && <FilterNone loadedOnly={loadedOnly} />}
+  </div>;
+}
 import { AgentName } from "./PaMentions";
 import { AssistantTag } from "./ShelfToday";
 import { tNodes } from "../../lib/textNodes";
@@ -33,7 +64,7 @@ import { ShelfCreatedAgents } from "./ShelfCreatedAgents";
 
 export function ShelfProjects({ hostId, host, hosts, assistant, requests, wide = false }: { hostId: string; host: PaHost | undefined; hosts: readonly PaHost[]; assistant: PaAssistant; requests: readonly PaRequest[]; /** Cards in a grid (a wide Shelf) instead of rows. */ wide?: boolean }) {
   const { t } = useI18n();
-  const [scope, setScope] = useState<{ refs: PaProjectRef[]; rules: number; include: number; exclude: number; why: Map<string, string> } | null>(null);
+  const [scope, setScope] = useState<{ refs: PaProjectRef[]; more: boolean; rules: number; include: number; exclude: number; why: Map<string, string> } | null>(null);
   const [roles, setRoles] = useState<Map<string, PaRole> | null>(null);
   const tick = usePaTick(hostId, assistant.id, "projectScope", "assistant", "scopeRules");
   useEffect(() => {
@@ -57,7 +88,7 @@ export function ShelfProjects({ hostId, host, hosts, assistant, requests, wide =
           : rule.scope.kind === "host" ? t("personal-assistants.shelf.projects.whyHost", { host: hosts.find((h) => h.instanceId === (rule.scope as { instanceId: string }).instanceId)?.label ?? "" })
           : t("personal-assistants.shelf.projects.whyFolder", { name: folders?.folders.find((f) => f.id === (rule.scope as { groupId: string }).groupId)?.name ?? "" }));
       }
-      setScope({ refs: s.effective, rules: s.rules.length, include: s.include.length, exclude: s.exclude.length, why });
+      setScope({ refs: s.effective, more: !!s.nextCursor, rules: s.rules.length, include: s.include.length, exclude: s.exclude.length, why });
     });
     return () => { live = false; };
   }, [hostId, assistant.id, host?.featureSet, tick]); // eslint-disable-line react-hooks/exhaustive-deps -- `t` / labels only word it
@@ -75,9 +106,11 @@ export function ShelfProjects({ hostId, host, hosts, assistant, requests, wide =
   }, [hostId, assistant.id, assistant.sessionId, host?.online, tick]); // eslint-disable-line react-hooks/exhaustive-deps -- host fields read once
   const setShelf = useSetShelf();
   const refs = scope?.refs ?? assistantRefs(assistant);
+  const whereOf = (ref: PaProjectRef) => hosts.find((h) => h.instanceId === ref.instanceId) ?? (ref.instanceId === assistant.config.homeInstanceId ? host : undefined);
+  const search = useProjectSearch(refs, whereOf, (ref) => statuses?.map.get(refKey(ref)) ?? null);
   const byHost = new Map<string, { where: PaHost | undefined; refs: PaProjectRef[] }>();
-  for (const ref of refs) {
-    const where = hosts.find((h) => h.instanceId === ref.instanceId) ?? (ref.instanceId === assistant.config.homeInstanceId ? host : undefined);
+  for (const ref of search.matched) {
+    const where = whereOf(ref);
     const key = where?.hostId ?? ref.instanceId;
     const g = byHost.get(key) ?? { where, refs: [] };
     g.refs.push(ref);
@@ -95,9 +128,11 @@ export function ShelfProjects({ hostId, host, hosts, assistant, requests, wide =
           {t("personal-assistants.shelf.projects.change")}
         </button>
       </div>
+      {/* The scope's first page only (r301 effective list): the filter says it looks at what is loaded. */}
+      <ProjectSearchBar search={search} loadedOnly={!!scope?.more} />
       {refs.length === 0 ? (
         <div className="flex min-h-[120px] flex-col items-center justify-center gap-1.5 px-6 py-4 text-center">
-          <FolderKanban size={18} className="text-subtle" aria-hidden />
+          <Icon name="project" size="lg" className="text-subtle" />
           <div className="text-ui/[inherit] text-muted">{t("personal-assistants.shelf.projects.none")}</div>
           <button type="button" className="press mt-0.5 rounded-md border border-border px-2 py-0.5 text-meta/[inherit] text-muted hover:bg-hover" onClick={() => setShelf({ tab: "grants" })}>
             {t("personal-assistants.shelf.projects.change")}
@@ -144,10 +179,11 @@ function ProjectRow({ where, projectRef, group, requests, role, why, wide, statu
   const online = group ? group.online.filter((r) => r.status !== "unknown").length : 0;
   const running = group ? group.online.filter((r) => r.status === "running").length : 0;
   const open = () => where && openProjectViewPane(where.hostId, projectRef.projectId);
+  const icons = useProjectIcons();
   return (
     <li className={`group/row flex min-w-0 items-center gap-2.5 px-3 py-2 hover:bg-hover ${wide ? "rounded-xl border border-border bg-surface" : "border-t border-border"}`} data-pa-shelf-project={projectRef.projectId}>
       <button type="button" className="press flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={open} disabled={!where} data-tip={t("personal-assistants.shelf.projects.openView")}>
-        <ProjectBadge badge={group?.kind === "project" ? group.badge : projectName(where, projectRef.projectId).slice(0, 2)} color={group?.kind === "project" ? group.color : "#888"} size="md" />
+        <ProjectBadge icon={where ? projectIcon(icons, where.hostId, projectRef.projectId) : undefined} badge={group?.kind === "project" ? group.badge : projectName(where, projectRef.projectId).slice(0, 2)} color={group?.kind === "project" ? group.color : "#888"} size="md" />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="min-w-0 truncate text-ui/[inherit] font-medium">{projectName(where, projectRef.projectId)}</span>
@@ -187,8 +223,8 @@ function ProjectRow({ where, projectRef, group, requests, role, why, wide, statu
         </span>
       </button>
       <span className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover/row:opacity-100 focus-within:opacity-100">
-        <IconBtn size="sm" label={t("personal-assistants.shelf.projects.requests")} onClick={() => setShelf({ tab: "requests", requests: "decide", project: projectRef.projectId })}><ListFilter size={13} /></IconBtn>
-        <IconBtn size="sm" label={t("personal-assistants.shelf.projects.findDirector")} disabled={!director || !where} onClick={() => where && director && void openHostAgent(where.hostId, director)}><MessageSquare size={13} /></IconBtn>
+        <IconBtn size="sm" label={t("personal-assistants.shelf.projects.requests")} onClick={() => setShelf({ tab: "requests", requests: "decide", project: projectRef.projectId })}><Icon name="filter" /></IconBtn>
+        <IconBtn size="sm" label={t("personal-assistants.shelf.projects.findDirector")} disabled={!director || !where} onClick={() => where && director && void openHostAgent(where.hostId, director)}><Icon name="messageNote" /></IconBtn>
       </span>
     </li>
   );

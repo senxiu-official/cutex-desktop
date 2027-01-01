@@ -3,7 +3,7 @@
 # kernel.apparmor_restrict_unprivileged_userns=1: Electron's Chromium sandbox then needs either a
 # root-owned mode-4755 chrome-sandbox (lost on every in-app update, which builds a new
 # releases/<hash>/) or an AppArmor profile that allows user namespaces for the app binary. This
-# writes such a profile for every release under <base> (glob releases/*/cutex) and prints the two
+# writes such a profile for every release under <base> (glob releases/*/{cutex,tethys-une}) and prints the two
 # sudo commands that install and load it; it never runs sudo itself.
 #
 # Test-only overrides (scripts/test-linux-apparmor.sh): CUTEX_TEST_APPARMOR_SYSCTL,
@@ -28,12 +28,32 @@ profile $1 "$2" flags=(unconfined) {
 PROFILE
 }
 
-# apparmor_userns_check <base> <out-file>
+# Recognize the installer's single-profile layout, including unquoted custom variants.
+# Do not count a userns line from a comment, another declaration or a nested block.
+apparmor_dual_profile() {
+  awk -v name="$1" -v attach="$2" '
+    BEGIN {
+      quoted = "profile " name " \"" attach "\" flags=(unconfined) {"
+      unquoted = "profile " name " " attach " flags=(unconfined) {"
+    }
+    /^[[:space:]]*profile[[:space:]]/ {
+      declarations++
+      inside = ($0 == quoted || (attach !~ /[[:space:]]/ && $0 == unquoted))
+      next
+    }
+    inside && /^[[:space:]]*}[[:space:]]*(#.*)?$/ { inside = 0; closed = 1; next }
+    inside && /^[[:space:]]*userns,[[:space:]]*(#.*)?$/ { userns = 1 }
+    inside && /^[[:space:]]*[^#[:space:]].*\{[[:space:]]*(#.*)?$/ { nested = 1 }
+    END { exit !(declarations == 1 && closed && userns && !nested) }
+  ' "$3"
+}
+
+# apparmor_userns_check <base> [out-file]
 # Returns 0 when nothing is needed (restriction off, not Linux AppArmor, or a matching profile is
-# present and loaded) and 1 when the app will not start until the printed commands run. Messages
+# present and loaded) and 1 when coverage still needs verification or manual repair. Messages
 # go to stdout.
 apparmor_userns_check() {
-  local base="$1" out="$2"
+  local base="$1" out="${2:-}"
   local sysctl="${CUTEX_TEST_APPARMOR_SYSCTL:-/proc/sys/kernel/apparmor_restrict_unprivileged_userns}"
   local etc="${CUTEX_TEST_APPARMOR_ETC:-/etc/apparmor.d}"
   local policy="${CUTEX_TEST_APPARMOR_POLICY:-/sys/kernel/security/apparmor/policy/profiles}"
@@ -41,62 +61,139 @@ apparmor_userns_check() {
   [ "$(tr -d '[:space:]' < "$sysctl")" = "1" ] || return 0
 
   # AppArmor matches the resolved executable path: resolve symlinks in <base>.
-  local rbase attach
-  rbase="$(realpath -m -- "$base")"
-  attach="$rbase/releases/*/cutex"
-
-  # A profile file in /etc/apparmor.d already naming this attachment?
-  local file="" name=""
-  if [ -d "$etc" ]; then
-    # The attachment as a whole word: "<path>" or a space-delimited <path>.
-    file="$(grep -F -l -s -e " $attach " -e "\"$attach\"" -- "$etc"/* 2>/dev/null | head -n1 || true)"
-  fi
-  if [ -n "$file" ]; then
-    name="$(sed -n -E 's/^[[:space:]]*profile[[:space:]]+([^[:space:]"]+)[[:space:]].*/\1/p' "$file" | head -n1)"
-    # Loaded profiles are listed (readable without root) as <policy>/<name>.<n>.
-    if [ -n "$name" ] && compgen -G "$policy/$name.*" > /dev/null; then
-      echo "AppArmor: profile $name ($file) allows user namespaces for $attach"
-      return 0
-    fi
-    if [ ! -d "$policy" ]; then
-      echo "AppArmor: $file names $attach (cannot tell whether it is loaded)"
-      return 0
-    fi
-    cat <<MSG
-
-NOTE: AppArmor profile $file for $attach is not loaded.
-The app will not start (Chromium sandbox: "SUID sandbox helper binary was found, but is not
-configured correctly") until you load it:
-
-  sudo apparmor_parser -r $(printf %q "$file")
-
-MSG
+  local rbase attach legacy
+  if ! IFS= read -r -d '' rbase < <(realpath -ze -- "$base") ||
+      [[ ! -d "$rbase" || "$rbase" == / || "$rbase" == *[[:cntrl:]\"\\\*\?\[\]\{\}\^,@]* ]]; then
+    echo "NOTE: invalid or ambiguous AppArmor base; no profile was generated."
     return 1
   fi
+  [[ -n "$out" ]] || out="$rbase/apparmor-cutex-desktop"
+  legacy="$rbase/releases/*/cutex"
+  attach="$rbase/releases/*/{cutex,tethys-une}"
 
-  case "$rbase" in
-    *[\"\*\?\[\]\{\}\^,@]*)
-      cat <<MSG
+  # Search both generations before picking a free name. Keep a previously hashed name even
+  # if an unrelated install has since been removed. Never replace a local modification.
+  local plain=cutex-desktop hashed name="" file="" candidate active
+  hashed="$plain-$(printf '%s' "$rbase" | sha256sum | cut -c1-8)"
+  local -a other_files=()
+  for candidate in "$etc"/*; do
+    [[ -f "$candidate" && -r "$candidate" ]] || continue
+    if ! grep -Fqs -e "\"$legacy\"" -e " $legacy " -e "\"$attach\"" -e " $attach " -- "$candidate"; then
+      other_files+=("$candidate")
+      continue
+    fi
+    if [[ -n "$file" || -L "$candidate" ]]; then
+      echo "NOTE: ambiguous AppArmor profiles for $rbase. Review the local files manually."
+      return 1
+    fi
+    file="$candidate"
+    name="$(basename -- "$file")"
+    if [[ "$name" != "$plain" && "$name" != "$hashed" ]]; then
+      echo "NOTE: review the custom AppArmor profile $file for $attach manually."
+      return 1
+    fi
+  done
 
-NOTE: kernel.apparmor_restrict_unprivileged_userns=1 and $rbase contains characters an AppArmor
-path cannot take unescaped (" * ? [ ] { } ^ , @), so no profile was generated. Install to a plainer
---base, or write /etc/apparmor.d/cutex-desktop by hand (see docs/install/AGENT-INSTALL.md).
-MSG
-      return 1 ;;
-  esac
-
-  # One profile per install base; keep the plain name unless another install already uses it.
-  name="cutex-desktop"
-  if [ -e "$etc/$name" ]; then
-    name="cutex-desktop-$(printf '%s' "$rbase" | sha256sum | cut -c1-8)"
+  if [[ -z "$file" ]]; then
+    name="$plain"
+    if [[ -e "$etc/$name" || -L "$etc/$name" ]]; then name="$hashed"; fi
+    if [[ -e "$etc/$name" || -L "$etc/$name" ]]; then
+      echo "NOTE: both AppArmor profile names are taken. Review the local files manually."
+      return 1
+    fi
   fi
-  apparmor_profile_text "$name" "$attach" > "$out"
+
+  # A literal active path takes precedence. Some kernels expose only <unknown>
+  # for compiled attachments. Keep that distinct from missing or unreadable data.
+  local loaded="" seen=false
+  for active in "$policy/$name".[0-9]*; do
+    [[ -d "$active" && "${active##*/}" =~ ^$name\.[0-9]+$ ]] || continue
+    if [[ -L "$active" || -L "$active/attach" ]]; then
+      echo "NOTE: cannot verify linked AppArmor metadata for $name. Review it manually."
+      return 1
+    fi
+    if [[ "$seen" == true ]]; then
+      echo "NOTE: multiple active entries for $name. Review the local profiles manually."
+      return 1
+    fi
+    seen=true
+    if [[ -r "$active/attach" ]]; then
+      loaded="$(cat -- "$active/attach")" || loaded=""
+      if [[ -n "$loaded" && "$loaded" != '<unknown>' && "$loaded" != "$attach" && "$loaded" != "$legacy" ]]; then
+        echo "NOTE: active profile $name has another attachment. Review it manually."
+        return 1
+      fi
+    fi
+  done
+
+  # With no literal attachment, an orphaned active name or a second declaration
+  # for another root cannot establish which installation owns the loaded entry.
+  if [[ "$loaded" == '<unknown>' ]]; then
+    if [[ -z "$file" ]] || { (( ${#other_files[@]} )) &&
+        grep -Eqs "^[[:space:]]*profile[[:space:]]+\"?$name\"?[[:space:]]" -- "${other_files[@]}"; }; then
+      echo "NOTE: cannot identify a unique AppArmor file for active profile $name. Review it manually."
+      return 1
+    fi
+  fi
+
+  if [[ -n "$file" ]]; then
+    if cmp -s "$file" <(apparmor_profile_text "$name" "$legacy"); then
+      : # The old installer generated this exact file. Retain its name and local include.
+    elif apparmor_dual_profile "$name" "$attach" "$file"; then
+      if [[ "$loaded" == "$attach" ]]; then
+        echo "AppArmor: profile $name ($file) allows user namespaces for $attach"
+        return 0
+      fi
+      if [[ "$loaded" == '<unknown>' ]]; then
+        echo "AppArmor: $name is loaded. Its attachment is <unknown>. The single profile in $file covers $attach."
+        if cmp -s "$file" <(apparmor_profile_text "$name" "$attach"); then
+          echo "If the file changed since it was loaded, reload it before updating:"
+          printf '  sudo apparmor_parser -r %q\n' "$file"
+        else
+          echo "If the custom file changed since it was loaded, ask the administrator to review it."
+        fi
+        return 0
+      fi
+      echo "NOTE: cannot verify that the AppArmor profile for $attach is loaded."
+      if cmp -s "$file" <(apparmor_profile_text "$name" "$attach"); then
+        printf '  sudo apparmor_parser -r %q\n' "$file"
+      else
+        echo "Review the custom AppArmor profile $file manually."
+      fi
+      return 1
+    else
+      echo "NOTE: review the custom AppArmor profile $file for $attach manually."
+      return 1
+    fi
+  fi
+
+  # Preserve hand edits in the proposal too, even if the installed copy is unmodified.
+  local tmp prior managed=false
+  if [[ -e "$out" || -L "$out" ]]; then
+    for prior in "$plain" "$hashed"; do
+      [[ -f "$out" && ! -L "$out" ]] || break
+      if cmp -s "$out" <(apparmor_profile_text "$prior" "$legacy") ||
+         cmp -s "$out" <(apparmor_profile_text "$prior" "$attach"); then
+        managed=true
+        break
+      fi
+    done
+    if [[ "$managed" != true ]]; then
+      echo "NOTE: refusing to replace $out."
+      return 1
+    fi
+  fi
+  tmp="$(mktemp -- "$out.XXXXXX")" || return 1
+  if ! apparmor_profile_text "$name" "$attach" > "$tmp" || ! mv -T -- "$tmp" "$out"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
   cat <<MSG
 
 NOTE: this system restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1).
-The app will not start (Chromium sandbox: "SUID sandbox helper binary was found, but is not
-configured correctly") until an AppArmor profile allows them for $attach.
-The profile is written to $out; install and load it once (it covers future in-app updates too):
+TethysUNE needs AppArmor coverage for both launcher names before switching versions:
+  $attach
+Review $out before installing and loading the proposed profile for this installation.
 
   sudo install -m 644 $(printf %q "$out") $(printf %q "$etc/$name")
   sudo apparmor_parser -r $(printf %q "$etc/$name")
@@ -104,3 +201,12 @@ The profile is written to $out; install and load it once (it covers future in-ap
 MSG
   return 1
 }
+
+# Also shipped with the portable package, including --no-source releases.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  if [[ $# != 1 || ! -d "$1" ]]; then
+    echo "usage: bash linux-apparmor.sh <existing-install-base>" >&2
+    exit 2
+  fi
+  apparmor_userns_check "$1"
+fi

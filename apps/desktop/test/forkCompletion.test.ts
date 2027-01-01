@@ -32,8 +32,8 @@ describe("committed fork presentation", () => {
   });
   it("uses plain Chinese warnings, deduplicates unknown size, and keeps zero distinct from null", () => {
     const message = forkCompletionNotice({ cutexSessionId: "new", historyBytes: null, warnings: [{ code: "fork_history_size_unavailable", message: "English" }, { code: "claude_runtime_restart_failed", message: "English" }] }, "new", t);
-    expect(message).toContain("大小暂时算不出");
-    expect(message.match(/大小暂时算不出/g)).toHaveLength(1);
+    expect(message).toContain("历史记录大小未知");
+    expect(message.match(/历史记录大小未知/g)).toHaveLength(1);
     expect(message).toContain("无需再次分叉");
     expect(message).not.toContain("English");
     expect(forkCompletionNotice({ cutexSessionId: "new", historyBytes: 0 }, "new", t)).toBe(t("fork.done", { name: "new" }));

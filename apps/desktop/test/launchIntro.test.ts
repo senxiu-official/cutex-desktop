@@ -11,10 +11,8 @@ vi.mock("../src/renderer/src/lib/terms", () => ({
 vi.mock("../src/renderer/src/modules/react", () => ({ useModuleEnabled: () => state.module }));
 vi.mock("../src/renderer/src/lib/prefs", () => ({ useUiPrefs: () => ({ timelineIntro: state.display }) }));
 vi.mock("../src/renderer/src/lib/providerGreetings", () => ({ providerGreetings: () => ["Provider welcome, {name}"] }));
-vi.mock("../src/renderer/src/lib/launchArt", () => ({ useLaunchArtView: () => ({ art: {}, imported: {}, ready: true }) }));
-vi.mock("../src/renderer/src/components/LaunchPortraits", () => ({ PortraitImage: () => null }));
-// The New Agent columns pull in the menu stack (it needs a DOM); this file checks the icon intro only.
-vi.mock("../src/renderer/src/components/LaunchProviderColumns", () => ({ LaunchProviderColumns: () => null }));
+// The Profile groups read the store (quota); this file checks the icon intro only (./launchProfileGroups.test.tsx: the groups).
+vi.mock("../src/renderer/src/components/LaunchProfileGroups", () => ({ LaunchProfileGroups: () => null }));
 
 import { LaunchIntro } from "../src/renderer/src/components/LaunchPage";
 
@@ -31,20 +29,19 @@ it.each([
       const html = renderToStaticMarkup(createElement(LaunchIntro, {
         icon: "icon", title, hint: "Page help", provider: "codex", greeting,
         // Off must also work before profiles have loaded.
-        columns: { hostId: "local", profiles: null, selected: false, auto: false, unavailable: () => null, disabled: false, onSelect: () => {} },
+        columns: { hostId: "local", profiles: null, auto: false, unavailable: () => null, disabled: false, onSelect: () => {} },
       }));
       expect(html).toContain("launch-intro-icon");
       expect(html).toContain(`title="${title}">${title}</h1>`);
       expect(html).toContain("Page help");
       expect(html).not.toContain("welcome");
       expect(html).not.toContain("launch-intro-title-long");
-      expect(html).not.toContain("launch-intro-with-art");
-      expect(html).not.toContain("launch-art-greeting");
+      expect(html).not.toContain("launch-intro-groups");
     }
   }
 });
 
-it("retains provider and custom greetings with opening enabled even without installed art", () => {
+it("retains provider and custom greetings with opening enabled", () => {
   const props = { icon: "icon", title: "New agent", hint: "Page help", provider: "codex" as const };
   expect(renderToStaticMarkup(createElement(LaunchIntro, props))).toContain("Provider welcome, owner");
   expect(renderToStaticMarkup(createElement(LaunchIntro, { ...props, greeting: { messages: "Custom welcome, {name}" } }))).toContain("Custom welcome, owner");

@@ -27,15 +27,19 @@
 // localStorage). Ride-along rows: kind icon, sender + first line, timing words (components/AdmissionRows).
 // The card's header line (接下来 · N, 暂停委托, collapse) is QueuePanel's.
 // (待处理委托 — awaiting the owner's review — stays QueuePanel's extra section below.)
+import { rowPreview } from "../lib/rowPreview";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 import type { AgentRuntime } from "../lib/agentFeatures";
 import type { InputRecord } from "@cutex-desktop/protocol";
 import { LedgerAdmissionRow } from "./AdmissionRows";
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDownToLine, ChevronDown, ChevronRight, Clock3, CornerDownRight, GripVertical } from "lucide-react";
 import type { AdmissionCurrentTurn, AdmissionNextStep, AdmissionRef, QueueItem } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../i18n";
-import { NEXT_UP_EFFECTS, NEXT_UP_PANEL_CONTROLS, langOf, stateLabelKey } from "../lib/inputLedger/nextUpRegistry";
+import { NEXT_UP_EFFECTS, NEXT_UP_PANEL_CONTROLS, stateLabelKey } from "../lib/inputLedger/nextUpRegistry";
+import { useNextUpText } from "../lib/inputLedger/nextUpText";
+import { useRuntimeProblem } from "../lib/runtimeConnectionContext";
+import { queueKeys } from "../lib/runtimeConnection";
 import { legacyItemState } from "../lib/inputLedger/legacyNextUp";
 import { atBoundary, beforeForSlot, canMoveTo, foldQueueRows, foldRow, insertRefusal, moveTargets, pausedFrom, rideAlongsFollowTurn, slotForGroup, turnStopped, type AdmissionRow } from "../lib/legacyDelivery/admissionOrder";
 import { formatElapsed } from "../lib/agentAttention";
@@ -54,7 +58,7 @@ import { queueItemText, useApp, viewOf } from "../store";
 import { queuedRowText } from "../lib/queuePause";
 import { ledgerOrderRef } from "../lib/admissionOrder";
 import { AskTurnRow, KindIcon, NextStepRow, SteerDeliveryNote, TimingSlot, type RideAlongOrder } from "./AdmissionRows";
-import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT, rowText } from "../lib/queueRow";
+import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT } from "../lib/queueRow";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { HoverActions, Rail, RailRow } from "./QueueRail";
 import { QueuedImages } from "./ImageThumbs";
@@ -94,8 +98,8 @@ export function LedgerTurnQueue({ records, sessionId, hostId, items, canEdit, on
     return <LedgerAdmissionRow key={record.inputId} record={record} sessionId={sessionId} hostId={hostId} body={item ? queuedRowText(item) : undefined} queuedAt={item?.createdAt}
       afterStop={!!step && answerStartsAfterStop(step, admission)}
       handlers={handlers} ctx={record.kind === "owner" ? { queueItem: !!item && (!!onSendNow || !record.actions?.includes("sendNow")), idle: !!sendNowStartsTurn, composerEmpty: canEdit } : undefined}
-      inline={item ? (textWrap) => <QueuedMessageInline input={item.input as InputPart[]} hostId={hostId} textWrap={textWrap} /> : undefined}
-      grip={movable ? <GripVertical size={12} className="shrink-0 cursor-grab text-subtle" aria-hidden /> : undefined}
+      inline={item ? (textWrap) => <QueuedMessageInline input={item.input as InputPart[]} hostId={hostId} sessionId={sessionId} textWrap={textWrap} /> : undefined}
+      grip={movable ? <Icon name="dragHandle" size="xs" className="shrink-0 cursor-grab text-subtle" /> : undefined}
       rowProps={{
         draggable: movable, tabIndex: movable ? 0 : undefined, title: movable ? t("queue.move.dragHint") : undefined,
         onDragStart: item && movable ? e => { e.dataTransfer.setData("application/x-cutex-ledger-queue", item.clientUserMessageId); e.dataTransfer.effectAllowed = "move"; setDragged(item); } : undefined,
@@ -156,6 +160,7 @@ export interface OwnerRowExtra {
 /** The paused divider's controls (shown there when the paused section has no undelivered steers of its own). */
 export interface PausedDivider {
   controls: boolean;
+  resumeWithAgent?: boolean;
   /** An owner stop hold is on: 继续发送 releases everything it held (the hint says so). */
   stopHold?: boolean;
   onResume(): void;
@@ -208,9 +213,12 @@ export function TurnQueue({
    *  right end (「全部合并插入」). Missing = neither shows. */
   slots?: { target: HTMLElement | null; actions: HTMLElement | null };
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const userToggle = useUserLayoutToggle();
-  const { turns, nextStep, running, currentTurn, mayPass, onMove, onInsert, onMergeInsert, sessionId } = ordered;
+  const { turns, nextStep, currentTurn, mayPass, onMove, onInsert, onMergeInsert, sessionId } = ordered;
+  const problem = useRuntimeProblem();
+  const running = !problem && ordered.running;
   const retryStatus = useModelOverloadRetry(sessionId, hostId);
   const retry = retryStatus?.holdsAdmission ? retryStatus : null;
   const entries = turns.map((r) => r.entry);
@@ -284,9 +292,9 @@ export function TurnQueue({
       : running && ordered.runningSince !== null
         ? `${t("queue.turn.stripBoundary")} · ${t("queue.turn.runningFor", { time: formatElapsed(now - ordered.runningSince) })}`
         : t("queue.turn.stripBoundary");
-  const afterLabel = follows ? t("queue.turn.followsHint", { n: follows }) : running ? t("queue.turn.afterTurnHint") : t("queue.turn.startsNowHint");
+  const afterLabel = problem ? t(queueKeys[problem]) : follows ? t("queue.turn.followsHint", { n: follows }) : running ? t("queue.turn.afterTurnHint") : t("queue.turn.startsNowHint");
   // A status in words, not an action (owner 2026-10-23: the old warn-toned 「马上开始」 read as a button).
-  const afterStrip: StripLabel = follows
+  const afterStrip: StripLabel = problem ? { text: t(queueKeys[problem]), tone: "muted" } : follows
     ? { text: t("queue.turn.follows", { n: follows }), tone: "muted" }
     : running
       ? { text: t("queue.turn.afterTurn"), tone: "muted" }
@@ -373,7 +381,7 @@ export function TurnQueue({
       data-state={targetState}
       {...targetDrop}
     >
-      <CornerDownRight size={12} className="shrink-0" />
+      <Icon name="steer" size="xs" className="shrink-0" />
       <span className="min-w-0 flex-1 truncate" data-testid={targetState === "refused" ? "boundary-refused" : targetState === "armed" ? "boundary-insert-here" : undefined}>
         {targetText}
       </span>
@@ -394,13 +402,13 @@ export function TurnQueue({
     boundaryList.push(
       <RailRow key={p.id} rail={bRail()} testId="boundary-steer">
         <div className={QUEUE_ROW}>
-          {steerDelivery(p, runtime, imageSteering) === "nextTurn" ? <KindIcon icon={ArrowDownToLine} label={t("queue.meta.nextTurn")} /> : <KindIcon icon={CornerDownRight} label={t("queue.turn.inserting")} />}
-          <span className={`${ROW_TEXT} text-foreground`}>{rowText(p.text)}</span>
+          {steerDelivery(p, runtime, imageSteering) === "nextTurn" ? <KindIcon icon={ICONS.moveNextTurn} label={t("queue.meta.nextTurn")} /> : <KindIcon icon={ICONS.steer} label={t("queue.turn.inserting")} />}
+          <span className={`${ROW_TEXT} text-foreground`}>{rowPreview(p.text)}</span>
           <QueuedImages images={messageImages((p.extra ?? []) as { type: string }[])} total={p.imageCount} hostId={hostId} />
           {(p.state === "checking" ? null : insertStatus?.(p.id)) ?? <SteerDeliveryNote steer={p} runtime={runtime} imageSteering={imageSteering} className={META_YIELDS} onRecheck={onRecheckSteer && (() => onRecheckSteer(p.id))} />}
           {p.state !== "checking" && <span className={`${ROW_ACTIONS} h-5 max-h-5`}>
             <button onClick={onInterruptSendSteers} title={t("interruptSend.oneTip")} className={`${TINY} text-danger hover:bg-danger/10`} data-testid="boundary-interrupt-send">
-              {NEXT_UP_EFFECTS.interruptSend.label[langOf(locale)]}
+              {tx(NEXT_UP_EFFECTS.interruptSend.label)}
             </button>
           </span>}
         </div>
@@ -421,7 +429,7 @@ export function TurnQueue({
 
   // ---- after-turn / starts-now rows (idle: the next-step ones lead in their own card, like the boundary card) ----
   const afterRow = (item: AdmissionNextStep, i: number) => (
-    <RailRow key={`after:${item.id}`} rail={<Rail label={afterLabel} strip={afterStrip}>{i === 0 && (running ? <ArrowDownToLine size={12} /> : <Clock3 size={12} className="text-subtle" />)}</Rail>} testId={running ? "group-after-turn" : "group-starts-now"}>
+    <RailRow key={`after:${item.id}`} rail={<Rail label={afterLabel} strip={afterStrip}>{i === 0 && (running ? <Icon name="moveNextTurn" size="xs" /> : <Icon name="waiting" size="xs" className="text-subtle" />)}</Rail>} testId={running ? "group-after-turn" : "group-starts-now"}>
       <NextStepRow item={item} running={running} order={order} sessionId={sessionId} autoRetry={retry} stuck={!retry && !running && stuck.has(item.id)} idleNote={running ? undefined : t("queue.turn.startsNow")} afterStop={answerStartsAfterStop(item, ordered)} />
     </RailRow>
   );
@@ -472,11 +480,11 @@ export function TurnQueue({
             <span className="h-px min-w-0 flex-1 bg-warn/60" />
             {paused.controls && (
               <HoverActions>
-                <button onClick={paused.onResume} disabled={!!paused.blocked} data-tip={paused.blocked ?? undefined} title={paused.blocked ? undefined : resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent disabled:opacity-50`}>
-                  {NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[0][langOf(locale)]}
-                </button>
+                {!paused.resumeWithAgent && <button onClick={paused.onResume} disabled={!!paused.blocked} data-tip={paused.blocked ?? undefined} title={paused.blocked ? undefined : resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent disabled:opacity-50`}>
+                  {tx(NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[0])}
+                </button>}
                 <button onClick={paused.onRestore} title={t("paused.restoreHint")} className={`${TINY} text-muted hover:text-foreground`} data-testid="paused-restore">
-                  {NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[1][langOf(locale)]}
+                  {tx(NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[1])}
                 </button>
 
               </HoverActions>
@@ -515,7 +523,7 @@ export function TurnQueue({
                   className="absolute inset-0 flex cursor-grab items-center justify-center text-subtle opacity-0 group-hover:opacity-100 active:cursor-grabbing"
                   data-testid="queue-drag-grip"
                 >
-                  <GripVertical size={12} />
+                  <Icon name="dragHandle" size="xs" />
                 </span>
               )}
             </Rail>
@@ -538,11 +546,11 @@ export function TurnQueue({
           )}
           {index === firstStoppedOwner && pausedAt < 0 && paused.controls && (
             <HoverActions>
-              <button onClick={paused.onResume} disabled={!!paused.blocked} data-tip={paused.blocked ?? undefined} title={paused.blocked ? undefined : resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent disabled:opacity-50`} data-testid="queue-paused-resume-row">
-                {NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[0][langOf(locale)]}
-              </button>
+              {!paused.resumeWithAgent && <button onClick={paused.onResume} disabled={!!paused.blocked} data-tip={paused.blocked ?? undefined} title={paused.blocked ? undefined : resumeHint} className={`${TINY} bg-surface-2 text-foreground hover:text-accent disabled:opacity-50`} data-testid="queue-paused-resume-row">
+                {tx(NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[0])}
+              </button>}
               <button onClick={paused.onRestore} title={t("paused.restoreHint")} className={`${TINY} text-muted hover:text-foreground`} data-testid="paused-restore">
-                {NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[1][langOf(locale)]}
+                {tx(NEXT_UP_PANEL_CONTROLS.legacyPausedQueue.buttons[1])}
               </button>
 
             </HoverActions>
@@ -610,7 +618,7 @@ export function TurnQueue({
           {shownRows}
           {/* Not while everything shows anyway (expanded by a drag, or it all fits): no 「还有 0 项」. */}
           {more.show && (
-            <RailRow rail={<Rail>{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</Rail>}>
+            <RailRow rail={<Rail>{expanded ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}</Rail>}>
               <button onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className={`${TINY} text-muted hover:text-foreground`} data-testid="queue-more">
                 {expanded ? t("queue.turn.less") : t("queue.turn.moreItems", { n: more.hidden })}
               </button>

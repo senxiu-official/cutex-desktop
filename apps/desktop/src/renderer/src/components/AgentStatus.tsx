@@ -14,18 +14,19 @@ import { Tag, type TagTone } from "./Tag";
  *  running ring, grey when offline, the hollow dot while unknown. `running`: ring even when another signal wins
  *  (a running agent that also needs the owner). `badge`: the corner badge (lib/avatarStatus avatarBadge); sites
  *  that show the request elsewhere (a row's 需要你 pill) leave it out. */
-export function StatusAvatar({ name, initial, color, avatar, size, signal, running, runningPaused, seed, badge }: { name: string; initial?: string; color?: string | null; avatar?: SessionAvatar | null; seed?: string | null; size: number; signal: AgentSignal; running?: boolean; runningPaused?: boolean; badge?: AvatarBadge | null }) {
-  return <Avatar name={name} initial={initial} color={color} avatar={avatar} seed={seed} size={size} status={{ running: running ?? signal === "running", runningPaused, badge, presence: avatarPresence(signal) }} />;
+export function StatusAvatar({ hostId, name, initial, color, avatar, size, signal, running, runningPaused, seed, badge }: { hostId?: string; name: string; initial?: string; color?: string | null; avatar?: SessionAvatar | null; seed?: string | null; size: number; signal: AgentSignal; running?: boolean; runningPaused?: boolean; badge?: AvatarBadge | null }) {
+  return <Avatar hostId={hostId} name={name} initial={initial} color={color} avatar={avatar} seed={seed} size={size} status={{ running: running ?? signal === "running", runningPaused, badge, presence: avatarPresence(signal) }} />;
 }
 
 const ATTENTION: Record<"warn" | "danger", TagTone> = { warn: "attention", danger: "danger" };
 /** Attention pill (lib/statusTail tier attention, tones warn / danger) is a Tag (design 040); tone quiet = dot + muted text. */
-/** Muted tail text: 运行中 time, 完成, last activity. Fixed line box so the row never changes height. */
+/** Muted tail text: 运行中 time, 完成 (the 需要你 strip's chips; sidebar rows show unread on the avatar instead), last activity. Fixed line box so the row never changes height. */
 const TAIL_TEXT = "inline-flex h-4 shrink-0 items-center text-caption/[inherit] leading-4 whitespace-nowrap tabular-nums";
 
 /**
  * The tail of a row that wants the owner: needs-you / 出错 = an attention pill (lib/statusTail), 完成 =
- * muted text; null for anything else. `compact` (状态标签 简略 / 自动 short of room): needs-you shows
+ * muted text where a site still asks for it (sidebar rows and agent lists no longer do: unread is the avatar's corner,
+ * docs/ui/sidebar-status.md); null for anything else. `compact` (状态标签 简略 / 自动 short of room): needs-you shows
  * only its count, still a filled pill, the full text in the tooltip / aria-label. `fit`: a sidebar row
  * measuring for 状态标签 自动 — the tail sits in a `data-fit-chip` slot with an invisible copy of the
  * full pill (`data-fit-measure`).

@@ -4,6 +4,7 @@
 // shows through), the letters / lucide glyph / emoji in the project ink (lib/projectMark markTileInks, ≥ 4.5:1 per
 // theme family), the UI font. The same picture the sidebar header shows, so the two read as one project.
 // A 1 px cut in `--avatar-cut` (as the corner badge has) parts it from the face.
+import { PackBitmap } from "./PackBitmap";
 import type { CSSProperties } from "react";
 import { markTileInks, MARK_RADIUS, projectMarkCrowded, projectMarkFont, projectMarkHeight, type AvatarMark } from "../lib/projectMark";
 import { projectLucideIcon } from "../lib/projectIcons";
@@ -22,7 +23,7 @@ export function ProjectMarkChip({ size, mark, dot = false, inline = false }: { s
   const text = mark.text;
   // A lone emoji (the project's emoji icon) is a picture, not letters: drawn square like a glyph.
   const emoji = !Lucide && graphemes(text).length === 1 && /\p{Extended_Pictographic}/u.test(text) ? text : null;
-  const glyphOnly = !!Lucide || !!emoji;
+  const glyphOnly = !!Lucide || !!emoji || !!mark.icon?.picture;
   const crowded = !glyphOnly && projectMarkCrowded(size, text, dot);
   const font = projectMarkFont(h, text, crowded);
   const place: CSSProperties = inline ? { position: "relative" } : { left: crowded ? -5 : -3, bottom: -2 };
@@ -56,7 +57,7 @@ export function ProjectMarkChip({ size, mark, dot = false, inline = false }: { s
         lineHeight: 1,
       } as CSSProperties}
     >
-      {Lucide ? <Lucide size={glyph} strokeWidth={(MARK_STROKE_PX * 24) / glyph} className="block" /> : emoji ? <span className="block leading-none" style={{ fontSize: glyph - 1 }}>{emoji}</span> : text}
+      {mark.icon?.picture ? <PackBitmap picture={mark.icon.picture} size={glyph}>{text}</PackBitmap> : Lucide ? <Lucide size={glyph} strokeWidth={(MARK_STROKE_PX * 24) / glyph} className="block" /> : emoji ? <span className="block leading-none" style={{ fontSize: glyph - 1 }}>{emoji}</span> : text}
     </span>
   );
 }

@@ -259,7 +259,10 @@ describe("queued insert projection replay", () => {
     expect(steers).toEqual([]);
     const terminal = project({ outbox, queue: [queued], hidden: [queued.queueId], steers });
     expect(terminal.rows).toHaveLength(0);
-    expect(host.querySelector('[data-testid="queue-tray"]')).toBeNull();
+    // Nothing waits: no tray (an emptied tray goes at once: lib/steadyTray).
+    const tray = host.querySelector('[data-testid="queue-tray"]');
+    expect(tray).toBeNull();
+    expect(host.querySelectorAll('[data-testid="boundary-steer"]')).toHaveLength(0);
   });
 
   it("a held bus delivery with matching text is a separate input, not another owner representation", () => {

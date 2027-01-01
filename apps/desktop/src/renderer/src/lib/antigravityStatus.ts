@@ -3,6 +3,7 @@
 // editor's 服务与凭证. The guide / tone helpers are in lib/antigravityGuide (unit-tested); this hook only loads.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ANTIGRAVITY_PROFILES_FEATURE, type AntigravityStatus } from "../../../shared/antigravity";
+import { captureHostAction, onHostReset } from "./hostSwitch";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "./targetHost";
 
 export interface AntigravityStatusState {
@@ -29,42 +30,49 @@ export function useAntigravityStatus(enabled = true): AntigravityStatusState {
   const [error, setError] = useState<string | null>(null);
   const current = useRef(hostId);
   current.current = hostId;
-  useEffect(() => {
-    setStatus(null);
-    setMissing(false);
-    setError(null);
-  }, [hostId]);
   const load = useCallback(async () => {
-    const host = hostId;
+    const connected = captureHostAction(hostId);
+    const live = () => current.current === hostId && connected();
     setLoading(true);
     try {
       const reply = await api.antigravityStatus();
-      if (current.current !== host) return;
+      if (!live()) return;
       setStatus(reply);
       setMissing(reply === null);
       setError(null);
     } catch (e) {
-      if (current.current === host) setError(e instanceof Error ? e.message : String(e));
+      if (live()) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (current.current === host) setLoading(false);
+      if (live()) setLoading(false);
     }
   }, [api, hostId]);
   const refresh = useCallback(async () => {
-    const host = hostId;
+    const connected = captureHostAction(hostId);
+    const live = () => current.current === hostId && connected();
     setRefreshing(true);
     try {
       const reply = await api.refreshAntigravityStatus();
-      if (current.current !== host) return;
+      if (!live()) return;
       if (reply.ok) (setStatus(reply.status), setError(null));
       else setError(reply.error.message || reply.error.code);
     } catch (e) {
-      if (current.current === host) setError(e instanceof Error ? e.message : String(e));
+      if (live()) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (current.current === host) setRefreshing(false);
+      if (live()) setRefreshing(false);
     }
   }, [api, hostId]);
   useEffect(() => {
-    if (on) void load();
-  }, [on, load]);
+    const reset = (id: string) => {
+      if (id !== hostId) return;
+      setStatus(null);
+      setMissing(false);
+      setError(null);
+      setLoading(false);
+      setRefreshing(false);
+      if (on) void load();
+    };
+    reset(hostId);
+    return onHostReset(reset);
+  }, [hostId, on, load]);
   return { status, missing, loading, refreshing, error, load, refresh };
 }

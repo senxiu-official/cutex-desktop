@@ -2,7 +2,8 @@
 // retire (project stays archived, retry offered), the restore's 「同时恢复主管」 option and the
 // device-local fallback, and that every call goes to the project's host.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionResource } from "@cutex-desktop/protocol";
+import type { ProjectSummary, SessionResource } from "@cutex-desktop/protocol";
+import { fireHostReset } from "../src/renderer/src/lib/hostSwitch";
 
 const mock = vi.hoisted(() => {
   const log: string[] = [];
@@ -53,9 +54,9 @@ function session(id: string, over: { busy?: boolean; retired?: boolean; projectI
 
 const summary = (id: string, director: string | null) => ({ project_id: id, director_cutex_session_id: director, authority_epoch: 1, project_revision: 4, presentation: { display_name: id, badge_label: "", color: "blue" } });
 
-async function setup(focus: string, host: string, snapshot: { active?: SessionResource[]; retired?: SessionResource[]; archived?: ReturnType<typeof summary>[] }) {
+async function setup(focus: string, host: string, snapshot: { active?: SessionResource[]; retired?: SessionResource[]; projects?: ProjectSummary[]; archived?: ReturnType<typeof summary>[] }) {
   const { useApp } = await import("../src/renderer/src/store");
-  const sidebar = { active: snapshot.active ?? [], retired: snapshot.retired ?? [], hostRows: {}, projects: { projects: [], archived_projects: snapshot.archived ?? [] } };
+  const sidebar = { active: snapshot.active ?? [], retired: snapshot.retired ?? [], hostRows: {}, projects: { projects: snapshot.projects ?? [], archived_projects: snapshot.archived ?? [] } };
   const sessionAction = vi.fn(async (id: string, method: string, _params: unknown, h: string) => {
     mock.log.push(`${h}:${method}:${id}`);
     if (mock.failRetire > 0 && method === "cutex/session/retire") {
@@ -90,6 +91,73 @@ beforeEach(async () => {
   }
 });
 
+describe("empty project archive", () => {
+  it.each(["undo", "expire", "dismiss", "reset", "revision", "epoch", "member", "director"])("defers without a dialog and checks the original target: %s", async (change) => {
+    const { requestProjectArchive } = await import("../src/renderer/src/lib/projectArchive");
+    const { useShelfToast, undoShelfToast, dismissShelfToast, SHELF_TOAST_MS } = await import("../src/renderer/src/lib/shelves");
+    const project = { ...summary("p", null), lifecycle: "active", active_member_count: 0 } as ProjectSummary;
+    const projects = [project];
+    await setup("local", "workstation", { projects });
+    const mutation = mock.apis.workstation.projectMutation;
+    mutation.mockClear();
+    vi.useFakeTimers();
+    try {
+      await requestProjectArchive("workstation", project, t);
+      expect(mock.dialogs).toEqual([]);
+      expect(useShelfToast.getState().toast?.text).toBe("projects.archivePending(p)");
+      expect(useShelfToast.getState().toast?.undo).toBeTypeOf("function");
+      const pending = useShelfToast.getState().toast;
+      await requestProjectArchive("workstation", project, t);
+      expect(useShelfToast.getState().toast).toBe(pending);
+      await vi.advanceTimersByTimeAsync(SHELF_TOAST_MS - 1);
+      expect(mock.log).toEqual([]);
+      fireHostReset("unrelated");
+      if (change === "undo") undoShelfToast();
+      if (change === "dismiss") dismissShelfToast();
+      if (change === "reset") fireHostReset("workstation");
+      if (change === "revision") projects[0] = { ...project, project_revision: 5 };
+      if (change === "epoch") projects[0] = { ...project, authority_epoch: 2 };
+      if (change === "member") projects[0] = { ...project, active_member_count: 1 };
+      if (change === "director") projects[0] = { ...project, director_cutex_session_id: "dir" };
+      await vi.advanceTimersByTimeAsync(SHELF_TOAST_MS);
+      if (change === "expire" || change === "dismiss") {
+        expect(mutation).toHaveBeenCalledExactlyOnceWith("p", { authorityEpoch: 1, projectRevision: 4 }, { kind: "archive" }, { actionId: expect.any(String) });
+        expect(mock.log).toEqual(["workstation:project:archive:p"]);
+      } else {
+        expect(mock.log).toEqual([]);
+      }
+    } finally {
+      undoShelfToast();
+      vi.useRealTimers();
+    }
+  });
+});
+
+it("a reconnect during retry cannot repeat the archive on a replacement connection", async () => {
+  const { archiveProject } = await import("../src/renderer/src/lib/projectArchive");
+  const { confirmDialog } = await import("../src/renderer/src/lib/contextMenu");
+  await setup("local", "workstation", {});
+  const mutation = mock.apis.workstation.projectMutation.mockClear();
+  mutation.mockRejectedValueOnce(new Error("outcome_unknown: gateway_timeout"));
+  vi.mocked(confirmDialog).mockImplementationOnce(async () => { fireHostReset("workstation"); return true; });
+  await expect(archiveProject({ hostId: "workstation", projectId: "p", displayName: "P", expected: { authorityEpoch: 1, projectRevision: 4 }, directorId: null, withDirector: false, t })).rejects.toThrow("outcome_unknown");
+  expect(mutation).toHaveBeenCalledTimes(1);
+});
+
+it.each(["refresh", "retry"])("a reconnect during Director %s stops follow-up writes", async (stage) => {
+  const { archiveProject } = await import("../src/renderer/src/lib/projectArchive");
+  const { confirmDialog } = await import("../src/renderer/src/lib/contextMenu");
+  const { refreshHostSidebar, sessionAction } = await setup("local", "workstation", { active: [session("dir")] });
+  if (stage === "refresh") {
+    refreshHostSidebar.mockImplementationOnce(async () => fireHostReset("workstation"));
+  } else {
+    mock.failRetire = 1;
+    vi.mocked(confirmDialog).mockImplementationOnce(async () => { fireHostReset("workstation"); return true; });
+  }
+  expect(await archiveProject({ hostId: "workstation", projectId: "p", displayName: "P", expected: { authorityEpoch: 1, projectRevision: 4 }, directorId: "dir", withDirector: true, t })).toBe(false);
+  expect(sessionAction).toHaveBeenCalledTimes(stage === "refresh" ? 0 : 1);
+});
+
 describe("archive confirm", () => {
   it("offers 「同时归档主管」 checked by default, with the busy / services warnings", async () => {
     const { useApp } = await import("../src/renderer/src/store");
@@ -98,7 +166,7 @@ describe("archive confirm", () => {
     const { confirmProjectArchive } = await import("../src/renderer/src/lib/projectArchive");
     mock.confirms = [true];
     const answer = await confirmProjectArchive({ displayName: "P1", memberCount: 2, director: session("dir", { busy: true }), hostId: "local", t });
-    expect(answer).toEqual({ ok: true, withDirector: true });
+    expect(answer).toMatchObject({ ok: true, withDirector: true, withMembers: false });
     // Confirm by risk: a plain dialog naming the member count, never a typed name (archive is restorable).
     expect(mock.dialogs[0]!.message).toBe("projects.archiveConfirmMembers(P1,2)");
     expect(mock.dialogs).toHaveLength(1);
@@ -117,12 +185,12 @@ describe("archive confirm", () => {
       check!.checked = false;
       return true;
     });
-    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 0, director: session("dir"), hostId: "local", t })).toEqual({ ok: true, withDirector: false });
+    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 0, director: session("dir"), hostId: "local", t })).toMatchObject({ ok: true, withDirector: false });
     mock.confirms = [true];
-    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: null, hostId: "local", t })).toEqual({ ok: true, withDirector: false });
+    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: null, hostId: "local", t })).toMatchObject({ ok: true, withDirector: false });
     expect(mock.dialogs.at(-1)!.check).toBeUndefined();
     // Cancel archives nothing (and the Director stays).
-    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: session("dir"), hostId: "local", t })).toEqual({ ok: false, withDirector: false });
+    expect(await confirmProjectArchive({ displayName: "P1", memberCount: 1, director: session("dir"), hostId: "local", t })).toMatchObject({ ok: false, withDirector: false });
   });
 });
 

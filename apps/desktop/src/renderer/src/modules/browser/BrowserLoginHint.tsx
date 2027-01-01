@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { createPortal } from "react-dom";
-import { Info } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useTrackOverlay } from "../../lib/openOverlays";
 import { btn } from "../../components/Button";
 import { useOwnerWindow } from "../../lib/ownerContext";
+import { PANE_NOTICE_ACTION, PaneNotice } from "../../components/PaneNotices";
 
 import type { BrowserTabIdentityView } from "../../../../shared/browser";
 import { loginWarningText } from "./identityLabel";
@@ -67,7 +68,7 @@ export function BrowserLoginPoolPill({ disabled, openOwner }: Pick<Props, "disab
     <button ref={trigger} type="button" data-browser-login-pool aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => { setFailed(false); setOpen(value => !value); }}
       className="flex h-6 min-w-0 shrink items-center gap-1 rounded-full bg-surface-2 px-2 text-caption text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
-      <span className="truncate">{t("browser.login.poolLabel")}</span><Info size={13} aria-hidden="true" className="shrink-0" />
+      <span className="truncate">{t("browser.login.poolLabel")}</span><Icon name="info" className="shrink-0" />
     </button>
     {open && createPortal(<div ref={panel} id={id} role="dialog" aria-modal="false" aria-label={t("browser.login.poolTitle")} tabIndex={-1}
       data-popover="" data-browser-login-explanation style={place}
@@ -92,10 +93,12 @@ export function BrowserLoginWarning({ disabled, openOwner, dismiss, identity }: 
     try { await action(); } catch { if (active.current) setFailed(true); }
     finally { busy.current = false; if (active.current) setPending(false); }
   }
-  return <div data-browser-login-warning role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-surface-2 px-3 py-1.5 text-xs text-muted">
-    <span className="min-w-0 flex-1">{loginWarningText(identity, t)}</span>
-    <button type="button" disabled={disabled || pending} className="shrink-0 text-accent underline-offset-2 hover:underline disabled:opacity-40" onClick={() => void run(openOwner)}>{t("browser.login.openOwner")}</button>
-    <button type="button" disabled={disabled || pending} className="shrink-0 hover:text-foreground disabled:opacity-40" onClick={() => void run(dismiss)}>{t("browser.login.dismiss")}</button>
-    {failed && <span role="alert" className="text-danger">{t("browser.login.failed")}</span>}
-  </div>;
+  return <PaneNotice data-browser-login-warning="" icon={<Icon name="credential" />}
+    actions={<>
+      <button type="button" disabled={disabled || pending} className={PANE_NOTICE_ACTION} onClick={() => void run(openOwner)}>{t("browser.login.openOwner")}</button>
+      <button type="button" disabled={disabled || pending} className={btn({ variant: "ghost", size: "sm" })} onClick={() => void run(dismiss)}>{t("browser.login.dismiss")}</button>
+    </>}
+    error={failed && t("browser.login.failed")}>
+    {loginWarningText(identity, t)}
+  </PaneNotice>;
 }

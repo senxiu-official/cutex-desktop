@@ -107,10 +107,10 @@ describe("prompt cache settings", () => {
     const keys = ["agent-config.promptCache.title", "agent-config.promptCache.hint", "agent-config.promptCache.share", "agent-config.promptCache.shareHint"] as const;
     for (const catalog of [zhCN, en, enAU, zhHantCN]) for (const key of keys) expect(catalog[key], key).toBeTruthy();
     expect(zhCN["agent-config.promptCache.share"]).toBe("新{{agent}}共用提示缓存");
-    expect(zhCN["agent-config.promptCache.shareHint"]).toContain("冷缓存");
+    expect(zhCN["agent-config.promptCache.shareHint"]).toContain("共享缓存中的条目可能被淘汰。移动或重命名工作区后，缓存键将改变");
     expect(zhHantCN["agent-config.promptCache.share"]).toContain("提示緩存");
-    expect(zhHantCN["agent-config.promptCache.shareHint"]).toContain("冷緩存");
-    expect(en["agent-config.promptCache.shareHint"]).toContain("one cache");
+    expect(zhHantCN["agent-config.promptCache.shareHint"]).toContain("共享緩存中的條目可能被淘汰");
+    expect(en["agent-config.promptCache.shareHint"]).toContain("entries can be evicted. Moving or renaming the workspace changes the cache key");
   });
 
   it("one status line under the switch (pending / active / unsupported / probe_failed); off or missing: nothing", async () => {

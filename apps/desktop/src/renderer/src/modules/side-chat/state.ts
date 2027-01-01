@@ -6,6 +6,9 @@ import { timelineFromThreadRead } from "../../lib/timeline";
 import { services } from "../app";
 import { completedSummary, quotedMessage, sideTimeline, type SideQuote } from "./model";
 import { isSideMessageValidationError, SideForkBlockedError } from "./errors";
+import { translate } from "../../i18n";
+import { noteUnfinishedCleanup } from "../../lib/closeCleanups";
+import { archiveSide, carryBlock, clearSideArchive, sideArchived, type SideEndReason } from "./archive";
 
 export interface SummaryJob {
   nonce: string; turnId: string | null; status: "requesting" | "generating" | "saving" | "saved" | "failed";
@@ -14,17 +17,29 @@ export interface SummaryJob {
 export interface SideView {
   chat: SideChat; draft: string; sending: boolean; error: string | null; summary: SummaryJob | null;
   /** The message being sent (a retry resends it as is) and the note / quote it was made from, so success clears only those. */
-  pendingMessage: { text: string; clientMessageId: string; draft?: string; quote?: SideQuote | null } | null;
+  pendingMessage: { text: string; clientMessageId: string; draft?: string; quote?: SideQuote | null; carry?: SideCarry | null } | null;
   /** 批注追问: the quoted passage sent with the draft (model.quotedMessage). */
   quote?: SideQuote | null;
   unread: boolean; parentThreadId?: string;
+  /** The earlier side chat this one took over from after its host lost it (archive.ts), shown above it read-only. */
+  previous?: string | null;
+  /** 带上之前的内容: an earlier side chat sent along as background with the next message (archive.carryBlock). */
+  carry?: SideCarry | null;
+  /** Earlier side chats already sent along in this one (by chat id): not offered again. */
+  carriedIds?: string[];
+  /** Ended here (closeSideChat): archived once, cleared to a small tombstone; late reads of it are dropped. */
+  retired?: boolean;
 }
+/** An archived side chat of the same agent, by its chat id. */
+export interface SideCarry { chatId: string }
 export const sideKey = (hostId: string, chatId: string) => `${hostId}\0${chatId}`;
 export const useSides = create<{ views: Record<string, SideView> }>(() => ({ views: {} }));
 let live = true, epoch = 0;
 const visible = new Map<string, number>();
 const watches = new Map<string, object>();
 const opens = new Map<string, Promise<string>>();
+/** The chat an instance's open answered with (the card closes it without waiting on the open). */
+const opened = new Map<string, string>();
 const closing = new Set<string>();
 /** Instances whose in-flight open the owner gave up on (取消): the open's late result is closed, never shown. */
 const abandoned = new Set<string>();
@@ -68,16 +83,26 @@ function fail(key: string, e: unknown) {
   if (isSideGone(e) && view) patch(key, { chat: { ...view.chat, status: "stale" } });
   else patch(key, { error: errorText(e) });
 }
-export function sideModuleActive(active: boolean) { live = active; epoch++; watches.clear(); }
+export function sideModuleActive(active: boolean) { live = active; epoch++; watches.clear(); if (!active) clearSideArchive(); }
 export function setSideDraft(hostId: string, chatId: string, draft: string) { patch(sideKey(hostId, chatId), { draft }); }
 /** A new quote replaces the previous one (one passage per message); null removes it. Not while a message is pending. */
 export function setSideQuote(hostId: string, chatId: string, quote: SideQuote | null) {
   const view = useSides.getState().views[sideKey(hostId, chatId)];
   if (view && !view.pendingMessage) patch(sideKey(hostId, chatId), { quote });
 }
+/** 带上之前的内容 (null: not any more). Not while a message is pending, like the quote. */
+export function setSideCarry(hostId: string, chatId: string, carry: SideCarry | null) {
+  const view = useSides.getState().views[sideKey(hostId, chatId)];
+  // One earlier side chat goes along once per side chat, from any entry (review 1d81cf45b P2-1).
+  if (view && !view.pendingMessage && !(carry && view.carriedIds?.includes(carry.chatId))) patch(sideKey(hostId, chatId), { carry, ...(view.error === SIDE_CARRY_GONE ? { error: null } : {}) });
+}
+/** The text the carried side chat no longer kept (dropped from the archive meanwhile): the send stops until it is removed. */
+export const SIDE_CARRY_GONE = "side_chat_carry_gone";
+/** The side chat this one took over from (shown above it, read-only). */
+export function setSidePrevious(hostId: string, chatId: string, previous: string | null) { patch(sideKey(hostId, chatId), { previous }); }
 export function receiveSide(hostId: string, chat: SideChat) {
   const key = sideKey(hostId, chat.id), old = useSides.getState().views[key];
-  if (old?.chat.status === "closed" || (old && chat.revision < old.chat.revision)) return;
+  if (old?.retired || (old && chat.revision < old.chat.revision)) return;
   lease(key);
   const newReply = chat.events.some(e => e.seq > (old?.chat.events.at(-1)?.seq ?? 0) && ["item/agentMessage/delta", "item/completed"].includes(e.method));
   const app = useApp.getState();
@@ -125,12 +150,17 @@ export function showSide(hostId: string, chatId: string): () => void {
   visible.set(key, (visible.get(key) ?? 0) + 1); patch(key, { unread: false }); watchSide(hostId, chatId);
   return () => { const count = visible.get(key) ?? 1; if (count === 1) visible.delete(key); else visible.set(key, count - 1); };
 }
-export async function loadSide(hostId: string, sessionId: string, chatId: string): Promise<void> {
+/**
+ * Reads a side chat and takes the answer. true only when this read's answer was taken (its lease still current) and the
+ * chat lives (not stale, not closed): what confirms a take-over's replacement (SideChatCard, review dfb805ccb P1-2).
+ */
+export async function loadSide(hostId: string, sessionId: string, chatId: string): Promise<boolean> {
   const key = sideKey(hostId, chatId), token = lease(key);
   const { chat } = await quietly(() => services.daemonFor(hostId).sideRead(sessionId, chatId), () => leases.get(key) === token);
-  if (leases.get(key) !== token) return;
+  if (leases.get(key) !== token) return false;
   receiveSide(hostId, chat);
   watchSide(hostId, chatId);
+  return chat.id === chatId && chat.status !== "stale" && chat.status !== "closed" && useSides.getState().views[key]?.chat.revision === chat.revision;
 }
 /** The instance owns an in-flight open even if its Body unmounts. Close waits and reclaims it. */
 export function openSideChat(instanceId: string, hostId: string, sessionId: string, input: SideOpenInput = {}, initialText = ""): Promise<string> {
@@ -141,7 +171,11 @@ export function openSideChat(instanceId: string, hostId: string, sessionId: stri
       .catch(e => { if (abandoned.delete(instanceId)) throw new Error(SIDE_OPEN_CANCELLED); throw e; });
     if (abandoned.delete(instanceId)) {
       // A chat this open created is closed; an already open one it would have reattached to is left as it is.
-      if ("chat" in result) void closeSideChat(hostId, sessionId, result.chat.id);
+      if ("chat" in result) {
+        // Not closed on its host: kept with the Shelf's unfinished clean-ups (lib/closeCleanups), 重试 there (review of a0c4df3cc P3-1).
+        const chatId = result.chat.id, end = () => closeSideChat(hostId, sessionId, chatId);
+        void end().then((ok) => { if (!ok) noteUnfinishedCleanup(translate("side-chat.title"), end); });
+      }
       throw new Error(SIDE_OPEN_CANCELLED);
     }
     let chat: SideChat;
@@ -149,6 +183,7 @@ export function openSideChat(instanceId: string, hostId: string, sessionId: stri
     else if (result.error.code === SIDE_FORK_BLOCKED) throw new SideForkBlockedError(result.error.details.blockedBy);
     else chat = (await services.daemonFor(hostId).sideRead(sessionId, result.error.details.chatId)).chat;
     receiveSide(hostId, chat);
+    opened.set(instanceId, chat.id);
     if (initialText.trim() && !closing.has(instanceId)) {
       setSideDraft(hostId, chat.id, initialText);
       // Reattaching never silently sends a question to a different existing discussion.
@@ -171,22 +206,36 @@ export function abandonSideOpen(instanceId: string) {
   abandoned.add(instanceId);
   opens.delete(instanceId);
 }
-export async function closeSideInstance(instanceId: string, hostId: string, sessionId: string, chatId?: string): Promise<boolean> {
+/**
+ * The card's close (Shelf close audit 2026-12-21): it never waits on an open. One still opening is abandoned (the chat it
+ * creates, if it ever answers, is closed then); an opened one is closed on the host. false: the host refused or failed —
+ * the card is gone already, the shell's notice offers 重试 (this again; a chat gone meanwhile counts as closed).
+ */
+export async function closeSideInstance(instanceId: string, hostId: string, sessionId: string, chatId?: string, reason: SideEndReason = "ended"): Promise<boolean> {
+  chatId ??= opened.get(instanceId);
+  if (!chatId) {
+    abandonSideOpen(instanceId);
+    return true;
+  }
   closing.add(instanceId);
   try {
-    try { chatId ??= await opens.get(instanceId); }
-    catch { opens.delete(instanceId); return true; }
-    if (chatId && !await closeSideChat(hostId, sessionId, chatId)) return false;
-    opens.delete(instanceId); return true;
+    if (!await closeSideChat(hostId, sessionId, chatId, reason)) return false;
+    opens.delete(instanceId);
+    opened.delete(instanceId);
+    return true;
   } finally { closing.delete(instanceId); }
 }
 export async function sendSide(hostId: string, chatId: string): Promise<void> {
   const key = sideKey(hostId, chatId), view = useSides.getState().views[key];
   if (!view || view.sending || (view.chat.status !== "ready" && !(view.pendingMessage && view.chat.status === "running")) || !(view.draft.trim() || view.quote)) return;
+  // A carried side chat the archive dropped since it was picked: never sent without it as if it went (review P2-3).
+  // A pending retry keeps its own text, so it is not affected.
+  if (!view.pendingMessage && view.carry && !sideArchived(hostId, view.chat.sessionId, view.carry.chatId)) { patch(key, { error: SIDE_CARRY_GONE }); return; }
   // A retry resends the same message (the composer and the quote are locked while it is pending).
-  const pendingMessage = view.pendingMessage ?? { text: quotedMessage(view.quote, view.draft), clientMessageId: crypto.randomUUID(), draft: view.draft, quote: view.quote ?? null };
+  const pendingMessage = view.pendingMessage ?? { text: sideMessageText(hostId, view), clientMessageId: crypto.randomUUID(), draft: view.draft, quote: view.quote ?? null, carry: view.carry ?? null };
   // What this message carried: only those are cleared after it went (a newer draft / quote stays).
   const draft = pendingMessage.draft ?? view.draft, quote = "quote" in pendingMessage ? pendingMessage.quote : view.quote;
+  const carry = "carry" in pendingMessage ? pendingMessage.carry : view.carry;
   const token = lease(key);
   patch(key, { sending: true, error: null, pendingMessage });
   try {
@@ -207,12 +256,22 @@ export async function sendSide(hostId: string, chatId: string): Promise<void> {
     const now = useSides.getState().views[key];
     if (now?.draft === draft) patch(key, { draft: "" });
     if (quote && now?.quote === quote) patch(key, { quote: null });
+    if (carry && now?.carry === carry) patch(key, { carry: null });
+    if (carry && !now?.carriedIds?.includes(carry.chatId)) patch(key, { carriedIds: [...(now?.carriedIds ?? []), carry.chatId] });
     watchSide(hostId, chatId);
   } catch (e) {
     fail(key, e);
     if (leases.get(key) === token && isSideMessageValidationError(errorText(e))) patch(key, { pendingMessage: null });
   }
   finally { patch(key, { sending: false }); }
+}
+/** The text a send carries: the earlier side chat brought along (archive.carryBlock), then the quote and the note. */
+export function sideMessageText(hostId: string, view: Pick<SideView, "chat" | "draft" | "quote" | "carry">): string {
+  const message = quotedMessage(view.quote, view.draft);
+  const earlier = view.carry ? sideArchived(hostId, view.chat.sessionId, view.carry.chatId) : undefined;
+  return earlier ? `${carryBlock(earlier.chat)}
+
+${message}` : message;
 }
 export async function interruptSide(hostId: string, chatId: string) {
   const key = sideKey(hostId, chatId), view = useSides.getState().views[key]; if (!view) return;
@@ -226,14 +285,22 @@ export async function respondSide(hostId: string, chatId: string, requestId: str
   try { const { chat } = await services.daemonFor(hostId).sideRespond(view.chat.sessionId, chatId, requestId, reply); if (leases.get(key) === token) receiveSide(hostId, chat); }
   catch (e) { fail(key, e); }
 }
-export async function closeSideChat(hostId: string, sessionId: string, chatId: string): Promise<boolean> {
-  const key = sideKey(hostId, chatId);
+/**
+ * Ends a side chat on its host. What it said is kept read-only for this run (archive.ts, direction B): the card offers it
+ * again under 「之前的」 and can carry it into the next one. `reason`: why it ended (另开 / its host lost it / closed).
+ */
+export async function closeSideChat(hostId: string, sessionId: string, chatId: string, reason: SideEndReason = "ended"): Promise<boolean> {
+  const key = sideKey(hostId, chatId), generation = epoch;
   try { await services.daemonFor(hostId).sideClose(sessionId, chatId); }
   catch (e) { if (!isSideGone(e)) { patch(key, { error: errorText(e) }); return false; } }
   watches.delete(key);
   leases.delete(key);
+  // Once per chat, whatever arrived first: the host's own closed snapshot (a long poll woken by the close) still holds
+  // the events, so the local finish never trusts its status (review 1d81cf45b P1-1). A module turned off (or on again)
+  // meanwhile gets nothing back (P2-2); the view is cleared all the same.
   const view = useSides.getState().views[key];
-  if (view) patch(key, { chat: { ...view.chat, status: "closed", events: [], pendingRequests: [], activeTurnId: null }, draft: "", pendingMessage: null, summary: null, error: null, unread: false });
+  if (view && !view.retired && live && generation === epoch) archiveSide(hostId, view.chat, reason);
+  if (view && !view.retired) useSides.setState(s => ({ views: { ...s.views, [key]: { ...view, chat: { ...view.chat, status: "closed", events: [], pendingRequests: [], activeTurnId: null }, draft: "", quote: null, pendingMessage: null, summary: null, error: null, unread: false, carry: null, previous: null, retired: true } } }));
   // A small bounded UI tombstone, never a retained transcript. In-flight leases above still reject
   // their late responses after the tombstone is evicted.
   useSides.setState(s => {

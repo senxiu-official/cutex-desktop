@@ -35,7 +35,8 @@ describe("the separate service Shelf kind", () => {
   it("uses the single application icon and keeps the lazy website body", async () => {
     expect(service.icon).toBe(AppWindow);
     expect(service.titleKey).toBe("browser.service.title");
-    expect(service.launcher!.params()).toEqual({ url: "about:blank" });
+    // No blank-service launcher (owner 2026-12-04): the launch page's one 服务 tile is the services list.
+    expect(service.launcher).toBeUndefined();
     expect(service.tabRow).toBe("always");
     await preloadPage(web.Body);
     const container = document.createElement("div");

@@ -1,7 +1,7 @@
 import { isImeComposing } from "../../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { StickyNote, X } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useTrackOverlay } from "../../lib/openOverlays";
 import { useConvHost } from "../../lib/conversationScope";
@@ -58,8 +58,8 @@ function FloatingCard({ active }: { active: FloatState }) {
   return <><span ref={origin} hidden aria-hidden="true" />{position && createPortal(<div ref={box} role="dialog" aria-modal="false" aria-label={t("notes.floating")} tabIndex={-1} data-note-float
     className="float fixed z-[160] flex flex-col overflow-hidden text-foreground outline-none" style={position}>
     <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-      <StickyNote size={15} className="text-accent" /><span className="min-w-0 flex-1 truncate text-sm font-medium">{t(active.editing && draft ? "notes.new" : "notes.title")}</span>
-      <button title={t("notes.closeFloat")} aria-label={t("notes.closeFloat")} onClick={() => close()} className="rounded p-1 text-subtle hover:bg-hover hover:text-foreground"><X size={15} /></button>
+      <Icon name="note" size="md" className="text-accent" /><span className="min-w-0 flex-1 truncate text-sm font-medium">{t(active.editing && draft ? "notes.new" : "notes.title")}</span>
+      <button title={t("notes.closeFloat")} aria-label={t("notes.closeFloat")} onClick={() => close()} className="rounded p-1 text-subtle hover:bg-hover hover:text-foreground"><Icon name="close" size="md" /></button>
     </header>
     <div className="min-h-0 space-y-2 overflow-auto p-3">
       {active.editing && draft ? <NoteEditor hostId={active.hostId} draftKey={key} onSaved={() => finishTurnNote(active.id)} onCancel={() => close()} onDismiss={() => close()} /> : <>

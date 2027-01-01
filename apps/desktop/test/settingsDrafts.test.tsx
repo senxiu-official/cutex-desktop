@@ -65,7 +65,7 @@ describe("the Settings draft registry", () => {
     const src = (p: string) => readFileSync(`src/renderer/src/components/settings/${p}`, "utf8");
     expect(src("ProfileEditor.tsx")).toContain("leaveDraft.current = { dirty, save, discard: revert };");
     expect(src("GlobalSettings.tsx")).toContain("useSettingsDraft({ dirty: !!doc && text !== doc.content, save,");
-    expect(src("CapabilitiesSettings.tsx")).toMatch(/useSettingsDraft\(\{\n\s+dirty: name !== \(editing \?\? ""\) \|\| JSON\.stringify\(draft\) !== opened,/);
+    expect(src("McpServerForm.tsx")).toMatch(/useSettingsDraft\(\{\n\s+dirty: name !== \(editing \?\? ""\) \|\| JSON\.stringify\(draft\) !== opened,/);
   });
 });
 

@@ -4,11 +4,14 @@
 // 额度 section shows the schedule only where cutex announces it and says the Profile is supported; each credit shows its
 // expiry and planned use; a paired host using the same account is a hint only; a save is compare-and-set (409 reads
 // again); the history states have their own words in zh-CN, en and zh-Hant.
+import { forbiddenScheduleError } from "../src/renderer/src/lib/resetCreditSchedule";
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { enabledElsewhere, resetScheduleBody, resetScheduleViewOf, RESET_SCHEDULE_STATES, samePolicy, validAt } from "../src/shared/resetCreditSchedule";
-import { en, zhCN, zhHant } from "../src/renderer/src/lib/resetScheduleMessages";
+import { en, zhCN } from "../src/renderer/src/lib/resetScheduleMessages";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const zhHant = Object.fromEntries(Object.keys(zhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]])) as Record<keyof typeof zhCN, string>;
 
 const env = vi.hoisted(() => ({ features: new Set<string>(), read: vi.fn(), save: vi.fn() }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string, vars?: Record<string, string | number>) => (vars ? `${key}${JSON.stringify(vars)}` : key) }) }));
@@ -209,4 +212,10 @@ describe("额度 → 自动使用重置券", () => {
     await click(button("resetSchedule.retry"));
     expect(box.querySelector('[data-testid="reset-schedule"]')).toBeTruthy();
   });
+});
+
+it("recognizes permission status codes as whole numbers", () => {
+  expect(forbiddenScheduleError(Error("HTTP 401"))).toBe(true);
+  expect(forbiddenScheduleError("HTTP 403: denied")).toBe(true);
+  expect(forbiddenScheduleError("14037")).toBe(false);
 });

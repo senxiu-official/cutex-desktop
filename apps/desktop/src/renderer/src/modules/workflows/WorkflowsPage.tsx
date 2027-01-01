@@ -5,26 +5,32 @@
 // the log, the result and the script (folded); 停止 (two clicks) while open, 继续 (a new run reusing
 // the finished steps) and 删除 (two clicks) once finished. Live from the workflow host events.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Copy, Workflow } from "lucide-react";
 import { WORKFLOW_RESUME_FEATURE, WORKFLOWS_FEATURE, isWorkflowRunOpen, type WorkflowRunState, type WorkflowRunSummary, type WorkflowRunView, type WorkflowStepView } from "../../../../shared/workflows";
 import { useI18n, type MessageKey } from "../../i18n";
 import { copyText } from "../../lib/menus";
-import { refusalText } from "../../lib/profileCreate";
+import { workflowFailure } from "./model";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
 import { featuresOf, useApp } from "../../store";
 import { hostData } from "../../lib/hostScope";
-import { PageBody, PageToolbar } from "../../components/Page";
-import { Button, Segmented } from "../../components/settings/Form";
+import { Workflow } from "lucide-react";
+import { PageBody, PageEmpty, PageToolbar } from "../../components/Page";
+import { Button, ErrorNote, Loading, Segmented } from "../../components/settings/Form";
+import { ListPager } from "../../components/ListPager";
+import { ListSubPage, ListSubPageEmpty } from "../../components/ListSubPage";
+import { byNewest } from "../../lib/longList";
+import { usePagedList } from "../../lib/listPages";
 import { ArmedButton } from "../../components/ArmedButton";
 import { btnFace, btnShape } from "../../components/Button";
 import { services } from "../app";
 import type { PageParams } from "../slots";
-import { autoExpandWaiting } from "./model";
+import { autoExpandWaiting, runListView } from "./model";
 import { loadRun, loadRuns, useFocusHost, useRunDetailState, useRuns } from "./store";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "@cutex-desktop/ui-icons";
+import { workflowProposal } from "../../lib/workflowProposal";
+import { WorkflowProposalLine } from "../../components/WorkflowProposalLine";
 
 type Scope = "open" | "closed" | "all";
 
@@ -62,6 +68,9 @@ function When({ iso }: { iso: string | null | undefined }) {
   );
 }
 
+/** A run's state in words (the row's, and what the filter matches). */
+const stateWord = (t: ReturnType<typeof useI18n>["t"], state: WorkflowRunState) => t(`workflows.state.${state}` as MessageKey);
+
 function StateWord({ run }: { run: Pick<WorkflowRunSummary, "state" | "stopReason"> }) {
   const { t } = useI18n();
   const look = GLYPH[run.state] ?? GLYPH.stopped;
@@ -69,7 +78,7 @@ function StateWord({ run }: { run: Pick<WorkflowRunSummary, "state" | "stopReaso
   return (
     <span className={`flex shrink-0 items-center gap-1 text-xs ${look.tone}`}>
       <Icon name={look.glyph} size="xs" className={run.state === "running" ? "animate-pulse" : undefined} />
-      {t(`workflows.state.${run.state}` as MessageKey)}
+      {stateWord(t, run.state)}
       {reason && <span className="text-subtle">{reason}</span>}
     </span>
   );
@@ -92,7 +101,7 @@ function RunRow({ run, open, onToggle }: { run: WorkflowRunSummary; open: boolea
   const finished = run.counts.done + run.counts.cached;
   return (
     <button onClick={onToggle} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface-2/60" aria-expanded={open}>
-      {open ? <ChevronDown size={14} className="shrink-0 text-subtle" /> : <ChevronRight size={14} className="shrink-0 text-subtle" />}
+      {open ? <Icon name="expand" className="shrink-0 text-subtle" /> : <Icon name="collapsed" className="shrink-0 text-subtle" />}
       <Workflow size={14} strokeWidth={1.75} className="shrink-0 text-muted" />
       <span className="shrink-0 text-xs text-subtle tabular-nums">#{run.seq}</span>
       <span className="min-w-0 flex-1 truncate text-sm font-medium" title={run.description}>
@@ -156,10 +165,10 @@ function ScriptFold({ hostId, runId }: { hostId: string; runId: string }) {
   return (
     <div className="mt-2">
       <button onClick={() => setOpen(!open)} className="flex items-center gap-1 text-xs text-muted hover:text-foreground">
-        {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {open ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}
         {t(open ? "workflows.plan.hideScript" : "workflows.plan.showScript")}
       </button>
-      {open && <div className="mt-1">{script === null ? <p className="text-xs text-subtle">…</p> : <Mono text={script} max="max-h-96" />}</div>}
+      {open && <div className="mt-1">{script === null ? <Loading rows={2} /> : <Mono text={script} max="max-h-96" />}</div>}
     </div>
   );
 }
@@ -176,11 +185,11 @@ function PlanCard({ hostId, run, claude }: { hostId: string; run: WorkflowRunVie
     setError(null);
     try {
       const r = await services.daemonFor(hostId).decideApproval(run.approvalId, decision, note || undefined);
-      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("workflows.alreadyDecided") : refusalText(r.error, t));
+      if (!r.ok) setError(workflowFailure(t, r.error));
       void loadRuns(hostId);
       void loadRun(hostId, run.runId);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(workflowFailure(t, e, true));
     } finally {
       setBusy(false);
     }
@@ -194,6 +203,7 @@ function PlanCard({ hostId, run, claude }: { hostId: string; run: WorkflowRunVie
   return (
     <section className="mt-1 rounded-xl border border-warn/40 bg-warn/5 px-4 py-3">
       <div className="text-sm font-medium">{t("workflows.plan")}</div>
+      <WorkflowProposalLine proposal={workflowProposal(run)} className="mt-1" />
       <p className="mt-0.5 text-xs text-muted">{run.description}</p>
       <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs">
         {run.phases.length > 0 &&
@@ -238,10 +248,10 @@ function PlanCard({ hostId, run, claude }: { hostId: string; run: WorkflowRunVie
           placeholder={t("workflows.notePlaceholder")}
           className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent"
         />
-        <Button disabled={busy || !run.approvalId || note.length > 1000} onClick={() => void decide("deny")}>{t("workflows.reject")}</Button>
-        <Button primary disabled={busy || !run.approvalId} onClick={() => void decide("approve")}>{t("workflows.approve")}</Button>
+        <Button disabled={busy} reason={!run.approvalId ? t("workflows.noApprovalId") : null} onClick={() => void decide("deny")}>{t("workflows.reject")}</Button>
+        <Button primary disabled={busy} reason={!run.approvalId ? t("workflows.noApprovalId") : null} onClick={() => void decide("approve")}>{t("workflows.approve")}</Button>
       </div>
-      <p className="mt-1 h-4 truncate text-xs text-danger" title={error ?? undefined}>{error}</p>
+      <p role={error ? "alert" : undefined} className="mt-1 min-h-4 text-xs text-danger-text [overflow-wrap:anywhere]">{error}</p>
     </section>
   );
 }
@@ -289,7 +299,7 @@ function RunDetail({ hostId, summary }: { hostId: string; summary: WorkflowRunSu
     const names = approval?.details?.claudeProfiles;
     return Array.isArray(names) ? names.filter((n): n is string => typeof n === "string") : [];
   }, [approval]);
-  if (!run) return <p className="px-3 py-3 text-xs text-subtle">{gone ? t("workflows.runGone") : "…"}</p>;
+  if (!run) return gone ? <p className="px-3 py-3 text-xs text-subtle">{t("workflows.runGone")}</p> : <div className="px-3"><Loading rows={2} /></div>;
   const act = async (action: "stop" | "resume" | "delete") => {
     if (acting.current) return;
     acting.current = true;
@@ -297,11 +307,11 @@ function RunDetail({ hostId, summary }: { hostId: string; summary: WorkflowRunSu
     setError(null);
     try {
       const r = await services.daemonFor(hostId).workflowRunAction(run.runId, action);
-      if (!r.ok) setError(refusalText(r.error, t));
+      if (!r.ok) setError(workflowFailure(t, r.error));
       void loadRuns(hostId);
       if (action !== "delete") void loadRun(hostId, run.runId);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(workflowFailure(t, e, true));
     } finally {
       acting.current = false;
       setBusy(false);
@@ -312,7 +322,7 @@ function RunDetail({ hostId, summary }: { hostId: string; summary: WorkflowRunSu
       const full = await services.daemonFor(hostId).workflowRun(run.runId, ["result"]);
       setShowResult(full.result ?? null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(workflowFailure(t, e));
     }
   };
   const open = isWorkflowRunOpen(run.state);
@@ -329,7 +339,7 @@ function RunDetail({ hostId, summary }: { hostId: string; summary: WorkflowRunSu
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <p className="min-w-0 flex-1 text-xs text-muted">{run.state === "pendingApproval" ? null : run.description}</p>
         <button onClick={() => copyText(run.runId)} title={t("workflows.copyId")} className="flex items-center gap-1 text-caption/[inherit] text-subtle hover:text-foreground">
-          <Copy size={11} /> {run.runId}
+          <Icon name="copy" size="xs" /> {run.runId}
         </button>
         {open && run.state !== "pendingApproval" && (
           <ArmedButton shape={btnShape()} idle={btnFace()} hint={t("workflows.stopConfirm")} onConfirm={() => void act("stop")} disabled={busy || run.state === "stopping"} testId="workflow-stop">{t("workflows.stop")}</ArmedButton>
@@ -443,6 +453,29 @@ export function WorkflowsPage({ params }: { params: PageParams }) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(initial ? [initial] : []));
   const openCount = runs.filter((r) => isWorkflowRunOpen(r.state)).length;
   const shown = runs.filter((r) => (scope === "all" ? true : scope === "open" ? isWorkflowRunOpen(r.state) : !isWorkflowRunOpen(r.state)));
+  // 长列表 (docs/ui/long-list.md §3, batch 1): runs are events — newest first; the list is the page, its filter (the name,
+  // description, state and id) on top and the pager at the bottom. A linked run turns to its page, clearing a filter
+  // that hides it (usePagedList reveal, once per link).
+  const runText = (r: WorkflowRunSummary) => [r.name, r.description, stateWord(t, r.state), r.runId, r.reason];
+  const list = usePagedList(shown, { id: "workflows.runs", scope, compare: byNewest((r) => r.createdAt), text: runText, reveal: initial ? (r) => r.runId === initial : undefined, revealKey: initial });
+  // A link to a run (review 988db6ac8): a link arriving on the open page expands its run — once per link, so one the
+  // owner collapsed stays collapsed through the next polls. Once the run is in the list (review 71e1792b0), whatever hid
+  // it goes: a scope that leaves it out becomes 全部 (a filter word it does not match is cleared by the list).
+  const linkExpanded = useRef<string | null>(initial);
+  const linkScoped = useRef<string | null>(null);
+  useEffect(() => {
+    if (!initial) return;
+    if (linkExpanded.current !== initial) {
+      linkExpanded.current = initial;
+      setExpanded((prev) => new Set([...prev, initial]));
+    }
+    const run = runs.find((r) => r.runId === initial);
+    if (!run || linkScoped.current === initial) return;
+    linkScoped.current = initial;
+    const open = isWorkflowRunOpen(run.state);
+    if (scope === "open" ? !open : scope === "closed" ? open : false) setScope("all");
+  }, [initial, runs]); // eslint-disable-line react-hooks/exhaustive-deps -- scope and query as they are when the run first shows up
+  const listView = runListView(loaded, error, shown.length);
   // Runs waiting for approval open by themselves (the card is the point of coming here) — once each,
   // so one the owner collapsed stays collapsed through the next polls.
   const autoOpened = useRef<ReadonlySet<string>>(new Set(initial ? [initial] : []));
@@ -460,44 +493,46 @@ export function WorkflowsPage({ params }: { params: PageParams }) {
       else next.add(id);
       return next;
     });
+  const scopeSwitch = (
+    <Segmented<Scope>
+      value={scope}
+      options={[
+        { value: "open", label: t("workflows.scope.open", { n: openCount }) },
+        { value: "closed", label: t("workflows.scope.closed") },
+        { value: "all", label: t("workflows.scope.all") },
+      ]}
+      onChange={setScope}
+    />
+  );
   if (!supported) {
     return (
       <PageBody width="wide">
-        <p className="py-8 text-center text-sm text-subtle">{t("workflows.unsupported")}</p>
+        <PageEmpty>{t("workflows.unsupported")}</PageEmpty>
       </PageBody>
     );
   }
   return (
     <PageBody width="wide">
-      <PageToolbar>
-        <span className="mr-auto text-xs text-subtle">{t("workflows.hint")}</span>
-        <Segmented<Scope>
-          value={scope}
-          options={[
-            { value: "open", label: t("workflows.scope.open", { n: openCount }) },
-            { value: "closed", label: t("workflows.scope.closed") },
-            { value: "all", label: t("workflows.scope.all") },
-          ]}
-          onChange={setScope}
-        />
+      {/* One bar that stays (review 66c7d7): the state switch sits in the list's own bar, not in a second row above it. */}
+      <PageToolbar align="start">
+        <span className="text-xs text-subtle">{t("workflows.hint")}</span>
+        {(listView === "loading" || listView === "error") && <span className="ml-auto">{scopeSwitch}</span>}
       </PageToolbar>
-      {error && <p className="mb-3 text-xs text-danger">{t("workflows.loadFailed", { error })}</p>}
-      {!loaded ? (
-        <p className="py-8 text-center text-sm text-subtle">…</p>
-      ) : shown.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 py-12 text-sm text-subtle">
-          <Workflow size={22} strokeWidth={1.5} />
-          {t(scope === "open" ? "workflows.emptyOpen" : "workflows.empty")}
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface">
-          {shown.map((run) => (
-            <div key={run.runId} className="border-b border-border last:border-b-0">
-              <RunRow run={run} open={expanded.has(run.runId)} onToggle={() => toggle(run.runId)} />
-              {expanded.has(run.runId) && <RunDetail hostId={hostId} summary={run} />}
-            </div>
-          ))}
-        </div>
+      {error && <ErrorNote>{t("workflows.loadFailed", { error: workflowFailure(t, error) })}</ErrorNote>}
+      {listView === "loading" ? (
+        <Loading rows={4} />
+      ) : listView === "error" ? null : (
+        <ListSubPage query={list.query} onQuery={list.setQuery} order={t("list.order.newest")} view={list.view} filters={scopeSwitch} pager={listView === "empty" ? undefined : <ListPager list={list} />}
+          empty={listView === "empty" ? <ListSubPageEmpty filtered={false}>{t(scope === "open" ? "workflows.emptyOpen" : "workflows.empty")}</ListSubPageEmpty> : list.matched.length ? undefined : <ListSubPageEmpty filtered>{null}</ListSubPageEmpty>}>
+          <div className="-mx-4 -my-1" data-workflow-runs="">
+            {list.rows.map((run) => (
+              <div key={run.runId} className="border-b border-border last:border-b-0">
+                <RunRow run={run} open={expanded.has(run.runId)} onToggle={() => toggle(run.runId)} />
+                {expanded.has(run.runId) && <RunDetail hostId={hostId} summary={run} />}
+              </div>
+            ))}
+          </div>
+        </ListSubPage>
       )}
     </PageBody>
   );

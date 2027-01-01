@@ -90,6 +90,88 @@ function setup(entries: Record<string, unknown>, host = newHost()) {
   return { host, reports, styles, importEntry, loader, running, push: (view: ModuleDevView) => push(view) };
 }
 
+describe("a folder import overtaken by a newer view", () => {
+  async function delayImport(t: ReturnType<typeof setup>, rev: number) {
+    let release!: (value: unknown) => void;
+    const result = new Promise<unknown>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => {
+      t.importEntry.mockImplementationOnce(() => { resolve(); return result; });
+    });
+    t.push(viewOf(row(rev, { styles: ["stale.css"] })));
+    await started;
+    return release;
+  }
+
+  it.each(["disable", "remove", "skip", "dispose"])("never registers a late build after %s", async action => {
+    const t = setup({});
+    const add = vi.spyOn(t.host, "addModules");
+    const activate = vi.fn();
+    const release = await delayImport(t, 1);
+    if (action === "dispose") t.loader.dispose();
+    else if (action === "remove") t.push(viewOf());
+    else t.push({ ...viewOf(row(1, { entry: null, id: null, rev: 0 })), enabled: action !== "disable", skipped: action === "skip" });
+    release(build("Stale", { activate }));
+    await t.loader.idle();
+    expect(add).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(t.styles).toEqual([]);
+    expect(t.reports).toEqual([]);
+    expect(t.running.size).toBe(0);
+  });
+
+  it("keeps the good build untouched if the replacement superseding a slow import fails", async () => {
+    const t = setup({ [entry(1)]: build("Good") });
+    await t.loader.apply(viewOf(row(1, { styles: ["good.css"] })));
+    const remove = vi.spyOn(t.host, "removeModule");
+    const release = await delayImport(t, 2);
+    t.push(viewOf(row(3)));
+    release(build("Stale"));
+    await t.loader.idle();
+    expect(remove).not.toHaveBeenCalled();
+    expect(t.running.get("my-thing")?.rev).toBe(1);
+    expect(t.styles).toEqual([["good.css"]]);
+    expect(translate("my-thing.title" as never)).toBe("Good");
+    expect(t.reports.map(r => r.rev)).toEqual([1, 3]);
+    expect(t.reports.at(-1)?.error).toMatch(/cannot load/);
+  });
+
+  it("drops a late rejection and skips an already superseded queued build", async () => {
+    const t = setup({ [entry(3)]: build("Newest") });
+    const release = await delayImport(t, 1);
+    t.push(viewOf(row(2)));
+    t.push(viewOf(row(3)));
+    release(Promise.reject(new Error("stale failure")));
+    await t.loader.idle();
+    expect(t.importEntry.mock.calls.map(([url]) => url)).toEqual([entry(1), entry(3)]);
+    expect(t.reports).toEqual([{ rev: 3, error: null }]);
+    expect(t.running.get("my-thing")?.rev).toBe(3);
+  });
+
+  it("does not revive the old import if the same revision returns after switching off", async () => {
+    const t = setup({ [entry(1)]: build("Fresh") });
+    const release = await delayImport(t, 1);
+    t.push({ ...viewOf(), enabled: false });
+    t.push(viewOf(row(1)));
+    const activate = vi.fn();
+    release(build("Stale", { activate }));
+    await t.loader.idle();
+    expect(activate).not.toHaveBeenCalled();
+    expect(translate("my-thing.title" as never)).toBe("Fresh");
+    expect(t.reports).toEqual([{ rev: 1, error: null }]);
+  });
+
+  it("keeps the import in progress when only the error detail changes", async () => {
+    const t = setup({});
+    const release = await delayImport(t, 1);
+    t.push(viewOf(row(1, { error: "next build failed", styles: ["stale.css"] })));
+    release(build("Current"));
+    await t.loader.idle();
+    expect(t.importEntry).toHaveBeenCalledTimes(1);
+    expect(t.reports).toEqual([{ rev: 1, error: null }]);
+    expect(t.running.get("my-thing")?.rev).toBe(1);
+  });
+});
+
 describe("following a folder", () => {
   it("registers a build, then replaces it with the next without any restart", async () => {
     const t = setup({ [entry(1)]: build("One"), [entry(2)]: build("Two") });
@@ -102,6 +184,28 @@ describe("following a folder", () => {
     expect(t.reports).toEqual([{ rev: 1, error: null }, { rev: 2, error: null }]);
     await t.loader.apply(viewOf(row(2)));
     expect(t.importEntry).toHaveBeenCalledTimes(2);
+  });
+
+  it("never mounts a replacement withdrawn while its predecessor is being removed", async () => {
+    const activate = vi.fn();
+    const t = setup({ [entry(1)]: build("One"), [entry(2)]: build("Two", { activate }) });
+    await t.loader.apply(viewOf(row(1)));
+    const add = vi.spyOn(t.host, "addModules");
+    const remove = t.host.removeModule.bind(t.host);
+    vi.spyOn(t.host, "removeModule").mockImplementationOnce(async id => {
+      await remove(id);
+      t.push({ ...viewOf(row(2)), enabled: false });
+    });
+    await t.loader.apply(viewOf(row(2, { styles: ["withdrawn.css"] })));
+    await t.loader.idle();
+    expect(add).not.toHaveBeenCalled();
+    expect(activate).not.toHaveBeenCalled();
+    expect(t.host.modules).toHaveLength(0);
+    expect(t.styles.at(-1)).toEqual([]);
+    expect(t.reports.map(r => r.rev)).toEqual([1]);
+    await t.loader.apply(viewOf(row(2)));
+    expect(add).toHaveBeenCalledOnce();
+    expect(t.host.modules.map(m => m.id)).toEqual(["my-thing"]);
   });
 
   it("stops the old build's activate before the new one starts", async () => {

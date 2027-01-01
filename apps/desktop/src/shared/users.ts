@@ -56,7 +56,8 @@ export const RESTRICTED_FEATURE = "desktop:restricted";
  * renaming client / device tokens, optional components (install / remove), 百度网盘.
  */
 export const OWNER_ONLY_CAPABILITIES: readonly string[] = [
-  "profile-account-link",
+  "profile-login-hints", "profile-key-check-v2",
+  "profile-account-link", "profile-account-cleanup", "same-service-profile-switch-v1",
   "baidu-pan",
   "terminal", "workspace-fs", "fs-dir-browse", "fs-file-read", "session-attachments",
   "owner-approvals", "services", "services-persistent-approval", "services-login-link", "job-service", "alarms-api",
@@ -64,11 +65,17 @@ export const OWNER_ONLY_CAPABILITIES: readonly string[] = [
   "human-create-session", "human-create-agent", "peers-v2", "runtime-package-upgrade", "runtimes-view", "runtime-prune-v1",
   "runtime-restore-candidates", "claude-accounts", "kimi-accounts", "owner-rotation", "project-optional-director",
   "inbound-mail", "listen-settings", "device-pairing", "management-client-tokens", "agent-bus-stuck-messages", "agent-bus-message-settlement-v1", "agent-bus-stale-ack-settlement-v1",
-  "session-fork", "session-fork-profile", "session-fork-preview", "session-delete", "session-delete-empty-on-archive", "session-history-revert",
-  "asks-pause-v2", "claude-quota-auto-continue", "users", "workflows", "workflow-resume", "backend-upgrade",
+  "incoming-review-v1", "session-fork", "session-fork-profile", "session-fork-preview", "session-fork-options", "session-delete", "session-delete-empty-on-archive", "session-history-revert",
+  "asks-pause-v2", "claude-quota-auto-continue", "users", "workflows", "workflow-resume", "backend-upgrade", "host-maintenance-v1", "host-upgrade-v1",
   "client-token-rename", "components", "claude-safety-grants", "host-storage",
   // r289 owner dispositions: the routes are OwnerOnly (a member's delegation commands keep the session path).
   "owner-ask-disposition-v1", "owner-notify-direct-v1", "agent-bus-owner-end-followup-v1",
+  // r318 members' 职责: GET / POST /v2/agent-management/member-scopes are the owner's (shared/memberScope).
+  "project-member-scope-v1",
+  // 项目可用 Profile: GET / PUT /v2/projects/{id}/profile-scope are the owner's (lib/profileScope).
+  "project-profile-scope-v1",
+  // 主人变量: every /v2/owner-variables route is the owner's with the full device scope (modules/owner-variables).
+  "owner-variables",
 ];
 
 /**
@@ -130,8 +137,10 @@ export type UsersResult<T> = { ok: true; value: T } | { ok: false; error: UsersR
  * on any other one without the owner-only capabilities (except what `users-p2-access` opens to it:
  * `workspace-fs`, with send also `session-attachments`) and with `RESTRICTED_FEATURE`.
  */
-export function hostFeatureSet(caps: { featureList?: readonly string[]; user?: CapabilitiesUser | null } | null | undefined): Set<string> {
+export function hostFeatureSet(caps: { features?: unknown; featureList?: readonly string[]; user?: CapabilitiesUser | null } | null | undefined): Set<string> {
   const features = new Set(caps?.featureList ?? []);
+  if ((caps?.features as { runtimeConnectionReason?: unknown } | null)?.runtimeConnectionReason === true)
+    features.add("runtime-connection-reason");
   const access = userAccessOf(caps);
   if (access.isOwner) return features;
   // users-p2-access: the read-only workspace routes (and with send, attachments) stay for this user.
@@ -259,6 +268,11 @@ const hasFeature = (features: ReadonlySet<string> | readonly string[], name: str
 /** This connection's device scope: `user.scope`, else `user.token.scope`, else `full` for the root credential; null = unknown (older host). */
 export function deviceScopeOf(access: HostUserAccess): DeviceScope | null {
   return access.scope ?? access.token?.scope ?? (access.token === null ? "full" : null);
+}
+
+/** Host-owned project pictures may be read by members, but only full owner connections may publish. */
+export function canWriteProjectPicture(access: HostUserAccess): boolean {
+  return access.isOwner && deviceScopeOf(access) === "full";
 }
 
 const SCOPE_RANK: Record<DeviceScope, number> = { read: 0, chat: 1, full: 2 };

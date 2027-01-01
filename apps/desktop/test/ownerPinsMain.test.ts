@@ -47,3 +47,23 @@ describe("owner pins in main", () => {
     expect(request).toHaveBeenLastCalledWith("GET", "/v2/owner-pins", { query: { state: "all", limit: 200 } });
   });
 });
+
+describe("owner pin answers in main (r336 owner-pin-answers)", () => {
+  it("posts the revision with an option or own text and the trimmed note; refuses a malformed answer", async () => {
+    const request = vi.fn(async () => ({ pin: { ...wirePin, kind: "decide", options: [{ label: "A" }], answer: { kind: "option", optionIndex: 0, label: "A", answeredAt: "2026-12-14T00:00:00Z" } } }));
+    const svc = stub(request);
+    const r = await DaemonService.prototype.ownerPinAnswer.call(svc, "pin-a", { expectedRevision: 3, optionIndex: 0, note: "soon" });
+    expect(request).toHaveBeenLastCalledWith("POST", "/v2/owner-pins/pin-a/answer", { body: { expectedRevision: 3, optionIndex: 0, note: "soon" } });
+    expect(r).toMatchObject({ ok: true, pin: { answer: { kind: "option", label: "A", note: null } } });
+    await DaemonService.prototype.ownerPinAnswer.call(svc, "pin-a", { expectedRevision: 3, text: "my words", note: "  " });
+    expect(request).toHaveBeenLastCalledWith("POST", "/v2/owner-pins/pin-a/answer", { body: { expectedRevision: 3, text: "my words" } });
+    for (const bad of [{ expectedRevision: 3 }, { expectedRevision: 3, optionIndex: 0, text: "x" }, { expectedRevision: 3, optionIndex: 6 }, { expectedRevision: 3, text: "  " }, { expectedRevision: -1, optionIndex: 0 }, { expectedRevision: 3, text: "x".repeat(2001) }, { expectedRevision: 3, optionIndex: 0, note: "x".repeat(501) }])
+      await expect(DaemonService.prototype.ownerPinAnswer.call(svc, "pin-a", bad as never)).rejects.toThrow(/bad pin/);
+    await expect(DaemonService.prototype.ownerPinAnswer.call(svc, "../x", { expectedRevision: 1, optionIndex: 0 })).rejects.toThrow("bad pin id");
+  });
+
+  it("a contract error code is a refusal the renderer can read", async () => {
+    const svc = stub(async () => { throw new fx.CutexApiError(409, "pin_answer_conflict", "a different answer is saved"); });
+    expect(await DaemonService.prototype.ownerPinAnswer.call(svc, "pin-a", { expectedRevision: 3, text: "x" })).toMatchObject({ ok: false, error: { code: "pin_answer_conflict" } });
+  });
+});

@@ -36,7 +36,8 @@ async function upstreamFixture() {
   const seen: string[] = [];
   const proxyServer = httpServer((req: IncomingMessage, res) => { seen.push(`${req.method} ${req.url} auth=${req.headers["proxy-authorization"] ?? "none"}`); res.end(`via-proxy ${req.url}`); });
   proxyServer.on("connect", (req: IncomingMessage, socket: Socket, head: Buffer) => {
-    seen.push(`CONNECT ${req.url}`); socket.write("HTTP/1.1 200 Connection Established\r\n\r\n"); if (head.length) socket.write(head); socket.pipe(socket);
+    const authorization = req.headers["proxy-authorization"];
+    seen.push(`CONNECT ${req.url}${authorization ? ` auth=${authorization}` : ""}`); socket.write("HTTP/1.1 200 Connection Established\r\n\r\n"); if (head.length) socket.write(head); socket.pipe(socket);
   });
   const httpPort = await listen(proxyServer);
   const socks = tcpServer(socket => {
@@ -53,13 +54,13 @@ async function upstreamFixture() {
   const socksPort = await listen(socks);
   return { seen, httpPort, socksPort };
 }
-async function proxied(kind: "http" | "socks5" | null | undefined, extra: Partial<BrowserEgressPolicy> & { lookup?: BrowserEgressLookup } = {}) {
+async function proxied(kind: "http" | "socks5" | null | undefined, extra: Partial<BrowserEgressPolicy> & { lookup?: BrowserEgressLookup; authorization?: string } = {}) {
   const u = await upstreamFixture();
   const lookup = vi.fn<BrowserEgressLookup>(extra.lookup ?? (async hostname => hostname === "proxy.test" ? [{ address: "127.0.0.1", family: 4 }] : [{ address: "8.8.8.8", family: 4 }]));
   const dial = vi.fn<BrowserEgressDial>((target, signal) => createConnection({ host: "127.0.0.1", port: target.port, signal }));
   const asked: string[] = [];
-  const answer = kind === "http" ? { scheme: "http" as const, host: "proxy.test", port: u.httpPort } : kind === "socks5" ? { scheme: "socks5" as const, host: "127.0.0.1", port: u.socksPort } : kind;
-  const { lookup: _ignored, ...policy } = extra;
+  const { lookup: _ignored, authorization, ...policy } = extra;
+  const answer = kind === "http" ? { scheme: "http" as const, host: "proxy.test", port: u.httpPort, authorization } : kind === "socks5" ? { scheme: "socks5" as const, host: "127.0.0.1", port: u.socksPort } : kind;
   const proxy = await startBrowserEgressProxy({ lookup, dial, upstreamProxy: url => { asked.push(url); return answer; }, ...policy }); cleanup.push(proxy.close);
   return { ...u, proxy, lookup, dial, asked };
 }
@@ -89,6 +90,65 @@ describe("fake-IP answers (B7a)", () => {
 });
 
 describe("「浏览器通过系统代理上网」 upstream (B7b)", () => {
+  it("lets a fixed remote node resolve public names without local target DNS and protects control ports", async () => {
+    const observe = vi.fn();
+    const f = await proxied("http", {
+      lookup: async hostname => {
+        if (hostname !== "proxy.test") throw new Error("must not resolve a public destination locally");
+        return [{ address: "93.184.216.34", family: 4 }];
+      },
+      fixedExitDns: { isLocalAddress: () => false, observe },
+      protectedAddress: (address, port) => address === "127.0.0.1" && port === 42421,
+    });
+    expect(await get(f.proxy)).toContain("via-proxy");
+    expect(f.lookup.mock.calls).toEqual([["proxy.test"]]);
+    expect(observe).toHaveBeenCalledExactlyOnceWith("proxy");
+    expect(await get(f.proxy, "http://public.example.com:42421/a")).toMatch(/^HTTP\/1.1 403 /);
+    expect(f.lookup.mock.calls).toEqual([["proxy.test"]]);
+  });
+
+  it("retains rebinding checks when the fixed proxy resolves to an address on this machine", async () => {
+    const observe = vi.fn();
+    const f = await proxied("http", {
+      lookup: async hostname => hostname === "proxy.test" ? [{ address: "93.184.216.34", family: 4 }] : [{ address: "127.0.0.1", family: 4 }],
+      fixedExitDns: { isLocalAddress: address => address === "93.184.216.34", observe },
+    });
+    expect(await get(f.proxy)).toMatch(/^HTTP\/1.1 403 /);
+    expect(f.lookup.mock.calls).toEqual([["proxy.test"], ["public.example.com"]]);
+    expect(observe).toHaveBeenCalledExactlyOnceWith("desktop");
+    expect(f.dial).not.toHaveBeenCalled();
+  });
+
+  it("treats a connected HTTP proxy's slow and disconnected CONNECT targets as request failures", async () => {
+    const failure = vi.fn();
+    const targetTimeout = 120;
+    const setTimer = setTimeout;
+    const timer = vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void, delay?: number) =>
+      setTimer(callback, delay === 10_000 ? targetTimeout : delay)) as typeof setTimeout);
+    try {
+      const server = httpServer((_req, res) => res.end("healthy proxy"));
+      server.on("connect", (req, socket) => { if (req.url?.startsWith("closed.")) socket.destroy(); });
+      const port = await listen(server);
+      const proxy = await startBrowserEgressProxy({
+        lookup: async name => [{ address: name === "node.test" ? "127.0.0.1" : "8.8.4.4", family: 4 }],
+        upstreamProxy: () => ({ scheme: "http", host: "node.test", port }), onUpstreamUnavailable: failure,
+      });
+      cleanup.push(proxy.close);
+      for (const hostname of ["slow.example.com", "closed.example.com"]) {
+        const c = await client(proxy);
+        await c.send(`CONNECT ${hostname}:443 HTTP/1.1\r\nHost: ${hostname}:443\r\nProxy-Authorization: ${auth(proxy)}\r\n\r\n`);
+        await until(() => c.socket.destroyed);
+      }
+      expect(failure).not.toHaveBeenCalled();
+      expect(await get(proxy)).toContain("healthy proxy");
+    } finally { timer.mockRestore(); }
+  });
+  it("uses the fixed HTTP node's credential for CONNECT and never forwards the partition credential", async () => {
+    const f = await proxied("http", { authorization: "Basic dTpw" }), c = await client(f.proxy);
+    await c.send(`CONNECT public.example.com:443 HTTP/1.1\r\nHost: public.example.com:443\r\nProxy-Authorization: ${auth(f.proxy)}\r\n\r\nfixture`);
+    await until(() => c.text.includes("fixture"));
+    expect(f.seen).toEqual(["CONNECT public.example.com:443 auth=Basic dTpw"]);
+  });
   it("plain HTTP goes to an HTTP upstream in absolute form, without N2's credentials", async () => {
     const f = await proxied("http");
     expect(await get(f.proxy, "http://public.example.com/a?q=1")).toContain("via-proxy http://public.example.com/a?q=1");

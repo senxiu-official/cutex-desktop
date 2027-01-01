@@ -1,11 +1,11 @@
 /** N2's optional upstream (owner switch 「浏览器通过系统代理上网」): the handshake that turns a socket dialed to the
- * owner's own proxy into a tunnel to one public target. No Electron imports, no credentials, no TLS, no retries.
- * HTTP CONNECT (RFC 9110 §9.3.6) and SOCKS5 without authentication (RFC 1928, domain-name address type, so the
+ * owner's own proxy into a tunnel to one public target. No Electron imports, no TLS, no retries.
+ * HTTP CONNECT (with optional Basic authentication) and SOCKS5 without authentication (RFC 1928, domain-name address type, so the
  * proxy resolves the name). Anything else the system names (HTTPS / SOCKS4 proxies) is refused, never dialed direct.
  */
 import { isIP, type Socket } from "node:net";
 
-export interface BrowserUpstreamProxy { scheme: "http" | "socks5"; host: string; port: number }
+export interface BrowserUpstreamProxy { scheme: "http" | "socks5"; host: string; port: number; authorization?: string }
 /** Largest proxy reply head N2 reads before the tunnel starts. */
 const REPLY_LIMIT = 16 * 1024;
 
@@ -32,7 +32,7 @@ function read(socket: Socket, done: (buffer: Buffer) => number | undefined): Pro
     const data = (chunk: Buffer) => {
       buffer = Buffer.concat([buffer, chunk]);
       let used: number | undefined;
-      try { used = done(buffer); } catch { cleanup(); reject(new Error("upstream_refused")); return; }
+    try { used = done(buffer); } catch (error) { cleanup(); reject(error); return; }
       if (used === undefined) { if (buffer.length > REPLY_LIMIT) { cleanup(); reject(new Error("upstream_reply_limit")); } return; }
       cleanup(); socket.pause();
       // Bytes the target already sent behind the reply belong to the tunnel.
@@ -45,21 +45,33 @@ function read(socket: Socket, done: (buffer: Buffer) => number | undefined): Pro
 }
 
 /** Opens a tunnel to `hostname:port` through `proxy` on an already connected socket. Rejects on any refusal. */
-export async function openUpstreamTunnel(socket: Socket, proxy: BrowserUpstreamProxy, hostname: string, port: number): Promise<void> {
+export async function openUpstreamTunnel(socket: Socket, proxy: BrowserUpstreamProxy, hostname: string, port: number, targetWait: () => void): Promise<void> {
   const authority = isIP(hostname) === 6 ? `[${hostname}]:${port}` : `${hostname}:${port}`;
   if (proxy.scheme === "http") {
-    socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n\r\n`);
-    const head = await read(socket, buffer => { const end = buffer.indexOf("\r\n\r\n"); return end < 0 ? undefined : end + 4; });
-    if (!/^HTTP\/1\.[01] 200[ \r]/.test(head.toString("latin1"))) throw new Error("upstream_refused");
+    targetWait();
+    const auth = proxy.authorization ? `Proxy-Authorization: ${proxy.authorization}\r\n` : "";
+    socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${auth}\r\n`);
+    const head = await read(socket, buffer => {
+      if (buffer.length >= 5 && buffer.toString("latin1", 0, 5) !== "HTTP/") throw new Error("upstream_protocol");
+      const end = buffer.indexOf("\r\n\r\n");
+      return end < 0 ? undefined : end + 4;
+    });
+    const status = head.toString("latin1");
+    const code = /^HTTP\/1\.[01] (\d{3})(?: |\r\n)/.exec(status)?.[1];
+    if (!code) throw new Error("upstream_protocol");
+    if (code === "407") throw new Error("upstream_auth");
+    if (code !== "200") throw new Error("upstream_refused");
     return;
   }
   // SOCKS5: no-auth method only, then CONNECT by domain name (or the literal address).
   socket.write(Buffer.from([5, 1, 0]));
   await read(socket, buffer => {
     if (buffer.length < 2) return undefined;
-    if (buffer[0] !== 5 || buffer[1] !== 0) throw new Error("upstream_refused");
+    if (buffer[0] !== 5) throw new Error("upstream_failed");
+    if (buffer[1] !== 0) throw new Error("upstream_auth");
     return 2;
   });
+  targetWait();
   socket.resume();
   const family = isIP(hostname);
   const address = family === 4 ? Buffer.from([1, ...hostname.split(".").map(Number)])

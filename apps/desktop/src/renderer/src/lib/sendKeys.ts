@@ -30,6 +30,7 @@ export interface ComposerKeyEvent {
 
 export interface ComposerKeyContext {
   busy: boolean;
+  held?: boolean;
   /** Something to send (text or images). */
   hasContent: boolean;
   /** Steers of this agent still waiting for the native to read them. */
@@ -56,7 +57,9 @@ export function multilineHint(preset: SendKeyPreset, busy: boolean, steerKeysQue
 export function composerKeyAction(preset: SendKeyPreset, e: ComposerKeyEvent, ctx: ComposerKeyContext): ComposerKeyAction | null {
   if (e.alt) return null;
   if (e.key === "Escape") {
-    if (!ctx.busy || !ctx.collapsedSelection) return null;
+    if (!ctx.collapsedSelection) return null;
+    if (ctx.held) return "interrupt";
+    if (!ctx.busy) return null;
     return preset === "cli" && ctx.pendingSteers > 0 ? "interruptSendSteers" : "interrupt";
   }
   if (e.key === "Tab") {

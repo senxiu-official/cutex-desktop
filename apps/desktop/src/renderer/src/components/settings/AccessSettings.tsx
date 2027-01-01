@@ -4,11 +4,14 @@
 //   frame: it works while the host is offline (that is when you connect / re-pair it).
 // - The host's users and devices: other modules' `settings.section` items on page "access" (users,
 //   remote-access). With full control only; otherwise your own user there (components/settings/MeOnHost).
-// - 跨机协作 (peers, users.peers) and 高级 (主机信息, 你的权限, listen / CORS, 诊断) are sub-pages;
+// - 高级 (主机信息, 你的权限, listen / CORS, 诊断) is a sub-page; 跨主机 is on 协作 (one row here leads there);
 //   全部设备 too. Owner and permissions are kept apart.
+// - 新项目位置: where new projects go on the host (ProjectRootSection).
 import { HeavyReadSection } from "./HeavyReadSection";
+import { ProjectRootSection } from "./ProjectRootSection";
 import type { ReactNode } from "react";
 import { useApp } from "../../store";
+import { openCrossHost } from "../../lib/peerLinksNav";
 import { useSlot } from "../../modules/react";
 import { useI18n } from "../../i18n";
 import { useHostAccess } from "../../lib/hostAccess";
@@ -49,10 +52,11 @@ function ManagedBy({ hostId, what }: { hostId: string; what: "hosts" | "users" }
   );
 }
 
-const PEERS_SECTIONS = ["peers.access", "users.peers"];
 const ADVANCED_SECTIONS = ["remote-access.listen", "remote-access.cors"];
 const ALL_DEVICES_SECTIONS = ["users.allDevices"];
-const NOT_ON_THE_PAGE = [...PEERS_SECTIONS, ...ADVANCED_SECTIONS, ...ALL_DEVICES_SECTIONS];
+// 用户 in full (long lists batch 2): its own sub-page; the card on the page shows five.
+const ALL_USERS_SECTIONS = ["users.all"];
+const NOT_ON_THE_PAGE = [...ADVANCED_SECTIONS, ...ALL_DEVICES_SECTIONS, ...ALL_USERS_SECTIONS];
 
 export function AccessPage() {
   const { t } = useI18n();
@@ -64,7 +68,7 @@ export function AccessPage() {
   const access = useHostAccess(hostId);
   const o = useHostOwnership(hostId);
   const host = useHostScope().host(hostId)?.label ?? hostId;
-  const peers = useSlot("settings.section").some((e) => e.item.id === "peers.access" && e.mode === "show");
+  const peers = useSlot("settings.section").some((e) => e.item.id === "peers.crossHost" && e.mode === "show");
   return (
     <>
       <HostConnectionSection hostId={hostId} />
@@ -83,21 +87,16 @@ export function AccessPage() {
             {!access.pending && <OwnDevicesSection hostId={hostId} />}
           </>
         )}
+        {/* 新项目位置 (owner 2026-12-06): owner-editable, read-only for others; hidden without project-workspace-root. */}
+        <ProjectRootSection hostId={hostId} />
       </HostCards>
       <Section>
-        {access.isOwner && peers && <SubPageRow title={t("shell.access.sub.peers")} summary={t("shell.access.sub.peersSummary")} onOpen={() => openSettings("access", { sub: "peers" })} />}
+        {/* 跨主机 is on 协作 (owner 2026-12-16): one row here leads there, on this host. */}
+        {access.isOwner && peers && <SubPageRow title={t("shell.access.crossHost")} summary={t("shell.access.crossHostSummary")} onOpen={() => openCrossHost(hostId)} />}
         <SubPageRow title={t("shell.access.sub.advanced")} summary={t("shell.access.sub.advancedSummary")} onOpen={() => openSettings("access", { sub: "advanced" })} />
       </Section>
     </>
   );
-}
-
-/** 跨机协作: the linked hosts and which user each belongs to. */
-export function PeersSubPage() {
-  useScrollToSettingsAnchor();
-  const hostId = useSettingsTarget().hostId;
-  const access = useHostAccess(hostId);
-  return <HostCards hostId={hostId}>{access.isOwner ? <SettingsSections page="access" only={PEERS_SECTIONS} /> : <ManagedBy hostId={hostId} what="hosts" />}</HostCards>;
 }
 
 /** 高级: whose host it is and what you can do there, its listen addresses and origins, diagnostics. */
@@ -119,6 +118,11 @@ export function AdvancedSubPage() {
 }
 
 /** 全部设备: every device of the host, with the user filter. */
+export function UsersSubPage() {
+  const hostId = useSettingsTarget().hostId;
+  return <HostCards hostId={hostId}><SettingsSections page="access" only={ALL_USERS_SECTIONS} /></HostCards>;
+}
+
 export function DevicesSubPage() {
   const hostId = useSettingsTarget().hostId;
   return <HostCards hostId={hostId}><SettingsSections page="access" only={ALL_DEVICES_SECTIONS} /></HostCards>;

@@ -28,3 +28,20 @@ it("derives Shelf pages from the More registry, filters host gates/actions/Aside
   state.registry.set("page:later-module.page", { item: { icon: Icon } });
   expect(launchable(true).some(x => x.kind === "page:later-module.page")).toBe(true);
 });
+
+it("includes opted-in pages only with pages, honors host gates and deduplicates direct nav", () => {
+  const icon = () => null;
+  const item = { icon, titleKey: "home.profile", launcher: { page: true, order: 10, params: () => ({}) } };
+  state.registry = new Map([
+    ["home.profile", { item }],
+    ["page:personal-assistants.page", { item, hidden: true }],
+    ["page:start.page", { item }],
+  ]);
+  state.nav = [{ mode: "show", item: { target: { page: "start.page" }, title: "Start", icon } }];
+  expect(launchable()).toEqual([]);
+  const pages = () => launchable(true, { status: false });
+  expect(pages().map(x => x.kind).sort()).toEqual(["home.profile", "page:start.page"]);
+  state.registry.get("page:personal-assistants.page").hidden = false;
+  expect(pages()).toHaveLength(3);
+  expect(pages().every(x => x.group === "page" && Object.keys(x.params!).length === 0)).toBe(true);
+});

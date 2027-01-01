@@ -4,7 +4,7 @@
 // of the focus host. Shell code (the services/projects pages mount it as the 「更换负责人…」 row's flyout,
 // lib/services serviceMenu); its keys live in the services module's catalog like the menu's own.
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { ServiceView } from "../../../shared/ipc";
 import { SERVICES_ELIGIBLE_OWNERS_FEATURE, type EligibleServiceOwners } from "../../../shared/serviceOwners";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
@@ -25,7 +25,7 @@ function OwnerRow({ choice, onPick, busy, icon = true }: { choice: OwnerChoice; 
   return (
     <button type="button" role="menuitem" data-owner-id={choice.id} disabled={busy} onClick={onPick}
       title={choice.real ?? undefined} className={ROW}>
-      <span className="flex w-4 shrink-0 justify-center text-muted">{choice.isCurrent && <Check size={13} />}</span>
+      <span className="flex w-4 shrink-0 justify-center text-muted">{choice.isCurrent && <Icon name="checked" />}</span>
       {icon ? <EntityIcon entity={{ kind: "agent", id: choice.id, name: choice.name }} /> : <span className="h-4 w-4 shrink-0" aria-hidden />}
       <span className={`min-w-0 flex-1 truncate ${choice.unnamed ? "text-subtle" : ""}`}>{choice.name}</span>
       {choice.isDirector && <span className={TAG}>{t("services.owner.director")}</span>}
@@ -86,7 +86,7 @@ export function ServiceOwnerFlyout({ service, hostId, onError }: { service: Serv
   return (
     <div data-owner-flyout className="flex w-80 flex-col gap-1 rounded-lg border border-border bg-surface p-1 shadow-e2">
       <div className="flex items-center gap-2 rounded-md bg-surface-2 px-2 py-1.5">
-        <Search aria-hidden size={13} className="shrink-0 text-subtle" />
+        <Icon name="search" className="shrink-0 text-subtle" />
         <input
           data-owner-search
           value={query}
@@ -124,7 +124,7 @@ export function ServiceOwnerFlyout({ service, hostId, onError }: { service: Serv
         {!!offline.length && (
           <div data-owner-group="offline">
             <button type="button" onClick={() => setOfflineOpen((v) => !v)} className={`${ROW} text-subtle`} aria-expanded={offlineOpen}>
-              <span className="flex w-4 shrink-0 justify-center">{offlineOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>
+              <span className="flex w-4 shrink-0 justify-center">{offlineOpen ? <Icon name="expand" /> : <Icon name="collapsed" />}</span>
               <span className="min-w-0 flex-1 truncate">{t("services.owner.offline", { n: offline.length })}</span>
             </button>
             {/* A search expands the fold: a match must be visible even before the group is clicked open. */}

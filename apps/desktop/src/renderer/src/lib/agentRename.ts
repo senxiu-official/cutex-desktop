@@ -6,6 +6,7 @@
 // sidebar is read again; displayNameOverride is cutex's to keep, never touched here.
 import type { SessionResource } from "@cutex-desktop/protocol";
 import { canRenameFormal, formalNameProblem, restoreNameBlock, type RestoreNameBlock, type RenameTarget, type FormalRenameError, type FormalRenameRequest, type FormalRenameResult, type NameHistoryPage } from "../../../shared/agentRename";
+import { errorCode } from "./transientError";
 import { translate } from "../i18n";
 import { featuresOf, hostApi, sidebarOf, useApp } from "../store";
 
@@ -78,8 +79,14 @@ export class RestoreNameError extends Error {
   }
 }
 
-/** The restore refusal as a RestoreNameError, or the error unchanged. */
+/** Keep name conflicts actionable and preserve unrecognized host codes verbatim. */
 export function restoreError(error: unknown, host: string, session: SessionResource): unknown {
   const block = restoreNameBlock(error);
-  return block ? new RestoreNameError(host, session, block) : error;
+  if (block) return new RestoreNameError(host, session, block);
+  switch (errorCode(error)) {
+    case "permanently_closed": return new Error(translate("agentLifecycle.permanentlyRetiredHint"));
+    case "archive_state_conflict": return new Error(translate("agentLifecycle.archiveConflict"));
+    case "not_a_durable_agent": return new Error(translate("agentLifecycle.notDurable"));
+    default: return error;
+  }
 }

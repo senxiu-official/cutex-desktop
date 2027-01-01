@@ -69,10 +69,22 @@ export function asStuckView(raw: unknown, fallbackMinAgeSecs = DEFAULT_MIN_AGE_S
   };
 }
 
+/**
+ * A discard whose removal from the in-memory queue is not confirmed: nothing stops its delivery (bugs §11). cutex r323
+ * says so (`withdrawUnconfirmed`); an older reply: a failed live withdrawal with no durable terminal record
+ * (`rowDurable`: what the list said, when the reply does not tell).
+ */
+export function withdrawUnconfirmed(discarded: Pick<StuckBusDiscarded, "withdrawUnconfirmed" | "liveWithdrawError" | "durableRecord">, rowDurable = true): boolean {
+  return discarded.withdrawUnconfirmed ?? (!!discarded.liveWithdrawError && !(discarded.durableRecord ?? rowDurable));
+}
+
 /** `POST …/discard` reply. */
 export function asStuckDiscarded(raw: unknown, messageId: string): StuckBusDiscarded {
   const body = isRecord(raw) ? raw : {};
-  return { messageId: str(body.messageId) ?? messageId, changed: body.changed === true, liveWithdrawError: str(body.liveWithdrawError) };
+  const durableRecord = !("durable" in body) ? null : isRecord(body.durable) ? body.durable.liveOnly !== true : false;
+  // r323: `withdrawUnconfirmed` says it outright (an in-memory message whose withdrawal failed: discarded false).
+  const withdrawUnconfirmed = typeof body.withdrawUnconfirmed === "boolean" ? body.withdrawUnconfirmed : null;
+  return { messageId: str(body.messageId) ?? messageId, changed: body.changed === true, liveWithdrawError: str(body.liveWithdrawError), durableRecord, withdrawUnconfirmed };
 }
 
 /** `minAgeSecs` the client sends: a whole number of seconds in 0..31 days (anything else is the default). */

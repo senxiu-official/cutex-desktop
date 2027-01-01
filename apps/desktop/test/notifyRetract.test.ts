@@ -13,7 +13,7 @@ const { retractDelivered } = await import("../src/renderer/src/modules/notificat
 
 const native = (method: string, params: unknown, kind = "notification") => ({ cutexSessionId: "a1", source: "native", correlation: {}, native: { kind, message: { method, params, id: 7 } } }) as never;
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe("retract triggers", () => {
   it("a resolved native request names its key; a turn end every request of that agent", () => {
@@ -43,6 +43,7 @@ describe("retract triggers", () => {
   });
 
   it("opening an agent / focusing the window on it retracts once per look", () => {
+    vi.useFakeTimers();
     const seen: unknown[] = [];
     const off = setRetractHandler((r) => seen.push(r));
     let state = { selectedId: null as string | null, view: { kind: "conversation" } };
@@ -57,21 +58,29 @@ describe("retract triggers", () => {
       listeners.forEach((fn) => fn(state));
     };
     change({ selectedId: "a1", view: { kind: "conversation" } });
+    vi.advanceTimersByTime(0);
     expect(seen).toEqual([]); // window not focused: the owner is not looking
     focused = true;
     win.dispatchEvent(new Event("focus"));
+    vi.advanceTimersByTime(0);
     expect(seen).toEqual([{ prefixes: ["req:a1:", "turn:a1:"] }]);
     change({ ...state }); // same look: nothing again
+    vi.advanceTimersByTime(0);
     expect(seen).toHaveLength(1);
     change({ selectedId: "a2", view: { kind: "conversation" } });
+    vi.advanceTimersByTime(0);
     expect(seen.at(-1)).toEqual({ prefixes: ["req:a2:", "turn:a2:"] });
     // Away and back to the same agent: retracted again (alerts may have come meanwhile).
     focused = false;
     win.dispatchEvent(new Event("blur"));
     focused = true;
     win.dispatchEvent(new Event("focus"));
+    vi.advanceTimersByTime(0);
     expect(seen).toHaveLength(3);
+    change({ selectedId: "a3", view: { kind: "conversation" } });
     stop();
+    vi.advanceTimersByTime(0);
+    expect(seen).toHaveLength(3);
     off();
   });
 });

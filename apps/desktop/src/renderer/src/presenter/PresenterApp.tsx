@@ -2,7 +2,8 @@
 // Current and next slide, the script (optional passages marked), explanation and source; talk and slide timers; plan
 // against actual; previous / next / go to; the connection. Every action is a fixed command to main (window.presenter).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, CornerUpLeft, ListTree, Maximize, Minimize, MonitorUp, Pause, Play, RefreshCw, RotateCcw, Square, TriangleAlert } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { ListTree } from "lucide-react";
 import { clock, type PresenterBridge, type PresenterDeck, type PresenterSlide, type PresenterState, type PresenterTimer } from "../../../shared/presenter";
 import type { PresenterText } from "./i18n";
 
@@ -57,9 +58,9 @@ function TimerBlock({ label, timer, ms, which, command, t, extra }: { label: str
       </div>
       <div className="flex gap-1">
         {running
-          ? <button type="button" className={BTN} title={t.pause} aria-label={t.pause} onClick={() => command({ op: "timer", which, action: "pause" })}><Pause size={14} /></button>
-          : <button type="button" className={BTN} title={started ? t.resume : t.start} aria-label={started ? t.resume : t.start} onClick={() => command({ op: "timer", which, action: started ? "resume" : "start" })}><Play size={14} />{which === "session" && !started ? t.start : null}</button>}
-        <button type="button" className={BTN} title={t.reset} aria-label={t.reset} disabled={!started} onClick={() => command({ op: "timer", which, action: "reset" })}><RotateCcw size={14} /></button>
+          ? <button type="button" className={BTN} title={t.pause} aria-label={t.pause} onClick={() => command({ op: "timer", which, action: "pause" })}><Icon name="pause" /></button>
+          : <button type="button" className={BTN} title={started ? t.resume : t.start} aria-label={started ? t.resume : t.start} onClick={() => command({ op: "timer", which, action: started ? "resume" : "start" })}><Icon name="play" />{which === "session" && !started ? t.start : null}</button>}
+        <button type="button" className={BTN} title={t.reset} aria-label={t.reset} disabled={!started} onClick={() => command({ op: "timer", which, action: "reset" })}><Icon name="retry" /></button>
       </div>
       {extra}
     </div>
@@ -136,7 +137,7 @@ export function PresenterApp({ bridge, t }: { bridge: PresenterBridge; t: Presen
           <span className={`size-2.5 shrink-0 rounded-full ${phaseTone}`} aria-hidden="true" />
           <span className="text-meta">{state ? t.phase[state.phase] : t.phase.connecting}</span>
           {state?.origin && <span className="max-w-56 truncate text-caption text-subtle" title={state.origin}>{state.origin}</span>}
-          {state && (state.phase === "lost" || state.phase === "wrongOrigin") && <button type="button" className={BTN} onClick={() => command({ op: "reattach" })}><RefreshCw size={13} />{t.reattach}</button>}
+          {state && (state.phase === "lost" || state.phase === "wrongOrigin") && <button type="button" className={BTN} onClick={() => command({ op: "reattach" })}><Icon name="refresh" />{t.reattach}</button>}
         </div>
         <TimerBlock label={t.session} timer={state?.session} ms={sessionMs} which="session" command={command} t={t} />
         <TimerBlock label={t.slide} timer={state?.slide} ms={slideMs} which="slide" command={command} t={t}
@@ -157,7 +158,7 @@ export function PresenterApp({ bridge, t }: { bridge: PresenterBridge; t: Presen
           )}
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <MonitorUp size={14} className="text-subtle" aria-hidden="true" />
+          <Icon name="present" className="text-subtle" />
           <select aria-label={t.audience} title={t.audience} className="h-8 max-w-64 rounded-ctl border border-border bg-surface-2 px-2 text-meta" data-presenter-display=""
             value={state?.audienceDisplayId ?? ""} disabled={!state || state.displays.length < 2}
             onChange={(e) => { const id = Number(e.target.value); if (Number.isSafeInteger(id)) command({ op: "display", displayId: id }); }}>
@@ -165,22 +166,22 @@ export function PresenterApp({ bridge, t }: { bridge: PresenterBridge; t: Presen
             {state?.displays.map((d) => <option key={d.id} value={d.id}>{d.label}{d.primary ? ` (${t.primary})` : ""}</option>)}
           </select>
           <button type="button" className={BTN} disabled={!state || state.displayLost} onClick={() => command({ op: "fullscreen", on: !state?.fullscreen })}>
-            {state?.fullscreen ? <Minimize size={14} /> : <Maximize size={14} />}{state?.fullscreen ? t.windowed : t.fullscreen}</button>
-          <button type="button" className={`${BTN} text-danger`} onClick={() => command({ op: "end" })}><Square size={13} />{t.end}</button>
+            {state?.fullscreen ? <Icon name="exitFullscreen" /> : <Icon name="fullscreen" />}{state?.fullscreen ? t.windowed : t.fullscreen}</button>
+          <button type="button" className={`${BTN} text-danger`} onClick={() => command({ op: "end" })}><Icon name="stop" />{t.end}</button>
         </div>
       </header>
 
       {state?.displayLost && (
         <div role="alert" data-presenter-display-lost="" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border bg-warn/10 px-4 py-2 text-meta">
-          <TriangleAlert size={15} className="text-warn" /><span className="font-medium">{t.displayLost}</span><span className="text-subtle">{t.displayLostHint}</span>
+          <Icon name="warning" size="md" className="text-warn" /><span className="font-medium">{t.displayLost}</span><span className="text-subtle">{t.displayLostHint}</span>
           <button type="button" className={BTN} onClick={() => command({ op: "confirmDisplay" })}>{t.confirmDisplay}</button>
         </div>
       )}
       {deck && (deck.notes === "unavailable" || deck.notes === "invalid" || deck.mixedRevision) && (
         <div role="status" data-presenter-notes={deck.mixedRevision && deck.notes === "ok" ? "mixed" : deck.notes} className="flex shrink-0 items-center gap-3 border-b border-border bg-surface-2/60 px-4 py-1.5 text-meta">
-          <TriangleAlert size={14} className="text-warn" />
+          <Icon name="warning" className="text-warn" />
           <span>{deck.notes === "unavailable" ? t.notes.unavailable : deck.notes === "invalid" ? t.notes.invalid : t.notes.mixed}</span>
-          <button type="button" className={BTN} onClick={() => command({ op: "reloadNotes" })}><RefreshCw size={13} />{deck.notes === "ok" ? t.notes.reload : t.notes.retry}</button>
+          <button type="button" className={BTN} onClick={() => command({ op: "reloadNotes" })}><Icon name="refresh" />{deck.notes === "ok" ? t.notes.reload : t.notes.retry}</button>
         </div>
       )}
       {state?.refused && <p role="status" className="shrink-0 border-b border-border px-4 py-1.5 text-meta text-subtle">{t.refused}</p>}
@@ -211,8 +212,8 @@ export function PresenterApp({ bridge, t }: { bridge: PresenterBridge; t: Presen
         {/* Next slide, navigation, jump. */}
         <aside className="flex min-h-0 w-[min(30rem,36%)] shrink-0 flex-col">
           <div className="flex shrink-0 gap-2 border-b border-border p-3">
-            <button type="button" className={`${BTN} h-14 flex-1 justify-center text-base`} disabled={!attached || index <= 0} onClick={() => command({ op: "previous" })} data-presenter-previous=""><ChevronLeft size={20} />{t.previous}</button>
-            <button type="button" className={`${BTN} h-14 flex-[2] justify-center border-accent/60 text-base`} disabled={!attached || !next} onClick={() => command({ op: "next" })} data-presenter-next=""><ChevronRight size={20} />{t.next}</button>
+            <button type="button" className={`${BTN} h-14 flex-1 justify-center text-base`} disabled={!attached || index <= 0} onClick={() => command({ op: "previous" })} data-presenter-previous=""><Icon name="back" size="lg" />{t.previous}</button>
+            <button type="button" className={`${BTN} h-14 flex-[2] justify-center border-accent/60 text-base`} disabled={!attached || !next} onClick={() => command({ op: "next" })} data-presenter-next=""><Icon name="collapsed" size="lg" />{t.next}</button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto p-4" data-presenter-upcoming={next?.id ?? ""}>
             <h3 className="text-caption font-semibold tracking-wide text-subtle uppercase">{t.nextSlide}</h3>
@@ -225,14 +226,14 @@ export function PresenterApp({ bridge, t }: { bridge: PresenterBridge; t: Presen
             ) : <p className="mt-2 text-meta text-subtle">{current ? t.lastSlide : "—"}</p>}
             {onAppendix && returnSlide && (
               <button type="button" data-presenter-return="" className={`${BTN} mt-4 h-11 w-full justify-start border-accent/60 text-base`} disabled={!attached} onClick={() => command({ op: "returnToTalk" })}>
-                <CornerUpLeft size={16} className="shrink-0" /><span className="shrink-0">{t.returnToTalk}</span>
+                <Icon name="returnBack" size="md" className="shrink-0" /><span className="shrink-0">{t.returnToTalk}</span>
                 <span className="min-w-0 truncate text-meta text-subtle">{t.slideOf(returnSlide.label, total)} · {returnSlide.title}</span>
               </button>
             )}
             {appendices.length > 0 && (
               <section className="mt-5" data-presenter-appendices={appendixOpen ? "open" : "closed"}>
                 <button type="button" className="flex w-full items-center gap-1.5 text-caption font-semibold tracking-wide text-subtle uppercase hover:text-foreground" aria-expanded={appendixOpen} onClick={() => setAppendixOpen((open) => !open)}>
-                  <ListTree size={13} aria-hidden="true" />{t.appendices(appendices.length)}<span className="ml-auto font-normal normal-case">{t.appendixKey}</span>
+                  <ListTree size={14} aria-hidden="true" />{t.appendices(appendices.length)}<span className="ml-auto font-normal normal-case">{t.appendixKey}</span>
                 </button>
                 {appendixOpen && (
                   <div ref={appendixList} className="mt-2 flex flex-col gap-1" role="list">

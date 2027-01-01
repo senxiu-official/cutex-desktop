@@ -7,10 +7,10 @@
 // handler can run), and cutex says why it cannot run now (resumeContinuationBlockedReason). Older hosts: yes / no only,
 // so the desktop names what it can see itself. Nothing here promises that one step (上线) unblocks it.
 // delegation-continuation-stall-v1 (owner 2026-11-28): no fixed cap any more; a delegation pauses after wakes without
-// new progress or on low quota (`state: "paused"`) and reads 继续 / 停止 with the same approval card. A leftover
+// new progress or a legacy usage pause (`state: "paused"`) and reads 继续 / 停止 with the same approval card. A leftover
 // `limited` row on such a host cannot be allowed from here (the host no longer resumes it); it says so, without buttons.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { CircleAlert } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { AskSummary } from "../../../shared/ipc";
 import type { ContinuationResumeRead } from "../../../shared/delegationUpgradePreview";
 import { useI18n, type MessageKey } from "../i18n";
@@ -19,10 +19,15 @@ import { useHostAccess } from "../lib/hostAccess";
 import { openContinuationWait } from "../lib/delegations";
 import { useAgentNames } from "../lib/delegationsView";
 import { delegationApi, onContinuationGate, refreshDelegation } from "../lib/delegationStore";
+import { noteContinuationRead, reserveContinuationRead } from "../lib/continuationReads";
 import { checkContinuationResume, isApprovedWaiting, noteApprovedWaiting, pendingResume, submitContinuationResume, subscribeApprovedWaiting, subscribePendingResume, type ContinuationDecision, type ResumeOutcome } from "../lib/continuationResume";
 import { runtimeStartView } from "../lib/runtimeStart";
-import { blockedReasonKey, pauseReasonOf, STALL_WAKES } from "../lib/continuationWait";
+import { blockedReasonKey, pauseReasonOf, providerLimitWait, STALL_WAKES } from "../lib/continuationWait";
 import { DELEGATION_CAPABILITIES } from "@cutex-desktop/protocol";
+import { CONTINUATION_BLOCKED } from "../lib/continuationBlocked";
+import { continuationFacts } from "../../../shared/continuationFacts";
+import { pausedStory } from "../lib/continuationStory";
+import { useClock } from "../lib/time";
 
 const BUTTON = "rounded-md px-2 py-0.5 text-xs disabled:opacity-50";
 const PRIMARY = `${BUTTON} bg-accent text-on-accent hover:opacity-90`;
@@ -36,18 +41,7 @@ const PAUSED_OUTCOME: Record<ResumeOutcome, MessageKey> = { ...OUTCOME, allowed:
 const GOOD: ReadonlySet<MessageKey> = new Set(["delegation.cont.allowed", "delegation.cont.allowedWaiting", "delegation.cont.denied", "delegation.cont.confirmed", "delegation.cont.resumed", "delegation.cont.resumedWaiting", "delegation.cont.stopped"]);
 /** A host that pauses (stall / quota) instead of the fixed cap. */
 const useStallHost = (host: string) => useApp((s) => featuresOf(s, host).has(DELEGATION_CAPABILITIES.continuationStall));
-/** r296 `resumeContinuationBlockedReason` → words (cutex docs/continuation-approval.md); an unknown code keeps the fallback. */
-const BLOCKED: Record<string, { text: MessageKey; hint?: MessageKey }> = {
-  notPending: { text: "delegation.cont.blockedNotPending", hint: "delegation.cont.blockedNotPendingHint" },
-  handlerUnavailable: { text: "delegation.cont.blockedUnavailable", hint: "delegation.cont.blockedUnavailableHint" },
-  generationMismatch: { text: "delegation.cont.blockedGeneration" },
-  handlerOffline: { text: "delegation.cont.needOnline", hint: "delegation.cont.offlineHint" },
-  handlerBusy: { text: "delegation.cont.working" },
-  leaseHeld: { text: "delegation.cont.blockedLease" },
-  projectPaused: { text: "delegation.cont.projectPaused" },
-  admissionBlocked: { text: "delegation.cont.blockedAdmission", hint: "delegation.cont.blockedAdmissionHint" },
-  noApprovalAuthority: { text: "delegation.cont.blockedNoAuthority" },
-};
+const BLOCKED = CONTINUATION_BLOCKED;
 
 export function DelegationContinuationAllow({ d, host }: { d: AskSummary; host: string }) {
   // Hook-free gate: only a limited, local delegation reaches the reads below (r296 ddd0f067: a project-less one too,
@@ -56,6 +50,8 @@ export function DelegationContinuationAllow({ d, host }: { d: AskSummary; host: 
   if (d.remote) return null;
   const wait = openContinuationWait(d);
   if (!wait) return !d.closed && isApprovedWaiting(host, d.askId) ? <ApprovedArchived d={d} host={host} /> : null;
+  // Actual provider limits use ask/resume, without a continuation approval.
+  if (providerLimitWait(wait)) return null;
   if (wait.state !== "limited" && wait.state !== "paused") return <ApprovedWaiting d={d} host={host} />;
   if (wait.state === "limited") return <LimitedOnStallHost d={d} host={host} />;
   return <AllowContinue d={d} host={host} projectId={d.projectId ?? null} />;
@@ -121,18 +117,37 @@ function AllowContinue({ d, host, projectId }: { d: AskSummary; host: string; pr
   const paused = d.continuationWait?.state === "paused";
   const why = pauseReasonOf(d.continuationWait);
   const outcomes = paused ? PAUSED_OUTCOME : OUTCOME;
+  // r357: the row's facts (plain words for everyone who sees the card), then the tree's when read (owner).
+  const now = useClock(paused);
+  const rowFacts = paused ? continuationFacts(d.continuationWait) : null;
   useEffect(() => shown ? onContinuationGate(host, projectId, () => setGate((n) => n + 1)) : undefined, [shown, host, projectId]);
   useEffect(() => {
     if (!shown) return;
     let alive = true;
+    // Its generation is taken now: an older read that answers late never replaces a newer one in the shared cache.
+    const gen = reserveContinuationRead();
     delegationApi(host).delegationContinuationResume(projectId, d.askId).then(
-      (value) => { if (alive) setRead({ key: readKey, value }); },
+      (value) => { if (!alive) return; setRead({ key: readKey, value }); noteContinuationRead(host, d, value, gen); },
       () => { if (alive) setRead({ key: readKey, value: null }); },
     );
     return () => { alive = false; };
   }, [shown, projectId, host, d.askId, readKey]);
-  if (!shown) return null;
   const name = d.targetName ?? nameOf(d.target);
+  // Without the right to decide: what happened, in words, and 继续 that says why it is not offered here (contract: show only).
+  if (!shown) {
+    if (!rowFacts) return null;
+    const story = pausedStory(t as never, rowFacts, now, STALL_WAKES);
+    return (
+      <div data-continuation-allow="" data-continuation-readonly="" className="mb-1.5 flex flex-col gap-1 rounded-lg bg-attention-soft px-2.5 py-1.5 text-xs text-muted">
+        <p className="flex items-center gap-1.5 font-medium text-warn-text"><Icon name="error" size="xs" className="shrink-0" />{story.full}</p>
+        {story.notice && <p data-continuation-notice="">{story.notice}</p>}
+        <div className="flex items-center gap-2">
+          <span data-tip={t("delegation.cont.resumeNoAuthority")}><button type="button" disabled className={PRIMARY}>{t("delegation.cont.resume")}</button></span>
+          <span className="text-subtle">{t("delegation.cont.resumeNoAuthority")}</span>
+        </div>
+      </div>
+    );
+  }
   const r = read?.key === readKey ? read.value : undefined;
   const tracked = pending ? pendingResume(host, projectId, d.askId) : null;
   const settle = (outcome: ResumeOutcome, waiting = false) => {
@@ -176,7 +191,9 @@ function AllowContinue({ d, host, projectId }: { d: AskSummary; host: string; pr
     : runtime.activeTurnId ? { text: t("delegation.cont.working", { name }) }
     : null;
   // r296: an approval card means this view decides now (its own allowedActions); otherwise the legacy permission and revision.
-  const decidable = !!r && (r.approval ? r.approval.allowedActions.approve : r.allowed && r.expectedRevision !== null);
+  // r357 hosts (the tree carries the continuation's facts): only while the node allows it AND the card allows approve.
+  const decidable = !!r && (r.facts ? r.allowed && !!r.approval?.allowedActions.approve
+    : r.approval ? r.approval.allowedActions.approve : r.allowed && r.expectedRevision !== null);
   const blocked = r?.blockedReason ? BLOCKED[r.blockedReason] : undefined;
   const reason: { text: string; hint?: string } | null = tracked ? null
     : r === null ? { text: t("delegation.cont.olderHost") }
@@ -195,18 +212,25 @@ function AllowContinue({ d, host, projectId }: { d: AskSummary; host: string; pr
   // The tree's own threshold when read, else the owner's 8.
   const stallN = r?.stall?.threshold ?? STALL_WAKES;
   const heading = t(paused ? "delegation.status.continuationPaused" : "delegation.status.continuationLimited");
-  const lead = !paused ? t("delegation.cont.hintLimited") : why === "stall" ? t("delegation.cont.pausedStall", { n: stallN }) : why === "quota" ? t("delegation.cont.pausedQuota") : t("delegation.cont.hintPaused");
+  // r357: 「这条委托 75 分钟没有进展，已暂停」 and who was told (the tree's facts when read, else the row's).
+  const facts = (paused && r?.facts) || rowFacts;
+  const story = paused && facts ? pausedStory(t as never, facts, now, stallN) : null;
+  const lead = story ? story.full : !paused ? t("delegation.cont.hintLimited") : why === "stall" ? t("delegation.cont.pausedStall", { n: stallN }) : why === "quota" ? t("delegation.cont.pausedQuota") : t("delegation.cont.hintPaused");
   const limit = r?.limit ? (r.limit.reason === "rounds" ? t("delegation.cont.limitRounds", { n: r.limit.maxRounds }) : t("delegation.cont.limitElapsed", { hours: Math.round(r.limit.maxElapsedSeconds / 3600) })) : null;
   const trimmed = denyReason.trim();
   return (
     <div data-continuation-allow="" data-continuation-paused={paused ? why ?? "" : undefined} className="mb-1.5 flex flex-col gap-1 rounded-lg bg-attention-soft px-2.5 py-1.5 text-xs text-muted">
-      <p className="flex items-center gap-1.5 font-medium text-warn-text"><CircleAlert size={12} className="shrink-0" aria-hidden />{heading}</p>
-      <p data-continuation-reason="">{lead}{!paused && limit && <span data-continuation-limit=""> · {limit}</span>}</p>
+      <p className="flex items-center gap-1.5 font-medium text-warn-text"><Icon name="error" size="xs" className="shrink-0" />{heading}</p>
+      <p data-continuation-reason="" data-tip={story?.tip.length ? story.tip.join("\n") : undefined}>{lead}{!paused && limit && <span data-continuation-limit=""> · {limit}</span>}</p>
+      {story?.notice && <p data-continuation-notice="">{story.notice}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {r !== null && (
-          <button type="button" data-continuation-resume="allow" disabled={!canDecide} title={allowTitle} onClick={() => void decide("approve")} className={PRIMARY}>
-            {t(paused ? "delegation.cont.resume" : "delegation.cont.allow")}
-          </button>
+          // A disabled button gets no hover: the wrapper says why (owner: disabled buttons explain themselves).
+          <span data-tip={!canDecide ? allowTitle : undefined} className="inline-flex">
+            <button type="button" data-continuation-resume="allow" disabled={!canDecide} title={allowTitle} onClick={() => void decide("approve")} className={PRIMARY}>
+              {t(paused ? "delegation.cont.resume" : "delegation.cont.allow")}
+            </button>
+          </span>
         )}
         {canDeny && !denying && (
           <button type="button" data-continuation-resume="deny" disabled={busy} title={t(paused ? "delegation.cont.stopHint" : "delegation.cont.denyHint")} onClick={() => setDenying(true)}

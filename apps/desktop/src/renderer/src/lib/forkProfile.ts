@@ -1,6 +1,7 @@
 import type { SessionForkPreview, SessionForkTarget, SessionForkResult } from "../../../shared/sessionFork";
 import type { AutoPickPreview } from "../../../shared/profileAutoPick";
 import type { MessageKey } from "../i18n";
+import { historySwitchKey } from "./sameServiceRefusal";
 
 /** Eligibility comes from the daemon (including frozen Claude account identity). */
 export function forkTargets(preview: SessionForkPreview | null): SessionForkTarget[] {
@@ -15,7 +16,15 @@ export function isForkSignatureRejection(text: string): boolean {
   return text.includes("The target account rejected encrypted reasoning or a thinking signature in this fork's copied history");
 }
 export function forkErrorKey(error: unknown): MessageKey | null {
+  const historyKey = historySwitchKey(error);
+  if (historyKey) return historyKey;
   const text = error instanceof Error ? error.message : String(error);
+  if (/fork_model_unavailable/.test(text)) return "conversation.fork.modelUnavailable";
+  if (/fork_reasoning_unavailable/.test(text)) return "conversation.fork.effortUnavailable";
+  if (/fork_model_overrides_unsupported/.test(text)) return "conversation.fork.modelUnsupported";
+  if (/fork_reminder_policy_unsupported/.test(text)) return "conversation.fork.reminderUnsupported";
+  if (/agent named .* already exists/.test(text)) return "conversation.fork.nameTaken";
+  if (/turn_not_found|turn_in_progress/.test(text)) return "conversation.fork.turnMissing";
   if (/fork_history_signature_rejected/.test(text) || isForkSignatureRejection(text) || /encrypted.{0,40}(reasoning|decrypt)|(?:thinking|reasoning).{0,40}signature/i.test(text)) return "fork.error.signature";
   if (/provider_family_mismatch|profile_switch_cli_mismatch/.test(text)) return "fork.error.family";
   if (/profile_preview_unavailable/.test(text)) return "fork.error.previewUnavailable";

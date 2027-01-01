@@ -103,8 +103,8 @@ describe("测试连接 contract", () => {
   it("the result keeps known fields; an unknown class reads as other; a failure never carries a model", () => {
     expect(parseFeatureProfileTestResult({ contractVersion: 2, ok: true, latencyMs: 812.4, model: "gpt-6.2-mini", error: null, text: "LEAK" }))
       .toEqual({ ok: true, latencyMs: 812, model: "gpt-6.2-mini", error: null });
-    expect(parseFeatureProfileTestResult({ ok: false, latencyMs: 15000, model: "m", error: { class: "auth", message: "rejected (401)", raw: "LEAK" } }))
-      .toEqual({ ok: false, latencyMs: 15000, model: null, error: { class: "auth", message: "rejected (401)" } });
+    expect(parseFeatureProfileTestResult({ ok: false, latencyMs: 15000, model: "m", error: { class: "auth", message: "reflected fixture", raw: "LEAK" } }))
+      .toEqual({ ok: false, latencyMs: 15000, model: null, error: { class: "auth", message: "" } });
     expect(parseFeatureProfileTestResult({ ok: false, latencyMs: null, model: null, error: { class: "dnsFailure", message: "x" } }).error!.class).toBe("other");
     expect(parseFeatureProfileTestResult({ ok: false }).error).toEqual({ class: "other", message: "" });
     expect(() => parseFeatureProfileTestResult({ latencyMs: 1 })).toThrow();
@@ -141,7 +141,7 @@ describe("main", () => {
     const request = vi.fn(async () => ({ contractVersion: 2, ok: false, latencyMs: 30, model: null, error: { class: "auth", message: "rejected", apiKey: "LEAK" } }));
     const self = { requireClient: () => ({ request }) } as unknown as DaemonService;
     const result = await DaemonService.prototype.testFeatureProfile.call(self, { draft: { protocol: "openaiResponses", baseUrl: "https://x/v1", model: "m", apiKey: "sk-secret", name: "n" } } as never);
-    expect(result).toEqual({ ok: false, latencyMs: 30, model: null, error: { class: "auth", message: "rejected" } });
+    expect(result).toEqual({ ok: false, latencyMs: 30, model: null, error: { class: "auth", message: "" } });
     await DaemonService.prototype.testFeatureProfile.call(self, { profileId: "fp-a" });
     expect(request.mock.calls).toEqual([
       ["POST", "/v2/feature-profiles/test", { body: { draft: { protocol: "openaiResponses", baseUrl: "https://x/v1", model: "m", apiKey: "sk-secret" } } }],
@@ -182,7 +182,7 @@ describe("Settings → 功能 Profile", () => {
     act(() => root.render(h(FeatureProfilesSection)));
     await settle();
     expect([...node.querySelectorAll("[data-feature-profile]")].map((e) => e.textContent)).toEqual(["便宜的小模型", "Haiku 改写"]);
-    expect(node.textContent).toContain("OpenAI Responses · gpt-6.2-mini · api.openai.com · feature-profiles.quota.payAsYouGo");
+    expect(node.textContent).toContain("OpenAI Responses · Mini 6.2 · api.openai.com · feature-profiles.quota.payAsYouGo");
     expect(node.textContent).toContain("feature-profiles.sectionHint");
     // The rows declare host / no agents (the page header's host picker and the card's chips come from them).
     const declared = [...node.querySelectorAll<HTMLElement>("[data-setting-row]")].filter((e) => e.querySelector("[data-feature-profile]"));
@@ -354,7 +354,7 @@ describe("Settings → 功能 Profile", () => {
     await settle();
     const [a, b, c] = testButtons();
     expect(c!.disabled).toBe(true);
-    expect(c!.title).toBe("feature-profiles.test.noKey");
+    expect(c!.dataset.tip).toBe("feature-profiles.test.noKey");
     await act(async () => a!.click());
     await settle();
     expect(env.calls).toEqual([{ method: "test", args: [{ profileId: "fp-a" }] }]);

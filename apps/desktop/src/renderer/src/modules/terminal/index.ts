@@ -4,8 +4,8 @@
 // its PTY (owner decision D15). Ctrl+` and the title-bar button open the card and take in the
 // workspace's live PTYs. ▶ 运行 on a reply's shell code block (timeline.codeBlockAction, §22) types the
 // block into the agent's workspace terminal.
-import { SquareTerminal } from "lucide-react";
 import { translate } from "../../i18n";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { selectedSidebar, useApp } from "../../store";
 import { scopeFor } from "../../lib/workspace";
 import { defineModule } from "../slots";
@@ -30,7 +30,7 @@ export default defineModule({
       {
         id: TERMINAL,
         titleKey: "terminal.title",
-        icon: SquareTerminal,
+        icon: ICONS.toolCommand,
         instances: "multi",
         defaultBinding: "workspace",
         keepAlive: "unmount",

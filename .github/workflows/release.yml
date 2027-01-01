@@ -8,7 +8,7 @@
 # release: an asset-less published release would become /releases/latest, hide the older ones and make
 # the desktop updater offer nothing.
 # sign-and-upload.sh publishes the draft (and marks it latest) once every asset is uploaded and
-# verified. An existing release keeps its draft / published state; only title and notes are updated.
+# verified. Preserve the title and notes of any release with a reviewed body.
 name: Release
 
 on:
@@ -54,7 +54,11 @@ jobs:
             notes=$(git log -1 --format=%b "$TAG" | grep -v -i '^co-authored-by:' || true)
           fi
           printf '%s\n' "$notes" > "$RUNNER_TEMP/notes.md"
-          if gh release view "$TAG" > /dev/null 2>&1; then
+          if body_state=$(gh release view "$TAG" --json body --jq 'if (.body // "") == "" then "empty" else "present" end'); then
+            if [ "$body_state" != empty ]; then
+              echo "Keeping existing release title and notes for $TAG"
+              exit 0
+            fi
             gh release edit "$TAG" --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
           else
             draft=()

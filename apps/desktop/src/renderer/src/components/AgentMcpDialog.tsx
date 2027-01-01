@@ -6,7 +6,7 @@
 // 外部 MCP (cutex `registered-mcp`, owner 2026-12-02): services the owner registered (设置 › 外部 MCP) that are attached to
 // this agent, in their own section — add from the catalog, remove, and who may switch them for it (the owner's grants).
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, Plug, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { AgentMcpServer, AgentMcpView, McpStartupStatus } from "../../../shared/sessionMcp";
 import { switchable } from "../../../shared/sessionMcp";
 import { REGISTERED_MCP_FEATURE, shortDigest, type RegisteredMcpAttachment, type RegisteredMcpState } from "../../../shared/registeredMcp";
@@ -19,6 +19,8 @@ import { captureHostAction, onHostReset } from "../lib/hostSwitch";
 import { agentMcpKey, liveStatusOf, useAgentMcpLive } from "../lib/agentMcpLive";
 import { InfoTip, Select, Toggle } from "./settings/Form";
 import { Button } from "./Button";
+import { codeAndMessage } from "../lib/codeAndMessage";
+import { hostPageParam } from "../lib/targetHost";
 
 const LAYERS = new Set(["builtin", "global", "project", "agent"]);
 const ERRORS = new Set(["unsupported", "revision_conflict", "session_not_found", "scoped_mcp_store_unavailable", "unreachable", "registered_mcp_name_collision", "service_definition_changed", "service_not_registered", "runtime_not_supported", "target_retired", "registered_mcp_attachment_changed"]);
@@ -40,6 +42,7 @@ export function AgentMcpDialog({ sessionId, hostId, resolve }: { sessionId: stri
   const { t } = useI18n();
   const session = useApp((s) => sidebarOf(s, hostId)?.active.find((r) => r.cutexSessionId === sessionId) ?? null);
   const sidebar = useApp((s) => sidebarOf(s, hostId));
+  const projectId = sidebar?.hostRows?.[sessionId]?.projectId ?? null;
   const registeredFeature = useApp((s) => featuresOf(s, hostId).has(REGISTERED_MCP_FEATURE));
   const [catalog, setCatalog] = useState<RegisteredMcpState | null>(null);
   const live = useAgentMcpLive((s) => s.byKey[agentMcpKey(hostId, sessionId)]);
@@ -111,12 +114,12 @@ export function AgentMcpDialog({ sessionId, hostId, resolve }: { sessionId: stri
   const plain = view?.servers.filter((server) => !registeredNames.has(server.name)) ?? [];
   // A status seen for this run: a registered server the agent didn't report then was not launched with it.
   const liveSeen = !!live && !!session && live.generation === (session.runtime?.runtimeGeneration ?? null) && Object.keys(live.servers).length > 0;
-  const errorText = error && (ERRORS.has(error.code) ? t(`agent-config.mcp.error.${error.code}` as MessageKey) : t("agent-config.mcp.error.other", { message: error.message }));
+  const errorText = error && (ERRORS.has(error.code) ? t(`agent-config.mcp.error.${error.code}` as MessageKey) : t("agent-config.mcp.error.other", { message: codeAndMessage(error) }));
   return (
     <div className="space-y-3 text-sm" data-testid="agent-mcp-dialog">
       <div>
         <h2 className="flex items-center gap-1.5 font-medium text-foreground">
-          <Plug size={14} className="text-subtle" />
+          <Icon name="mcp" className="text-subtle" />
           {t("agent-config.mcp.title", { name: session?.displayName ?? sessionId })}
         </h2>
         <p className="mt-1 text-xs text-muted">{t("agent-config.mcp.hint")}</p>
@@ -125,7 +128,7 @@ export function AgentMcpDialog({ sessionId, hostId, resolve }: { sessionId: stri
       {errorText && <p className={`text-xs ${error!.code === "revision_conflict" ? "text-warn-text" : "text-danger-text"}`} role="alert">{errorText}</p>}
       {!view && !error && (
         <p className="flex items-center gap-1.5 text-xs text-muted">
-          <LoaderCircle size={12} className="animate-spin" />
+          <Icon name="loading" size="xs" className="animate-spin" />
           {t("agent-config.mcp.loading")}
         </p>
       )}
@@ -160,7 +163,7 @@ export function AgentMcpDialog({ sessionId, hostId, resolve }: { sessionId: stri
                   </div>
                 </div>
                 <div className="flex h-5 shrink-0 items-center gap-1.5">
-                  {saving === server.name && <LoaderCircle size={12} className="animate-spin text-subtle" />}
+                  {saving === server.name && <Icon name="loading" size="xs" className="animate-spin text-subtle" />}
                   {canSwitch ? (
                     <Toggle checked={!own && server.disabledBy !== "config"} disabled={!!saving || (server.disabledBy === "config" && !own)} onChange={(on) => void flip(server, on)} label={t("agent-config.mcp.switch", { name: server.name })} />
                   ) : (
@@ -184,8 +187,17 @@ export function AgentMcpDialog({ sessionId, hostId, resolve }: { sessionId: stri
           onAttach={(change) => void attach(`registered:${change.serviceId}`, change)}
         />
       )}
-      <div className="flex justify-end">
-        <Button variant="ghost" onClick={done}>{t("agent-config.mcp.close")}</Button>
+      <div className="flex items-center gap-3">
+        {/* The layers above this agent's (batch 2): 主机 (设置 › MCP) and its project's (项目 › 设置 › MCP). */}
+        <button type="button" className="press rounded text-xs text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none" data-mcp-link="host" onClick={() => { done(); useApp.getState().openSettings("mcp", { anchor: "configured" }); }}>
+          {t("agent-config.mcp.hostLink")}
+        </button>
+        {projectId && (
+          <button type="button" className="press rounded text-xs text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none" data-mcp-link="project" onClick={() => { done(); useApp.getState().openPage("projects.page", { project: projectId, tab: "settings", focus: "mcp", ...hostPageParam(hostId) }); }}>
+            {t("agent-config.mcp.projectLink")}
+          </button>
+        )}
+        <Button className="ml-auto" variant="ghost" onClick={done}>{t("agent-config.mcp.close")}</Button>
       </div>
     </div>
   );
@@ -256,7 +268,7 @@ function RegisteredSection({ view, refusals, catalog, sessionId, agentName, savi
                   )}
                 </div>
                 <div className="flex h-5 shrink-0 items-center gap-1.5">
-                  {busy && <LoaderCircle size={12} className="animate-spin text-subtle" />}
+                  {busy && <Icon name="loading" size="xs" className="animate-spin text-subtle" />}
                   <button
                     type="button"
                     disabled={!!saving}
@@ -265,7 +277,7 @@ function RegisteredSection({ view, refusals, catalog, sessionId, agentName, savi
                     title={t("agent-config.mcp.registered.remove", { name: service?.name ?? a.serviceId })}
                     className="rounded p-0.5 text-subtle hover:text-danger focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50"
                   >
-                    <X size={13} />
+                    <Icon name="close" />
                   </button>
                 </div>
               </li>

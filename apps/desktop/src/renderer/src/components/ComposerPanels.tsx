@@ -3,7 +3,6 @@ import { isImeComposing } from "../lib/ime";
 // read-only project memory viewer ("+" → 记忆 → 项目记忆).
 // Same frame as the palette (rounded-xl border bg-surface shadow); Esc / ✕ / outside click close.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
 import type { ExperimentalFeaturesView, ProjectMemoryView } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { confirmDialog } from "../lib/contextMenu";
@@ -17,11 +16,15 @@ import { ProjectMemoryList } from "./ProjectMemory";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { EntityMention } from "./EntityIcon";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { remPx, useRoomAbove } from "../lib/roomAbove";
+import { Toggle } from "./settings/Form";
 
 function Panel({ title, onClose, actions, tall, children }: { title: ReactNode; onClose(): void; actions?: ReactNode; tall?: boolean; children: ReactNode }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
+  // Grows into the room above the composer; scrolls only past it (lib/roomAbove; old caps 60vh / 24rem stay the floor).
+  const room = useRoomAbove(ref, true, (w) => (tall ? 0.6 * w.innerHeight : 24 * remPx(w)));
   useEffect(() => {
     const onDown = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && onClose();
     const onKey = (e: KeyboardEvent) => !isImeComposing(e) && (e.key === "Escape" && onClose());
@@ -33,12 +36,12 @@ function Panel({ title, onClose, actions, tall, children }: { title: ReactNode; 
     };
   }, [onClose]);
   return (
-    <div ref={ref} data-popover="" className={`float absolute right-0 bottom-full left-0 z-[160] mb-1.5 ${tall ? "max-h-[60vh]" : "max-h-96"} overflow-y-auto p-1 float-scroll`}>
+    <div ref={ref} data-popover="" className={`float absolute right-0 bottom-full left-0 z-[160] mb-1.5 overflow-y-auto p-1 float-scroll`} style={{ maxHeight: room === null ? (tall ? "60vh" : "24rem") : `${room}px` }}>
       <div className="flex items-center gap-2 px-2.5 pt-1.5 pb-1 text-xs text-subtle">
         <span className="min-w-0 flex-1 truncate">{title}</span>
         {actions}
         <button onClick={onClose} data-tip={t("common.close")} aria-label={t("common.close")} className="rounded p-0.5 hover:text-foreground">
-          <X size={13} />
+          <Icon name="close" />
         </button>
       </div>
       <div className="px-2.5 pb-2">{children}</div>
@@ -176,7 +179,7 @@ export function ExperimentalPanel({ sessionId, threadId, onClose }: { sessionId:
       {view && view.features.length === 0 && <p className="text-xs text-subtle">{t("slash.experimental.none")}</p>}
       {view?.features.map((f) => (
         <label key={f.name} className="flex cursor-pointer items-start gap-2 rounded-md px-1 py-1 hover:bg-surface-2">
-          <input type="checkbox" className="mt-1" checked={f.enabled} onChange={(e) => void toggle(f.name, e.target.checked)} />
+          <span className="mt-0.5 flex"><Toggle size="sm" checked={f.enabled} label={f.displayName ?? f.name} onChange={(on) => void toggle(f.name, on)} /></span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm">
               {f.displayName ?? f.name}

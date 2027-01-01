@@ -1,6 +1,7 @@
 // Settings design variants (dev preview only: /settings-variants.html on the renderer preview server).
 // A few quick options side by side with the real Form components; the owner picks one, then it is
 // built into the real page. `?v=A` opens one variant (screenshots), `?theme=light` the light theme.
+import { APP_NAME } from "../../../shared/brand";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Bot, Eye, Info, Monitor, RotateCcw, Server } from "lucide-react";
@@ -27,6 +28,7 @@ import { ConnTopic } from "./connTopic";
 import { OwnerTopic } from "./ownerTopic";
 import { HostPageTopic } from "./hostPageTopic";
 import { OwnerDevicesTopic } from "./ownerDevicesTopic";
+import { UiLanguageTopic } from "./uiLanguageTopic";
 import "../styles.css";
 
 const q = new URLSearchParams(location.search);
@@ -705,7 +707,7 @@ function FontSample() {
   return (
     <PreviewBand note="界面 · 对话 · 代码">
       <div className="flex flex-col gap-1.5">
-        <p className="text-ui/[inherit]">Le Café de Cutex 的留言板上，写着各种欢迎：欢迎 · Hello · G'day · こんにちは。</p>
+        <p className="text-ui/[inherit]">Le Café de {APP_NAME} 的留言板上，写着各种欢迎：欢迎 · Hello · G'day · こんにちは。</p>
         <p className="font-chat-context leading-relaxed">“To be, or not to be.” 有人用另一种笔迹在下面答道。</p>
         <p className="font-mono text-xs">const xs = arr.map((v) =&gt; v * 2); // 0O 1lI</p>
       </div>
@@ -717,7 +719,7 @@ const colHead = "text-caption/[inherit] text-subtle";
 function FontBand({ children, inline }: { children: ReactNode; inline?: boolean }) {
   return <PreviewBand inline={inline}>{children}</PreviewBand>;
 }
-const UI_SAMPLE = <p className="text-ui/[inherit]">Le Café de Cutex 的留言板上，写着各种欢迎：欢迎 · 歡迎 · Hello · G’day · Привет · Bonjour · こんにちは。</p>;
+const UI_SAMPLE = <p className="text-ui/[inherit]">Le Café de {APP_NAME} 的留言板上，写着各种欢迎：欢迎 · 歡迎 · Hello · G’day · Привет · Bonjour · こんにちは。</p>;
 const CHAT_SAMPLE = (
   <div className="font-chat-context space-y-0.5 leading-relaxed">
     <p>“To be, or not to be: that is the question.” Someone had scribbled it in a corner.</p>
@@ -785,7 +787,7 @@ function FontsVariant({ layout }: { layout: FontLayout }) {
             <SettingRow agents="none" source="local" label="西文" hint="拉丁等字母、数字和符号（Non-CJK）"><FontPick fonts={LATIN_FONTS} /></SettingRow>
             <SettingRow agents="none" source="local" label="中文" hint="汉字，也用于日文假名、韩文（CJK）"><FontPick fonts={CJK_FONTS} /></SettingRow>
           </div>
-          <FontBand><p className="text-ui/[inherit]">Le Café de Cutex 的留言板上，写着各种欢迎：欢迎 · 歡迎 · Hello · G’day · Привет · Bonjour · こんにちは。</p></FontBand>
+          <FontBand><p className="text-ui/[inherit]">Le Café de {APP_NAME} 的留言板上，写着各种欢迎：欢迎 · 歡迎 · Hello · G’day · Привет · Bonjour · こんにちは。</p></FontBand>
         </Section>
         <Section title="对话字体" hint="消息和回复的正文；默认跟随界面。">
           <div>
@@ -1070,7 +1072,7 @@ function FontPickTopic() {
   );
 }
 
-const TOPICS = { ownerdev: "主人的设备", hostpage: "连接：你 · 主机", owner: "所有者页", conn: "连接：新结构", conv: "对话页：新结构", events: "事件分级：分组和控件", rules: "标签规则：所有情况", hostpick: "主机切换放哪", labels: "标签设计", tags: "卡片标签", names: "通知两张表的名字", tint: "表情底色", notify: "通知页结构", leftovers: "输入区收尾", inputsplit: "输入区拆页", fontpick: "自定义字体", palettes: "主题配色", fonts: "字体（外观页）", reset: "恢复默认", preview: "预览控件（已选 B6 + L1 + M3）", header: "页头「说明 + 影响」（已选 F）" } as const;
+const TOPICS = { uilang: "设计语言样例", ownerdev: "主人的设备", hostpage: "连接：你 · 主机", owner: "所有者页", conn: "连接：新结构", conv: "对话页：新结构", events: "事件分级：分组和控件", rules: "标签规则：所有情况", hostpick: "主机切换放哪", labels: "标签设计", tags: "卡片标签", names: "通知两张表的名字", tint: "表情底色", notify: "通知页结构", leftovers: "输入区收尾", inputsplit: "输入区拆页", fontpick: "自定义字体", palettes: "主题配色", fonts: "字体（外观页）", reset: "恢复默认", preview: "预览控件（已选 B6 + L1 + M3）", header: "页头「说明 + 影响」（已选 F）" } as const;
 
 function Preview() {
   const [topic, setTopic] = useState<keyof typeof TOPICS>((q.get("topic") as keyof typeof TOPICS | null) ?? "ownerdev");
@@ -1084,7 +1086,7 @@ function Preview() {
             <button key={k} onClick={() => setTopic(k)} className={`-mb-px border-b-2 px-3 py-1.5 text-sm whitespace-nowrap ${k === topic ? "border-accent text-foreground" : "border-transparent text-muted hover:text-foreground"}`}>{TOPICS[k]}</button>
           ))}
         </div>
-        {topic === "ownerdev" ? <OwnerDevicesTopic /> : topic === "hostpage" ? <HostPageTopic /> : topic === "owner" ? <OwnerTopic /> : topic === "conn" ? <ConnTopic /> : topic === "conv" ? <ConvTopic /> : topic === "events" ? <EventGroupsTopic /> : topic === "rules" ? <LabelRulesTopic /> : topic === "hostpick" ? <HostPickTopic /> : topic === "labels" ? <LabelSpecTopic /> : topic === "tags" ? <CardTagsTopic /> : topic === "names" ? <NotifyNamesTopic /> : topic === "tint" ? <TintTopic /> : topic === "notify" ? <NotifyTopic /> : topic === "leftovers" ? <InputLeftoversTopic /> : topic === "inputsplit" ? <InputSplitTopic /> : topic === "fontpick" ? <FontPickTopic /> : topic === "palettes" ? <PalettesTopic /> : topic === "fonts" ? <FontsTopic /> : topic === "reset" ? <ResetTopic /> : topic === "preview" ? <PreviewTopic /> : <HeaderTopic />}
+        {topic === "uilang" ? <UiLanguageTopic /> : topic === "ownerdev" ? <OwnerDevicesTopic /> : topic === "hostpage" ? <HostPageTopic /> : topic === "owner" ? <OwnerTopic /> : topic === "conn" ? <ConnTopic /> : topic === "conv" ? <ConvTopic /> : topic === "events" ? <EventGroupsTopic /> : topic === "rules" ? <LabelRulesTopic /> : topic === "hostpick" ? <HostPickTopic /> : topic === "labels" ? <LabelSpecTopic /> : topic === "tags" ? <CardTagsTopic /> : topic === "names" ? <NotifyNamesTopic /> : topic === "tint" ? <TintTopic /> : topic === "notify" ? <NotifyTopic /> : topic === "leftovers" ? <InputLeftoversTopic /> : topic === "inputsplit" ? <InputSplitTopic /> : topic === "fontpick" ? <FontPickTopic /> : topic === "palettes" ? <PalettesTopic /> : topic === "fonts" ? <FontsTopic /> : topic === "reset" ? <ResetTopic /> : topic === "preview" ? <PreviewTopic /> : <HeaderTopic />}
       </main>
     </I18nProvider>
   );

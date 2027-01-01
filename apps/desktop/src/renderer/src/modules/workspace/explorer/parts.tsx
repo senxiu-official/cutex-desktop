@@ -2,7 +2,9 @@
 // gallery, the built-in preview and the search results. State and actions live in Explorer.tsx; these
 // only draw what they are given and report clicks / keys.
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { ChevronRight, CornerUpRight, ExternalLink, FolderOpen, MoreHorizontal } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
+import { ChevronRight, CornerUpRight, FolderOpen } from "lucide-react";
+import { PANE_ICON_GHOST } from "../../../components/Button";
 import type { DaemonApi, FsEntry, FsFile, WorkspaceScope } from "../../../../../shared/ipc";
 import { useI18n } from "../../../i18n";
 import { fileKind, isThumbnailPath } from "../../../lib/fileKinds";
@@ -192,7 +194,7 @@ function RowView(props: RowHandlers & { row: EntryRow; index: number; sel: strin
           props.onChevron(row);
         }}
       >
-        {row.dir && <ChevronRight size={11} className={`transition-transform ${row.open ? "rotate-90" : ""}`} />}
+        {row.dir && <ChevronRight size={12} className={`transition-transform ${row.open ? "rotate-90" : ""}`} />}
       </span>
       <span className={row.entry.ignored ? "opacity-50" : ""}>
         <EntryIcon path={row.path} isDir={row.dir} open={row.open} />
@@ -215,7 +217,7 @@ function RowView(props: RowHandlers & { row: EntryRow; index: number; sel: strin
             ))
           : <Highlighted name={row.entry.name} filter={filter} />}
       </span>
-      {outside && <CornerUpRight size={11} className="shrink-0 text-subtle" aria-hidden />}
+      {outside && <CornerUpRight size={12} className="shrink-0 text-subtle" aria-hidden />}
       {row.forced && <Tag>{t("workspace.fx.hiddenTag")}</Tag>}
       <span className="ml-auto" />
       {row.git && (
@@ -396,19 +398,20 @@ export function InlinePreview({ api, hostId, scope, thumbKey, target, multi, chi
   }, [target?.path, target?.dir, target?.git]);
   if (multi > 1) return <p className="p-3 text-xs text-subtle">{t("workspace.fx.multi", { n: multi })}</p>;
   if (!shown) return <p className="p-3 text-xs text-subtle">{t("workspace.fx.pick")}</p>;
-  const button = "press-icon grid size-6 shrink-0 place-items-center rounded text-subtle hover:bg-hover hover:text-foreground";
+  // A pane header's icon button (components/Button; UI audit P1-10), the label as an app tip.
+  const button = PANE_ICON_GHOST;
   const entry = shown.entry;
   const kind = shown.dir ? null : viewKindOf(shown.path);
   return (
     <div className="flex h-full min-h-0 flex-col" data-explorer-preview="">
       <div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 py-1 pl-2.5 pr-1 text-xs">
         <EntryIcon path={shown.path} isDir={shown.dir} />
-        <span className="min-w-0 flex-1 truncate font-medium" title={shown.path}>
+        <span className="min-w-0 flex-1 truncate font-medium" data-tip={shown.path}>
           {shown.name}
         </span>
         {shown.dir ? (
-          <button className={button} onClick={onEnter} title={t("workspace.fx.enter")} aria-label={t("workspace.fx.enter")}>
-            <ChevronRight size={14} />
+          <button type="button" className={button} onClick={onEnter} data-tip={t("workspace.fx.enter")} aria-label={t("workspace.fx.enter")}>
+            <ICONS.forward size={14} />
           </button>
         ) : (
           <>
@@ -417,13 +420,13 @@ export function InlinePreview({ api, hostId, scope, thumbKey, target, multi, chi
                 {source ? t("workspace.showRendered") : t("workspace.showSource")}
               </button>
             )}
-          <button className={button} onClick={onOpenKept} title={t("workspace.fx.openOwn")} aria-label={t("workspace.fx.openOwn")}>
-            <ExternalLink size={13} />
+          <button type="button" className={button} onClick={onOpenKept} data-tip={t("workspace.fx.openOwn")} aria-label={t("workspace.fx.openOwn")}>
+            <ICONS.openExternal size={14} />
           </button>
           </>
         )}
-        <button className={button} onClick={(e) => onMenu(e.currentTarget)} aria-label={t("workspace.fx.more")}>
-          <MoreHorizontal size={14} />
+        <button type="button" className={button} onClick={(e) => onMenu(e.currentTarget)} data-tip={t("workspace.fx.more")} aria-label={t("workspace.fx.more")}>
+          <ICONS.more size={14} />
         </button>
       </div>
       {shown.dir ? (

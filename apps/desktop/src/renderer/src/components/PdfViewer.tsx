@@ -1,10 +1,10 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 // PDF preview (lazy chunk: pdf.js + its worker load only when a PDF is opened; isolation notes in
 // lib/pdfjs.ts). Pages are placeholders until they scroll near the view; a page far out of view drops
 // its canvas and text layer again, so a long document keeps only a few pages in memory. Toolbar:
 // previous / next, page number, zoom out / in, fit width. The text layer makes text selectable.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Maximize2, Minus, Plus } from "lucide-react";
 import { useI18n } from "../i18n";
 import { clampZoom, pageAt, parsePage, stepZoom } from "../lib/docPreview";
 import { openPdf, TextLayer, type PDFDocumentProxy, type RenderTask } from "../lib/pdfjs";
@@ -184,10 +184,10 @@ export default function PdfViewer({ bytes, name }: { bytes: Uint8Array; name: st
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-2 py-1 text-xs" role="toolbar" aria-label={name}>
         <button className={button} disabled={!doc || page <= 1} onClick={() => goTo(page - 1)} title={t("docPreview.prev")} aria-label={t("docPreview.prev")}>
-          <ChevronUp size={14} />
+          <Icon name="up" />
         </button>
         <button className={button} disabled={!doc || page >= count} onClick={() => goTo(page + 1)} title={t("docPreview.next")} aria-label={t("docPreview.next")}>
-          <ChevronDown size={14} />
+          <Icon name="expand" />
         </button>
         <input
           value={pageText}
@@ -207,14 +207,14 @@ export default function PdfViewer({ bytes, name }: { bytes: Uint8Array; name: st
         <span className="text-subtle tabular-nums">{t("docPreview.pageOf", { n: count || "…" })}</span>
         <span className="flex-1" />
         <button className={button} disabled={!doc} onClick={() => zoomTo(stepZoom(scale, -1))} title={t("docPreview.zoomOut")} aria-label={t("docPreview.zoomOut")}>
-          <Minus size={14} />
+          <Icon name="remove" />
         </button>
         <span className="w-10 text-center text-subtle tabular-nums">{Math.round(scale * 100)}%</span>
         <button className={button} disabled={!doc} onClick={() => zoomTo(stepZoom(scale, 1))} title={t("docPreview.zoomIn")} aria-label={t("docPreview.zoomIn")}>
-          <Plus size={14} />
+          <Icon name="add" />
         </button>
         <button className={`${button} ${zoom === "fit" ? "bg-surface-2 text-foreground" : ""}`} disabled={!doc} onClick={() => zoomTo("fit")} title={t("docPreview.fitWidth")} aria-label={t("docPreview.fitWidth")} aria-pressed={zoom === "fit"}>
-          <Maximize2 size={13} />
+          <Icon name="maximize" />
         </button>
       </div>
       <div ref={scroller} onScroll={onScroll} className="pdf-scroller relative min-h-0 flex-1 overflow-auto bg-surface-2" style={{ padding: PAD }}>

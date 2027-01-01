@@ -19,6 +19,7 @@ vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
 const { dockRef, pageBadge } = await import("../src/renderer/src/modules/home/dockModes");
 const { defaultSize, pagePinsKept, withPin } = await import("../src/renderer/src/modules/home/model");
 const { setTrayPins, trayPinSupported } = await import("../src/renderer/src/lib/trayPins");
+const { useTrayPrefs } = await import("../src/renderer/src/lib/trayPrefs");
 const { pagePinKey, pagePinKindNow, registerPagePin } = await import("../src/renderer/src/lib/pagePins");
 const { projectMenuExtras, registerProjectMenuExtra } = await import("../src/renderer/src/lib/projectMenuExtras");
 const { PAGE_ID, PinButton, projectPinRef, startPins } = await import("../src/renderer/src/modules/project-view/pin");
@@ -132,10 +133,12 @@ describe("shell registries", () => {
 });
 
 describe("Project 视图's pin", () => {
+  const originalMode = useTrayPrefs.getState().mode;
   let stop: () => void = () => {};
   let root: Root | null = null;
   let host: HTMLDivElement;
   beforeEach(() => {
+    useTrayPrefs.setState({ mode: "fixed" });
     stop = startPins();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -146,6 +149,7 @@ describe("Project 视图's pin", () => {
     host.remove();
     stop();
     setTrayPins(null);
+    useTrayPrefs.setState({ mode: originalMode });
   });
 
   const row = () => projectMenuExtras({ hostId: "h1", projectId: "p1", name: "Alpha" })[0];
@@ -169,6 +173,8 @@ describe("Project 视图's pin", () => {
     expect(pins.pin).toHaveBeenCalledWith({ hostId: "h1", kind: "page", key: "project-view:p1", title: "Alpha" });
     const again = row();
     expect(again && typeof again === "object" && again.label).toBe("Unpin");
+    useTrayPrefs.setState({ mode: "off" });
+    expect(row()).toBeUndefined();
   });
 
   it("header button: hidden where the pin cannot be kept, live otherwise", async () => {
@@ -184,5 +190,7 @@ describe("Project 视图's pin", () => {
     expect(pins.list).toHaveLength(1);
     expect(host.querySelector("[data-project-view-pin]")?.getAttribute("data-project-view-pin")).toBe("pinned");
     expect(host.querySelector("[data-project-view-pin]")?.getAttribute("aria-label")).toBe("project-view.unpin");
+    act(() => useTrayPrefs.setState({ mode: "off" }));
+    expect(host.querySelector("[data-project-view-pin]")).toBeNull();
   });
 });

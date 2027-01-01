@@ -69,6 +69,15 @@ export function useArmed(resetKey?: unknown): [boolean, (armed: boolean) => void
       if (target && doc.activeElement !== target && !(target as HTMLButtonElement).disabled) target.focus({ preventScroll: true });
     });
     const onKey = (e: KeyboardEvent) => {
+      // A held Enter / Space on the armed button (auto-repeat of the press that armed it) never confirms: that takes a
+      // second, separate press (review P1-12 r1 P1; the menus do the same, components/Overlays). Only the armed button's
+      // repeats: a held key in any other field types as usual (r2 P3). The hold is then ignored until the key is up,
+      // past a timeout or Esc too, so it never re-arms the button.
+      if (e.repeat && isConfirmKey(e) && isHTMLElement(e.target) && e.target.classList.contains(ARMED_COUNTDOWN)) {
+        e.preventDefault();
+        ignoreHeldKey(win, e.target, e.key);
+        return;
+      }
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
@@ -88,6 +97,29 @@ export function useArmed(resetKey?: unknown): [boolean, (armed: boolean) => void
   }, [armed, win]);
   useEffect(() => setArmedState(false), [resetKey]);
   return [armed, setArmed];
+}
+
+const isConfirmKey = (e: KeyboardEvent) => e.key === "Enter" || e.key === " ";
+const holding = new WeakSet<EventTarget>();
+
+/** Until the held `key` (Enter / Space) is released (or the window loses focus), its auto-repeats on `el` do nothing. */
+function ignoreHeldKey(win: Window, el: EventTarget, key: string): void {
+  if (holding.has(el)) return;
+  holding.add(el);
+  const onDown = (e: KeyboardEvent) => {
+    if (e.repeat && e.target === el && isConfirmKey(e)) e.preventDefault();
+  };
+  const end = (e: Event) => {
+    // By type, not instanceof: a desk window has its own KeyboardEvent.
+    if (e.type === "keyup" && (e as KeyboardEvent).key !== key) return;
+    win.removeEventListener("keydown", onDown, true);
+    win.removeEventListener("keyup", end, true);
+    win.removeEventListener("blur", end);
+    holding.delete(el);
+  };
+  win.addEventListener("keydown", onDown, true);
+  win.addEventListener("keyup", end, true);
+  win.addEventListener("blur", end);
 }
 
 let expiredNote: { el: HTMLElement; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -138,10 +170,12 @@ export interface HintRect {
  * Where the ArmedHint bubble goes (viewport px, position: fixed): above the button when it fits,
  * else below; centred on it and clamped into the viewport, so the hint never moves the button.
  */
-export function armedHintPosition(anchor: HintRect, bubble: { width: number; height: number }, viewport: { width: number; height: number }): { left: number; top: number; placement: "above" | "below" } {
+/** `prefer` "below": under the button when it fits (a dialog's footer, where above would cover the row over it). */
+export function armedHintPosition(anchor: HintRect, bubble: { width: number; height: number }, viewport: { width: number; height: number }, prefer: "above" | "below" = "above"): { left: number; top: number; placement: "above" | "below" } {
   const above = anchor.top - HINT_GAP - bubble.height;
   const below = anchor.bottom + HINT_GAP;
-  const placement = above >= HINT_MARGIN || below + bubble.height > viewport.height - HINT_MARGIN ? "above" : "below";
+  const fitsBelow = below + bubble.height <= viewport.height - HINT_MARGIN;
+  const placement = prefer === "below" ? (fitsBelow || above < HINT_MARGIN ? "below" : "above") : above >= HINT_MARGIN || !fitsBelow ? "above" : "below";
   const top = placement === "above" ? Math.max(HINT_MARGIN, above) : below;
   const centred = anchor.left + anchor.width / 2 - bubble.width / 2;
   const left = Math.min(Math.max(HINT_MARGIN, centred), Math.max(HINT_MARGIN, viewport.width - HINT_MARGIN - bubble.width));

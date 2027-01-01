@@ -13,7 +13,8 @@ const state = vi.hoisted(() => ({ locale: "zh-CN", offline: true, record: null a
 const catalogs: Record<string, Record<string, string>> = { en: { ...en, ...moduleEn }, "zh-CN": { ...zhCN, ...moduleZh } };
 const t = (key: string, params: Record<string, string | number> = {}) => (catalogs[state.locale]![key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ""));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: state.locale, t }) }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (value: unknown) => unknown) => select({ features: new Set(), activity: {} }), agentHost: () => "local", featuresOf: (s: { features: ReadonlySet<string> }) => s.features, selectedFeatures: (s: { features: ReadonlySet<string> }) => s.features }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (value: unknown) => unknown) => select({ features: new Set(), activity: {}, sidebar: null, byHost: {}, pinned: new Set(), hosts: null }), agentHost: () => "local", featuresOf: (s: { features: ReadonlySet<string> }) => s.features, selectedFeatures: (s: { features: ReadonlySet<string> }) => s.features }));
+vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
 vi.mock("../src/renderer/src/lib/delegationsView", () => ({
   useDelegationContext: () => () => ({ targetOffline: state.offline }),
   useAgentNames: () => (id: string) => id,
@@ -40,6 +41,7 @@ vi.mock("../src/renderer/src/lib/approvalDecision", () => ({ useAskReview: () =>
 
 import { DelegationCard } from "../src/renderer/src/components/DelegationCard";
 import { DelegationsBody, DelegationsMeta } from "../src/renderer/src/modules/delegations/DelegationStatus";
+import { StatusListLimitContext } from "../src/renderer/src/lib/statusListLimit";
 
 const ask = (over: Partial<AskSummary> = {}): AskSummary => ({
   askId: "ask-1", title: "Review", requester: { kind: "agent", cutexSessionId: "lead" }, target: "worker",
@@ -99,4 +101,14 @@ describe.each(["zh-CN", "en"])("delegation presentation (%s)", (locale) => {
     expect(renderToStaticMarkup(createElement(DelegationsBody, { sessionId: "lead", data }))).toContain(`>${t("delegation.stop")}</button>`);
     expect(card()).toContain(t("delegation.status.running"));
   });
+});
+
+// The agent page's 进展 overview (owner 2026-12-22, 方案 1): the open ones only, no 已结束 fold; the 委托 tab has it.
+it("in the overview the 委托 list leaves out its 已结束 fold; on the tab it is there", () => {
+  state.locale = "en";
+  const data = agentDelegations({ "ask-1": ask(), "ask-2": ask({ askId: "ask-2", execution: "admitted", review: null, closed: "completed" }) }, "lead");
+  const draw = (compact: boolean) => renderToStaticMarkup(createElement(StatusListLimitContext.Provider, { value: { limit: 3, openAll: () => {}, compact } }, createElement(DelegationsBody, { sessionId: "lead", data })));
+  expect(draw(false)).toContain(t("delegations.closed", { n: 1 }));
+  expect(draw(true)).not.toContain(t("delegations.closed", { n: 1 }));
+  expect(draw(true)).toContain("Review");
 });

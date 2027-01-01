@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ArrowUpRight, Eye } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { Button, IconButton } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { useApp, viewOf } from "../../store";
@@ -44,7 +44,7 @@ export function NoteActions({ hostId, instance, visible }: SideBodyProps<NoteSta
     if (r.status !== "opened") services.ui.notice(r.status === "stale" ? "stale" : r.reason, "error");
   }).catch((e) => services.ui.notice(String(e), "error"));
   return <>
-    <IconButton label={t("notes.peekSource")} disabled={disabled} onClick={() => open("peek")}><Eye size={13} /></IconButton>
-    <IconButton label={t("notes.source")} disabled={disabled} onClick={() => open("jump")}><ArrowUpRight size={13} /></IconButton>
+    <IconButton label={t("notes.peekSource")} disabled={disabled} onClick={() => open("peek")}><Icon name="show" /></IconButton>
+    <IconButton label={t("notes.source")} disabled={disabled} onClick={() => open("jump")}><Icon name="jump" /></IconButton>
   </>;
 }

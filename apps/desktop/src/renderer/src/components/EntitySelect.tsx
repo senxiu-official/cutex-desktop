@@ -4,7 +4,7 @@
 // native select; Enter / Space / Alt+↓ / F4 open the searchable list (components/SearchablePicker: the current value
 // starts active with a check, ↑ / ↓ move, Enter picks, Escape closes). Long lists stagger their icons there.
 import { useId, useMemo, useRef, type KeyboardEvent } from "react";
-import { ChevronDown } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { isImeComposing } from "../lib/ime";
 import { Popover } from "./Menu";
@@ -16,7 +16,7 @@ const FIELD = "rounded-md border border-border bg-background px-2 py-1 text-sm o
 /** Typed letters within this window count as one prefix (a native select's type-ahead). */
 const TYPE_AHEAD_MS = 800;
 
-export function EntitySelect({ value, options, onChange, label, labelledBy, describedBy, disabled, width = "w-56", className, autoFocus, testId, placeholder, popoverWidth }: {
+export function EntitySelect({ value, options, onChange, label, labelledBy, describedBy, disabled, width = "w-56", className, autoFocus, testId, placeholder, popoverWidth, pickInList }: {
   value: string; options: readonly EntitySelectOption[]; onChange(value: string, trigger: HTMLButtonElement | null): void;
   /** The accessible name (a select's aria-label); or `labelledBy`, the id of a row label. */
   label?: string; labelledBy?: string; describedBy?: string;
@@ -29,6 +29,9 @@ export function EntitySelect({ value, options, onChange, label, labelledBy, desc
   /** Trigger text while the value matches no option. */
   placeholder?: string;
   popoverWidth?: string;
+  /** A choice that acts at once (switching an agent's account): ↑ / ↓ / letters on the closed trigger open the list
+   *  instead of changing the value, so a stray key never switches. */
+  pickInList?: boolean;
 }) {
   const { t } = useI18n();
   const wrap = useRef<HTMLSpanElement>(null);
@@ -37,7 +40,7 @@ export function EntitySelect({ value, options, onChange, label, labelledBy, desc
   const listboxId = useId();
   const selected = options.find((option) => option.value === value);
   const text = selected?.label ?? placeholder ?? "";
-  const pickerOptions = useMemo<SearchablePickerOption[]>(() => options.map((option) => ({ value: option.value, label: option.label, group: option.group ?? "", disabled: option.disabled, entity: option.entity ?? null, searchText: option.searchText })), [options]);
+  const pickerOptions = useMemo<SearchablePickerOption[]>(() => options.map((option) => ({ value: option.value, label: option.label, title: option.title, group: option.group ?? "", disabled: option.disabled, disabledReason: option.disabledReason, detail: option.detail, entity: option.entity ?? null, searchText: option.searchText, pinned: option.pinned, icon: option.icon })), [options]);
   const pick = (next: string) => { if (next !== value) onChange(next, triggerNode()); };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -52,6 +55,10 @@ export function EntitySelect({ value, options, onChange, label, labelledBy, desc
       return;
     }
     if (event.altKey) return;
+    if (pickInList) {
+      if (["ArrowDown", "ArrowUp"].includes(event.key)) { event.preventDefault(); event.currentTarget.click(); }
+      return;
+    }
     if (event.key === "ArrowDown" || event.key === "ArrowRight") next = enabled[Math.min(at + 1, enabled.length - 1)];
     else if (event.key === "ArrowUp" || event.key === "ArrowLeft") next = enabled[Math.max(at - 1, 0)];
     else if (event.key === "Home" || event.key === "PageUp") next = enabled[0];
@@ -71,14 +78,14 @@ export function EntitySelect({ value, options, onChange, label, labelledBy, desc
   };
 
   // display: contents — the wrapper only finds the trigger (Popover owns the button).
-  return <span ref={wrap} className="contents"><Popover disabled={disabled} triggerTitle={text} width={popoverWidth ?? "w-64"}
+  return <span ref={wrap} className="contents"><Popover disabled={disabled} triggerTitle={selected?.title ?? text} width={popoverWidth ?? "w-64"}
     triggerProps={{
       // A select-only combobox: its name is the field's label, its value the chosen option's text (the content).
       role: "combobox", "aria-label": label, "aria-labelledby": label ? undefined : labelledBy, "aria-describedby": describedBy, "aria-haspopup": "listbox", "aria-controls": listboxId,
       autoFocus, onKeyDown, "data-entity-select": "", "data-testid": testId, "data-value": value,
     }}
     triggerClassName={className ?? `flex items-center justify-between gap-2 ${width} ${FIELD}`}
-    trigger={<><span className="inline-flex min-w-0 items-center gap-1.5 align-middle">{selected?.entity && <EntityIcon entity={selected.entity} />}<span className="min-w-0 truncate">{text}</span></span><ChevronDown size={14} className="shrink-0 text-subtle" /></>}>
+    trigger={<><span className="inline-flex min-w-0 items-center gap-1.5 align-middle">{selected?.entity && <EntityIcon entity={selected.entity} />}<span className="min-w-0 truncate">{text}</span></span><Icon name="expand" className="shrink-0 text-subtle" /></>}>
     {(_close, dismiss) => <SearchablePickerBody options={pickerOptions} current={value} label={label} listboxId={listboxId} placeholder={t("entitySelect.search")} emptyLabel={t("entitySelect.empty")}
       onDismiss={dismiss} onPick={(next) => { dismiss(); pick(next); }} />}
   </Popover></span>;

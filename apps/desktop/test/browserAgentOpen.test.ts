@@ -33,13 +33,29 @@ describe("browser v1.10 background opens", () => {
     expect(f.side.releaseHold).toHaveBeenCalledWith(f.hold, { discard: true });
   });
   it("selected agent can reveal only its newly held instance, with no focus argument", () => {
-    const f = fixture(); f.selected.mockReturnValue(true); f.opens.open(intent());
+    const f = fixture(); f.selected.mockReturnValue(true); f.opens.open({ ...intent(), visible: true });
     expect(f.side.reveal).toHaveBeenCalledWith({ instanceId: "side-1" }); f.opens.confirmed("ssh-a", "call-1"); f.opens.dispose();
     expect(f.side.releaseHold).not.toHaveBeenCalled();
   });
-  it.each([["hold-limit", "lease_limit"], ["scope-unsupported", "scope_unsupported"], ["scope-invalid", "scope_invalid"], ["host-offline", "stale_connection"], ["module-off", "browser_disabled"]])("surfaces %s without retries or reveal", (reason, code) => {
+  it("leaves a selected agent's new tab hidden by default", () => {
+    const f = fixture(); f.selected.mockReturnValue(true); f.opens.open(intent());
+    expect(f.side.reveal).not.toHaveBeenCalled();
+    expect(f.side.openHeld).toHaveBeenCalledOnce();
+    f.opens.dispose();
+  });
+  it.each([["hold-limit", "lease_limit"], ["scope-unsupported", "scope_unsupported"], ["scope-invalid", "scope_invalid"], ["host-offline", "stale_connection"], ["module-off", "browser_disabled"],
+    // Owner 2026-12-12: only a module that is off says browser_disabled (the agent reads it as "the owner turned it off").
+    ["capability", "unsupported_operation"], ["unknown-kind", "unsupported_operation"], ["not-holdable", "unsupported_operation"]])("surfaces %s without retries or reveal", (reason, code) => {
     const f = fixture(); f.side.openHeld.mockReturnValue({ status: "unavailable", reason } as never); f.opens.open(intent());
     expect(f.refused).toHaveBeenCalledWith(intent(), code); expect(f.side.openHeld).toHaveBeenCalledOnce(); expect(f.side.reveal).not.toHaveBeenCalled(); expect(f.side.releaseHold).not.toHaveBeenCalled();
+  });
+  it("a Shell that throws while placing the card refuses as browser_unavailable, not browser_disabled", () => {
+    const f = fixture(); f.side.openHeld.mockImplementation(() => { throw new Error("layout"); }); f.opens.open(intent());
+    expect(f.refused).toHaveBeenCalledWith(intent(), "browser_unavailable");
+  });
+  it("after the module's run ended an open is still browser_disabled", () => {
+    const f = fixture(); f.opens.dispose(); f.opens.open(intent());
+    expect(f.refused).toHaveBeenCalledWith(intent(), "browser_disabled"); expect(f.side.openHeld).not.toHaveBeenCalled();
   });
   it("discards a timed-out pre-hold even if Body never rendered", () => {
     vi.useFakeTimers(); const f = fixture(); f.opens.open(intent()); f.opens.open(intent());

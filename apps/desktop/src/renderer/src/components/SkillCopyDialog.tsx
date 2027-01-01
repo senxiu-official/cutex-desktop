@@ -1,11 +1,12 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 // 「复制到…」 (运行时配置 → 技能; owner 2026-11-28 「按推荐」): copies one personal skill between Codex and Claude on the
 // settings host through cutex runtime-skill-copy. Preview first (files, the scripts marked as code, setting
 // differences, warnings); a taken name is skipped unless the owner picks 覆盖 (which previews again); a write needs the
 // daemon's confirm phrase typed. One action id per preview, so 重试 after a lost answer replays instead of copying twice.
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, ChevronRight, Copy, FileCode2, LoaderCircle, TriangleAlert } from "lucide-react";
+import { FileCode2 } from "lucide-react";
 import type { CutexRefusal, DaemonApi } from "../../../shared/ipc";
 import type { CopyRuntime, SkillCopyPreview, SkillCopyResult } from "../../../shared/runtimeSkills";
 import { useI18n, type MessageKey } from "../i18n";
@@ -13,6 +14,7 @@ import { confirmationOk, formatBytes, frontmatterChanges, knownCopyError, needsF
 import { useOverlayRoot } from "../lib/ownerContext";
 import { Tag } from "./Tag";
 import { DetachedSettings, SettingsGroup } from "./settings/Form";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
 
 type Skill = { id: string; name: string };
 type Failure = { code: string | null; message: string };
@@ -101,17 +103,17 @@ export function SkillCopyDialog({ api, hostLabel, source, skill, onClose, onCopi
 
   return createPortal(
     <DetachedSettings>
-    <div className="fixed inset-0 z-[151] flex items-start justify-center bg-black/30 pt-[8vh]" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+    <div {...dialogScrim({ layer: 151, onDismiss: () => void (!busy && onClose()) })}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="skill-copy-title"
         data-testid="skill-copy-dialog"
-        className="flex max-h-[82vh] w-[36rem] max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-border bg-surface p-4 shadow-2xl"
+        className={dialogPanel({ width: "lg", className: "flex flex-col p-4" })}
         onKeyDown={(e) => !isImeComposing(e) && e.key === "Escape" && !busy && onClose()}
       >
         <div id="skill-copy-title" className="mb-1 flex items-center gap-2 text-sm font-medium">
-          <Copy size={16} className="shrink-0 text-muted" />
+          <Icon name="copy" size="md" className="shrink-0 text-muted" />
           {t("skillCopy.title", { name: skill.name, target: RUNTIME_NAME[target] })}
         </div>
         <p className="mb-3 text-xs text-subtle">{t("skillCopy.intro", { host: hostLabel, source: RUNTIME_NAME[source], target: RUNTIME_NAME[target] })}</p>
@@ -129,7 +131,7 @@ export function SkillCopyDialog({ api, hostLabel, source, skill, onClose, onCopi
           <div className="flex min-h-0 flex-col gap-3">
             {loading && (
               <p className="flex items-center gap-1.5 text-xs text-subtle" data-skill-copy-loading="">
-                <LoaderCircle size={13} className="animate-spin" />
+                <Icon name="loading" className="animate-spin" />
                 {t("skillCopy.loading")}
               </p>
             )}
@@ -156,10 +158,10 @@ export function SkillCopyDialog({ api, hostLabel, source, skill, onClose, onCopi
                 {scripts.length > 0 && (
                   <section data-skill-copy-scripts="" className="rounded-lg border border-warn/40 bg-attention-soft px-2.5 py-2">
                     <button type="button" aria-expanded={showScripts} onClick={() => setShowScripts(!showScripts)} className="flex w-full items-center gap-1.5 text-left font-medium text-warn-text">
-                      <FileCode2 size={13} className="shrink-0" />
+                      <FileCode2 size={14} className="shrink-0" />
                       <span className="flex-1">{t("skillCopy.scripts", { n: scripts.length })}</span>
                       <span className="text-subtle">{showScripts ? t("skillCopy.hideScripts") : t("skillCopy.showScripts")}</span>
-                      {showScripts ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                      {showScripts ? <Icon name="expand" /> : <Icon name="collapsed" />}
                     </button>
                     <p className="mt-1 text-warn-text">{t("skillCopy.scriptsWarn")}</p>
                     {showScripts && (
@@ -191,7 +193,7 @@ export function SkillCopyDialog({ api, hostLabel, source, skill, onClose, onCopi
                     <p className="mb-1 font-medium text-muted">{t("skillCopy.warnings")}</p>
                     <ul className="flex flex-col gap-1">
                       {preview.warnings.map((w, i) => (
-                        <li key={i} className="flex gap-1.5"><TriangleAlert size={12} className="mt-0.5 shrink-0 text-warn" /><span className="min-w-0 break-words">{w}</span></li>
+                        <li key={i} className="flex gap-1.5"><Icon name="warning" size="xs" className="mt-0.5 shrink-0 text-warn" /><span className="min-w-0 break-words">{w}</span></li>
                       ))}
                     </ul>
                   </section>

@@ -13,6 +13,7 @@ import { useApp, viewOf } from "../../store";
 import type { DesktopWidgetProps } from "../widgetTypes";
 import { longElapsed, minutesRunning, rowsThatFit, runningAgents } from "./runs";
 import { Tag, CountBadge } from "../../components/Tag";
+import { HostMark } from "../../components/HostMark";
 
 /** The label key of an open view's turn activity (a bare name is a `turn.activity.*` key). */
 function stepKey(activity: string): MessageKey {
@@ -57,9 +58,10 @@ export function RunningAgentsWidget({ settings, width, height, now, arranging, a
         const mins = minutesRunning(r.since, now);
         return (
           <button key={`${r.hostId}\n${r.row.id}`} type="button" onClick={() => !arranging && void actions.openAgent(r.hostId, r.row.id)} className="flex w-full items-center gap-2.5 rounded-ctl px-1 py-1.5 text-left text-ui/[inherit] hover:bg-[rgba(127,127,140,0.12)]" data-running-agent={r.row.id}>
-            <StatusAvatar name={r.row.name} initial={r.row.initial} color={r.row.color} avatar={r.row.session.avatar} seed={r.row.session.cutexSessionId} size={28} signal="running" />
+            <StatusAvatar hostId={r.hostId} name={r.row.name} initial={r.row.initial} color={r.row.color} avatar={r.row.session.avatar} seed={r.row.session.cutexSessionId} size={28} signal="running" />
             <span className="min-w-0 flex-1">
-              <span className="block truncate">{r.row.name}</span>
+              {/* Mixed hosts: each row's host as a dot with its name on hover (identity §2, UI audit P1-13). */}
+              <span className="flex min-w-0 items-center gap-1"><span className="truncate">{r.row.name}</span>{scoped.scope.showHostMarks && scoped.scope.host(r.hostId) && <span data-running-agent-host={r.hostId} className="inline-flex shrink-0"><HostMark host={scoped.scope.host(r.hostId)!} dotOnly /></span>}</span>
               {showStep && <span className="block truncate text-caption/[inherit] home-sub" title={stepText}>{stepText}</span>}
             </span>
             <span className="shrink-0 text-caption/[inherit] tabular-nums home-sub">{mins === null ? "" : mins < 1 ? t("running-agents.justNow") : longElapsed(mins)}</span>

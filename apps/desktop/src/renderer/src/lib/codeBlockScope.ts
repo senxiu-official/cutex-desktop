@@ -2,6 +2,7 @@
 // Timeline.tsx provides it around a live agent reply only (never the owner's messages, never read-only
 // timelines). Any other Markdown has no scope and renders streamdown's code blocks unchanged.
 import { createContext } from "react";
+import type { HostPlatform } from "../../../shared/hosts";
 import type { AppSlotEntry, CodeBlockMatch } from "../modules/slots";
 
 export type CodeBlockActionEntry = AppSlotEntry<"timeline.codeBlockAction">;
@@ -10,6 +11,8 @@ export interface CodeBlockScopeValue {
   sessionId: string;
   /** The conversation's host. */
   hostId: string;
+  platform: HostPlatform | null;
+  items: readonly CodeBlockActionEntry[];
 }
 
 export const CodeBlockScope = createContext<CodeBlockScopeValue | null>(null);

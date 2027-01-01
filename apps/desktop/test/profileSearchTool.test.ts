@@ -1,7 +1,7 @@
 // cutex profile-search-tool: the per-profile `searchTool` switch (Profile → 模型), owner-set, default
 // off, Codex API-key profiles only — mirrored by the preview mock like cutex's PATCH.
-import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PreloadBridge } from "../src/shared/ipc";
+import { describe, expect, it } from "vitest";
+import { patchSearchTool, searchToolOffered, searchToolValue, type SearchToolProfile } from "../src/renderer/src/dev/mockProfileSearchTool";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 import { en } from "../src/renderer/src/i18n/en";
 import { enAU } from "../src/renderer/src/i18n/en-AU";
@@ -17,38 +17,27 @@ import { koKR } from "../src/renderer/src/i18n/ko-KR";
 import { ptBR } from "../src/renderer/src/i18n/pt-BR";
 import { ruRU } from "../src/renderer/src/i18n/ru-RU";
 
-async function install(): Promise<PreloadBridge> {
-  vi.resetModules();
-  vi.useFakeTimers();
-  const win: { cutex?: PreloadBridge } = {};
-  vi.stubGlobal("window", win);
-  vi.stubGlobal("location", { search: "" });
-  vi.stubGlobal("document", { title: "" });
-  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-  const { installMockBridge } = await import("../src/renderer/src/dev/mockBridge");
-  installMockBridge();
-  return win.cutex!;
-}
-
-afterEach(() => {
-  vi.useRealTimers();
-  vi.unstubAllGlobals();
-});
-
 describe("profile searchTool", () => {
-  it("is off by default, offered on API-key profiles only, and round-trips through PATCH", async () => {
-    const api = (await install()).api;
-    const deepseek = await api.getProfile("omega");
-    expect(deepseek.searchTool).toBe(false);
-    expect(deepseek.detail.editable.searchTool).toBe(true);
-    const on = await api.patchProfile("omega", { searchTool: true });
-    expect(on.searchTool).toBe(true);
-    expect(on.detail.config).not.toHaveProperty("searchTool");
-    expect((await api.patchProfile("omega", { searchTool: false })).searchTool).toBe(false);
-    const claude = await api.getProfile("claude");
-    expect(claude.searchTool).toBe(false);
-    expect(claude.detail.editable.searchTool).toBe(false);
-    await expect(api.patchProfile("claude", { searchTool: true })).rejects.toThrow("Codex API-key profiles only");
+  // The rule on its own (dev/mockProfileSearchTool), without loading the whole preview bridge: loading it took 15–20 s
+  // on EVA and ran past the 5 s limit (review fefed1bff).
+  it("is off by default, offered on API-key profiles only, and round-trips through PATCH", () => {
+    const deepseek: SearchToolProfile = { cliKind: "codex", authKind: "apiKey" };
+    expect(searchToolValue(deepseek)).toBe(false);
+    expect(searchToolOffered(deepseek)).toBe(true);
+    patchSearchTool(deepseek, true);
+    expect(searchToolValue(deepseek)).toBe(true);
+    patchSearchTool(deepseek, false);
+    expect(searchToolValue(deepseek)).toBe(false);
+    const claude: SearchToolProfile = { cliKind: "claude", authKind: "apiKey" };
+    expect(searchToolValue(claude)).toBe(false);
+    expect(searchToolOffered(claude)).toBe(false);
+    expect(() => patchSearchTool(claude, true)).toThrow("Codex API-key profiles only");
+    const chatgpt: SearchToolProfile = { cliKind: "codex", authKind: "chatgpt", searchTool: true };
+    expect(searchToolOffered(chatgpt)).toBe(false);
+    expect(searchToolValue(chatgpt)).toBe(false);
+    expect(() => patchSearchTool(chatgpt, true)).toThrow("Codex API-key profiles only");
+    patchSearchTool(chatgpt, false);
+    expect(chatgpt.searchTool).toBe(false);
   });
 
   it("has localized hints without the removed per-agent hourly quota (the tool id stays in the label's tooltip)", () => {

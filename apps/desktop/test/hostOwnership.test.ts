@@ -31,7 +31,7 @@ vi.mock("../src/renderer/src/bridge", () => {
 vi.mock("../src/renderer/src/store", () => ({ useApp: () => null }));
 vi.mock("../src/renderer/src/lib/useHostScope", () => ({ useHostLook: () => null, useHostData: () => null }));
 
-import { confirmOwnerIsMe, connectionOf, groupHosts, hostGroupOf, loadHostOwner, ownedByMeNow, setOwnedByMe, type OwnershipFacts } from "../src/renderer/src/lib/hostOwnership";
+import { confirmOwnerIsMe, connectionOf, groupHosts, ownerActions, ownerLocalConnection, hostGroupOf, loadHostOwner, ownedByMeNow, setOwnedByMe, type OwnershipFacts } from "../src/renderer/src/lib/hostOwnership";
 import { personPublicKeyNow } from "../src/renderer/src/lib/personIdentity";
 import type { HostOwner } from "../src/shared/hosts";
 
@@ -73,6 +73,31 @@ describe("grouping", () => {
     expect(connectionOf("ssh")).toBe("ssh");
     expect(connectionOf("dev-direct")).toBe("dev");
     expect(connectionOf(undefined, "ssh-x")).toBe("paired");
+  });
+
+  // cutex users::request_is_owner_local: the root credential on loopback or an owner token from `client-token issue`
+  // (an SSH host connected as owner). 2026-12-26: 「是我」 over SSH, so an unconfirmed Remote can be confirmed from EVA.
+  it("「是我」 is offered where cutex allows it: this machine, or SSH connected as owner — not as member, not paired", () => {
+    expect(ownerLocalConnection("local", undefined)).toBe(true);
+    expect(ownerLocalConnection("ssh", "owner")).toBe(true);
+    expect(ownerLocalConnection("ssh", undefined)).toBe(true);
+    expect(ownerLocalConnection("ssh", "member")).toBe(false);
+    expect(ownerLocalConnection("paired", undefined)).toBe(false);
+    expect(ownerLocalConnection("dev", undefined)).toBe(false);
+  });
+
+  // Review 2026-12-26 (P2-2): only confirming an unconfirmed owner goes over SSH; replacing a confirmed one (「设为我」,
+  // 主机信息) stays this machine's (host-ownership §1) until the owner decides.
+  it("over SSH as owner: 「是我」 for an unconfirmed owner only, never 「设为我」", () => {
+    const unconfirmed = { displayName: null, fingerprint: null, confirmed: false, source: null };
+    const other = { displayName: "ema", fingerprint: "6060078263515bfd", confirmed: true, source: "local" as const };
+    const ssh = { connection: "ssh" as const, connectAs: "owner" as const, ready: true };
+    expect(ownerActions({ ...ssh, owner: unconfirmed })).toEqual({ canSetHere: false, canConfirmHere: true });
+    expect(ownerActions({ ...ssh, owner: other })).toEqual({ canSetHere: false, canConfirmHere: false });
+    expect(ownerActions({ ...ssh, connectAs: "member", owner: unconfirmed })).toEqual({ canSetHere: false, canConfirmHere: false });
+    expect(ownerActions({ connection: "local", connectAs: undefined, ready: true, owner: other })).toEqual({ canSetHere: true, canConfirmHere: false });
+    expect(ownerActions({ connection: "local", connectAs: undefined, ready: true, owner: unconfirmed })).toEqual({ canSetHere: true, canConfirmHere: true });
+    expect(ownerActions({ ...ssh, ready: false, owner: unconfirmed }).canConfirmHere).toBe(false);
   });
 });
 

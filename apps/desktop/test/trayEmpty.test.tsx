@@ -83,7 +83,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   hideTray();
   localStorage.clear();
-  useTrayPrefs.setState({ ...DEFAULT_TRAY_PREFS });
+  useTrayPrefs.setState({ ...DEFAULT_TRAY_PREFS, mode: "fixed", persistent: true });
   menus.length = 0;
   pinned.length = 0;
   layer = emptyEntry;

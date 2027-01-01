@@ -8,13 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProfileItem } from "../src/shared/ipc";
 import type { ProfileRuntimeVariant } from "../src/shared/profileVariants";
 
-const fx = vi.hoisted(() => ({ list: null as unknown, createHumanSession: vi.fn() }));
+const fx = vi.hoisted(() => ({ list: null as unknown, createHumanSession: vi.fn(), settings: (async () => ({})) as () => Promise<unknown> }));
 vi.mock("../src/renderer/src/bridge", () => ({
   bridge: { on: () => () => {} },
   api: {
     createHumanSession: fx.createHumanSession,
     listProfiles: async () => fx.list,
-    getSettings: async () => ({}),
+    getSettings: () => fx.settings(),
     // The Profile's own (cute-codex) catalog: never what a DSH-default quick chat offers.
     profileModels: async () => ({ profile: { id: "omega", name: "omega" }, catalogSupported: true, catalogPresent: true, selectedModel: "gpt-codex-x", models: [{ id: "gpt-codex-x", displayName: "GPT Codex X", inputModalities: ["text", "image"], supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium", isDefault: true }] }),
     codexRequest: async () => ({ data: [] }),
@@ -147,5 +147,49 @@ describe("quick chat on a cute-codex Profile whose default variant is DSH", () =
     expect(useApp.getState().pendingChat!.dsh).toBe(false);
     expect(host.textContent).toContain("composer.mode.");
     expect(host.textContent).toContain("GPT Codex X");
+  });
+});
+
+// Public-release defaults audit, item 1: the old built-in quick-chat fallback (workspace-write, on-request, no
+// reviewer) is not this host's default. Until the host's own defaults are read, the chip says the host decides and
+// the draft carries no mode, so creation adds no reviewer of its own and sends no permissions.
+describe("quick chat permissions while the host's new-thread defaults are unknown", () => {
+  const AUTO = { sandbox: "workspace-write", approvalPolicy: "on-request", approvalsReviewer: "auto_review", networkAccess: false, writableRoots: [] };
+  const render = async (features: string[]) => {
+    fx.list = { defaultProfile: "omega", profiles: [omega("codex")] };
+    useApp.setState({ features: new Set(features), creatingChat: false, pendingChat: emptyPendingChat("omega", null) });
+    act(() => root.render(h(PendingChat)));
+    await flush();
+    return { chip: () => host.querySelector<HTMLElement>('[data-testid="draft-mode"]'), pending: () => useApp.getState().pendingChat! };
+  };
+  afterEach(() => { fx.settings = async () => ({}); });
+
+  it.each([
+    ["pending", () => new Promise(() => {}), "loading"],
+    ["failed", async () => { throw new Error("offline"); }, "failed"],
+    ["without defaults", async () => ({}), "failed"],
+  ] as const)("a read %s: host default chip, the menu still opens, no mode in the draft", async (_name, settings, status) => {
+    fx.settings = settings;
+    const page = await render([...FEATURES, "new-thread-defaults"]);
+    expect(page.chip()!.textContent).toBe("quick-chats.hostDefaultMode");
+    expect(page.chip()!.dataset.defaults).toBe(status);
+    expect(page.pending().permissionMode).toBe("custom");
+    expect(page.pending().launch.sandbox).toBeUndefined();
+    const trigger = page.chip()!.closest("button")!;
+    act(() => trigger.click());
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("read defaults with the automatic reviewer: the draft's mode is auto", async () => {
+    fx.settings = async () => ({ newThreadDefaults: { agent: AUTO, quickChat: AUTO }, newThreadDefaultsBuiltin: { agent: AUTO, quickChat: AUTO } });
+    const page = await render([...FEATURES, "new-thread-defaults"]);
+    expect(page.chip()!.textContent).toBe("composer.mode.auto");
+    expect(page.pending().permissionMode).toBe("auto");
+  });
+
+  it("an older host without new-thread defaults keeps its known built-in mode (auto, reviewer set once the thread runs)", async () => {
+    const page = await render(FEATURES);
+    expect(page.chip()!.textContent).toBe("composer.mode.auto");
+    expect(page.pending().permissionMode).toBe("auto");
   });
 });

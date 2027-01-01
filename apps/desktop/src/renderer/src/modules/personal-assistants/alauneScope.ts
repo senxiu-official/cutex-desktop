@@ -14,7 +14,7 @@ import type { DefaultAssistantRef } from "./defaultAssistant";
 import type { PaPageSelection } from "./AssistantPicker";
 import { DETAIL_TABS, templateFocus } from "./detailTabs";
 import { SHELF_TABS, setShelfIn, useMainShelf, usePaShelf, type ShelfPatch, type ShelfTarget } from "./shelfModel";
-import { allAssistants, todayTarget, TODAY_KIND, type TodayTarget } from "./todayModel";
+import { AGENT_PAGE_KIND, allAssistants, rightKindNow, selectedConvNow, todayTarget, TODAY_KIND, type TodayTarget } from "./todayModel";
 
 export const PA_PAGE = "personal-assistants.page";
 
@@ -132,6 +132,13 @@ export function paneParams(p: AlaUneParams): Record<string, string> {
 
 /** À LA UNE on the right (the focused conversation's Shelf), on what the params ask for. */
 export function openAlaUneShelf(p: AlaUneParams = {}): void {
+  // Beside the assistant's own conversation: the 「{{agent}}」 page, the ask applied here (the page has no params).
+  if (rightKindNow() === AGENT_PAGE_KIND) {
+    const ask = askFromParams(p);
+    const c = selectedConvNow();
+    if (ask) applyAsk("shelf", ask, convKey(c.hostId, c.sessionId));
+    return void services.panes.open(AGENT_PAGE_KIND, {}, { focus: true });
+  }
   void services.panes.open(TODAY_KIND, paneParams(p), { focus: true });
 }
 

@@ -27,7 +27,7 @@ const fx = vi.hoisted(() => {
     fsFile: (_scope: unknown, path: string) => Promise.resolve({ path, size: 5, modifiedAt: "2026-10-01T00:00:00Z", encoding: "utf8", content: "hello", truncated: false, mime: "text/plain" }),
     fsSearch: () => Promise.resolve({ query: "", results: [] }),
   };
-  const state = { selectedId: "eva", notify: () => {}, insertIntoComposer: vi.fn() };
+  const state = { features: new Set<string>(), selectedId: "eva", notify: () => {}, insertIntoComposer: vi.fn() };
   return { opened, sidebar, dirs, api, entry, state };
 });
 

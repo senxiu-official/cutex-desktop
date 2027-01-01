@@ -9,6 +9,7 @@ export interface BrowserLeasePeer {
 }
 type Entry = { lease: RelayLease; peer: BrowserLeasePeer; settings: BrowserControlSettings; phase: "holding" | "activating" | "active";
   timer?: ReturnType<typeof setTimeout>; resolve(): void; reject(error: unknown): void; done: Promise<void>; admissionCurrent(): boolean; onStage?: (stage: BrowserAuditStage) => void };
+type GrantOptions = { onStage?: Entry["onStage"]; onPending?(leaseId: string): void; alreadyHeld?: boolean };
 export interface BrowserLeasesOptions {
   /** Rechecks current registry guest and host identity; must not use selected host. */
   current(lease: RelayLease): boolean;
@@ -24,6 +25,11 @@ export class BrowserLeases {
   constructor(private options: BrowserLeasesOptions) {}
   list(hostId?: string): RelayLease[] { return [...this.entries.values()].filter(e => !hostId || e.lease.target.hostId === hostId).map(e => ({ ...e.lease })); }
   forGuest(guestId: string): RelayLease | undefined { return [...this.entries.values()].find(e => e.lease.target.guestId === guestId)?.lease; }
+  /** A lease can authorize a popup only after its activation receipt and final admission check. */
+  isActive(leaseId: string): boolean {
+    const entry = this.entries.get(leaseId);
+    return entry?.phase === "active" && this.current(entry);
+  }
   /** The control settings this lease was granted with (a carrier hand-over re-prepares with them). */
   settings(leaseId: string): BrowserControlSettings | undefined { const s = this.entries.get(leaseId)?.settings; return s && { ...s, viewport: { ...s.viewport } }; }
   view(guestId: string): BrowserLeaseView | undefined { const entry = [...this.entries.values()].find(e => e.lease.target.guestId === guestId), l = entry?.lease; return l && { leaseId: l.leaseId, sessionId: l.cutexSessionId, agentName: l.agentName, state: entry!.phase === "active" ? "active" : "pending", origin: l.origin }; }
@@ -40,7 +46,7 @@ export class BrowserLeases {
     if (!this.current(entry) || entry.phase !== "active") throw new BrowserRelayError("lease_revoked");
     return { ...entry.lease, target: { ...entry.lease.target } };
   }
-  async grant(peer: BrowserLeasePeer, input: RelayGrant, settings: BrowserControlSettings, admissionCurrent = () => true, onStage?: (stage: BrowserAuditStage) => void): Promise<RelayLease> {
+  async grant(peer: BrowserLeasePeer, input: RelayGrant, settings: BrowserControlSettings, admissionCurrent = () => true, { onStage, onPending, alreadyHeld }: GrantOptions = {}): Promise<RelayLease> {
     if (!admissionCurrent()) throw new BrowserRelayError("stale_request");
     if (this.forGuest(input.guestId) || this.attempts.has(input.guestId)) throw new BrowserRelayError("lease_conflict");
     const attempt = Symbol(); this.attempts.set(input.guestId, attempt);
@@ -56,7 +62,11 @@ export class BrowserLeases {
       entry = { lease, peer, settings: { ...settings, viewport: { ...settings.viewport } }, phase: "holding", done, resolve, reject, admissionCurrent, onStage };
       this.entries.set(lease.leaseId, entry);
       entry.timer = setTimeout(() => this.revoke(lease.leaseId, "lease_revoked"), this.options.timeoutMs ?? 9500); entry.timer.unref?.();
+      onPending?.(lease.leaseId);
       this.options.changed(input.guestId);
+      // Agent opens use a main-owned surface or an embedded guest already
+      // mounted under openHeld. Keep the same prepare + activation checks.
+      if (alreadyHeld) void this.held(input.guestId, lease.leaseId, true).catch(reject);
       await done;
       if (!this.current(entry) || entry.phase !== "active") throw new BrowserRelayError("lease_revoked");
       return entry.lease;

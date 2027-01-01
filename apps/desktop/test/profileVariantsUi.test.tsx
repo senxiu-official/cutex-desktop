@@ -19,6 +19,7 @@ const { useApp } = await import("../src/renderer/src/store");
 const { NewProfileVariantsForm } = await import("../src/renderer/src/components/settings/NewProfileVariantsForm");
 const { ProfileCredentialSection } = await import("../src/renderer/src/components/settings/ProfileCredentialSection");
 const { ProfileVariantsSection } = await import("../src/renderer/src/components/settings/ProfileVariantsSection");
+const { settleShelfToast } = await import("../src/renderer/src/lib/shelves");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const KEY = "sk-test-only-variants";
@@ -120,11 +121,15 @@ it("运行时变体: removing is blocked for the primary and a bound variant; cu
   // Free variant: cutex still refuses (an agent was bound meanwhile).
   act(() => root.render(h(ProfileVariantsSection, { detail: free, onChanged: vi.fn() })));
   const remove = [...host.querySelectorAll('[data-variant-row="dsh"] button')].find((b) => !b.hasAttribute("disabled") && (b.getAttribute("title") ?? b.getAttribute("aria-label") ?? "").startsWith("variants.delete")) as HTMLButtonElement;
+  // owner 2026-12-05: one click hides the row; the delete goes when the 撤销 toast goes (settled here).
   act(() => remove.click());
-  const again = [...host.querySelectorAll('[data-variant-row="dsh"] button')].find((b) => b.textContent === "variants.deleteAgain") as HTMLButtonElement;
-  await act(async () => again.click());
+  expect(host.querySelector('[data-variant-row="dsh"]')!.hasAttribute("hidden")).toBe(true);
+  expect(fx.api.deleteProfileVariant).not.toHaveBeenCalled();
+  await act(async () => { settleShelfToast(); await new Promise((r) => setTimeout(r, 0)); });
   expect(fx.api.deleteProfileVariant).toHaveBeenCalledWith("omega", "dsh");
   expect(host.textContent).toContain('variants.deleteBlockedInUse{"n":7}');
+  // Refused: the row shows again.
+  expect(host.querySelector('[data-variant-row="dsh"]')!.hasAttribute("hidden")).toBe(false);
 });
 
 it("运行时变体: a DSH variant's model list is cutex's catalog for it (QA 2026-10-27), not the hardcoded fallback", async () => {
@@ -187,7 +192,38 @@ it("provider-first DeepSeek relay preflights its DSH address and sends it only o
     await act(async () => button("newProfile.create").click());
     expect(fx.api.createProfile).not.toHaveBeenCalled();
     expect(host.textContent).toContain("variants.error.variantBaseUrlMissing");
-    type(host.querySelector<HTMLInputElement>('input[aria-label^="DSH ·"]')!, "https://relay.example/native");
+    const invalidAddresses = [
+      "https://relay.example/v1?key=fixture-private-value",
+      "https://fixture-private-user@api.deepseek.com/",
+      "https://:fixture-private-password@relay.example/v1",
+      "https://relay.example/v1#fixture-private-fragment",
+    ];
+    for (const invalid of invalidAddresses) {
+      type(address, invalid);
+      expect(address.getAttribute("aria-invalid")).toBe("true");
+      expect(address.type).toBe("password");
+      expect(host.textContent).toContain("agent-config.profiles.new.error.baseUrlInvalid");
+      expect(button("newProfile.create").disabled).toBe(true);
+      await act(async () => button("newProfile.create").click());
+      expect(fx.api.createProfile).not.toHaveBeenCalled();
+      expect(host.textContent).not.toContain("fixture-private");
+    }
+    type(address, "https://relay.example/v1");
+    const dshChoice = host.querySelector<HTMLButtonElement>('[data-variant-choice="dsh"] [role=checkbox]')!;
+    if (dshChoice.getAttribute("aria-checked") !== "true") act(() => dshChoice.click());
+    const dshAddress = host.querySelector<HTMLInputElement>('input[aria-label^="DSH ·"]')!;
+    for (const invalid of invalidAddresses) {
+      type(dshAddress, invalid);
+      expect(dshAddress.getAttribute("aria-invalid")).toBe("true");
+      expect(dshAddress.type).toBe("password");
+      expect(host.textContent).toContain("variants.error.variantBaseUrlInvalid");
+      expect(button("newProfile.create").disabled).toBe(true);
+      expect(fx.api.addProfileVariant).not.toHaveBeenCalled();
+      expect(host.textContent).not.toContain("fixture-private");
+    }
+    type(dshAddress, "https://relay.example/native");
+    expect(button("newProfile.create").disabled).toBe(false);
+    expect(dshAddress.getAttribute("aria-invalid")).toBeNull();
     await act(async () => button("newProfile.create").click());
     expect(fx.api.createProfile).toHaveBeenCalledWith({ name: "relay", kind: "apiKey", preset: "deepseek", baseUrl: "https://relay.example/v1" });
     expect(fx.api.addProfileVariant).toHaveBeenCalledWith("omega", { runtime: "dsh", defaults: { model: "deepseek-flash" }, baseUrl: "https://relay.example/native" });

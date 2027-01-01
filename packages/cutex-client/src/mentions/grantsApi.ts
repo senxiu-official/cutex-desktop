@@ -89,9 +89,18 @@ export function mentionGrantsApi(client: () => Pick<CutexClient, "request"> | nu
       if (!body || typeof body.actionId !== "string" || !body.actionId || body.actionId.length > 128 || !Number.isSafeInteger(body.expectedRevision)) return Promise.reject(new Error("bad revoke"));
       return call("POST", `/v2/mention-grants/${encodeURIComponent(grantId)}/revoke`, { actionId: body.actionId, expectedRevision: body.expectedRevision }, asGrantRevokeResult);
     },
-    mentionGrantSubmission(messageId: string): Promise<MentionGrantAnswer<GrantReceipt>> {
+    mentionGrantSubmission(messageId: string, recipientSessionId?: string): Promise<MentionGrantAnswer<GrantReceipt>> {
       if (typeof messageId !== "string" || !messageId || messageId.length > 200) return Promise.reject(new Error("bad message id"));
-      return call("GET", `/v2/mention-grants/submissions/${encodeURIComponent(messageId)}`, undefined, asGrantReceipt);
+      if (recipientSessionId !== undefined && (typeof recipientSessionId !== "string" || !recipientSessionId || recipientSessionId.length > 200))
+        return Promise.reject(new Error("bad recipient session id"));
+      const query = recipientSessionId ? "?sessionId=" + encodeURIComponent(recipientSessionId) : "";
+      return call("GET", `/v2/mention-grants/submissions/${encodeURIComponent(messageId)}${query}`, undefined, asGrantReceipt)
+        .catch((error): MentionGrantAnswer<GrantReceipt> => {
+          // An unrecognised 404 loses its HTTP status if thrown across Electron IPC.
+          if (recipientSessionId && error instanceof CutexApiError && error.status === 404)
+            return { ok: false, error: { code: error.code, status: 404, retryable: false } };
+          throw error;
+        });
     },
   };
 }

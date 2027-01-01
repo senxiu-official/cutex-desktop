@@ -2,7 +2,7 @@
 // A state tag, what cutex last saw (when / CLI version / tier / models), 刷新 (the official check on the host) and, when
 // something is left to do, a short guide naming the host and the terminal command. Nothing is collected here.
 import { useState } from "react";
-import { Copy } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { ANTIGRAVITY_LOGIN_COMMAND, antigravityGuide, antigravityTone } from "../../lib/antigravityGuide";
 import type { AntigravityStatusState } from "../../lib/antigravityStatus";
@@ -11,7 +11,7 @@ import { formatWhen } from "../../lib/time";
 import { Tag } from "../Tag";
 import { Button, IconButton, InfoTip, SettingRow } from "./Form";
 
-function CommandLine({ text }: { text: string }) {
+export function CommandLine({ text }: { text: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   return (
@@ -19,7 +19,7 @@ function CommandLine({ text }: { text: string }) {
       <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">{text}</code>
       {copied && <span className="text-caption text-subtle">{t("antigravity.guide.copied")}</span>}
       <IconButton label={t("antigravity.guide.copy")} onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true), () => {})}>
-        <Copy size={13} />
+        <Icon name="copy" />
       </IconButton>
     </div>
   );

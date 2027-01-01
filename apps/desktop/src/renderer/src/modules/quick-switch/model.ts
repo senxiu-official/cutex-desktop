@@ -3,11 +3,13 @@
 // test/quickSwitch.test.ts). No React, no store: the palette (Palette.tsx) builds the items from the
 // sidebar rows, the hosts' service lists, the artifact lists, the `nav.primary` pages and the Shelf pages
 // once per data change, and every keystroke only runs `rankItems` over that list (no network).
+import type { PinyinUnit } from "../../lib/pinyin";
 import { isImeComposing } from "../../lib/ime";
 import { SERVICE_COMPONENT } from "../../lib/sideKinds";
 import { matchesCommand } from "../../lib/keybindings";
 import type { WorkspaceOpenMode, WorkspaceRef } from "../../lib/workspaces";
 import type { Icon } from "../slots";
+import type { EntityRef } from "../../lib/entityIcon";
 import type { ItemId, PageParams } from "../types";
 
 export type QsKind = "agent" | "service" | "artifact" | "page" | "shelfPage";
@@ -23,15 +25,18 @@ export type QsTarget =
   | { kind: "agent"; hostId: string; sessionId: string }
   | { kind: "service"; hostId: string; slug: string }
   | { kind: "artifact"; hostId: string; ref: string; name: string }
-  | { kind: "page"; page: ItemId; params?: PageParams }
+  /** `shelf`: Ctrl/⌘+Enter puts it in a Shelf page with one workspace too (消息搜索, owner 2026-12-14; lib/navEntries runNav). */
+  | { kind: "page"; page: ItemId; params?: PageParams; shelf?: true }
   | { kind: "run"; run: () => void | Promise<void> }
   | { kind: "shelfPage"; shelfId: string; pageId: string };
 
 /** The row's leading picture. */
 export type QsLead =
   | { kind: "avatar"; name: string; color: string | null; seed: string; initial?: string; avatar?: unknown }
-  | { kind: "icon"; icon: Icon; tone?: string }
-  | { kind: "named"; name: string };
+  | { kind: "icon"; icon: Icon; tone?: string; iconBinding?: string }
+  | { kind: "named"; name: string }
+  /** A project: its own icon (the owner's choice over its badge), as on the sidebar (docs/ui/identity.md). */
+  | { kind: "project"; hostId: string; id: string; badge: string; color: string };
 
 /** A short state at the row's end (需要你, 运行中, 离线 …). */
 export interface QsBadge {
@@ -45,6 +50,8 @@ export interface QsItem {
   kind: QsKind;
   title: string;
   subtitle?: string;
+  /** The project the subtitle names (an agent's project): drawn with its icon before the subtitle. */
+  subtitleEntity?: EntityRef;
   /** Other searchable text (ids, slugs, project names); matched after the title. */
   terms?: readonly string[];
   /** The title's pinyin (pinyin.ts, filled once the data is loaded): only for titles with Chinese characters. */
@@ -59,22 +66,6 @@ export interface QsItem {
   target: QsTarget;
 }
 
-/**
- * One searchable character of a title for pinyin search: a Chinese character with its readings (toneless,
- * the likely one first; ü also as v and u), or a Latin letter / digit as itself. Spaces and punctuation
- * are not units (a match runs across them).
- */
-export interface PinyinUnit {
-  /** Its place in the title (code units). */
-  at: number;
-  /** Its length in the title (2 for a character outside the BMP). */
-  len: number;
-  /** Lower-case readings; a Latin letter / digit: [itself]. */
-  syl: readonly string[];
-  /** A Chinese character (a match must use at least one). */
-  zh: boolean;
-}
-
 export interface QsMatch {
   score: number;
   /** Matched character ranges of the title ([start, end)), for highlighting. */
@@ -87,8 +78,8 @@ export interface QsRow {
 }
 
 export interface QsSection {
-  /** A kind, or "recent" (the empty query's first section). */
-  id: QsKind | "recent";
+  /** A kind, "recent" (the empty query's first section) or "messages" (the last row with a query: withMessageSearch). */
+  id: QsKind | "recent" | "messages";
   rows: QsRow[];
   /** Matches in this section before the cap. */
   total: number;
@@ -301,6 +292,18 @@ export function rankItems(items: readonly QsItem[], opts: RankOptions): QsSectio
   return sections.map(({ best: _best, ...s }) => s);
 }
 
+/**
+ * 「在消息记录里搜「…」」 (owner 2026-12-14, search entries design A): with a query, one more section at the end whose row
+ * opens 消息搜索 with that text — the only row, so selected, when no name matches. `row` null: 消息搜索 is not available.
+ */
+export const MESSAGE_SEARCH_ROW = "messages:search";
+
+export function withMessageSearch(sections: readonly QsSection[], query: string, row: ((q: string) => QsItem) | null): QsSection[] {
+  const q = query.trim();
+  if (!q || !row) return [...sections];
+  return [...sections, { id: "messages", rows: [{ item: row(q), ranges: [] }], total: 1 }];
+}
+
 /** The rows in display order (selection index space). */
 export function flatRows(sections: readonly QsSection[]): QsRow[] {
   return sections.flatMap((s) => s.rows);
@@ -394,10 +397,20 @@ export type OpenPlan =
   | { via: "ref"; ref: { hostId: string; kind: string; key: string; title: string; params: Record<string, string> } }
   | { via: "run"; run: () => void | Promise<void> }
   | { via: "shelfPage"; shelfId: string; pageId: string }
-  | { via: "workspace"; ref: WorkspaceRef; mode: WorkspaceOpenMode; pageParams?: Record<string, string> };
+  | { via: "workspace"; ref: WorkspaceRef; mode: WorkspaceOpenMode; pageParams?: Record<string, string>; paneId?: string }
+  | { via: "fail"; reason: string };
 
-/** `title`: the row's title (a beside open's tab / ref title). */
-export function planOpen(target: QsTarget, beside: boolean, showsHost: (hostId: string) => boolean, title?: string): OpenPlan {
+/**
+ * `title`: the row's title (a beside open's tab / ref title). `paneOfHost`: a workspace on screen showing an agent of
+ * that host. An artifact of a host the Shelf does not show opens in that workspace's Shelf (review 0005c0c1 P1·2: the
+ * ref path refused it as another host's); with no such workspace it fails with `other-host` and says so.
+ */
+export function planOpen(target: QsTarget, beside: boolean, showsHost: (hostId: string) => boolean, title?: string, paneOfHost?: (hostId: string) => string | null): OpenPlan {
+  if (target.kind === "artifact" && paneOfHost && !showsHost(target.hostId)) {
+    const paneId = paneOfHost(target.hostId);
+    if (!paneId) return { via: "fail", reason: "other-host" };
+    return { via: "workspace", ref: { kind: "artifact", hostId: target.hostId, key: target.ref, title: (title ?? target.name).slice(0, 200) }, mode: "replace", paneId };
+  }
   if (beside && (target.kind === "service" || target.kind === "artifact" || target.kind === "page")) {
     if (target.kind !== "page") {
       const ref = workspaceRefOf({ target, title: (title ?? (target.kind === "artifact" ? target.name : target.slug)).slice(0, 200) })!;
@@ -454,8 +467,9 @@ export interface QsScreen {
  *   otherShelf     a service / artifact, two workspaces: into the other workspace's Shelf (its agent's host
  *                  must be the item's: a Shelf shows its own host only)
  *   newPage        a service / artifact, one workspace: a new page of its Shelf instead of a tab (a host the
- *                  Shelf does not show: none — ↵ opens it outside the Shelf)
- *   otherWorkspace a page, two workspaces: in the other workspace (one workspace: none — a page is not a Shelf page)
+ *                  Shelf does not show: none — ↵ opens it outside the Shelf); a page marked `shelf` (消息搜索) too
+ *   otherWorkspace a page, two workspaces: in the other workspace (one workspace: none — a page is not a Shelf page,
+ *                  unless marked `shelf`)
  */
 export type BesideAction = "sideBySide" | "otherShelf" | "newPage" | "otherWorkspace";
 
@@ -469,7 +483,8 @@ export function besideAction(target: QsTarget, screen: QsScreen, showsHost: (hos
       if (two) return screen.otherHostId === target.hostId ? "otherShelf" : null;
       return showsHost(target.hostId) ? "newPage" : null;
     case "page":
-      return two && !screen.fullWindowPage?.(target.page) ? "otherWorkspace" : null;
+      if (two) return !screen.fullWindowPage?.(target.page) ? "otherWorkspace" : null;
+      return target.shelf ? "newPage" : null;
     default:
       return null;
   }

@@ -386,7 +386,10 @@ describe("items", () => {
     expect(items.map((i) => i.title)).toEqual(["asks", "busy", "chat", "quiet", "remote"]);
     expect(items[0]!.badge).toEqual({ text: "quick-switch.status.needsYou", tone: "attention" });
     expect(items[0]!.subtitle).toBe("cutex-dev");
+    // The project beside the agent keeps its icon (docs/ui/identity.md B2); 快速对话 / 无项目 have none.
+    expect(items[0]!.subtitleEntity).toEqual({ kind: "project", id: "p1", hostId: "local", badge: "C", color: "blue" });
     expect(items[2]!.subtitle).toBe("quick-switch.chats");
+    expect(items[2]!.subtitleEntity).toBeUndefined();
     const remote = items.find((i) => i.title === "remote")!;
     expect(remote).toMatchObject({ disabled: true, hostId: "ssh-x", subtitle: "quick-switch.noProject", target: { kind: "agent", hostId: "ssh-x", sessionId: "d" } });
     expect(items.map((i) => i.rank)).toEqual([0, 1, 2, 3, 4]);
@@ -477,8 +480,11 @@ describe("project items (project page v2, owner 2026-12-03)", () => {
     const items = projectItems([group("site"), group("pa-home"), group("lab", "remote")], "local", tt as never, new Set([JSON.stringify(["local", "pa-home"])]));
     const site = items.filter((i) => i.id.startsWith("project:local:site"));
     expect(site[0]).toMatchObject({ kind: "page", title: "SITE", target: { kind: "page", page: "projects.page", params: { project: "site" } } });
-    expect(site.slice(1).map((i) => (i.target as unknown as { params: { tab: string } }).params.tab)).toEqual(["overview", "members", "delegations", "artifacts", "services", "memory", "settings"]);
+    expect(site.slice(1).map((i) => (i.target as unknown as { params: { tab: string } }).params.tab)).toEqual(["overview", "members", "delegations", "communications", "artifacts", "services", "memory", "settings"]);
     expect(site[1]!.title).toBe("SITE › projects.page.overview");
+    // B2: the project's own icon leads its row and its pages' rows; another host's project is drawn from that host.
+    expect(site.map((i) => i.lead)).toEqual(site.map(() => ({ kind: "project", hostId: "local", id: "site", badge: "P", color: "blue" })));
+    expect(items.find((i) => i.id === "project:remote:lab")!.lead).toEqual({ kind: "project", hostId: "remote", id: "lab", badge: "P", color: "blue" });
     expect(items.some((i) => i.id.includes("pa-home"))).toBe(false);
     expect(items.find((i) => i.id === "project:remote:lab")!.target).toEqual({ kind: "page", page: "projects.page", params: { project: "lab", host: "remote" } });
     // Page rows rank after every project row (they only surface on a query).

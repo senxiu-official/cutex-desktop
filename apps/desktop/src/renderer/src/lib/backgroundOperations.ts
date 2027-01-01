@@ -17,6 +17,13 @@ export interface OperationItem {
   name: string;
   state: OperationItemState;
   detail?: string;
+  /** The detail's hover when it differs from the detail (cutex's own words behind ours). */
+  detailTip?: string;
+  /** The agent the item is about (its session ID on the operation's host): the panel names its project, or 独立, and
+   *  offers 打开 (components/BackgroundOperations). */
+  agentId?: string;
+  /** Skipped items of one fold are summed up in one grey line, this key with `{n}`; they unfold on a click. */
+  fold?: MessageKey;
   retry?: () => void | Promise<unknown>;
   /** Host-busy retry owns this receipt after the initial caller returns. */
   busyOwned?: boolean;

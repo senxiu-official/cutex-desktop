@@ -27,6 +27,8 @@ export interface HostInfo {
   hostId: string;
   schema: "cutex/host/v1";
   platform: string;
+  /** CPU architecture (`x86_64`, …; newer cutex, absent on older hosts). */
+  arch?: string;
   executable: string;
 }
 
@@ -50,7 +52,12 @@ export interface AppServerSchemaInfo {
   extensions: string[];
 }
 
+export type SessionWorkState = "generating" | "toolExecuting" | "held" | "idle" | "unknown";
+
 export interface SessionRuntime {
+  /** runtime-connection-reason. Absent on older hosts, null while connected. */
+  connectionReason?: string | null;
+  workState?: SessionWorkState;
   /** In-memory runtime work, gated by `session-background-work` (r276+). */
   backgroundWork?: SessionBackgroundWork | null;
   continuationWakeKinds?: string[];
@@ -61,6 +68,11 @@ export interface SessionRuntime {
   runtimeGeneration: number;
   runtimeAgentId: string | null;
   activeTurnId: string | null;
+  /**
+   * cutex `runtime.pausedAtTool`: a settled agent pause holds a tool call of this runtime's current turn (the turn is
+   * open, not running). Absent on older cutex.
+   */
+  pausedAtTool?: boolean;
   activeTurnObservedAt: string | null;
   threadStatus: unknown;
   threadSettings: JsonObject | null;
@@ -78,6 +90,25 @@ export interface SessionRuntime {
    * Empty arrays = observed, nothing to say; null / absent = unavailable (older host or runtime, offline).
    */
   claudeDiagnostics?: SessionClaudeDiagnostics | null;
+  /**
+   * cutex r331 (native model catalog status): the model the connected Native reported for this thread and runtime
+   * generation; null = not observed. Absent on older cutex.
+   */
+  effectiveModel?: string | null;
+  /**
+   * cutex r331: the Profile catalog the runtime started with against the one configured now (SHA-256 of the files).
+   * `restartRequired`: true = the catalog changed since start; null = unknown (config or file unreadable). Absent
+   * on older cutex.
+   */
+  modelCatalog?: SessionModelCatalog | null;
+}
+
+export interface SessionModelCatalog {
+  /** The Profile the runtime launched with. */
+  profileId: string;
+  launchedSha256: string | null;
+  currentSha256: string | null;
+  restartRequired: boolean | null;
 }
 
 export interface SessionClaudeDiagnostics {
@@ -187,6 +218,7 @@ export interface AutoRetryWait {
 }
 
 export interface SessionResource {
+  workState?: SessionWorkState;
   /** model-overload-retry-visible: current occurrence only; absent/null otherwise. */
   autoRetry?: AutoRetryWait | null;
   /** Additive r266 conversation activity / existing archive lifecycle projection. */
@@ -228,6 +260,10 @@ export interface SessionResource {
   profile: string | null;
   configuredProfile: string | null;
   launchedProfile: string | null;
+  /** cutex r331 `runtime-auto-online-on-boot`: cutex starts this runtime when the host boots (effective value). */
+  autoOnlineOnBoot?: boolean;
+  /** cutex `runtime-owner-start-lock`: only the owner starts this agent by hand (absent = off). */
+  ownerStartLocked?: boolean;
   effectiveNextLaunch: { profile: string | null; source: string; model?: string };
   groups: string[];
   registrationClass: unknown;
@@ -402,6 +438,13 @@ export interface AdmissionNote {
   label: string;
 }
 
+/** idle-priority-stall: a reported idle delivery stall of a ride-along. */
+export interface AdmissionDeliveryStall {
+  stage: string;
+  since: string;
+  bypassed?: boolean;
+}
+
 /**
  * A ride-along delivery. `timing` while a turn runs: `afterTurn` = waits for the running turn to end
  * (alarms always; a bus wake to a busy recipient for up to `agentBus.wakeBusyWaitSecs`, then
@@ -443,6 +486,10 @@ export interface AdmissionNextStep {
    *  not an agent of this host (alarm, system service, cross-host tell) or a cutex that does not send it yet — the
    *  row then shows the name only. Proposed for cutex (admission-ridealong-detail); desktop reads it when present. */
   fromCutexSessionId?: string | null;
+  /** idle-priority-stall (cutex r359): the idle agent's observer kept skipping this input. `stage` = the last step that
+   *  skipped it (cutex delivery_stall::STAGES; show unknown ones verbatim), `since` = the first skip, `bypassed` = it no
+   *  longer goes before the delegations and messages behind it (it stays pending). Absent = no reported stall. */
+  deliveryStall?: AdmissionDeliveryStall | null;
   /** admission-ridealong-detail: the first non-empty line of the message (≤ 80 chars, never more). */
   preview?: string | null;
 }
@@ -732,6 +779,13 @@ export interface SafetyBlock {
   noticeInputId?: string | null;
   noticeReadAt?: string | null;
   hardExpiresAt?: string | null;
+  /**
+   * safety-block-stale (absent on older cutex): a block still `blocked` that no longer needs the owner, and why
+   * (`superseded` | `sameCommandSucceeded` | `turnMovedOn` | `aged`; more may come). cutex then clears the
+   * notice's actions and channels; it leaves 需要你 and every alert.
+   */
+  staleAt?: string | null;
+  staleReason?: string | null;
 }
 
 /** `GET /v2/owner-notifications` */
@@ -769,6 +823,10 @@ export interface OwnerNotifySettings {
   toolAudience: OwnerNotifyToolAudience;
   rateLimit: { perHour: number; urgentPerHour: number };
   agentOverrides: Record<string, OwnerNotifyAgentOverride>;
+  /** cutex owner-notify-agent-allowlist: agents the owner granted owner_notify individually (read-only here; per-agent route). */
+  allowedAgents?: string[];
+  /** cutex owner-notify-agent-allowlist: the revision per-agent writes are fenced by. */
+  agentSettingsRevision?: number;
   /** A device token exists (the phone channel is meaningful). */
   phonePaired: boolean;
   /** Channel names cutex knows (newer cutex; read-only). */
@@ -777,7 +835,8 @@ export interface OwnerNotifySettings {
   toolAudienceOptions?: OwnerNotifyToolAudience[];
 }
 
-/** `PATCH /v2/settings {ownerNotify}`: every field optional; `agentOverrides` replaces the map (null value deletes a key). */
+/** `PATCH /v2/settings {ownerNotify}`: every field optional; `agentOverrides` replaces the map on older hosts and merges by key on
+ *  owner-notify-agent-allowlist hosts (null deletes a key either way). */
 export interface OwnerNotifySettingsPatch {
   delivery?: Partial<Record<OwnerNotifyLevel, OwnerNotifyChannel[]>>;
   bigAlertSound?: boolean;
@@ -944,10 +1003,14 @@ export interface UserInputSubmitParams {
   startIfOffline?: boolean;
   /** Opt in only with owner-admission-held-v1; delivery then belongs to the daemon worker. */
   allowHeld?: boolean;
+  /** Negotiated owner ingress: persist supported inputs before dispatch. */
+  ingress?: boolean;
   /** interrupt-send-many-v1, `strategy: "interrupt"` only: the unread owner inputs that go along, before the draft. */
   interruptSend?: InputInterruptSendManyParams;
   /** mention-grants-v1: grants bound to this message (desktop shared/mentionGrants checks the items). Absent = legacy. */
   mentionGrants?: { version: 1; items: unknown[] };
+  /** shared-file-transfer-v1 (session-file-attachments-v1): committed plain attachments this message carries, in order. */
+  fileAttachments?: { fileId: string }[];
 }
 
 /** One page of native turns: pages go newest first, turns within a page oldest first. */
@@ -991,9 +1054,17 @@ export interface UserInputSubmitResult {
   mentionGrantReceipt?: { messageId: string; state: "pending" | "accepted" | "failed"; grantIds: string[] };
   /** The explicit join was refused; the input is retained as ordinary queued input. */
   joinRefusal?: OwnerJoinRefusal;
-  disposition: "started" | "steered" | "queued" | "deduplicated" | "held";
+  disposition: "started" | "steered" | "queued" | "deduplicated" | "held" | "received";
+  /** owner-ingress-v1: a receipt is never proof of native delivery. */
+  durable?: boolean;
+  sequence?: number;
+  inputId?: string;
   clientUserMessageId?: string;
-  heldBy?: "hostBusy";
+  /** hostBusy (heldUntil = give-up time); maintenance (host maintenance-mode-v1: no heldUntil, sent once the
+   *  maintenance ends); others kept as sent. */
+  heldBy?: "hostBusy" | "maintenance" | (string & {});
+  /** heldBy maintenance: the operation holding it. */
+  operationId?: string;
   heldSince?: string;
   heldUntil?: string;
   appServerAccepted?: boolean;
@@ -1012,6 +1083,50 @@ export interface UserInputSubmitResult {
   input?: InputRecord;
 }
 
+export const OWNER_INGRESS = "owner-ingress-v1";
+export const OWNER_INGRESS_ALL = "owner-ingress-all-v1";
+
+// The caller still checks permissions, sizes and the individual feature gates before submission.
+function ingressItem(raw: unknown): boolean {
+  if (!raw || typeof raw !== "object") return false;
+  const item = raw as Record<string, unknown>;
+  switch (item.type) {
+    case "text": return typeof item.text === "string";
+    case "localImage": return typeof item.path === "string" && !!item.path;
+    case "image": return typeof item.url === "string" && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(item.url);
+    case "mention":
+    case "skill": return typeof item.name === "string" && typeof item.path === "string";
+    default: return false;
+  }
+}
+
+/** Without the expanded capability only plain auto/queue text is eligible. */
+export function supportsIngressSubmit(strategy: SubmitStrategy, input: readonly unknown[],
+  options: Partial<UserInputSubmitParams>, all = false): boolean {
+  if (all) return (strategy === "auto" || strategy === "queue" || strategy === "interrupt") && input.length > 0
+    && input.every(ingressItem) && !options.fileAttachments?.length
+    && (options.startIfOffline === undefined || typeof options.startIfOffline === "boolean");
+  return (strategy === "auto" || strategy === "queue") && input.length > 0
+    && input.every(item => (item as { type?: unknown } | null)?.type === "text")
+    && !options.joinDelegation && !options.expectedTurnId && !options.interruptSend
+    && !options.mentionGrants && !options.fileAttachments?.length
+    && (options.startIfOffline === undefined || typeof options.startIfOffline === "boolean");
+}
+
+/** A replay can carry a newer ledger record. Check its identity but never downgrade it to received. */
+export function isOwnerIngressReceipt(result: UserInputSubmitResult | null | undefined, id: string, sessionId: string, all = false):
+  result is UserInputSubmitResult & { disposition: "received"; durable: true; sequence: number; inputId: string; clientUserMessageId: string } {
+  return result?.disposition === "received" && result.durable === true && !!id.trim()
+    && result.clientUserMessageId === id && result.inputId === id
+    && typeof result.sequence === "number" && Number.isSafeInteger(result.sequence) && result.sequence > 0
+    && (result.appServerAccepted === false || (!all && result.appServerAccepted === undefined))
+    && result.turnId == null && result.nativeRequestId == null && result.queue == null
+    && (result.input === undefined || (result.input?.kind === "owner" && result.input.inputId === id
+      && result.input.cutexSessionId === sessionId && Number.isSafeInteger(result.input.rev)
+      && Number.isSafeInteger(result.input.stateRevision) && typeof result.input.state === "string"
+      && typeof result.input.surface === "string" && result.input.details != null));
+}
+
 // ---------- agent management (snake_case on the wire) ----------
 
 export interface ProjectPresentation {
@@ -1028,6 +1143,16 @@ export interface ProjectPresentation {
    * is one grapheme ≤ 32 UTF-8 bytes, an icon id `[a-z0-9-]{1,32}`, text 1–2 characters.
    */
   icon?: ProjectIcon | null;
+  /** Optional cutex project-icon-pictures. `icon` remains the older client's fallback. */
+  icon_picture?: ProjectIconPicture | null;
+}
+
+export const PROJECT_ICON_PICTURES_FEATURE = "project-icon-pictures";
+export interface ProjectIconPicture {
+  version: string;
+  light_version?: string;
+  dark_version?: string;
+  mode: "mask" | "original";
 }
 
 /** cutex `project-icon`: `emoji` = an emoji, `icon` = a lucide id from the desktop catalog, `text` = 1–2 characters. */
@@ -1184,6 +1309,10 @@ export const INPUT_DISMISS = "cutex/input/dismiss";
 export const INPUT_DISPOSE = "cutex/input/dispose";
 export const INPUT_HOLD = "cutex/input/hold";
 export const INPUT_INTERRUPT_SEND = "cutex/input/interruptSend";
+/** input-skip-wait-v1 (proposed 2026-12-10, owner-only): end the busy wait of one waiting wake now, so the recipient
+ *  reads it at its next tool call (as if `agentBus.wakeBusyWaitSecs` had run out). Not served until cutex advertises it. */
+export const INPUT_SKIP_WAIT = "cutex/input/skipWait";
+export const INPUT_SKIP_WAIT_FEATURE = "input-skip-wait-v1";
 /** Schema only (C4): not served until cutex advertises `input-ledger-v1`. */
 export const INPUT_LEASE_RELEASE = "cutex/input/lease/release";
 export const INPUT_STATE_CHANGED = "cutex/input/stateChanged";
@@ -1197,7 +1326,7 @@ export const INPUT_STATES = ["received", "held", "waiting", "sending", "accepted
 export const INPUT_TERMINAL_STATES = ["inContext", "failed", "rejected", "discarded", "superseded"] as const;
 /** Terminal states plus `uncertain`: cutex takes no further automatic action. */
 export const INPUT_SETTLED_STATES = ["inContext", "uncertain", "failed", "rejected", "discarded", "superseded"] as const;
-export const INPUT_HELD_REASONS = ["hostBusy"] as const;
+export const INPUT_HELD_REASONS = ["hostBusy", "ownerIngress"] as const;
 export const INPUT_SENDING_REASONS = ["interruptSend"] as const;
 export const INPUT_CARRIED_REASONS = ["carriedByOwner"] as const;
 export const INPUT_WAITING_REASONS = ["explicitQueue", "afterTurn", "nextStep", "passive", "turnRunning", "turnFinishing", "adapterQueued", "ownerQueueAhead", "rideAlongAhead", "delegationLease", "eventLease", "paused", "stopHold", "ownerPause", "agentOffline", "runtimeDisconnected", "hostBusy", "resultCoalescing", "autoRetry", "reviewPending", "targetBusy", "staleHeld", "nativeHeld", "nativeRetry", "returned", "ownerRetry"] as const;
@@ -1410,6 +1539,20 @@ export interface InputHoldResult {
   record: InputRecord;
 }
 
+/** `cutex/input/skipWait` params: CAS on the record the owner sees. Replaying the same call is a no-op. */
+export interface InputSkipWaitParams {
+  inputId: string;
+  expectedRev: number;
+}
+
+/** `nextStep`: the wait ended now; `alreadyNextStep`: it had already ended (a replay, or the countdown ran out). */
+export interface InputSkipWaitResult {
+  ledgerEpoch: string;
+  stateRevision: number;
+  outcome: "nextStep" | "alreadyNextStep" | (string & {});
+  record: InputRecord;
+}
+
 export interface InputLeaseReconcile {
   state: InputLeaseReconcileState;
   lastCheckedAt?: string | null;
@@ -1515,6 +1658,27 @@ export interface InputInterruptSendManyResult {
   submitted: string[];
 }
 export type InputInterruptSendResult = InputInterruptSendSingleResult | InputInterruptSendManyResult;
+
+export interface InputInterruptReceipt {
+  requestId: string;
+  sequence: number;
+  disposition: "received";
+  durable: true;
+  appServerAccepted: false;
+}
+
+export function isInputInterruptReceipt(value: unknown, requestId: string): value is InputInterruptReceipt {
+  const receipt = value as Partial<InputInterruptReceipt> | null;
+  return !!requestId && receipt?.requestId === requestId && receipt.disposition === "received"
+    && receipt.durable === true && receipt.appServerAccepted === false
+    && typeof receipt.sequence === "number" && Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0;
+}
+
+export type InputInterruptStatus = Pick<InputInterruptReceipt, "requestId" | "sequence"> & (
+  | { state: "received" | "dispatching"; outcome: null }
+  | { state: "handedOff"; outcome: InputInterruptSendResult }
+  | { state: "failed" | "uncertain"; outcome: { code: string; message: string; outcomeUnknown: boolean } }
+);
 
 /** `cutex/input/retry`: failed / uncertain → waiting{ownerRetry}. */
 export interface InputRetryParams {

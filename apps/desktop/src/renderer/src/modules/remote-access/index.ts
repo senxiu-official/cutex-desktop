@@ -6,6 +6,7 @@
 import { LISTEN_FEATURE, PAIRING_FEATURE } from "../../lib/remoteAccess";
 import { ONLINE_DESKTOPS_ANCHOR } from "../../lib/remoteClose";
 import { REMOTE_CLOSE_FEATURE } from "../../../../shared/remoteClose";
+import { USERS_FEATURE } from "../../../../shared/users";
 import { defineModule } from "../slots";
 import { lazyPage } from "../../lib/lazyPage";
 
@@ -30,10 +31,13 @@ export default defineModule({
         order: 115,
         requires: { capabilities: [REMOTE_CLOSE_FEATURE] },
         titleKey: "remoteClose.list",
-        sections: [{ anchor: ONLINE_DESKTOPS_ANCHOR, titleKey: "remoteClose.list", keywords: ["remoteClose.close", "remoteClose.thisComputer", "remoteClose.listHint"] }],
+        sections: [{ anchor: ONLINE_DESKTOPS_ANCHOR, titleKey: "remoteClose.list", keywords: ["remoteClose.close", "remoteClose.thisComputer", "remoteClose.listHint"] },
+          { anchor: "online-desktops-all", titleKey: "remoteClose.list", keywords: ["remoteClose.close", "remoteClose.listHint"] }],
         Section: OnlineDesktopsSection,
       },
-      { id: "remote-access.pairing", page: "access", order: 120, requires: { capabilities: [PAIRING_FEATURE] }, unavailable: "notice", titleKey: "remote.pair.title", keywords: ["remote.pair.label", "remote.pair.devicesInUsers"], Section: PairingSection },
+      { id: "remote-access.pairing", page: "access", order: 120, requires: { capabilities: [PAIRING_FEATURE] }, unavailable: "notice", titleKey: "remote.pair.title", keywords: ["remote.pair.label", "remote.pair.devicesInUsers"],
+        // With user management the devices are under 已登录设备 and this card draws nothing: search must not lead here.
+        sections: [{ anchor: "remote-access.pairing", titleKey: "remote.pair.title", keywords: ["remote.pair.label", "remote.pair.devicesInUsers"], hiddenWith: { capabilities: [USERS_FEATURE] } }], Section: PairingSection },
     ],
   },
 });

@@ -4,8 +4,9 @@
 import { useI18n } from "../../../i18n";
 import { addressSpecOf, addressState, type Resolved } from "../../../lib/newProfileModel";
 import { addressHint } from "../../../lib/newProfileText";
+import { maskBaseUrlDraft } from "../../../lib/profilePresets";
 import { Tag } from "../../Tag";
-import { HintAction, SettingRow, TextInput } from "../Form";
+import { ErrorNote, HintAction, SettingRow, TextInput } from "../Form";
 
 export function AddressRow({ resolved, value, onChange, disabled }: { resolved: Resolved; value: string | null; onChange(next: string | null): void; disabled?: boolean }) {
   const { t } = useI18n();
@@ -19,7 +20,16 @@ export function AddressRow({ resolved, value, onChange, disabled }: { resolved: 
       source="host"
       label={t("newProfile.address.label")}
       hint={
-        hint && (
+        state.invalid ? (
+          <>
+            <ErrorNote>{t("agent-config.profiles.new.error.baseUrlInvalid")}</ErrorNote>
+            {spec.official && (
+              <HintAction title={spec.official} onClick={() => onChange(null)} disabled={disabled}>
+                {t("newProfile.address.restore")}
+              </HintAction>
+            )}
+          </>
+        ) : hint && (
           <span data-address-hint={state.relay ? "relay" : state.official ? "official" : "required"}>
             {hint.text}
             {hint.restore && spec.official && (
@@ -31,7 +41,8 @@ export function AddressRow({ resolved, value, onChange, disabled }: { resolved: 
         )
       }
     >
-      <TextInput mono width="w-80" label={t("newProfile.address.label")} value={state.value} disabled={disabled} placeholder={spec.official ?? (spec.interface === "anthropic" ? "https://example.com/anthropic" : "https://example.com/v1")} onChange={(v) => onChange(v)} />
+      <TextInput mono width="w-80" label={t("newProfile.address.label")} type={maskBaseUrlDraft(state.value) ? "password" : "text"} invalid={state.invalid}
+        value={state.value} disabled={disabled} placeholder={spec.official ?? (spec.interface === "anthropic" ? "https://example.com/anthropic" : "https://example.com/v1")} onChange={onChange} />
       {state.relay && <Tag data-address-relay="">{t("newProfile.address.tag.relay")}</Tag>}
     </SettingRow>
   );

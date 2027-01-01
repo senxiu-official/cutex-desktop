@@ -6,8 +6,9 @@
 // enlarged view): Windows' caption buttons / macOS' traffic lights; 0 on Linux. That band stays a window drag area
 // like the window bar it covers.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { createPortal } from "react-dom";
-import { Check, Circle, Crop, Grid3x3, Highlighter, MoveUpRight, Pencil, Redo2, RotateCcw, RotateCw, Square, Type, Undo2, X } from "lucide-react";
+import { Crop, Grid3x3, Highlighter, MoveUpRight, Redo2, RotateCw, Type } from "lucide-react";
 import { captionBand } from "./WindowControls";
 import { useI18n } from "../i18n";
 import { isMac } from "../lib/openModifiers";
@@ -29,11 +30,11 @@ const RATIOS: { key: string; ratio: number | null; label?: string }[] = [
 ];
 const TOOLS: { tool: EditTool; icon: ReactNode }[] = [
   { tool: "crop", icon: <Crop size={16} aria-hidden /> },
-  { tool: "pen", icon: <Pencil size={16} aria-hidden /> },
+  { tool: "pen", icon: <Icon name="edit" size="md" /> },
   { tool: "highlight", icon: <Highlighter size={16} aria-hidden /> },
   { tool: "arrow", icon: <MoveUpRight size={16} aria-hidden /> },
-  { tool: "rect", icon: <Square size={16} aria-hidden /> },
-  { tool: "ellipse", icon: <Circle size={16} aria-hidden /> },
+  { tool: "rect", icon: <Icon name="stop" size="md" /> },
+  { tool: "ellipse", icon: <Icon name="pending" size="md" /> },
   { tool: "text", icon: <Type size={16} aria-hidden /> },
   { tool: "mosaic", icon: <Grid3x3 size={16} aria-hidden /> },
 ];
@@ -367,7 +368,7 @@ export function ImageEditor({ src, maxBytes, saveLabel, saveUnchanged = false, o
               ))}
               {SEP}
               <button type="button" data-crop-apply="" disabled={!crop.rect} onClick={applyCrop} className={`${BTN} px-2 text-xs`}>
-                <Check size={14} aria-hidden />{t("imageEdit.crop.apply")}
+                <Icon name="checked" />{t("imageEdit.crop.apply")}
               </button>
             </>
           ) : tool !== "mosaic" && (
@@ -393,10 +394,10 @@ export function ImageEditor({ src, maxBytes, saveLabel, saveUnchanged = false, o
             </>
           )}
           {SEP}
-          <button type="button" data-rotate="left" onClick={() => rotate(3)} data-tip={t("imageEdit.rotateLeft")} aria-label={t("imageEdit.rotateLeft")} className={BTN}><RotateCcw size={16} aria-hidden /></button>
+          <button type="button" data-rotate="left" onClick={() => rotate(3)} data-tip={t("imageEdit.rotateLeft")} aria-label={t("imageEdit.rotateLeft")} className={BTN}><Icon name="retry" size="md" /></button>
           <button type="button" data-rotate="right" onClick={() => rotate(1)} data-tip={t("imageEdit.rotateRight")} aria-label={t("imageEdit.rotateRight")} className={BTN}><RotateCw size={16} aria-hidden /></button>
           {SEP}
-          <button type="button" data-undo="" disabled={!canUndo(history)} onClick={undo} data-tip={`${t("imageEdit.undo")} (${undoKey})`} aria-label={t("imageEdit.undo")} className={BTN}><Undo2 size={16} aria-hidden /></button>
+          <button type="button" data-undo="" disabled={!canUndo(history)} onClick={undo} data-tip={`${t("imageEdit.undo")} (${undoKey})`} aria-label={t("imageEdit.undo")} className={BTN}><Icon name="undo" size="md" /></button>
           <button type="button" data-redo="" disabled={!canRedo(history)} onClick={redo} data-tip={`${t("imageEdit.redo")} (${redoKey})`} aria-label={t("imageEdit.redo")} className={BTN}><Redo2 size={16} aria-hidden /></button>
           <button type="button" data-reset="" disabled={!dirty} onClick={reset} className={`${BTN} px-2 text-xs`}>{t("imageEdit.reset")}</button>
         </div>
@@ -458,11 +459,11 @@ export function ImageEditor({ src, maxBytes, saveLabel, saveUnchanged = false, o
           <button type="button" data-image-editor-restore="" onClick={onRestore} className="h-8 rounded-md px-3 text-sm text-white/85 hover:bg-white/10 hover:text-white">{t("imageEdit.restore")}</button>
         )}
         <button type="button" data-image-editor-cancel="" onClick={onCancel} className="flex h-8 items-center gap-1 rounded-md px-3 text-sm text-white/85 hover:bg-white/10 hover:text-white">
-          <X size={14} aria-hidden />{t("imageEdit.cancel")}
+          <Icon name="close" />{t("imageEdit.cancel")}
         </button>
         <button type="button" data-image-editor-save="" disabled={saving || !composed} onClick={save}
           className="flex h-8 items-center gap-1 rounded-md bg-accent px-3 text-sm font-medium text-on-accent hover:opacity-90 disabled:opacity-50">
-          <Check size={14} aria-hidden />{saving ? t("imageEdit.saving") : saveLabel ?? t("imageEdit.save")}
+          <Icon name="checked" />{saving ? t("imageEdit.saving") : saveLabel ?? t("imageEdit.save")}
         </button>
       </div>
     </div>,

@@ -5,8 +5,9 @@
 // The store keeps it live while this body is mounted (retainView). The agent open in the main area
 // shows a placeholder here (已在主区打开 · 换回) instead of rendering twice.
 import { isImeComposing } from "../../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, ArrowUp, Square } from "lucide-react";
+import { Square } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { agentFeaturesOf, lacks } from "../../lib/agentFeatures";
 import { formatElapsed } from "../../lib/agentAttention";
@@ -37,6 +38,7 @@ import { useNames } from "./turnPeekData";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { resizeObserverFor } from "../../lib/ownerWindow";
 import { useReadOnSight } from "../../lib/readOnSight";
+import { useApprovalReach } from "../../lib/useApprovalReach";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -121,7 +123,7 @@ export function SideAgentBody({ instance, hostId, visible, open, close }: SideBo
           title={t("conversation.agent.openMainHint")}
           className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted hover:bg-hover hover:text-foreground"
         >
-          <ArrowLeftRight size={13} />
+          <Icon name="delegation" />
           {t("conversation.agent.openMain")}
         </button>
       </header>
@@ -204,6 +206,7 @@ export function SideAgentConversation({ sessionId, hostId, name, resource }: { s
     return () => ro?.disconnect();
   }, []);
   const access = useHostAccess(hostId);
+  const approvalReach = useApprovalReach(hostId);
   const archived = isArchived(resource);
   const pending = view && view.timeline.pending.size > 0 ? [...view.timeline.pending.values()] : null;
   return (
@@ -236,7 +239,7 @@ export function SideAgentConversation({ sessionId, hostId, name, resource }: { s
           )}
         </div>
       </div>
-      {pending && <InteractionDock optionsV1={optionsV1} draftScope={{ hostId, sessionId, runtimeGeneration: view?.runtimeGeneration ?? 0 }} pending={pending} takeFocus={false} runtime={agentFeaturesOf(resource).runtime} onReply={(request, reply) => void useApp.getState().respond(request.id, reply, sessionId, hostId)} />}
+      {pending && <InteractionDock readOnly={!!view?.resyncing} reach={approvalReach} optionsV1={optionsV1} draftScope={{ hostId, sessionId, runtimeGeneration: view?.runtimeGeneration ?? 0 }} pending={pending} takeFocus={false} runtime={agentFeaturesOf(resource).runtime} onReply={(request, reply) => void useApp.getState().respond(request.id, reply, sessionId, hostId)} />}
       {archived ? (
         <p className="shrink-0 px-3 pb-2 text-xs text-subtle">{t("conversation.agent.archived")}</p>
       ) : !canSend(access) ? null : (
@@ -358,7 +361,7 @@ function SideComposer({ sessionId, hostId, name, view, resource }: { sessionId: 
           aria-label={t("conversation.agent.send")}
           className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent hover:bg-accent/85 disabled:bg-surface-2 disabled:text-subtle"
         >
-          <ArrowUp size={14} />
+          <Icon name="send" />
         </button>
       </div>
     </div>

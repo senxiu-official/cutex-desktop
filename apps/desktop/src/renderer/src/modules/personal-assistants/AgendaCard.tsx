@@ -8,7 +8,8 @@
 // connected) — a source that could not be read says so instead of 「没有…」. A failed read keeps what was read before,
 // marked as old (never an empty day).
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Bell, CalendarClock, CalendarDays, FolderKanban, NotebookPen, Timer } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { Timer } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Section } from "../../components/settings/Form";
 import { PA_CALENDAR_SUBSCRIPTION_FEATURE } from "../../../../shared/personalAssistants";
@@ -203,7 +204,7 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
         {agenda && (<>
         {!inPlace && agenda.projects && (
           <>
-            {heading(<FolderKanban size={12} aria-hidden />, t("personal-assistants.today.projects"), note("projects"))}
+            {heading(<Icon name="project" size="xs" />, t("personal-assistants.today.projects"), note("projects"))}
             {agenda.projects.length === 0 && none("projects", t("personal-assistants.today.projectsNone"))}
             <ul data-pa-agenda-projects="">
               {agenda.projects.map((p) => (
@@ -238,13 +239,13 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
         )}
         {agenda.calendar && (
           <>
-            {heading(<CalendarDays size={12} aria-hidden />, t("personal-assistants.today.calendar"), note("calendar"))}
+            {heading(<Icon name="calendarEvent" size="xs" />, t("personal-assistants.today.calendar"), note("calendar"))}
             <CalendarDay calendar={agenda.calendar} />
             {subscriptionOn && <CalendarSubscription hostId={hostId} assistantId={id} readOnly={readOnly} refreshKey={agenda.calendar.revision} onChanged={() => void first()} />}
             <CalendarImport hostId={hostId} assistantId={id} info={agenda.calendar} readOnly={readOnly} onChanged={() => void first()} />
           </>
         )}
-        {heading(<Bell size={12} aria-hidden />, t("personal-assistants.today.reminders"), note("reminders"))}
+        {heading(<Icon name="notification" size="xs" />, t("personal-assistants.today.reminders"), note("reminders"))}
         {agenda.reminders.length === 0 && none("reminders", t("personal-assistants.today.remindersNone"))}
         <ul data-pa-agenda-reminders="">
           {agenda.reminders.map((r) => (
@@ -254,7 +255,7 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
             </li>
           ))}
         </ul>
-        {heading(<CalendarClock size={12} aria-hidden />, t("personal-assistants.today.schedules"), note("schedules"))}
+        {heading(<Icon name="schedule" size="xs" />, t("personal-assistants.today.schedules"), note("schedules"))}
         {agenda.schedules.length === 0 && none("schedules", t("personal-assistants.today.schedulesNone"))}
         <ul data-pa-agenda-schedules="">
           {agenda.schedules.map((s) => (
@@ -272,7 +273,7 @@ export function AgendaCard({ hostId, view, host, refreshKey, readOnly, onOpenReq
         </>)}
         {!host?.features.ownerViews && (
           <>
-            {heading(<NotebookPen size={12} aria-hidden />, t("personal-assistants.today.notes"))}
+            {heading(<Icon name="notes" size="xs" />, t("personal-assistants.today.notes"))}
             <div className="text-caption/[inherit] text-subtle" data-pa-notes-unavailable="">{t("personal-assistants.today.notesUnavailable")}</div>
           </>
         )}

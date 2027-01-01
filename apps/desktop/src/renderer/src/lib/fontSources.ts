@@ -2,8 +2,9 @@
 // (hashed URLs, loaded only when a face is used), 中文字体包 files are main's `cutex-font:` URLs, and the picker's
 // previews are the bundled subsets.
 import { catalogFont, packFontUrl, type FontCatalogEntry } from "../../../shared/fontCatalog";
+import { OPTIONAL_FONT_ID } from "../../../shared/appearanceAssets";
 
-const LATIN = import.meta.glob<string>("../assets/fonts/latin/*", { query: "?url", import: "default", eager: true });
+const LATIN = import.meta.glob<string>(["../assets/fonts/latin/*", "!../assets/fonts/latin/robotoserif-*"], { query: "?url", import: "default", eager: true });
 const PREVIEW = import.meta.glob<string>("../assets/fonts/preview/*", { query: "?url", import: "default", eager: true });
 const assetUrl = (files: Record<string, string>, dir: string, file: string): string | undefined => files[`../assets/fonts/${dir}/${file}`];
 
@@ -23,7 +24,9 @@ export function catalogFaceSources(family: string): CatalogFaceSource[] | undefi
   const entry = catalogFont(family);
   if (!entry) return undefined;
   return entry.faces.flatMap((face) => {
-    const url = entry.delivery === "bundled" ? assetUrl(LATIN, "latin", face.file) : packFontUrl(face.file);
+    const url = entry.id === OPTIONAL_FONT_ID
+      ? (import.meta.env.DEV ? `/src/assets/fonts/latin/${face.file}` : `cutex-font://appearance/${face.file}`)
+      : entry.delivery === "bundled" ? assetUrl(LATIN, "latin", face.file) : packFontUrl(face.file);
     return url ? [{ weight: face.weight, style: face.style, source: src(url, face.file) }] : [];
   });
 }

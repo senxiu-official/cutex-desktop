@@ -20,11 +20,9 @@ import type { AppSlotEntry, TimelineIntroProps } from "./slots";
 
 type Entry = AppSlotEntry<"timeline.intro">;
 
-/** styles.css `.timeline-intro`: a smaller portrait at ≤ 30rem, none at ≤ 21rem (+ `--cqw`); no CSS size container (lib/sizeFlags). */
-const INTRO_SIZES = {
-  compact: (box, rem) => box.width <= 30 * rem,
-  tiny: (box, rem) => box.width <= 21 * rem,
-} as const satisfies Record<string, SizeTest>;
+/** Only `--cqw` for the greeting's fluid size (styles.css `.timeline-intro-greeting`; the opening is text only since
+ *  2026-12-04, so no width flags); no CSS size container (lib/sizeFlags). */
+const INTRO_SIZES = {} as const satisfies Record<string, SizeTest>;
 
 /** One bad item must not take the timeline down (the boundary keeps mount-phase errors; these are
  *  the pick and factory calls, which run during this component's own render). */
@@ -85,7 +83,7 @@ export const TimelineIntro = memo(function TimelineIntro({ sessionId, hiddenTurn
   const [sizeRef, size] = useSizeFlags(INTRO_SIZES, { units: true });
   if (!enabled || loading || failed || !timelineAtStart(hiddenTurns, olderCursor)) return null;
   return (
-    <section ref={sizeRef} {...dataFlags(size)} data-timeline-intro={sessionId} className="timeline-intro">
+    <section ref={sizeRef} {...dataFlags(size)} data-timeline-intro={sessionId}>
       {/* key: switching sessions within a host remounts the item (a broken image, the pool sample
           and the profile lookup all start fresh per session). */}
       <IntroItem key={`${identity.hostId}\u0000${sessionId}`} entries={entries} props={props} />

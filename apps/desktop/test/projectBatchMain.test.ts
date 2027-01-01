@@ -31,12 +31,15 @@ describe("payload checks", () => {
     expect(() => checkLifecycleRequest("p1", { authorityEpoch: 2, projectRevision: 5, director: true }, "archive")).toThrow();
     expect(() => checkLifecycleRequest("../p1", { authorityEpoch: 2, projectRevision: 5 }, "archive")).toThrow();
   });
-  it("builds only a whole-project after-回合 pause or a resume of the pause read; other controls, modes, scopes and fields throw", () => {
+  it("builds only a pause (after the 回合 or interrupt; members or all) or a resume of the pause read; other controls, modes, scopes and fields throw", () => {
     expect(runControlRequest("p1", { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "all" })).toEqual({ kind: "pause", projectId: "p1", body: { actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "all" } });
+    expect(runControlRequest("p1", { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "members" })).toEqual({ kind: "pause", projectId: "p1", body: { actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "members" } });
+    expect(runControlRequest("p1", { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "interrupt", scope: "all" })).toEqual({ kind: "pause", projectId: "p1", body: { actionId: "a1", expectedEpoch: 3, mode: "interrupt", scope: "all" } });
     expect(runControlRequest("p1", { kind: "resume", actionId: "a2", expectedEpoch: 3, pauseId: "pz" })).toEqual({ kind: "resume", projectId: "p1", body: { actionId: "a2", pauseId: "pz", expectedEpoch: 3 } });
     const bad = [
-      { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "interrupt", scope: "all" },
-      { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "members" },
+      { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "now", scope: "all" },
+      { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "director" },
+      { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "afterTurn" },
       { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "all", nodeId: "x" },
       { kind: "stop", actionId: "a1", nodeId: "d1", cascade: "descendants", stopJobs: true, expectedRevision: 1 },
       { kind: "policy", actionId: "a1", memberMode: "open", expectedRevision: 1 },
@@ -107,7 +110,7 @@ describe("main write methods", () => {
     expect(f.delegationControl).toHaveBeenCalledExactlyOnceWith({ kind: "pause", projectId: "p1", body: { actionId: "a1", expectedEpoch: 3, mode: "afterTurn", scope: "all" } });
     f.delegationControl.mockClear();
     for (const action of [
-      { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "interrupt", scope: "all" },
+      { kind: "pause", actionId: "a1", expectedEpoch: 3, mode: "interrupt", scope: "everyone" },
       { kind: "stop", actionId: "a1", nodeId: "d1", cascade: "descendants", stopJobs: true, expectedRevision: 1 },
     ]) expect(await service.projectBatchControl("p1", action as never)).toEqual({ outcome: "refused", code: "bad_request" });
     expect(f.delegationControl).not.toHaveBeenCalled();

@@ -13,6 +13,9 @@ import { cleanFolderColor, folderColor, folderIcon, folderLook, folderStyle, typ
 import { SHARED_COLOR_HEXES } from "../lib/colorRange";
 import { ColorChoices } from "./ColorChoices";
 import { isImeComposing } from "../lib/ime";
+import { MyIcons } from "./MyIcons";
+import { PackBitmap } from "./PackBitmap";
+import { bindIcon, groupBinding, matchingIcons, useIconPacks } from "../lib/iconPacks";
 import { useUiPrefs } from "../lib/prefs";
 import { btn } from "./Button";
 
@@ -26,6 +29,9 @@ export function FolderLookDialog({ id, name, initial, resolve }: { id: string; n
   // A stored value this build does not know is shown (and saved back) as automatic.
   const [color, setColor] = useState<string | null>(folderColor(initial?.color));
   const [icon, setIcon] = useState<string | null>(folderIcon(initial?.icon) ? initial!.icon! : null);
+  const { bindings, index } = useIconPacks();
+  const [privateKey, setPrivateKey] = useState(bindings[groupBinding(id)] ?? null);
+  const chooseIcon = (value: string | null) => { setPrivateKey(null); setIcon(value); };
   const [query, setQuery] = useState("");
   const auto = folderLook(id);
   const look = folderLook(id, { color: color ?? undefined, icon: icon ?? undefined });
@@ -39,7 +45,10 @@ export function FolderLookDialog({ id, name, initial, resolve }: { id: string; n
     closeDialog();
     resolve(v);
   };
-  const save = () => done({ look: color || icon ? { ...(color && { color }), ...(icon && { icon }) } : null });
+  const save = () => {
+    bindIcon(groupBinding(id), privateKey);
+    done({ look: color || icon ? { ...(color && { color }), ...(icon && { icon }) } : null });
+  };
   const autoChip = (on: boolean, onClick: () => void, mark: ReactNode) => (
     <button type="button" onClick={onClick} aria-pressed={on} data-tip={t("section.lookAutoHint")}
       className={`press flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-border px-2 text-xs ${on ? `${SELECTED} text-foreground` : "text-muted hover:text-foreground"}`}>
@@ -61,7 +70,8 @@ export function FolderLookDialog({ id, name, initial, resolve }: { id: string; n
       <h2 className="truncate text-sm font-medium">{t("section.lookTitle", { name })}</h2>
       {/* The folder header as the sidebar draws it (Sidebar.tsx FolderHeader), in the current theme. */}
       <div className="flex min-w-0 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5" style={folderStyle(look)} data-folder-look-preview="">
-        <span className="folder-ink flex h-5 w-[18px] shrink-0 items-center justify-center"><look.icon size={14} strokeWidth={2.2} aria-hidden /></span>
+        <span className="folder-ink flex h-5 w-[18px] shrink-0 items-center justify-center">{privateKey ? <PackBitmap picture={{ key: privateKey }} size={14}><look.icon size={14} strokeWidth={2.2} aria-hidden /></PackBitmap>
+          : <look.icon size={14} strokeWidth={2.2} aria-hidden />}</span>
         <span className="folder-ink min-w-[2.5em] truncate text-ui font-semibold">{name}</span>
         <span className="min-w-2 flex-1" aria-hidden />
       </div>
@@ -75,31 +85,32 @@ export function FolderLookDialog({ id, name, initial, resolve }: { id: string; n
       <div>
         <p className={LABEL}>{t("section.lookIcon")}</p>
         <div className="mb-2 flex items-center gap-2">
-          {autoChip(icon === null, () => setIcon(null), <auto.icon size={13} strokeWidth={2.2} aria-hidden />)}
+          {autoChip(!privateKey && icon === null, () => chooseIcon(null), <auto.icon size={13} strokeWidth={2.2} aria-hidden />)}
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("section.lookIconSearch")} aria-label={t("section.lookIconSearch")}
             className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent" />
         </div>
         {/* A fixed height: the dialog keeps its size while scrolling or searching. */}
         <div className="h-[208px] overflow-y-auto rounded-md border border-border p-1" style={folderStyle(look)} data-folder-icon-grid="">
+          <MyIcons query={query} selected={privateKey ?? undefined} onPick={item => setPrivateKey(item.key)} />
           {groups.map((g) => (
             <section key={g.id} data-icon-group={g.id}>
               <p className="px-1 pt-1 text-caption text-subtle">{t(`section.iconGroup.${g.id}` as MessageKey)}</p>
               <div className="flex flex-wrap gap-0.5">
                 {g.icons.map((i) => (
-                  <button key={i.id} type="button" onClick={() => setIcon(i.id)} aria-pressed={icon === i.id} aria-label={i.id} data-tip={i.id}
-                    className={`press flex h-7 w-7 items-center justify-center rounded-md hover:bg-surface-2 ${icon === i.id ? "folder-ink bg-surface-2 ring-1 ring-accent" : "text-muted hover:text-foreground"}`}>
+                  <button key={i.id} type="button" onClick={() => chooseIcon(i.id)} aria-pressed={!privateKey && icon === i.id} aria-label={i.id} data-tip={i.id}
+                    className={`press flex h-7 w-7 items-center justify-center rounded-md hover:bg-surface-2 ${!privateKey && icon === i.id ? "folder-ink bg-surface-2 ring-1 ring-accent" : "text-muted hover:text-foreground"}`}>
                     <i.Icon size={16} strokeWidth={2} />
                   </button>
                 ))}
               </div>
             </section>
           ))}
-          {groups.length === 0 && <p className="px-1 py-8 text-center text-xs text-subtle">{t("section.lookIconNoMatch")}</p>}
+          {groups.length === 0 && !matchingIcons(index.values(), query).length && <p className="px-1 py-8 text-center text-xs text-subtle">{t("section.lookIconNoMatch")}</p>}
         </div>
       </div>
       <div className="flex items-center gap-2 pt-1">
-        {(color || icon) && (
-          <button type="button" onClick={() => { pick(null); setIcon(null); }} className={btn({ variant: "ghost", size: "sm" })}>
+        {(color || icon || privateKey) && (
+          <button type="button" onClick={() => { pick(null); chooseIcon(null); }} className={btn({ variant: "ghost", size: "sm" })}>
             {t("section.lookReset")}
           </button>
         )}

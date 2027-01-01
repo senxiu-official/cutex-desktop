@@ -107,3 +107,33 @@ export function hasOperatorActionsProjection(workspace: OperatorProjectWorkspace
     && Number.isSafeInteger(revision)
     && revision >= 0;
 }
+
+/**
+ * Members holding this project's Agent Operator grant. The daemon lists them under agent_operators only (never also
+ * in active_agents). A row counts only when its grant is for `projectId`, names that same member, the member is not
+ * retired and is not the project's Director. Absent on an older daemon: empty.
+ */
+export function projectOperatorMembers(workspace: Pick<OperatorProjectWorkspace, "agent_operators" | "director">, projectId: string): OperatorProjectMember[] {
+  return (workspace.agent_operators ?? []).flatMap(({ grant, member }) =>
+    grant.project_id === projectId && grant.operator_cutex_session_id === member.agent.cutex_session_id &&
+    grant.operator_cutex_session_id !== workspace.director?.cutex_session_id && member.agent.retired_at == null ? [member] : []);
+}
+export function projectOperatorIds(workspace: Pick<OperatorProjectWorkspace, "agent_operators" | "director">, projectId: string): Set<string> {
+  return new Set(projectOperatorMembers(workspace, projectId).map(member => member.agent.cutex_session_id));
+}
+
+/**
+ * The project's current members as the desktop lists them: active members plus Agent Operators (listed apart by
+ * the daemon), each once, retired ones left out. The Director is not added here.
+ */
+export function projectCurrentMembers(workspace: Pick<OperatorProjectWorkspace, "active_agents" | "agent_operators" | "director">, projectId: string): OperatorProjectMember[] {
+  const seen = new Set<string>();
+  const out: OperatorProjectMember[] = [];
+  for (const member of [...workspace.active_agents, ...projectOperatorMembers(workspace, projectId)]) {
+    const id = member.agent.cutex_session_id;
+    if (member.agent.retired_at != null || seen.has(id)) continue;
+    seen.add(id);
+    out.push(member);
+  }
+  return out;
+}

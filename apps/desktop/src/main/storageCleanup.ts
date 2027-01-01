@@ -3,7 +3,7 @@ import type { StorageCleanupAction, StorageCleanupApi, StorageCleanupExecuteRequ
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Every shared action, checked by the compiler: an action added to StorageCleanupAction must be added here.
-const ACTION_SET: Record<StorageCleanupAction, true> = { "orphan-homes": true, "retired-homes": true, "old-backups": true, "old-logs": true, vacuum: true, "stock-tmp": true };
+const ACTION_SET: Record<StorageCleanupAction, true> = { "orphan-homes": true, "retired-homes": true, "old-backups": true, "old-logs": true, vacuum: true, "stock-tmp": true, "native-cache": true, "history-reverts": true };
 const ACTIONS: ReadonlySet<string> = new Set(Object.keys(ACTION_SET));
 function object(input: unknown, fields: readonly string[]): Record<string, unknown> {
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).some((key) => !fields.includes(key))) throw new Error("invalid storage cleanup request");
@@ -30,12 +30,18 @@ function selection(input: unknown, validate: (value: unknown) => string): string
   return items;
 }
 function previewRequest(input: StorageCleanupPreviewRequest): StorageCleanupPreviewRequest {
-  const value = object(input, ["action", "items", "olderThanDays"]);
+  const value = object(input, ["action", "items", "olderThanDays", "cursor"]);
   if (typeof value.action !== "string" || !ACTIONS.has(value.action)) throw new Error("invalid storage cleanup action");
   const days = value.olderThanDays;
   if (days !== undefined && (!Number.isSafeInteger(days) || (days as number) < 1 || (days as number) > 4294967295)) throw new Error("invalid storage cleanup age");
+  if (value.action === "history-reverts" && days !== undefined && ![14, 30, 90].includes(days as number)) throw new Error("invalid revert retention window");
+  if (value.action === "native-cache" && days !== undefined) throw new Error("invalid cache cleanup age");
   const items = selection(value.items, relativePath);
-  return { action: value.action as StorageCleanupPreviewRequest["action"], ...(items === undefined ? {} : { items }), ...(days === undefined ? {} : { olderThanDays: days as number }) };
+  // An opaque continuation from the host's own previous answer (`phase:name`; a name can have spaces or any script): no
+  // control characters, at most the host's 1,024 bytes of UTF-8, never with items. The host parses and checks the rest.
+  const cursor = value.cursor;
+  if (cursor !== undefined && (typeof cursor !== "string" || !cursor || /[\u0000-\u001f\u007f]/.test(cursor) || Buffer.byteLength(cursor, "utf8") > 1024 || items !== undefined)) throw new Error("invalid storage cleanup cursor");
+  return { action: value.action as StorageCleanupPreviewRequest["action"], ...(items === undefined ? {} : { items }), ...(days === undefined ? {} : { olderThanDays: days as number }), ...(cursor === undefined ? {} : { cursor: cursor as string }) };
 }
 function executeRequest(input: StorageCleanupExecuteRequest): StorageCleanupExecuteRequest {
   const value = object(input, ["requestId", "previewId", "items", "confirmed", "confirmText"]);

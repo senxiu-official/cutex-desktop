@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SearchablePickerBody, SearchableSelect, type SearchablePickerOption } from "../src/renderer/src/components/SearchablePicker";
 
+vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const options: SearchablePickerOption[] = [
   { value: "alice", label: "Alice", group: "项目甲", searchText: "Claude lead" },
@@ -38,6 +39,18 @@ function key(value: string, target: Element = input(), extra: KeyboardEventInit 
 }
 
 describe("SearchablePickerBody", () => {
+  it("B4: a detail naming a project shows its icon before the words; a plain detail stays words", () => {
+    mount([
+      { value: "a", label: "Alice", group: "当前与最近", entity: { kind: "agent", id: "a", name: "Alice" }, detail: "项目甲", detailEntity: { kind: "project", id: "p1", hostId: "local" } },
+      { value: "b", label: "Bob", group: "当前与最近", entity: { kind: "agent", id: "b", name: "Bob" }, detail: "独立" },
+    ]);
+    const [a, b] = rows();
+    expect(a!.querySelector("[data-picker-detail-entity] [data-entity-icon]")?.getAttribute("data-entity-id")).toBe("p1");
+    expect(a!.querySelector("[data-picker-detail-entity]")?.textContent).toBe("项目甲");
+    expect(b!.querySelector("[data-picker-detail-entity]")).toBeNull();
+    expect(b!.textContent).toContain("独立");
+  });
+
   it("does not commit list rerenders when the pointer moves across options", () => {
     const committed = vi.fn();
     act(() => root.render(h(Profiler, { id: "picker", onRender: committed }, h(SearchablePickerBody, {

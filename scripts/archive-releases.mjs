@@ -30,7 +30,7 @@ const style = win ? { sep: "\\", win: true } : { sep: "/", win: false };
 const ops = nodeReleaseOps(fs, style, (command, commandArgs) => void execFileSync(command, commandArgs, { stdio: "ignore", timeout: 60_000 }));
 
 if (mac && !args.includes("--no-launcher")) {
-  const dir = process.env.CUTEX_DESKTOP_SHORTCUT_ROOT || join(homedir(), "Applications");
+  const dir = (process.env.TETHYS_UNE_DESKTOP_SHORTCUT_ROOT ?? process.env.CUTEX_DESKTOP_SHORTCUT_ROOT) || join(homedir(), "Applications");
   const r = syncMacLauncher(ops, { launcherDir: dir, baseDir: base, tag: String(process.pid) });
   if (r.action === "created" || r.action === "refreshed" || r.action === "current") console.log(`launcher ${r.launcher} (open this one; keep it in the Dock)`);
   else if (r.action === "foreign") console.log(`launcher: ${r.launcher} belongs to another install; left alone (open ${base}/current/Cutex.app instead)`);

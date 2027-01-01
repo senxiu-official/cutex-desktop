@@ -1,6 +1,6 @@
 // The TS input-ledger vocabulary equals cutex `schema/export/input-states.json` (054 §2.4, §4.2).
-// Fixture preserves the input-state contract exported by the public backend schema,
-// including discardedReason superseded / historyReverted (Next Up registry 1.4 contract).
+// Byte-exact export of cutex 562ba063, src/management/v2/schema/export/input-states.json,
+// including the ownerIngress held reason for allowHeld clients.
 import { describe, expect, it } from "vitest";
 import exported from "./__fixtures__/input-states.json";
 import {
@@ -72,6 +72,7 @@ describe("input-states.json ↔ protocol constants", () => {
   });
 
   it("flags reasons a state does not document", () => {
+    expect(isKnownInputReason("held", "ownerIngress")).toBe(true);
     expect(isKnownInputReason("waiting", "nativeHeld")).toBe(true);
     expect(isKnownInputReason("waiting", "notDelivered")).toBe(false);
     expect(isKnownInputReason("failed", "someFutureCode")).toBe(false);

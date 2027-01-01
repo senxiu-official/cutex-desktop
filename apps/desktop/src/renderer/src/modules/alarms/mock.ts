@@ -1,6 +1,6 @@
 // Browser-preview data for 闹钟 (cutex alarms-api; dev/mockTypes.ts): Eva's alarms — two she set
 // (one for Mika, one for herself, one of them failing to send), one Alden set to wake her, one the
-// owner set, and a sent / cancelled one. The earliest goes off ~40 s after start (live event).
+// owner set, a sent / cancelled one and a lost one the Director retired (retired_lost). The earliest goes off ~40 s after start (live event).
 // Workstation (remote) has its own: Wave-Director's nightly check.
 import type { AlarmList, AlarmView } from "../../../../shared/alarms";
 import type { ModuleMock } from "../../dev/mockTypes";
@@ -39,7 +39,13 @@ const local: AlarmView[] = [
   alarm(null, "eva", iso(26 * 3600_000), "明早看一下夜间测试的结果。", { alarmId: "owner-morning" }),
   alarm("eva", "sora", iso(-30 * 60_000), "DESKTOP_PARITY.md 第 3 节更新了，动 timeline 前看一眼。", { alarmId: "sora-parity", state: "queued", attempts: 1, lastAttemptAt: iso(-30 * 60_000) }),
   alarm("eva", "eva", iso(2 * 3600_000), "如果 Mika 还没回复，就再问一次。", { alarmId: "nudge-mika", state: "cancelled" }),
+  // A queued alarm whose Bus record was lost, retired by the Director (Eva) two hours ago (cutex retire-lost).
+  alarm("eva", "mika", iso(-3 * 86_400_000), "合并前再确认一次 composer 草稿迁移的回滚步骤。", { alarmId: "mika-rollback", state: "retired_lost", attempts: 1, lastAttemptAt: iso(-3 * 86_400_000), retirement: { at: iso(-2 * 3600_000), actor: "eva", reason: "queued_without_durable_bus_record" } }),
 ];
+// alarm_set `to: "director"` (owner 2026-12-13): cutex's view names the literal "Director" with a projectDirector targetRef;
+// one resolved to Eva (cutex-desktop's Director), one for a project with no Director yet (the all-zero placeholder).
+local.push(alarm("mika", "eva", iso(90 * 60_000), "并发测试跑完了，结果在 PROGRESS.md 里，请主管过目。", { alarmId: "mika-to-director", targetName: "Director", targetRef: { kind: "projectDirector", projectId: "desktop" } }));
+local.push(alarm("eva", "cutex.00000000-0000-0000-0000-000000000000", iso(4 * 3600_000), "新项目建好后，提醒它的主管认领 lab 的数据目录。", { alarmId: "lab-director", targetName: "Director", targetRef: { kind: "projectDirector", projectId: "lab-new" } }));
 local.push(alarm("eva", "scratch", iso(8 * 60_000), "scratch 的 GPU 探针结果整理成表。", { alarmId: "scratch-gpu", attempts: 3, lastAttemptAt: iso(-20_000), lastError: "Agent Bus: target runtime offline (scratch)" }));
 
 const remoteAlarms = new Map<string, AlarmView[]>();

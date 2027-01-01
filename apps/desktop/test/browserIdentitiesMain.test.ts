@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Session } from "electron";
@@ -7,7 +7,7 @@ import { DEFAULT_BROWSER_IDENTITY_ID as DEFAULT_ID, browserIdentityPartition } f
 import { browserAttachSource, evaluateBrowserAttach, matchBrowserPartition } from "../src/main/browser/attachPolicy";
 import { parseBrowserRequest } from "../src/main/browser/channel";
 import { BrowserIdentities, cleanDeletedBrowserPartitions } from "../src/main/browser/identity/identities";
-import { partitionDirectory } from "../src/main/browser/identity/disk";
+import { drainRetiredPartitions, partitionDirectory } from "../src/main/browser/identity/disk";
 import { BrowserRegistry } from "../src/main/browser/registry";
 import { createBrowserTabIdentity } from "../src/main/browser/tabIdentity";
 import { BrowserDesktopLoopbackStore } from "../src/main/browser/desktopLoopback";
@@ -179,6 +179,47 @@ describe("main browser identity lifecycle", () => {
     const persisted = JSON.parse(readFileSync(join(f.userData, "browser-identities.json"), "utf8"));
     expect(persisted.pendingPartitions).toEqual([]);
     await expect(f.ids.clearLeftover(id, "ssh-gone")).rejects.toThrow("browser_identity_unavailable");
+  });
+
+  it("detaches large partitions before reuse and drains only retired directories after an interrupted start", async () => {
+    const f = fixture(), { id } = await f.ids.create("Work", "teal");
+    const retired = join(f.userData, "Partitions", ".cutex-retired");
+    const original = partitionDirectory(f.userData, id, "ssh-fixture");
+    const cache = join(original, "Cache", "data");
+    mkdirSync(cache, { recursive: true });
+    for (let i = 0; i < 128; i++) writeFileSync(join(cache, String(i)), "old");
+    f.ids.reconcileHosts(f.options.hostIds());
+    f.setHosts(["local"]);
+    f.ids.reconcileHosts(f.options.hostIds());
+    cleanDeletedBrowserPartitions(f.userData, f.userData);
+    expect(existsSync(original)).toBe(false);
+    const [name] = readdirSync(retired);
+    expect(readdirSync(join(retired, name!, "Cache", "data"))).toHaveLength(128);
+    // Next start has no pending entries. The same host can have a brand new partition.
+    cleanDeletedBrowserPartitions(f.userData, f.userData);
+    const live = retainedFile(f.userData, id, "ssh-fixture");
+    mkdirSync(join(retired, "unrelated"));
+    symlinkSync(original, join(retired, "a".repeat(32)), "junction");
+    await drainRetiredPartitions(f.userData);
+    expect(readdirSync(retired).sort()).toEqual(["a".repeat(32), "unrelated"]);
+    expect(readFileSync(live, "utf8")).toBe("pages");
+  });
+
+  it("does not queue a new host’s login partition for deletion on a stale publication", async () => {
+    const f = fixture(), { id } = await f.ids.create("Work", "teal");
+    const stale = [...f.options.hostIds()];
+    f.setHosts([...stale, "ssh-new"]);
+    f.ids.reconcileHosts(f.options.hostIds());
+    const login = retainedFile(f.userData, id, "ssh-new");
+    f.ids.reconcileHosts(stale);
+    expect(f.options.dropHost).not.toHaveBeenCalled();
+    expect(f.options.forgetHostAdmissions).not.toHaveBeenCalled();
+    const saved = JSON.parse(readFileSync(join(f.userData, "browser-identities.json"), "utf8"));
+    expect(saved.knownHosts).toContain("ssh-new");
+    expect(saved.pendingHosts).not.toContain("ssh-new");
+    expect(saved.pendingPartitions).toEqual([]);
+    cleanDeletedBrowserPartitions(f.userData, f.userData);
+    expect(readFileSync(login, "utf8")).toBe("pages");
   });
 
   it("removes all profiles of a removed host and keeps the same profile on other hosts", async () => {

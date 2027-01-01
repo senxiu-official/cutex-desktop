@@ -31,6 +31,27 @@ function mockClient(reply: (call: Call) => [number, unknown] = () => [200, {}], 
 const apiError = (code: string) => ({ contractVersion: 2, error: { source: "cutex", code, message: code, retryable: false } });
 
 describe("CutexClient basics", () => {
+  it("adds optional low-cardinality desktop diagnostics and marks read priority state", async () => {
+    const calls: Headers[] = [];
+    const client = new CutexClient({ baseUrl: "http://h:1", token: "tok" }, {
+      desktopBuild: "0.2.12-r328",
+      fetch: async (_input, init) => { calls.push(new Headers(init?.headers)); return new Response("{}"); },
+    });
+    await client.host();
+    await client.sessions("active", { background: true });
+    await client.request("POST", "/v2/human/sessions", {
+      background: true,
+      headers: { "X-Cutex-Read-Priority": "background" },
+      body: {},
+    });
+    for (const headers of calls) {
+      expect(headers.get("X-Cutex-Client")).toBe("desktop");
+      expect(headers.get("X-Cutex-Build")).toBe("0.2.12-r328");
+    }
+    expect(calls.map(headers => headers.get("X-Cutex-Client-State"))).toEqual(["foreground", "background", "foreground"]);
+    expect(calls.map(headers => headers.get("X-Cutex-Read-Priority"))).toEqual([null, "background", null]);
+  });
+
   it("generates ids with Web Crypto and does not call fetch with the client as `this`", async () => {
     let receiver: unknown = "unset";
     const fetch = function (this: unknown) {
@@ -100,6 +121,9 @@ describe("runtime packages", () => {
     const { client, calls } = mockClient(() => [200, { hostId: "workstation", agents: [] }]);
     expect(await client.runtimePackages()).toEqual({ hostId: "workstation", agents: [] });
     expect(calls[0]!.url).toBe("http://h:1/v2/runtime-packages");
+    // runtime-upgrade-archived-v1: archived agents only when asked.
+    await client.runtimePackages({ includeArchived: true });
+    expect(calls[1]!.url).toBe("http://h:1/v2/runtime-packages?includeArchived=true");
     expect(await mockClient(() => [404, apiError("not_found")]).client.runtimePackages()).toBeNull();
     expect(await mockClient(() => [405, ""]).client.runtimePackages()).toBeNull();
     await expect(mockClient(() => [401, apiError("unauthorized")]).client.runtimePackages()).rejects.toMatchObject({ code: "unauthorized" });
@@ -118,11 +142,13 @@ describe("runtime packages", () => {
     const { client, calls } = mockClient(() => [202, { run: { runId: "rpu-9" } }]);
     expect(await client.startRuntimePackageRun({ all: true })).toEqual({ runId: "rpu-9" });
     await client.startRuntimePackageRun({ agentIds: ["cutex.a", "cutex.a", "cutex.b"] });
+    await client.startRuntimePackageRun({ all: true, includeArchived: true });
     await client.revertRuntimePackageRun("rpu-9");
     await client.revertRuntimePackageRun("rpu-9", ["cutex.a"]);
     expect(calls.map((c) => [c.method, c.url, JSON.parse(String(c.body))])).toEqual([
       ["POST", "http://h:1/v2/runtime-packages/runs", { all: true }],
       ["POST", "http://h:1/v2/runtime-packages/runs", { agentIds: ["cutex.a", "cutex.b"] }],
+      ["POST", "http://h:1/v2/runtime-packages/runs", { all: true, includeArchived: true }],
       ["POST", "http://h:1/v2/runtime-packages/runs/rpu-9/revert", {}],
       ["POST", "http://h:1/v2/runtime-packages/runs/rpu-9/revert", { agentIds: ["cutex.a"] }],
     ]);
@@ -209,6 +235,71 @@ describe("Claude quota auto-continue (claude-quota-auto-continue)", () => {
     await expect(mockClient(() => [404, apiError("session_not_found")]).client.setQuotaAutoContinue("cutex.a", true)).rejects.toMatchObject({ code: "session_not_found", status: 404 });
     await expect(client.quotaAutoContinue("a b")).rejects.toThrow("bad session id");
     await expect(client.cancelQuotaAutoContinue("../x")).rejects.toThrow("bad session id");
+  });
+
+  it("layered defaults: agent setting, global and account switches (quota-auto-continue-layers-v1)", async () => {
+    const VIEW = { cutexSessionId: "cutex.a", enabled: true, setting: "inherit", source: "global", account: null, pending: null, last: null };
+    const DEFAULTS = { hostId: "h", global: false, accounts: [{ accountId: "p-1", name: "Work", setting: "on" }] };
+    const { client, calls } = mockClient((c) => (c.method === "PATCH" ? [200, { quotaAutoContinue: VIEW }] : [200, DEFAULTS]));
+    expect(await client.setQuotaAutoContinueSetting("cutex.a", "inherit")).toEqual(VIEW);
+    expect(await client.quotaAutoContinueDefaults()).toEqual(DEFAULTS);
+    expect(await client.setQuotaAutoContinueGlobal(false)).toEqual(DEFAULTS);
+    expect(await client.setQuotaAutoContinueAccount("p-1", "on")).toEqual(DEFAULTS);
+    expect(calls.map((c) => [c.method, c.url, ...(c.body == null ? [] : [JSON.parse(String(c.body))])])).toEqual([
+      ["PATCH", "http://h:1/v2/quota-auto-continue/cutex.a", { setting: "inherit" }],
+      ["GET", "http://h:1/v2/quota-auto-continue/defaults"],
+      ["PUT", "http://h:1/v2/quota-auto-continue/defaults", { global: false }],
+      ["PUT", "http://h:1/v2/quota-auto-continue/accounts/p-1", { setting: "on" }],
+    ]);
+    expect(await mockClient(() => [404, apiError("not_found")]).client.quotaAutoContinueDefaults()).toBeNull();
+    await expect(client.setQuotaAutoContinueAccount("../x", "on")).rejects.toThrow("bad account id");
+    await expect(client.setQuotaAutoContinueSetting("cutex.a", "maybe" as "on")).rejects.toThrow("bad setting");
+  });
+});
+
+describe("quota guard (quota-guard)", () => {
+  it("lists, sets, clears and resumes, and maps a missing route to null", async () => {
+    const VIEW = { cutexSessionId: "cutex.a", enabled: true, usedPercent: 96, trip: null };
+    const { client, calls } = mockClient((c) => (c.method === "GET" ? [200, { hostId: "h", agents: [VIEW] }] : [200, { quotaGuard: VIEW, changed: true }]));
+    expect(await client.quotaGuards()).toEqual([VIEW]);
+    expect(await client.quotaGuards("cutex.a")).toEqual([VIEW]);
+    expect(await client.setQuotaGuard("cutex.a", { usedPercent: 96, keepalive: false })).toEqual(VIEW);
+    expect(await client.clearQuotaGuard("cutex.a")).toEqual(VIEW);
+    expect(await client.resumeQuotaGuard("cutex.a")).toEqual(VIEW);
+    expect(calls.map((c) => [c.method, c.url, ...(c.body == null ? [] : [JSON.parse(String(c.body))])])).toEqual([
+      ["GET", "http://h:1/v2/quota-guard"],
+      ["GET", "http://h:1/v2/quota-guard?sessionId=cutex.a"],
+      ["PUT", "http://h:1/v2/quota-guard/cutex.a", { usedPercent: 96, keepalive: false }],
+      ["DELETE", "http://h:1/v2/quota-guard/cutex.a"],
+      ["POST", "http://h:1/v2/quota-guard/cutex.a/resume"],
+    ]);
+    expect(await mockClient(() => [404, apiError("not_found")]).client.quotaGuards()).toBeNull();
+    await expect(mockClient(() => [409, apiError("quota_guard_not_paused")]).client.resumeQuotaGuard("cutex.a")).rejects.toMatchObject({ code: "quota_guard_not_paused", status: 409 });
+    await expect(client.setQuotaGuard("a b", {})).rejects.toThrow("bad session id");
+    await expect(client.quotaGuards("../x")).rejects.toThrow("bad session id");
+  });
+});
+
+describe("member requests (project-member-requests)", () => {
+  it("reads a page with state / cursor and patches the switch, parsed by the shared readers", async () => {
+    const PAGE = { projectId: "p-1", settings: { enabled: true, revision: 3 }, director: { sessionId: "cutex.d", epoch: 2 }, nextCursor: "c2",
+      items: [{ requestId: "r1", projectId: "p-1", requesterSessionId: "cutex.m", kind: "decision", text: "ship?", state: "pending", revision: 1, createdAt: "2026-12-31T00:00:00Z", updatedAt: "2026-12-31T00:00:00Z" }] };
+    const { client, calls } = mockClient((c) => (c.method === "GET" ? [200, PAGE] : [200, { settings: { enabled: false, revision: 4 } }]));
+    const page = await client.memberRequests("p-1");
+    expect(page?.items.map((i) => i.requestId)).toEqual(["r1"]);
+    expect(page?.nextCursor).toBe("c2");
+    await client.memberRequests("p-1", { state: "all", cursor: "c2" });
+    expect(await client.setMemberRequestsEnabled("p-1", { enabled: false, expectedRevision: 3 })).toEqual({ enabled: false, revision: 4 });
+    expect(calls.map((c) => [c.method, c.url, ...(c.body == null ? [] : [JSON.parse(String(c.body))])])).toEqual([
+      ["GET", "http://h:1/v2/projects/p-1/member-requests"],
+      ["GET", "http://h:1/v2/projects/p-1/member-requests?state=all&cursor=c2"],
+      ["PATCH", "http://h:1/v2/projects/p-1/member-requests/settings", { enabled: false, expectedRevision: 3 }],
+    ]);
+    expect(await mockClient(() => [200, { nope: 1 }]).client.memberRequests("p-1")).toBeNull();
+    await expect(mockClient(() => [409, apiError("revision_conflict")]).client.setMemberRequestsEnabled("p-1", { enabled: true, expectedRevision: 1 })).rejects.toMatchObject({ code: "revision_conflict" });
+    await expect(client.memberRequests("../x")).rejects.toThrow("bad project id");
+    await expect(client.memberRequests("p-1", { state: "open" as "all" })).rejects.toThrow("bad state");
+    await expect(client.setMemberRequestsEnabled("p-1", { enabled: true, expectedRevision: -1 })).rejects.toThrow("bad settings");
   });
 });
 
@@ -740,6 +831,7 @@ describe("users and grants (users)", () => {
     await client.patchUsersSettings({ ownerRequiresApproval: false });
     await client.createPairingCode("phone", { userId: "u-0123456789ab" });
     await client.createPairingCode("tablet");
+    await client.createPairingCode("watch", { includeTailnet: true });
     expect(calls.map((c) => [c.method, c.url, c.body === undefined || c.body === null ? null : JSON.parse(String(c.body))])).toEqual([
       ["GET", "http://h:1/v2/users", null],
       ["POST", "http://h:1/v2/users", { name: "Mia", color: "#ff8800", grant: { projects: ["p1", "p2"], standaloneAgents: ["s1"], send: true } }],
@@ -752,6 +844,7 @@ describe("users and grants (users)", () => {
       ["PATCH", "http://h:1/v2/users/settings", { ownerRequiresApproval: false }],
       ["POST", "http://h:1/v2/pairing-codes", { label: "phone", userId: "u-0123456789ab" }],
       ["POST", "http://h:1/v2/pairing-codes", { label: "tablet" }],
+      ["POST", "http://h:1/v2/pairing-codes", { label: "watch", includeTailnet: true }],
     ]);
     expect(await mockClient(() => [404, apiError("route_not_found")]).client.users()).toBeNull();
   });
@@ -781,6 +874,8 @@ describe("dot-only ids never reroute a request", () => {
       expect(() => client.renameClientToken(id, "x")).toThrow(/bad token id/);
       await expect(client.ask(id)).rejects.toThrow(/bad ask id/);
       await expect(client.setQuotaAutoContinue(id, true)).rejects.toThrow(/bad session id/);
+      await expect(client.setQuotaGuard(id, {})).rejects.toThrow(/bad session id/);
+      await expect(client.resumeQuotaGuard(id)).rejects.toThrow(/bad session id/);
     }
     // Ids with dots inside still pass.
     await client.revokeClientToken("tok.1");

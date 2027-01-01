@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CutexClient } from "@cutex-desktop/cutex-client";
-import { BrowserRelay, type RelayExecutionContext } from "../src/main/browser/relay";
-import { BrowserRelayError, parseRelayMessage, parseRelayRegistration, relayError, RELAY_MAX_BYTES, type RelayCommand, type RelayLease } from "../src/main/browser/relayTypes";
+import { ProtocolError } from "@cutex-desktop/browser-protocol";
+import { BrowserRelay, type BrowserTabObservation, type RelayExecutionContext } from "../src/main/browser/relay";
+import { BrowserRelayError, parseRelayMessage, parseRelayRegistration, relayError, relayErrorDetail, RELAY_MAX_BYTES, type RelayCommand, type RelayLease } from "../src/main/browser/relayTypes";
 const key = "a".repeat(64), generation = "00000000-0000-4000-8000-000000000001";
 const binding = { hostId: "host", deviceId: "device", providerId: "browser" as const, executor: "inApp" as const, connectionGeneration: generation };
 const lease = (): RelayLease => ({ leaseId: "lease", cutexSessionId: "session", target: { hostId: "host", deviceId: "device", guestId: "guest" }, state: "active", title: "Dummy", url: "http://localhost/", origin: "owner", agentName: "Fixture" });
@@ -12,6 +13,8 @@ const flush = async () => { for (let i = 0; i < 80; i++) await Promise.resolve()
 function deferred<T>() { let resolve!: (value: T) => void, reject!: (reason: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 const grant = () => ({ deviceId: "device", guestId: "guest", cutexSessionId: "session", title: "Dummy", url: "http://localhost/", source: { kind: "owner" as const } });
 const activePending = (): RelayLease => ({ ...lease(), leaseId: "pending" });
+const sample: BrowserTabObservation = { committedUrl: "https://example.test/first", pendingUrl: "https://example.test/next",
+  title: "First", pageGeneration: 3, loading: true, controller: "agent", availability: "background" };
 const instances: BrowserRelay[] = [];
 afterEach(() => { for (const instance of instances.splice(0)) instance.stop(); vi.useRealTimers(); });
 function fixture(options: { execute?: (command: RelayCommand, context: RelayExecutionContext) => Promise<any>; inventory?: RelayLease[]; first?: unknown; streamType?: string; response?: (route: string, body: any, count: number) => Response | Promise<Response> | undefined; requestTimeoutMs?: number; errorDetail?: boolean; capabilities?: string[] } = {}) {
@@ -35,10 +38,231 @@ function fixture(options: { execute?: (command: RelayCommand, context: RelayExec
   });
   const client = new CutexClient({ baseUrl: "http://relay-fixture.test", token: "PRIVATE_CREDENTIAL" }, { fetch });
   const revokeLocal = vi.fn((id: string) => { leases = leases.filter(value => value.leaseId !== id); });
-  const relay = new BrowserRelay({ hostId: "host", deviceId: "device", client, execute, localLeases: () => leases, revokeLocal, onState: value => states.push(value), onAudit: value => audits.push(value), monotonicNow: () => mono, wallNow: () => wall, reconnectDelayMs: 10, requestTimeoutMs: options.requestTimeoutMs, errorDetail: () => options.errorDetail === true, ...(options.capabilities ? { capabilities: () => options.capabilities! } : {}) }); instances.push(relay);
+  const relay = new BrowserRelay({ hostId: "host", deviceId: "device", client, execute, localLeases: () => leases, observeTab: () => sample, revokeLocal, onState: value => states.push(value), onAudit: value => audits.push(value), monotonicNow: () => mono, wallNow: () => wall, reconnectDelayMs: 10, requestTimeoutMs: options.requestTimeoutMs, errorDetail: () => options.errorDetail === true, ...(options.capabilities ? { capabilities: () => options.capabilities! } : {}) }); instances.push(relay);
   return { relay, execute, requests, states, audits, revokeLocal, client, setMono: (v: number) => { mono = v; }, setWall: (v: number) => { wall = v; }, setLeases: (v: RelayLease[]) => { leases = v; }, send: (value: unknown) => controller.enqueue(new TextEncoder().encode(envelope(value))), raw: (value: string) => controller.enqueue(new TextEncoder().encode(value)), disconnect: () => controller.close(), results: () => requests.filter(r => r.route.endsWith("/result")).map(r => r.body) };
 }
 describe("strict relay wire", () => {
+  it.each(["\u3000legacy-report.txt", "NUL .legacy-report.txt"])(
+    "refuses an incompatible selection name on its own request (%s)",
+    async name => {
+      const f = fixture({ capabilities: ["browser-task-files-v1"], errorDetail: true });
+      const selection = command({ operation: { kind: "tab.files", mode: "set", ref: "ref",
+        files: [{ fileRef: "cutex:file/report", name, bytes: 1, sha256: "a".repeat(64) }] } });
+      await f.relay.start();
+      f.send(selection);
+      await flush();
+      f.send(selection);
+      await flush();
+      expect(f.execute).not.toHaveBeenCalled();
+      expect(f.results()).toMatchObject([
+        { status: "failed", operationKind: "tab.files", error: { code: "invalid_request",
+          detail: { field: "name", reason: "invalid_task_file_name" } } },
+        { status: "failed", operationKind: "tab.files", metadataOnly: true },
+      ]);
+      expect(JSON.stringify([f.results(), f.audits])).not.toContain("legacy-report");
+      const next = command({ requestId: "next", dispatchSeq: 2 });
+      f.send(next);
+      await flush();
+      expect(f.execute).toHaveBeenCalledExactlyOnceWith(next, expect.any(Object));
+      expect(f.results().at(-1)).toMatchObject({ status: "succeeded", operationKind: "tab.act" });
+      expect(f.relay.online).toBe(true);
+      expect(f.revokeLocal).not.toHaveBeenCalled();
+    },
+  );
+  it.each([false, true])("reports preset refusal without leaking input or adding unnegotiated fields (detail %s)", async errorDetail => {
+    const detail = { reason: "dialog_accept_needs_bound_click", rule: "click_with_dialog" };
+    const f = fixture({ errorDetail, capabilities: ["browser-click-dialog-v1"], execute: async () => {
+      throw new BrowserRelayError("permission_denied", undefined, undefined, detail);
+    } });
+    const cmd = command({ operation: { kind: "tab.act", action: { kind: "dialog", response: "accept", promptText: "PRIVATE_PROMPT" } } });
+    await f.relay.start();
+    f.send(cmd); await flush(); f.send(cmd); await flush();
+    expect(f.execute).toHaveBeenCalledOnce();
+    expect(f.results()[0].error).toStrictEqual({ code: "permission_denied", ...(errorDetail && { detail }) });
+    expect(JSON.stringify([f.results(), f.audits])).not.toContain("PRIVATE_PROMPT");
+  });
+  it.each([true, false])("dispatches a long transfer only with a separate device capability (%s)", async enabled => {
+    const f = fixture({
+      capabilities: ["browser-task-files-v1", ...(enabled ? ["browser-task-files-transfer-deadline-v1"] : [])],
+      execute: async (_command, ctx) => {
+        expect(ctx.remainingMs()).toBe(225_000);
+        return { kind: "tab.files", mode: "set", selected: true, multiple: false, count: 1 };
+      },
+    });
+    await f.relay.start();
+    f.send(command({ remainingMs: 225_000, operation: { kind: "tab.files", mode: "set", ref: "ref",
+      files: [{ fileRef: "cutex:file/report", name: "report.txt", bytes: 1, sha256: "a".repeat(64) }] } }));
+    await flush();
+    expect(f.execute).toHaveBeenCalledTimes(enabled ? 1 : 0);
+    expect(f.results().at(-1)).toMatchObject(enabled ? { status: "succeeded" } : { error: { code: "unsupported_operation" } });
+  });
+  const evidenceCap = "browser-action-evidence-v1", errorCap = "browser-error-detail-v1";
+  it.each([
+    [[], false, false], [[], true, false], [[errorCap], true, false],
+    [[evidenceCap], true, false], [[evidenceCap, errorCap], false, false], [[evidenceCap, errorCap], true, true],
+  ] as [string[], boolean, boolean][])("error evidence needs both repeats (%j) and host error detail (%s)", async (capabilities, errorDetail, enabled) => {
+    const evidence = { downAck: true as const, before: "private", after: "", verified: false };
+    const f = fixture({ capabilities, errorDetail, execute: async () => {
+      throw new BrowserRelayError("outcome_unknown", undefined, undefined, { stage: "execute", evidence });
+    } });
+    await f.relay.start(); f.send(command()); await flush();
+    expect(f.results()[0].error).toEqual({ code: "outcome_unknown", ...(errorDetail && {
+      detail: { stage: "execute", ...(enabled && { evidence }) } }) });
+    f.send(command()); await flush();
+    expect(f.results()[1]).toMatchObject({ metadataOnly: true, status: "outcome_unknown" });
+    expect(JSON.stringify([f.results()[1], f.audits])).not.toContain("private");
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
+  it.each(["cancel", "lease-revoked"])("keeps only mechanical evidence when %s wins the race", async kind => {
+    const f = fixture({ capabilities: [evidenceCap, errorCap], errorDetail: true, execute: async (_command, context) => {
+      context.onEvidence?.({ downAck: true, before: "private" });
+      return new Promise(() => {});
+    } });
+    await f.relay.start(); f.send(command()); await flush();
+    f.send({ version: 1, providerId: "browser", deviceId: "device", connectionGeneration: generation, kind, reason: "owner",
+      ...(kind === "cancel" ? { requestId: "request", dispatchSeq: 1 } : { leaseId: "lease" }) });
+    await flush();
+    expect(f.results()[0].error).toEqual({ code: "outcome_unknown", detail: { evidence: { downAck: true } } });
+    expect(f.execute.mock.calls[0]![1].signal.aborted).toBe(true);
+    expect(JSON.stringify(f.audits)).not.toContain("private");
+  });
+  it.each([false, true])("downgrades a capability missing on either side of registration (initial=%s)", async initial => {
+    const capabilities = initial ? [evidenceCap, errorCap] : [errorCap];
+    const f = fixture({ capabilities, errorDetail: true, execute: async () => {
+      if (initial) capabilities.shift(); else capabilities.push(evidenceCap);
+      return { kind: "tab.act", pageGeneration: 1, evidence: { observed: true } };
+    } });
+    await f.relay.start(); f.send(command()); await flush();
+    expect(f.results()[0].result).toEqual({ kind: "tab.act", pageGeneration: 1 });
+  });
+  it("drops a malformed evidence object without changing the failure", async () => {
+    const f = fixture({ capabilities: [evidenceCap, errorCap], errorDetail: true, execute: async () => {
+      throw Object.assign(new ProtocolError("outcome_unknown", "private"), { evidence: { redacted: true, before: "private" } });
+    } });
+    await f.relay.start(); f.send(command()); await flush();
+    expect(f.results()[0].error).toEqual({ code: "outcome_unknown" });
+  });
+  it.each([true, false])("admits locator find only on a registered locator connection (%s)", async advertised => {
+    const f = fixture({ capabilities: advertised ? ["browser-locator-v1"] : [], execute: async () => ({
+      kind: "tab.find", pageGeneration: 1, snapshotId: 1, url: "about:blank", nodes: [], truncated: false,
+      match: { count: 0, matched: false, elapsedMs: 1, reason: "not_found" },
+    }) });
+    await f.relay.start();
+    f.send(command({ operation: { kind: "tab.find", query: { locator: [{ by: "text", value: "Hello" }] } } }));
+    await flush();
+    expect(f.execute).toHaveBeenCalledTimes(advertised ? 1 : 0);
+    expect(f.results().at(-1)).toMatchObject(advertised ? { status: "succeeded", result: { match: { count: 0 } } }
+      : { status: "failed", error: { code: "unsupported_operation" } });
+  });
+  it.each([false, true])("negotiates bound clicks before dispatch and never replays them (batch %s)", async batch => {
+    const capability = "browser-click-dialog-v1";
+    const action = { kind: "click", ref: "ref", dialog: { type: "prompt", response: "accept", text: "PRIVATE_PROMPT" } } as const;
+    const receipt = { matched: true, handled: true, responseApplied: true, expired: false, actualType: "prompt", dialogId: "d" };
+    const cmd = command({ operation: batch ? { kind: "tab.actBatch", actions: [action] } : { kind: "tab.act", action } });
+    const execute = async () => batch ? { kind: "tab.actBatch", steps: [{ status: "done", dialog: receipt }] }
+      : { kind: "tab.act", pageGeneration: 1, dialog: receipt };
+    for (const enabled of [false, true]) {
+      const capabilities = ["browser-action-batch-v1", ...(enabled ? [capability] : [])];
+      const f = fixture({ capabilities, execute });
+      await f.relay.start();
+      capabilities.splice(1, 1, ...(enabled ? [] : [capability])); // only the registration counts
+      f.send(cmd); await flush(); f.send(cmd); await flush();
+      expect(f.execute).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      expect(f.results()[0]).toMatchObject(enabled ? { status: "succeeded", result: await execute() }
+        : { status: "failed", error: { code: "unsupported_operation" } });
+      expect(JSON.stringify([f.results(), f.audits])).not.toContain("PRIVATE_PROMPT");
+    }
+  });
+  it.each([false, true])("gates local content at registration (%s) and deduplicates page delivery", async negotiated => {
+    const result = { kind: "tab.snapshot", pageGeneration: 1, snapshotId: 2, url: "about:blank", nodes: [],
+      truncated: false, content: { format: "code", offset: 0, text: "sample" } };
+    const f = fixture({ capabilities: negotiated ? ["browser-content-read-v1"] : [], execute: async () => result });
+    await f.relay.start();
+    const cmd = command({ operation: { kind: "tab.snapshot", content: { format: "code" } } });
+    f.send(cmd); await flush();
+    expect(f.results().at(-1)).toMatchObject(negotiated
+      ? { status: "succeeded", result }
+      : { status: "failed", error: { code: "unsupported_operation" } });
+    f.send(cmd); await flush();
+    expect(f.execute).toHaveBeenCalledTimes(negotiated ? 1 : 0);
+    expect(f.results().at(-1)).toMatchObject({ metadataOnly: true });
+    expect(f.results().at(-1)).not.toHaveProperty("result");
+    expect(JSON.stringify(f.audits)).not.toContain("sample");
+  });
+  it.each([true, false])("holds edit actions behind device negotiation and deduplication (enabled=%s)", async enabled => {
+    const capabilities = ["browser-action-batch-v1", ...(enabled ? ["browser-edit-actions-v1"] : [])];
+    const f = fixture({ capabilities, execute: async command => command.operation.kind === "tab.actBatch"
+      ? { kind: "tab.actBatch", steps: [{ status: "done" }, { status: "done" }] } : { kind: "tab.act", pageGeneration: 3 } });
+    await f.relay.start();
+    expect(f.requests[0]!.body.capabilities).toEqual(capabilities);
+    const edit = { kind: "dblclick", ref: "row" } as const;
+    const single = command({ operation: { kind: "tab.act", action: edit } });
+    const batch = command({ requestId: "batch", dispatchSeq: 2, operation: { kind: "tab.actBatch",
+      actions: [{ kind: "fill", ref: "row", text: "test" }, { kind: "press", key: "Ctrl+A", ref: "row" }] } });
+    for (const request of [single, batch]) {
+      f.send(request); await flush();
+      expect(f.results().at(-1)).toMatchObject(enabled ? { status: "succeeded" } : { status: "failed", error: { code: "unsupported_operation" } });
+      f.send(request); await flush();
+      expect(f.results().at(-1)).toHaveProperty("metadataOnly", true);
+    }
+    expect(f.execute).toHaveBeenCalledTimes(enabled ? 2 : 0);
+  });
+  it.each(["invalid_request", "message_too_large"] as const)("keeps the device and leases online when optional heartbeat observations are refused (%s)", async code => {
+    vi.useFakeTimers();
+    const f = fixture({ capabilities: ["browser-tab-observation-v1"],
+      response: (route, body) => route.endsWith("/heartbeat") && body.tabs ? json({ error: { code } }, 400) : undefined });
+    await f.relay.start();
+    f.relay.noteOwnerActivity();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(f.requests.filter(request => request.route.endsWith("/heartbeat")).map(request => request.body)).toEqual([
+      { ownerActivity: true, tabs: [{ leaseId: "lease", ...sample }] }, { ownerActivity: true },
+    ]);
+    expect(f.audits).toContainEqual({ event: "rejected", stage: "heartbeat_http", code });
+    expect(f.relay.online).toBe(true);
+    expect(f.revokeLocal).not.toHaveBeenCalled();
+  });
+  it("reports an invalid bare heartbeat and tries the next interval without discarding leases", async () => {
+    vi.useFakeTimers();
+    let rejected = false;
+    const f = fixture({ response: route => {
+      if (!route.endsWith("/heartbeat") || rejected) return undefined;
+      rejected = true;
+      return json({ error: { code: "invalid_request" } }, 400);
+    } });
+    await f.relay.start();
+    f.relay.noteOwnerActivity();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(f.requests.filter(request => request.route.endsWith("/heartbeat")).map(request => request.body)).toEqual([
+      { ownerActivity: true }, { ownerActivity: true },
+    ]);
+    expect(f.relay.online).toBe(true);
+    expect(f.revokeLocal).not.toHaveBeenCalled();
+  });
+  it("reports the current active lease's document observation only to a host that supports it", async () => {
+    vi.useFakeTimers();
+    const legacy = fixture(), upgraded = fixture({ capabilities: ["browser-tab-observation-v1"] });
+    await Promise.all([legacy.relay.start(), upgraded.relay.start()]);
+    const observed = (f: ReturnType<typeof fixture>) => f.requests.filter(r => r.route.endsWith("/heartbeat")).at(-1)?.body;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(observed(legacy)).toEqual({});
+    expect(observed(upgraded)).toEqual({ tabs: [{ leaseId: "lease", ...sample }] });
+    upgraded.setLeases([]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(observed(upgraded)).toEqual({ tabs: [] });
+  });
+  it.each([{ kind: "identities.list" }, { kind: "tabs.claim", reason: "Resume the owner's page" }] as const)(
+    "dispatches $kind before the agent holds any tab",
+    async operation => {
+      const f = fixture({ inventory: [], execute: async () => { throw new BrowserRelayError("permission_denied"); } });
+      f.setLeases([]);
+      await f.relay.start();
+      const cmd = command({ operation, target: { ...command().target, guestId: null }, leaseId: undefined });
+      f.send(cmd);
+      await flush();
+      expect(f.execute).toHaveBeenCalledWith(expect.objectContaining({ operation }), expect.anything());
+      expect(f.results().at(-1)).toMatchObject({ status: "failed", error: { code: "permission_denied" } });
+    },
+  );
   it("registration repeats only the capabilities main supports; negotiated needs both a connection and the repeat (r308)", async () => {
     const plain = fixture(); expect(plain.relay.negotiated("browser-identities-v1")).toBe(false);
     await plain.relay.start();
@@ -62,6 +286,30 @@ describe("strict relay wire", () => {
     for (let i = 1; i <= 17; i++) { f.send(command({ requestId: `r${i}`, dispatchSeq: i })); await flush(); }
     expect(f.audits).toContainEqual(expect.objectContaining({ requestId: "r17", code: "busy", cause: "relay_inflight_limit", inflight: 16 }));
     expect(f.execute).toHaveBeenCalledTimes(16);
+  });
+  it("keeps covered targets out of older hosts' invalid-argument messages", () => {
+    const error = Object.assign(new ProtocolError("not_actionable", "private page message"), { reason: "covered" });
+    expect(relayErrorDetail(error)).toStrictEqual({ stage: "check_target", rule: "actionable_element", reason: "covered" });
+  });
+  it.each([
+    ["invalid_request", "unsupported_key", "invalid_request", "validate_action", "key", "supported_key", "unsupported_key"],
+    ["invalid_request", "invalid_numeric_value", "invalid_request", "validate_action", "text", "finite_number", "invalid_numeric_value"],
+    ["not_actionable", "invalid_temporal_value", "invalid_request", "validate_action", "text", "valid_temporal_value", "invalid_temporal_value"],
+    ["not_actionable", "multiline_required", "invalid_request", "check_target", undefined, "actionable_element", "multiline_required"],
+    ["unsupported_frame", undefined, "unsupported_operation", "resolve_target", undefined, "main_frame_only", "unsupported_frame"],
+    ["not_actionable", "covered", "invalid_request", "check_target", undefined, "actionable_element", "covered"],
+    ["not_actionable", "outside_viewport", "invalid_request", "check_target", undefined, "actionable_element", "outside_viewport"],
+    ["not_actionable", "disabled_or_hidden", "invalid_request", "check_target", undefined, "actionable_element", "disabled_or_hidden"],
+    ["not_actionable", "private_page_word", "invalid_request", "check_target", undefined, "actionable_element", "not_actionable"],
+    ["stale_ref", undefined, "stale_ref", "resolve_target", undefined, "fresh_ref", "stale_ref"],
+  ] as const)("reports %s (%s) without changing older hosts' codes", async (source, attached, code, stage, field, rule, reason) => {
+    for (const errorDetail of [true, false]) {
+      const f = fixture({ errorDetail, execute: async () => {
+        throw Object.assign(new ProtocolError(source, "private page message"), { reason: attached });
+      } });
+      await f.relay.start(); f.send(command()); await flush();
+      expect(f.results().at(-1).error).toStrictEqual(errorDetail ? { code, detail: { stage, ...(field && { field }), rule, reason } } : { code });
+    }
   });
   it("sends a failure's detail (stage, page, net error, busy reason) only to a host that reads it", async () => {
     for (const errorDetail of [true, false]) {

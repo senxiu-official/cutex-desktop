@@ -32,6 +32,14 @@ export function errorCode(error: unknown): string | null {
   return CODE.exec(messageOf(error).replace(IPC_PREFIX, ""))?.[1] ?? null;
 }
 
+export type InputLimit = "input_items_too_many" | "file_attachments_too_many";
+
+/** Only a complete local rejection, never a word in a transport error's detail. */
+export function localInputLimit(error: unknown): InputLimit | null {
+  const detail = messageOf(error).replace(IPC_PREFIX, "");
+  return detail === "input_items_too_many" || detail === "file_attachments_too_many" ? detail : null;
+}
+
 /** Whether a failed host read is worth retrying by itself. */
 export function isTransientError(error: unknown): boolean {
   if (error instanceof Error && (error.name === "TimeoutError" || error.name === "CutexUnreachableError")) return true;

@@ -5,7 +5,6 @@
 // so it is not remounted mid-stream (the flicker recorder saw it flash, 2026-10-26).
 import type { HTMLAttributes, ReactNode } from "react";
 import { CodeBlock, CodeBlockCopyButton, CodeBlockDownloadButton, useIsCodeFenceIncomplete } from "streamdown";
-import { useCodeBlockActionItems, useHostPlatform } from "../lib/codeBlockActions";
 import { matchCodeBlockActions, trimCode, type CodeBlockScopeValue } from "../lib/codeBlockScope";
 import { CodeBlockActions } from "../modules/CodeBlockActions";
 
@@ -22,8 +21,7 @@ function codeTextOf(children: ReactNode): string {
 }
 
 export function ReplyCodeBlock({ scope, language, ...props }: CodeProps & { scope: CodeBlockScopeValue; language: string }) {
-  const items = useCodeBlockActionItems(scope.sessionId, scope.hostId);
-  const platform = useHostPlatform(scope.hostId);
+  const { items, platform } = scope;
   const incomplete = useIsCodeFenceIncomplete();
   const block = { language: language.toLowerCase(), hostId: scope.hostId, platform };
   const entries = items.length && language ? matchCodeBlockActions(items, block, (id, error) => console.error(`[${id}] codeBlockAction match`, error)) : [];

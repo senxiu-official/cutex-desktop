@@ -1,6 +1,9 @@
 // Model menu ordering study (2026-11-28): a 79-model relay catalogue opened on antigravity / deep-research rows
-// because the menu took the first four rows of an A–Z list. lib/modelMenu: pins → else current + recent + default +
-// the newest lines of the current stem; snapshots fold under their line; specialised / hidden rows go down / away.
+// because the menu took the first four rows of an A–Z list. lib/modelMenu: pins → else default + account usage +
+// the newest versions; snapshots fold under their line; specialised / hidden rows go down / away.
+import type { SessionResource } from "@cutex-desktop/protocol";
+import type { ProfileModelsView } from "../src/shared/ipc";
+import { catalogOrder, orderedModels } from "../src/renderer/src/lib/modelOrder";
 import { describe, expect, it } from "vitest";
 import { GEMINI_PLAYGROUND_MODELS } from "../src/renderer/src/dev/mockGeminiModels";
 import { isSpecialised, lineOf, modelMenu, stemOf } from "../src/renderer/src/lib/modelMenu";
@@ -11,14 +14,32 @@ import { vi } from "vitest";
 const ids = (xs: readonly { model: string }[]) => xs.map((m) => m.model);
 
 describe("modelMenu", () => {
-  it("a big catalogue: the current model, recent picks, then the newest lines of its stem — never the first rows A–Z", () => {
-    const menu = modelMenu(GEMINI_PLAYGROUND_MODELS, { current: "gemini-4-argon", recent: ["gemini-3.5-pro"] });
-    expect(ids(menu.top)).toEqual(["gemini-4-argon", "gemini-3.5-pro", "gemini-4-flash", "gemini-4-flash-lite"]);
+  it("a big catalogue: without account data use current, then the newest versions — never the first rows A–Z", () => {
+    const menu = modelMenu(GEMINI_PLAYGROUND_MODELS, { current: "gemini-4-argon" });
+    expect(ids(menu.top)).toEqual(["gemini-4-argon", "gemini-4-flash", "gemini-4-flash-lite", "gemini-4-pro"]);
     expect(menu.topSource).toBe("auto");
     expect(menu.groups[0]!.stem).toBe("gemini");
     expect(menu.specialised.map((m) => m.model)).toContain("deep-research-max-preview-04-2026");
     // Hidden rows (non-chat models) are not offered.
     expect([...ids(menu.specialised), ...menu.groups.flatMap((g) => g.lines.flatMap((l) => ids([l.main, ...l.older])))]).not.toContain("text-embedding-004");
+  });
+
+  it("account and composer agree on default, usage in this account, then raw version even for custom names", () => {
+    const models = ["gpt-6-astra", "gpt-6.3-astra", "gpt-5.4", "gpt-5.5", "gpt-5", "gpt-6.10-astra", "my-99"].map(id => ({
+      id, model: id, entryDisplayName: id === "gpt-6-astra" ? "Newest 99" : null, requestModel: id === "my-99" ? "gpt-5.9" : null,
+    }));
+    const view = { profile: { id: "p", name: "P" }, models, selectedModel: "gpt-5" } as unknown as ProfileModelsView;
+    const agent = (effectiveModel: string, profileId = "p") => ({ runtime: { modelCatalog: { profileId }, effectiveModel } }) as SessionResource;
+    const order = catalogOrder(view, [agent("gpt-5.4"), agent("gpt-5.4"), agent("gpt-5.5"), agent("my-99", "q")]);
+    const expected = ["gpt-5", "gpt-5.4", "gpt-5.5", "gpt-6.10-astra", "gpt-6.3-astra", "gpt-6-astra", "my-99"];
+    expect(ids(orderedModels(models, r => r, order))).toEqual(expected);
+    expect(ids(modelMenu(models, { current: "gpt-5.5", order }).top)).toEqual(expected);
+    expect(ids(modelMenu([...models, { model: "other" }, { model: "another" }], { current: "gpt-5.5", order }).top)).toEqual(expected.slice(0, 4));
+  });
+
+  it("orders Claude fixed versions numerically", () => {
+    const models = ["claude-opus-4-5-20251101", "claude-opus-5-2", "claude-opus-5-5"].map(id => ({ id }));
+    expect(orderedModels(models, r => r).map(m => m.id)).toEqual(["claude-opus-5-5", "claude-opus-5-2", "claude-opus-4-5-20251101"]);
   });
 
   it("pins win, in their order, at most five; a small list shows everything up front, pinned first", () => {

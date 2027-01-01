@@ -1,6 +1,10 @@
 import { browserMessageSchema, browserOperationSchema, browserActionSchema, browserFindQuerySchema,
+  browserContentQuerySchema,
+  browserActionEvidenceSchema, evidenceArray,
   browserScreenshotMetadataSchema, browserOperationResultSchema, browserRequestSchema, browserHelloSchema, type Schema } from './schema';
 import { MAX_MESSAGE_BYTES, type BrowserMessage, type BrowserOperation, type BrowserAction, type BrowserFindQuery,
+  MAX_EVIDENCE_ARRAY_BYTES, type BrowserActionEvidence,
+  type BrowserContentQuery,
   type BrowserScreenshotMetadata, type BrowserOperationResult, type BrowserRequest, type BrowserHello, type BrowserErrorCode } from './types';
 
 export class ProtocolError extends Error {
@@ -63,11 +67,15 @@ export function validateSchema(value: unknown, schema: Schema, path = '$', depth
     if (schema.minItems !== undefined && value.length < schema.minItems) return `${path}: too few items`;
     if (schema.maxItems !== undefined && value.length > schema.maxItems) return `${path}: too many items`;
     if (Reflect.ownKeys(value).length !== value.length + 1) return `${path}: expected dense JSON array`;
+    let bytes = 0;
     for (let index = 0; index < value.length; index++) {
       const descriptor = Object.getOwnPropertyDescriptor(value, index);
       if (!descriptor || !('value' in descriptor) || !descriptor.enumerable) return `${path}: expected JSON array values`;
       const error = schema.items && validateSchema(descriptor.value, schema.items, `${path}[${index}]`, depth + 1);
       if (error) return error;
+      // JSON Schema bounds the count and each item. Bound aggregate UTF-8 on the wire too.
+      if (schema === evidenceArray && (bytes += new TextEncoder().encode(descriptor.value).length) > MAX_EVIDENCE_ARRAY_BYTES)
+        return `${path}: selection exceeds evidence byte limit`;
       if (schema.uniqueItems) for (let previous = 0; previous < index; previous++) {
         if (equalJsonData(descriptor.value, Object.getOwnPropertyDescriptor(value, previous)!.value)) return `${path}: duplicate items`;
       }
@@ -104,9 +112,23 @@ function parse<T>(value: unknown, schema: Schema): T {
   return value as T;
 }
 export const parseBrowserOperation = (value: unknown): BrowserOperation => parse(value, browserOperationSchema);
-export const parseBrowserOperationResult = (value: unknown): BrowserOperationResult => parse(value, browserOperationResultSchema);
+export const parseBrowserActionEvidence = (value: unknown): BrowserActionEvidence => parse(value, browserActionEvidenceSchema);
+function checkLocatorResult(result: BrowserOperationResult): BrowserOperationResult {
+  if (result.kind === 'tab.find' && result.match) {
+    const { count, matched, reason, blocker, text, visible, enabled } = result.match;
+    if (result.nodes.length > count || matched && reason !== undefined ||
+      (result.nodes.length < count || result.truncated) && (matched || reason !== 'limit') ||
+      count !== 1 && (text !== undefined || visible !== undefined || enabled !== undefined || blocker !== undefined) ||
+      text !== undefined && !visible || blocker && reason !== 'covered' ||
+      reason === 'not_found' && count !== 0 || reason === 'ambiguous' && count < 2)
+      throw new ProtocolError('invalid_request', 'Inconsistent locator match');
+  }
+  return result;
+}
+export const parseBrowserOperationResult = (value: unknown): BrowserOperationResult => checkLocatorResult(parse(value, browserOperationResultSchema));
 export const parseBrowserAction = (value: unknown): BrowserAction => parse(value, browserActionSchema);
 export const parseBrowserFindQuery = (value: unknown): BrowserFindQuery => parse(value, browserFindQuerySchema);
+export const parseBrowserContentQuery = (value: unknown): BrowserContentQuery => parse(value, browserContentQuerySchema);
 export const parseBrowserScreenshotMetadata = (value: unknown): BrowserScreenshotMetadata => parse(value, browserScreenshotMetadataSchema);
 function assertVersion(value: unknown): void {
   if (plainRecord(value)) {
@@ -116,7 +138,12 @@ function assertVersion(value: unknown): void {
 }
 export function parseBrowserRequest(value: unknown): BrowserRequest { assertVersion(value); return parse(value, browserRequestSchema); }
 export function parseBrowserHello(value: unknown): BrowserHello { assertVersion(value); return parse(value, browserHelloSchema); }
-export function parseBrowserMessage(value: unknown): BrowserMessage { assertVersion(value); return parse(value, browserMessageSchema); }
+export function parseBrowserMessage(value: unknown): BrowserMessage {
+  assertVersion(value);
+  const message = parse<BrowserMessage>(value, browserMessageSchema);
+  if (message.type === 'result' && message.status === 'succeeded') checkLocatorResult(message.result);
+  return message;
+}
 function checkLimit(limit: number): void {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_MESSAGE_BYTES) throw new ProtocolError('invalid_request', 'Invalid message byte limit');
 }

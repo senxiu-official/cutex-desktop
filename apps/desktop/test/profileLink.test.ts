@@ -12,6 +12,7 @@ const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 const encryption: ProfileLinkEncryption = {
   isEncryptionAvailable: () => true,
+  getSelectedStorageBackend: () => "gnome_libsecret",
   encryptString: value => Buffer.from([...value].reverse().join("")),
   decryptString: value => [...value.toString()].reverse().join(""),
 };
@@ -171,11 +172,58 @@ describe("main-only profile link secret", () => {
     expect(JSON.stringify(f.emissions)).not.toContain("synthetic echoed");
     await f.service.reconcile(); expect(puts).toHaveLength(1);
   });
-  it("fails closed when OS encryption is unavailable or uses the basic_text fallback", async () => {
-    for (const crypto of [{ ...encryption, isEncryptionAvailable: () => false }, { ...encryption, getSelectedStorageBackend: () => "basic_text" }]) {
-      const f = fixture(crypto); const h = host(); f.targets([h.target]); await f.service.reconcile();
-      expect(h.request).not.toHaveBeenCalled(); expect(f.service.view().error).toBe("storage_unavailable");
-    }
+  it("fails closed when OS encryption is unavailable", async () => {
+    const f = fixture({ ...encryption, isEncryptionAvailable: () => false });
+    const h = host();
+    await f.service.onConnected(h.target);
+    expect(h.request).not.toHaveBeenCalled();
+    expect(f.service.view().error).toBe("storage_unavailable");
+  });
+  it.runIf(process.platform === "linux").each(["basic_text", "unknown", "exception"])(
+    "keeps the sealed secret and resumes syncing it after the %s backend recovers", async failedBackend => {
+      let backend = "gnome_libsecret";
+      const f = fixture({
+        ...encryption,
+        getSelectedStorageBackend: () => {
+          if (backend === "exception") throw new Error("synthetic keyring detail");
+          return backend;
+        },
+      });
+      const original = host();
+      await f.service.onConnected(original.target);
+      const path = join(f.userData, "profile-link/secret-v1.json");
+      const saved = readFileSync(path, "utf8");
+      const next = host("next");
+
+      backend = failedBackend;
+      await f.service.onConnected(next.target);
+      expect(next.request).not.toHaveBeenCalled();
+      expect(f.service.view().hosts.next).toEqual({ state: "error", code: "storage_unavailable", secretId: null });
+      expect(readFileSync(path, "utf8")).toBe(saved);
+
+      backend = "kwallet6";
+      await f.service.onConnected(next.target);
+      expect(next.secrets).toEqual(original.secrets);
+      expect(f.service.view().error).toBeUndefined();
+      expect(readFileSync(path, "utf8")).toBe(saved);
+    },
+  );
+  it("checks OS encryption again before handing a cached secret to a host", async () => {
+    let available = true;
+    const f = fixture({ ...encryption, isEncryptionAvailable: () => available });
+    await f.service.reset();
+    const h = host();
+    vi.mocked(h.target.client.capabilities).mockImplementationOnce(async () => owner())
+      .mockImplementationOnce(async () => { available = false; return owner(); });
+
+    await f.service.onConnected(h.target);
+    expect(h.request.mock.calls.map(([method]) => method)).toEqual(["GET"]);
+    expect(f.service.view().hosts.local).toEqual({ state: "error", code: "storage_unavailable", secretId: null });
+
+    available = true;
+    await f.service.onConnected(h.target);
+    expect(h.secrets).toHaveLength(1);
+    expect(f.service.view().hosts.local?.state).toBe("synced");
   });
   it("does not silently replace a corrupted persisted secret", async () => {
     const f = fixture(); const h = host(); f.targets([h.target]); await f.service.reconcile();

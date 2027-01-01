@@ -104,6 +104,8 @@ export function readComponentsList(value: unknown): ComponentsList {
 /** A refusal of a component route; r270 `component_source_only` may name the verified version to request explicitly (sourceOnlyOffer). */
 export interface ComponentRefusal extends UpgradeRefusal {
   offeredVersion?: string;
+  /** runtime-setup uninstall: who keeps the version, or which versions the host has (shared/runtimeSetup readUninstallBlock). */
+  uninstall?: import("./runtimeSetup").UninstallBlock;
 }
 
 /** An install / remove / check / configure / index check answer: the operation cutex started (null if it named none) or its refusal. */

@@ -107,8 +107,9 @@ describe("one host picker in Settings", () => {
   it("only SettingsHostFrame renders a HostPicker among settings pages", () => {
     const settingsFiles = [...files(join(root, "components/settings")), ...files(join(root, "modules")).filter((f) => /Settings|Page|Sections/.test(f))];
     const offenders = settingsFiles.map((f) => relative(root, f).replace(/\\/g, "/")).filter((f) => !ALLOWED.has(f) && /<HostPicker\b/.test(readFileSync(join(root, f), "utf8")))
-      // Create forms (new agent / project / quick chat / science) pick where to create, not which host's settings.
-      .filter((f) => !["modules/agent-config/NewAgentPage.tsx", "modules/projects/ProjectsPage.tsx", "modules/quick-chats/PendingChat.tsx", "modules/claude-science/ClaudeSciencePage.tsx"].includes(f));
+      // Create forms (new agent / project / quick chat) pick where to create, not which host's settings; the 消息搜索 and
+      // 百度网盘 pages (not settings) pick which host's messages / account they show (P1-9: HostPicker, no native select).
+      .filter((f) => !["modules/agent-config/NewAgentPage.tsx", "modules/projects/ProjectsPage.tsx", "modules/quick-chats/PendingChat.tsx", "modules/session-search/SessionSearchPage.tsx", "modules/baidu-pan/PanPage.tsx"].includes(f));
     expect(offenders).toEqual([]);
   });
   it("Section has no card-level picker any more", () => {

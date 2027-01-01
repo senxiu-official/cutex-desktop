@@ -1,10 +1,17 @@
 // Self-update status for the sidebar button (portable installs; see src/main/updater.ts).
 import { useEffect, useState } from "react";
 import type { UpdateStatus } from "../../../shared/ipc";
-import { PROJECT_REPO_URL as SHARED_PROJECT_REPO_URL } from "../../../shared/project";
+import type { MessageKey } from "../i18n";
+import { APP_NAME, CORE_NAME } from "../../../shared/brand";
+import { CORE_REPO_URL, PROJECT_REPO_URL } from "../../../shared/project";
 import { bridge } from "../bridge";
+import { MISSING_UPDATE_TOOLS } from "../../../shared/update";
 
 export { updateButtonVisible } from "../../../shared/update";
+
+export function updateErrorHint(t: (key: MessageKey) => string, error?: string): string | undefined {
+  return error === MISSING_UPDATE_TOOLS ? t("update.missingTools") : undefined;
+}
 
 export function useUpdateStatus(): UpdateStatus | null {
   const [status, setStatus] = useState<UpdateStatus | null>(null);
@@ -23,11 +30,11 @@ export function useUpdateStatus(): UpdateStatus | null {
 }
 
 /** The project's public repositories (Settings → 更新与诊断 → 项目); opened in the system browser. */
-export const PROJECT_REPO_URL = SHARED_PROJECT_REPO_URL;
+export { PROJECT_REPO_URL };
 export const RELATED_REPO_URLS = [
-  { name: "cutex-desktop", url: PROJECT_REPO_URL },
-  { name: "cutex", url: "https://github.com/senxiu-official/cutex" },
-  { name: "cute-codex", url: "https://github.com/senxiu-official/cute-codex" },
+  { name: APP_NAME, hintKey: "about.repo.desktop", url: PROJECT_REPO_URL },
+  { name: CORE_NAME, hintKey: "about.repo.cutex", url: CORE_REPO_URL },
+  { name: "cute-codex", hintKey: "about.repo.cuteCodex", url: "https://github.com/senxiu-official/cute-codex" },
 ] as const;
 
 /** One-line summary of the update on offer (tooltip / settings hint). */
@@ -50,8 +57,12 @@ export function channelLabel(t: (key: ChannelLabelKey) => string, channel: strin
 }
 
 /** Settings hint for an install that cannot update itself (UpdateStatus.code). */
-export function unsupportedHintKey(code: UpdateStatus["code"]): "updater.unsupported.devRun" | "updater.unsupported.noSource" | "updater.unsupported.releasePackage" | "updater.unsupported.noGit" | "updater.unsupported.remoteUnreachable" | "updater.unsupported.channelMissing" | "updater.unsupported.noRelease" | "updater.unsupported.other" {
+export function unsupportedHintKey(code: UpdateStatus["code"]): "updater.unsupported.devRun" | "updater.unsupported.noSource" | "updater.unsupported.releasePackage" | "updater.unsupported.noGit" | "updater.unsupported.remoteUnreachable" | "updater.unsupported.channelMissing" | "updater.unsupported.noRelease" | "updater.unsupported.notPortable" | "updater.unsupported.noReleaseInfo" | "updater.unsupported.other" {
   switch (code) {
+    case "notPortable":
+      return "updater.unsupported.notPortable";
+    case "noReleaseInfo":
+      return "updater.unsupported.noReleaseInfo";
     case "noRelease":
       return "updater.unsupported.noRelease";
     case "channelMissing":
@@ -69,4 +80,10 @@ export function unsupportedHintKey(code: UpdateStatus["code"]): "updater.unsuppo
     default:
       return "updater.unsupported.other";
   }
+}
+
+/** The unsupported line: a code without words of its own is named in it (bugs §19), never only in a tooltip. */
+export function unsupportedHint(t: (key: MessageKey, vars?: Record<string, string>) => string, code: unknown): string {
+  const key = unsupportedHintKey(code as UpdateStatus["code"]);
+  return key === "updater.unsupported.other" && typeof code === "string" && code ? t("updater.unsupported.otherCode", { code }) : t(key);
 }

@@ -20,7 +20,7 @@ export type ScheduleSave = { ok: true } | { ok: false; stale: boolean; error: st
 export const staleScheduleError = (e: unknown): boolean => /\b409\b|revision_conflict|stale_revision/.test(e instanceof Error ? e.message : String(e));
 
 /** cutex refused the read or save for this connection (401 / 403: the schedule is Root only). */
-export const forbiddenScheduleError = (e: unknown): boolean => /(401|403)|owner_required|forbidden|unauthorized/i.test(e instanceof Error ? e.message : String(e));
+export const forbiddenScheduleError = (e: unknown): boolean => /\b(401|403)\b|owner_required|forbidden|unauthorized/i.test(e instanceof Error ? e.message : String(e));
 /** cutex 400 invalid_schedule: the moment is past, after the credit's expiry, or the credit is no longer offered. */
 export const invalidScheduleError = (e: unknown): boolean => /invalid_schedule/.test(e instanceof Error ? e.message : String(e));
 

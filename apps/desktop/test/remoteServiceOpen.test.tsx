@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // A remote host's service never opens its cutex `url` (`http://workstation:<port>`, the daemon machine's name) in the system
-// browser (owner 2026-11-23: Remote reached EVA over the relay, Tailscale down, every such open failed). On the host the
-// Shelf shows it opens in the in-app tab (view ticket over the app's own connection); otherwise a notice says what to
-// do — the window-wide toast (components/side/ShelfToast), not the composer notice, which shows only beside an open
+// browser (owner 2026-11-23: Remote reached EVA over the relay, Tailscale down, every such open failed). It opens in the
+// in-app tab (view ticket over the app's own connection) — in the 公共区 while the Shelf shows another host (owner
+// 2026-12-05); when it cannot open a notice says why — the window-wide toast (components/side/ShelfToast), not the composer notice, which shows only beside an open
 // conversation (cross-review 2026-11-23: on the home page / 服务 page the click looked dead). 「在系统浏览器中打开」
 // is disabled for it. This machine's services keep their loopback URL. lib/services.ts.
 import { act, createElement as h } from "react";
@@ -26,10 +26,10 @@ vi.mock("../src/renderer/src/bridge", () => ({
 vi.mock("../src/renderer/src/modules/app", () => ({ services: { side: { open: (...a: unknown[]) => sideOpen(...a) } } }));
 vi.mock("../src/renderer/src/lib/sideServices", () => ({ sideShowsHost: (h: string) => h === shownHost }));
 
-import { openService as open, openServiceExternal, serviceMenu, systemBrowserOpens } from "../src/renderer/src/lib/services";
+import { openService as open, openServiceExternal, reportServiceOpenFailure, serviceFailure, serviceMenu, systemBrowserOpens } from "../src/renderer/src/lib/services";
 import { useShelfToast } from "../src/renderer/src/lib/shelves";
 import { ShelfToast } from "../src/renderer/src/components/side/ShelfToast";
-import { I18nProvider } from "../src/renderer/src/i18n";
+import { I18nProvider, translate } from "../src/renderer/src/i18n";
 import { useApp } from "../src/renderer/src/store";
 import { LOCAL_HOST_ID } from "../src/shared/hosts";
 import type { ServiceView } from "../src/shared/ipc";
@@ -83,29 +83,27 @@ describe("a remote host's service", () => {
     expect(toastOnScreen()).toBeNull();
   });
 
-  it("on a host the Shelf does not show: the toast on screen (no conversation open), never its host URL", async () => {
-    expect(toastOnScreen()).toBeNull();
+  it("on a host the Shelf does not show: the in-app tab bound to it, in the 公共区, without the focus (owner 2026-12-05); never its host URL, no toast", async () => {
+    sideOpen.mockReturnValue({ status: "opened" });
     await run(() => open(svc, REMOTE));
-    expect(sideOpen).not.toHaveBeenCalled();
+    expect(sideOpen).toHaveBeenCalledWith("browser.service", { url: "cutex:service/board/" }, expect.objectContaining({ binding: { kind: "host", hostId: REMOTE }, focus: false }));
     expect(openService).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
-    const text = toastOnScreen();
-    expect(text).toContain("EVA");
-    expect(text).toContain("看板");
-    // Not the composer notice (drawn only beside an open conversation).
+    expect(toastOnScreen()).toBeNull();
     expect(notify).not.toHaveBeenCalled();
   });
 
-  it("shown but the browser module is off: a different toast on screen, nothing in the system browser", async () => {
-    await run(() => open(svc, REMOTE));
-    const otherHost = toastOnScreen();
-    shownHost = REMOTE;
+  it("the browser module is off (its host shown or not): the toast on screen, nothing in the system browser", async () => {
     sideOpen.mockReturnValue({ status: "unavailable", reason: "module-off" });
     await run(() => open(svc, REMOTE));
-    const text = toastOnScreen();
-    expect(text).toContain("看板");
-    expect(text).not.toBe(otherHost);
+    const otherHost = toastOnScreen();
+    expect(otherHost).toContain("看板");
+    expect(otherHost).toContain("EVA");
+    shownHost = REMOTE;
+    await run(() => open(svc, REMOTE));
+    expect(toastOnScreen()).toContain("看板");
     expect(openExternal).not.toHaveBeenCalled();
+    // Not the composer notice (drawn only beside an open conversation).
     expect(notify).not.toHaveBeenCalled();
   });
 
@@ -130,6 +128,63 @@ describe("a remote host's service", () => {
 });
 
 describe("this machine's service", () => {
+  it("says the system browser opened only after the launcher resolves", async () => {
+    sideOpen.mockReturnValue({ status: "unavailable", reason: "module-off" });
+    let finish!: () => void;
+    openExternal.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+    const opening = open(svc, LOCAL_HOST_ID);
+    await run(async () => { await Promise.resolve(); });
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(useShelfToast.getState().toast).toBeNull();
+    await run(async () => { finish(); await opening; });
+    expect(toastOnScreen()).toContain("看板");
+  });
+
+  it("shows the safe reason instead of a success toast when the fallback launcher rejects", async () => {
+    sideOpen.mockReturnValue({ status: "unavailable", reason: "module-off" });
+    openExternal.mockRejectedValueOnce(Error("Error invoking remote method 'shell:openExternal': Error: /private-fixture/browser"));
+    await run(() => open(svc, LOCAL_HOST_ID).catch(reportServiceOpenFailure));
+    expect(toastOnScreen()).toContain(translate("actionFailure.uncertain"));
+    expect(toastOnScreen()).not.toMatch(/看板|private-fixture|remote method|shell:openExternal/);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("hides the IPC diagnostic on browser-off fallback (newTab=%s)", async (newTab) => {
+    sideOpen.mockReturnValue({ status: "unavailable", reason: "module-off" });
+    openService.mockRejectedValueOnce(Error("Error invoking remote method 'daemon:invoke': Error: services_store_unavailable: /private-fixture/store.db locked"));
+    const expected = serviceFailure(translate, Error("services_store_unavailable: unavailable"));
+    expect(expected).toContain("services_store_unavailable");
+    await run(async () => {
+      await expect(open(svc, LOCAL_HOST_ID, "/", { newTab })).rejects.toMatchObject({ message: expected });
+    });
+    expect(openService).toHaveBeenCalledTimes(1);
+    expect(openExternal).not.toHaveBeenCalled();
+    expect(toastOnScreen()).toBeNull();
+    expect(document.body.innerHTML).not.toMatch(/private-fixture|store\.db|daemon:invoke|remote method/);
+  });
+
+  it("keeps a safe rejection for the system-browser menu when the shell fails after starting the service", async () => {
+    openExternal.mockRejectedValueOnce(Error("Error invoking remote method 'shell:openExternal': Error: shell_error: launch C:\\private-fixture\\browser.exe failed"));
+    await expect(open(svc, LOCAL_HOST_ID, "/", { external: true })).rejects.toMatchObject({ message: translate("actionFailure.uncertain") });
+    expect(openService).toHaveBeenCalledTimes(1);
+    expect(openExternal).toHaveBeenCalledTimes(1);
+    expect(sideOpen).not.toHaveBeenCalled();
+  });
+
+  it("does not expose a malformed base URL when resolving a deep link", async () => {
+    openService.mockResolvedValueOnce({ localUrl: "/private-fixture/invalid", url: "" });
+    await expect(openServiceExternal(svc, LOCAL_HOST_ID, "/details")).rejects.toMatchObject({ message: translate("actionFailure.uncertain") });
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
+  it("preserves the localized service-not-found reason when the menu formats the rejection again", async () => {
+    openService.mockRejectedValueOnce(Error("service_not_found: /private-fixture/store.db"));
+    const failure: unknown = await openServiceExternal(svc, LOCAL_HOST_ID).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(Error);
+    expect(serviceFailure(translate, failure)).toBe(translate("services.gone"));
+    expect(String(failure)).not.toContain("private-fixture");
+  });
+
   it("the system browser gets its loopback URL, as before; no toast", async () => {
     let opened: boolean | undefined;
     await run(async () => {

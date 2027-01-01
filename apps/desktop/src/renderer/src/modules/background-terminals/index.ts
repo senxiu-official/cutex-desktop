@@ -1,6 +1,6 @@
 // Background terminals (/ps) for runtimes advertising backgroundTerminals, including Claude shells.
-import { Terminal } from "lucide-react";
 import { defineModule } from "../slots";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { TerminalsBody, TerminalsMeta, TerminalsStatusBar } from "./TerminalsStatus";
 import { useTerminalsStatus } from "./useTerminalsStatus";
 
@@ -20,7 +20,7 @@ export default defineModule({
         Meta: TerminalsMeta,
         Body: TerminalsBody,
         Bar: TerminalsStatusBar,
-        icon: Terminal,
+        icon: ICONS.toolSlashCommand,
       },
     ],
   },

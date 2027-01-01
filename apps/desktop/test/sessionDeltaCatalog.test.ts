@@ -307,6 +307,21 @@ it("batch projections preserve null authority, page progress, and archived-on-de
   catalog.wantArchived(); expect((await catalog.read()).retired).toHaveLength(1);
 });
 
+it("does not republish active progress as archived IDs accumulate", async () => {
+  const { source } = fixture();
+  source.page.mockImplementation(async (lifecycle, cursor) => {
+    if (lifecycle === "retired") return cursor ? page(["r2"]) : page(["r1"], "first", "r2");
+    const id = cursor ?? "a";
+    return { ...page([], "first", cursor ? null : "b"),
+      sessions: [{ cutexSessionId: id, revision: 1, resource: resource(id), hostRow: hostRow(id) }] };
+  });
+  const progress = vi.fn();
+  const result = await new SessionDeltaCatalog(source, progress).read();
+  expect(progress.mock.calls).toEqual([[1, 1], [2, 2]]);
+  expect(result.archivedPending).toBe(2);
+  expect(result.active.map(row => row.cutexSessionId)).toEqual(["a", "b"]);
+});
+
 it("reads after an own write during a batch page request and keeps its dirty hint", async () => {
   const { source } = fixture(); const gate = deferred<SessionCatalogPage>();
   source.page.mockImplementation(async lifecycle => lifecycle === "active" ? gate.promise : page([]));

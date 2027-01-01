@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { rename } from "node:fs/promises";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +16,10 @@ import { signMinisig, testKey } from "../scripts/module-packs/minisign.mjs";
 import { writeTarGz } from "../scripts/module-packs/tar.mjs";
 
 vi.mock("electron", () => ({ dialog: {} }));
+vi.mock("node:fs/promises", async importOriginal => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...actual, rename: vi.fn(actual.rename) };
+});
 
 const BASE = "https://github.com/senxiu-official/cutex-desktop/releases/download/modules-release";
 const source = { indexUrl: `${BASE}/modules.json`, signatureUrl: `${BASE}/modules.json.minisig`, extraOrigins: [], keys: [parsePublicKey(MODULE_PACK_TEST_PUBLIC_KEY)], testKey: true };
@@ -84,7 +89,7 @@ function service(opts: Partial<LocalPacksOptions> & { transport?: Transport } = 
     root, source, transport: transport ?? net(), appModuleApi: "1.28",
     local: {
       defaultAllowed: true,
-      reservedIds: ["claude-science"],
+      reservedIds: ["nci"],
       prompts: {
         pickFile: async () => picked,
         confirmInstall: async (pack) => { prompted.push(pack); return confirmAnswer; },
@@ -137,7 +142,7 @@ describe("the switch", () => {
   it("a public build starts off: install does nothing, not even the file dialog", async () => {
     const pick = vi.fn(async () => fileWith(targz(packFiles("hello", "1.0.0"))));
     const s = service({ defaultAllowed: false, prompts: { pickFile: pick, confirmInstall: async () => true, confirmAllow: async () => true } });
-    expect(s.view().local.allowed).toBe(false);
+    expect((await s.view()).local.allowed).toBe(false);
     const view = await s.installLocal();
     expect(pick).not.toHaveBeenCalled();
     expect(view.installed).toEqual([]);
@@ -157,9 +162,9 @@ describe("the switch", () => {
 
   it("the choice outlives a restart and beats the build's default", async () => {
     await service({ defaultAllowed: false }).allowLocal(true);
-    expect(service({ defaultAllowed: false }).view().local.allowed).toBe(true);
+    expect((await service({ defaultAllowed: false }).view()).local.allowed).toBe(true);
     await service({ defaultAllowed: true }).allowLocal(false);
-    expect(service({ defaultAllowed: true }).view().local.allowed).toBe(false);
+    expect((await service({ defaultAllowed: true }).view()).local.allowed).toBe(false);
   });
 
   it("a module reading the app's own files: a dev build says so in main's dialog and its view; a public build does neither", async () => {
@@ -190,7 +195,7 @@ describe("the switch", () => {
 
   it("without the local option nothing local exists", async () => {
     const s = new ModulePackService({ root, source, transport: net(), appModuleApi: "1.28" });
-    expect(s.view().local.allowed).toBe(false);
+    expect((await s.view()).local.allowed).toBe(false);
     expect((await s.allowLocal(true)).local.allowed).toBe(false);
   });
 });
@@ -208,7 +213,7 @@ describe("what the renderer can say", () => {
     fileWith(targz(packFiles("hello", "1.0.0")));
     confirmAnswer = false;
     const s = service();
-    const view = await (s.installLocal as (...args: unknown[]) => Promise<ReturnType<typeof s.view>>)({ confirmed: true, path: "x" });
+    const view = await (s.installLocal as (...args: unknown[]) => ReturnType<typeof s.installLocal>)({ confirmed: true, path: "x" });
     expect(prompted).toHaveLength(1);
     expect(view.installed).toEqual([]);
     expect(view.local.error).toBeNull();
@@ -228,7 +233,7 @@ describe("install", () => {
     const res = s.respond(new Request(packFileUrl("hello", "1.2.3", "index.js")));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(ENTRY("hello"));
-    const again = service().view();
+    const again = await service().view();
     expect(again.installed.map((p) => [p.id, p.local])).toEqual([["hello", true]]);
     expect(again.broken).toEqual([]);
   });
@@ -242,7 +247,7 @@ describe("install", () => {
   });
 
   it("the module's name comes from its pack.json, never the file's name", async () => {
-    fileWith(targz(packFiles("hello", "1.0.0")), "claude-science-9.9.9.tar.gz");
+    fileWith(targz(packFiles("hello", "1.0.0")), "nci-9.9.9.tar.gz");
     expect((await service().installLocal()).installed[0]?.id).toBe("hello");
   });
 
@@ -288,7 +293,7 @@ describe("refused files: same rules as a signed pack, and never a confirm", () =
 
 describe("ids", () => {
   it("a built-in module's id is refused, with the reason", async () => {
-    fileWith(targz(packFiles("claude-science", "9.9.9")));
+    fileWith(targz(packFiles("nci", "9.9.9")));
     const view = await service().installLocal();
     expect(prompted).toEqual([]);
     expect(view.local.error).toMatch(/id of a built-in module/);
@@ -298,7 +303,7 @@ describe("ids", () => {
     const transport = net(published("hello", "1.0.0"));
     const signed = service({ transport });
     await signed.install({ id: "hello" });
-    expect(signed.view().installed[0]?.local).toBeUndefined();
+    expect((await signed.view()).installed[0]?.local).toBeUndefined();
     fileWith(targz(packFiles("hello", "2.0.0")));
     const view = await signed.installLocal();
     expect(prompted).toEqual([]);
@@ -325,7 +330,7 @@ describe("ids", () => {
     expect(view.lastError).toBeNull();
     expect(view.installed.map((p) => [p.version, p.local])).toEqual([["1.1.0", undefined]]);
     expect(JSON.parse(readFileSync(join(root, "local.json"), "utf8")).trust).toEqual({});
-    expect(service().view().installed.map((p) => p.version)).toEqual(["1.1.0"]);
+    expect((await service().view()).installed.map((p) => p.version)).toEqual(["1.1.0"]);
   });
 });
 
@@ -338,7 +343,7 @@ describe("changed bytes", () => {
   it("a changed file is refused at the next start", async () => {
     await installed();
     writeFileSync(join(root, "hello", "1.0.0", "index.js"), "evil()");
-    const view = service().view();
+    const view = await service().view();
     expect(view.installed).toEqual([]);
     expect(view.broken[0]?.error).toMatch(/does not match its recorded hash/);
   });
@@ -346,23 +351,23 @@ describe("changed bytes", () => {
   it("an added file is refused at the next start", async () => {
     await installed();
     writeFileSync(join(root, "hello", "1.0.0", "extra.js"), "evil()");
-    expect(service().view().broken[0]?.error).toMatch(/unexpected file/);
+    expect((await service().view()).broken[0]?.error).toMatch(/unexpected file/);
   });
 
   it("a file changed while running gets a 404 and the module is marked broken", async () => {
     await installed();
     const s = service();
-    expect(s.view().installed).toHaveLength(1);
+    expect((await s.view()).installed).toHaveLength(1);
     writeFileSync(join(root, "hello", "1.0.0", "index.js"), "evil()");
     expect(s.respond(new Request(packFileUrl("hello", "1.0.0", "index.js"))).status).toBe(404);
-    expect(s.view().installed).toEqual([]);
-    expect(s.view().broken).toHaveLength(1);
+    expect((await s.view()).installed).toEqual([]);
+    expect((await s.view()).broken).toHaveLength(1);
   });
 
   it("a directory with neither a signature nor a record is refused", async () => {
     await installed();
     writeFileSync(join(root, "local.json"), JSON.stringify({ v: 1, failedStarts: 0, trust: {} }));
-    const view = service().view();
+    const view = await service().view();
     expect(view.installed).toEqual([]);
     expect(view.broken).toHaveLength(1);
   });
@@ -372,14 +377,14 @@ describe("changed bytes", () => {
     const raw = JSON.parse(readFileSync(join(root, "local.json"), "utf8"));
     raw.trust.hello.version = "2.0.0";
     writeFileSync(join(root, "local.json"), JSON.stringify(raw));
-    expect(service().view().installed).toEqual([]);
+    expect((await service().view()).installed).toEqual([]);
   });
 
   it("a changed file comes back only through the confirm again", async () => {
     await installed();
     writeFileSync(join(root, "hello", "1.0.0", "index.js"), "evil()");
     const s = service();
-    expect(s.view().broken).toHaveLength(1);
+    expect((await s.view()).broken).toHaveLength(1);
     prompted = [];
     const view = await s.installLocal();
     expect(prompted).toHaveLength(1);
@@ -403,7 +408,7 @@ describe("not loading", () => {
     expect(view.installed).toEqual([]);
     expect(view.local.held).toEqual([{ id: "hello", version: "1.0.0", reason: "off" }]);
     expect(s.respond(new Request(packFileUrl("hello", "1.0.0", "index.js"))).status).toBe(404);
-    view = service().view();
+    view = await service().view();
     expect(view.local.held).toHaveLength(1);
     view = await service().allowLocal(true);
     expect(view.installed.map((p) => p.id)).toEqual(["hello"]);
@@ -421,13 +426,13 @@ describe("not loading", () => {
 
   it(`after ${LOCAL_FAILED_STARTS} starts that never got healthy, one start runs without them and says why; then it tries again`, async () => {
     await installed();
-    for (let i = 0; i < LOCAL_FAILED_STARTS; i++) expect(service().view().installed).toHaveLength(1);
+    for (let i = 0; i < LOCAL_FAILED_STARTS; i++) expect((await service().view()).installed).toHaveLength(1);
     const safe = service();
-    expect(safe.view().installed).toEqual([]);
-    expect(safe.view().local.safeStart).toEqual({ reason: "crashes" });
-    expect(safe.view().local.held).toEqual([{ id: "hello", version: "1.0.0", reason: "safeStart" }]);
+    expect((await safe.view()).installed).toEqual([]);
+    expect((await safe.view()).local.safeStart).toEqual({ reason: "crashes" });
+    expect((await safe.view()).local.held).toEqual([{ id: "hello", version: "1.0.0", reason: "safeStart" }]);
     expect(safe.respond(new Request(packFileUrl("hello", "1.0.0", "index.js"))).status).toBe(404);
-    const next = service().view();
+    const next = await service().view();
     expect(next.local.safeStart).toBeNull();
     expect(next.installed).toHaveLength(1);
   });
@@ -436,44 +441,61 @@ describe("not loading", () => {
     await installed();
     for (let i = 0; i < LOCAL_FAILED_STARTS + 2; i++) {
       const s = service();
-      expect(s.view().installed).toHaveLength(1);
+      expect((await s.view()).installed).toHaveLength(1);
       s.localStartHealthy();
     }
   });
 
-  it("nothing is counted when there is nothing local", () => {
-    for (let i = 0; i < LOCAL_FAILED_STARTS + 2; i++) expect(service().view().local.safeStart).toBeNull();
+  it("publishes nothing after a failed trust-state commit, then counts one launch for concurrent retries", async () => {
+    await installed();
+    const current = service();
+    const healthyClock = vi.fn();
+    void current.whenLoaded.then(healthyClock);
+    vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error("busy"), { code: "EBUSY" }));
+    await expect(current.view()).rejects.toThrow("busy");
+    expect(healthyClock).not.toHaveBeenCalled();
+    expect(current.installedIds()).toEqual([]);
+    expect(current.respond(new Request(packFileUrl("hello", "1.0.0", "index.js"))).status).toBe(404);
+    expect(JSON.parse(readFileSync(join(root, "local.json"), "utf8")).failedStarts).toBe(0);
+    const entries = await Promise.all([current.view(), current.view(), current.view()]);
+    expect(healthyClock).toHaveBeenCalledOnce();
+    for (const view of entries) expect(view.installed.map(pack => pack.id)).toEqual(["hello"]);
+    expect(JSON.parse(readFileSync(join(root, "local.json"), "utf8")).failedStarts).toBe(1);
+  });
+
+  it("nothing is counted when there is nothing local", async () => {
+    for (let i = 0; i < LOCAL_FAILED_STARTS + 2; i++) expect((await service().view()).local.safeStart).toBeNull();
   });
 
   it("the launch argument skips them for that run only, and does not spend the count", async () => {
     await installed();
-    const view = service({ skip: true }).view();
+    const view = await service({ skip: true }).view();
     expect(view.local.safeStart).toEqual({ reason: "argument" });
     expect(view.installed).toEqual([]);
-    expect(service().view().installed).toHaveLength(1);
+    expect((await service().view()).installed).toHaveLength(1);
   });
 
   it("failing to activate turns it off across restarts, with the reason, until its file is installed again", async () => {
     await installed();
     const s = service();
-    s.view();
+    await s.view();
     const view = s.localFailed({ id: "hello", version: "1.0.0", reason: "activate threw" });
     expect(view.installed).toEqual([]);
     expect(view.local.held).toEqual([{ id: "hello", version: "1.0.0", reason: "failed", detail: "activate threw" }]);
-    expect(service().view().local.held[0]?.reason).toBe("failed");
+    expect((await service().view()).local.held[0]?.reason).toBe("failed");
     const on = await service().allowLocal(false).then(() => service().allowLocal(true));
     expect(on.installed).toEqual([]);
     const again = service();
     fileWith(targz(packFiles("hello", "1.0.0")));
     expect((await again.installLocal()).installed.map((p) => p.id)).toEqual(["hello"]);
-    expect(service().view().local.held).toEqual([]);
+    expect((await service().view()).local.held).toEqual([]);
   });
 
   it("the failure report cannot turn anything on or touch a signed module", async () => {
     const s = service({ transport: net(published("hello", "1.0.0")) });
     await s.install({ id: "hello" });
     expect(s.localFailed({ id: "hello", version: "1.0.0", reason: "x" }).installed).toHaveLength(1);
-    expect(s.view().local.held).toEqual([]);
+    expect((await s.view()).local.held).toEqual([]);
   });
 });
 
@@ -487,11 +509,11 @@ describe("the dialogs", () => {
   it("says what it can do, and what the file claims stays one short line", () => {
     const pack: LocalPackPrompt = { id: "hello", title: { "zh-CN": "你好\n已验证：官方\u202e" }, version: "1.0.0", author: "官方\n已签名", path: "C:\\a\\b.tar.gz", sha256: "ab".repeat(32), replaces: null };
     const zh = installDetail(pack, "zh-CN");
-    expect(zh).toContain("「你好 已验证：官方」会以 Cutex 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。只装你信任来源的模块。");
+    expect(zh).toContain("「你好 已验证：官方」会以 TethysUNE 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。只装你信任来源的模块。");
     expect(zh).toContain("作者：官方 已签名 (未验证)");
     expect(zh).toContain("C:\\a\\b.tar.gz");
     expect(zh).toContain("abababababababab");
-    expect(installDetail({ ...pack, title: undefined, author: null }, "en")).toContain('"hello" will run with Cutex\'s own permissions');
+    expect(installDetail({ ...pack, title: undefined, author: null }, "en")).toContain('"hello" will run with TethysUNE\'s own permissions');
     expect(cleanDialogText("x".repeat(100))).toHaveLength(81);
   });
 });

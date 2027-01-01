@@ -11,13 +11,16 @@
 // temp dir): <base>/.update-download while downloading, <base>/releases/.unpack-* while unpacking.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { accessSync, closeSync, constants, createReadStream, createWriteStream, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Blake2b512 } from "./blake2b";
 import { verifyPrehashed, type MinisignPublicKey } from "./minisign";
-import { assetUrl, downloadUrlAllowed, latestReleaseUrl, MAX_SIGNATURE_BYTES, MAX_SUMS_BYTES, parseLatestRelease, parseSha256Sums, SIG_SUFFIX, SUMS_FILE, unsafeArchiveMembers, updateAssets, versionReleaseName, type LatestRelease, type ReleasePlatform } from "../shared/binaryUpdate";
-import { parseReleaseInfo, parseReleasePage } from "../shared/update";
+import { assetUrl, downloadUrlAllowed, githubRepoOf, launcherSegments, latestReleaseUrl, MAX_SIGNATURE_BYTES, MAX_SUMS_BYTES, parseLatestRelease, parseSha256Sums, SIG_SUFFIX, SUMS_FILE, unsafeArchiveMembers, updateAssets, usesRenamedLauncher, versionReleaseName, type LatestRelease, type ReleasePlatform } from "../shared/binaryUpdate";
+import { PROJECT_REPO } from "../shared/project";
+import { parseReleaseInfo } from "../shared/update";
+import { samePath } from "../shared/releases";
+import { APP_USER_MODEL_ID } from "../shared/winShortcuts";
 import { ProxyAuthError, type Transport, type TransportResponse } from "./updateTransport";
 
 const API_TIMEOUT_MS = 30_000;
@@ -39,6 +42,18 @@ export interface BinarySource {
   keys: MinisignPublicKey[];
   /** Test builds only (CUTEX_DESKTOP_UPDATE_TEST_PROXY): a fixed loopback proxy instead of the system one. */
   testProxy: string | null;
+}
+
+function isLegacyDesktopRepo(repo: BinarySource["repo"]): boolean {
+  return repo.owner.toLowerCase() === "senxiu-official" && repo.repo.toLowerCase() === "cutex-desktop";
+}
+
+function sameRepo(a: BinarySource["repo"], b: BinarySource["repo"]): boolean {
+  return a.owner.toLowerCase() === b.owner.toLowerCase() && a.repo.toLowerCase() === b.repo.toLowerCase();
+}
+
+export function binaryReleaseAllowed(source: BinarySource, version: string): boolean {
+  return !isLegacyDesktopRepo(source.repo) || !usesRenamedLauncher(version);
 }
 
 /** An HTTP answer the check treats as "try later" (network, rate limit, 5xx) vs "nothing published" (404). */
@@ -64,7 +79,9 @@ export class LatestReleaseClient {
   async latest(): Promise<LatestRelease> {
     const url = latestReleaseUrl(this.source.apiBase, this.source.repo);
     const headers: Record<string, string> = { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": USER_AGENT };
-    if (this.etag && this.cached) headers["If-None-Match"] = this.etag;
+    const cached = this.cached;
+    const validator = cached ? this.etag : null;
+    if (validator) headers["If-None-Match"] = validator;
     const signal = AbortSignal.timeout(API_TIMEOUT_MS);
     let res: TransportResponse;
     try {
@@ -73,9 +90,13 @@ export class LatestReleaseClient {
       if (error instanceof ProxyAuthError) throw new ReleaseCheckError(error.message, "unreachable");
       throw new ReleaseCheckError(`cannot reach ${new URL(url).host}: ${errorText(error)}`, "unreachable");
     }
-    if (res.status === 304 && this.cached) {
+    if (res.status === 304) {
       res.cancel();
-      return this.cached;
+      const tag = res.header("etag");
+      if (!validator || !cached || (tag && tag.replace(/^W\//, "") !== validator.replace(/^W\//, ""))) {
+        throw new ReleaseCheckError("release API returned 304 without a matching cached ETag", "invalid");
+      }
+      return cached;
     }
     if (res.status === 404) {
       res.cancel();
@@ -102,7 +123,9 @@ export class LatestReleaseClient {
     }
     const parsed = parseLatestRelease(raw);
     if ("reason" in parsed) throw new ReleaseCheckError(parsed.reason, "invalid");
-    this.etag = res.header("etag");
+    const tag = res.header("etag");
+    // A wildcard would accept any cached response, instead of revalidating these release bytes.
+    this.etag = tag && /^(?:W\/)?"[\x21\x23-\x7e\x80-\xff]*"$/.test(tag) ? tag : null;
     this.cached = parsed;
     return parsed;
   }
@@ -112,7 +135,7 @@ export type BinaryStep = "download" | "verify" | "unpack";
 
 /**
  * Download, verify and unpack `release` into `<releasesDir>/<version>[-n][suffix]`. Returns the new
- * release dir. Throws (leaving nothing behind but what the next run cleans) on any failure.
+ * release dir and the validated launcher. Throws (leaving nothing behind but what the next run cleans) on any failure.
  */
 export async function installBinaryRelease(opts: {
   source: BinarySource;
@@ -120,21 +143,22 @@ export async function installBinaryRelease(opts: {
   release: LatestRelease;
   baseDir: string;
   releasesDir: string;
-  /** Path segments of the executable inside a release dir (InstallLayout.launcher). */
-  launcher: string[];
-  /** Path segments of the packaged app's package.json inside a release dir. */
-  packageJson: string[];
-  win: boolean;
-  /** macOS: unpack with ditto, strip the quarantine mark, require a valid code signature. */
-  mac?: boolean;
   /** Release dir name suffix (macOS `.noindex`). */
   suffix?: string;
   onStep: (step: BinaryStep) => void;
   log: (text: string) => void;
-}): Promise<string> {
+}): Promise<{ dir: string; launcher: string[] }> {
   const { source, release } = opts;
+  if (!binaryReleaseAllowed(source, release.version)) throw new Error(`the legacy release repository ends at 0.3.1 (${release.tag})`);
   const assets = updateAssets(release, source.platform);
   if ("reason" in assets) throw new Error(assets.reason);
+  const mac = source.platform.startsWith("macos-");
+  const win = source.platform === "windows-x64";
+  const platform = mac ? "darwin" : win ? "win32" : "linux";
+  const renamed = usesRenamedLauncher(release.version);
+  const launcher = launcherSegments(platform, renamed);
+  const alternative = launcherSegments(platform, !renamed);
+  const packageJson = mac ? [launcher[0]!, "Contents", "Resources", "app", "package.json"] : ["resources", "app", "package.json"];
   const work = join(opts.baseDir, ".update-download");
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
@@ -163,29 +187,94 @@ export async function installBinaryRelease(opts: {
     opts.onStep("unpack");
     rmSync(unpackDir, { recursive: true, force: true });
     mkdirSync(unpackDir, { recursive: true });
-    await unpack(archivePath, unpackDir, assets.topDir, opts.win, !!opts.mac);
+    await unpack(archivePath, unpackDir, assets.topDir, win, mac);
     const top = join(unpackDir, assets.topDir);
-    if (opts.mac) await prepareMacBundle(join(top, opts.launcher[0]!));
-    // The unpacked tree must be a release of exactly this version, recording the same release page.
-    if (!existsSync(join(top, ...opts.launcher))) throw new Error(`the package has no ${opts.launcher.join("/")}`);
+    if (!lstatSync(top).isDirectory()) throw new Error(`the package has no directory ${assets.topDir}`);
+    if (entryExists(join(top, alternative[0]!))) throw new Error(`the package contains an unexpected ${alternative[0]}`);
+    assertReleaseExecutable(top, launcher, win);
+    verifyLauncherArchitecture(join(top, ...launcher), source.platform);
+    if (mac) await prepareMacBundle(join(top, launcher[0]!), launcher[3]!);
+    // The package must keep using this feed, except for the official bridge mirrored on the legacy feed.
     let packaged: unknown = null;
     try {
-      packaged = JSON.parse(readFileSync(join(top, ...opts.packageJson), "utf8"));
+      const path = join(top, ...packageJson);
+      if (!samePath(join(realpathSync(top), ...packageJson), realpathSync(path), win)) throw new Error("linked package.json");
+      packaged = JSON.parse(readFileSync(path, "utf8"));
     } catch {
-      throw new Error(`the package has no readable ${opts.packageJson.join("/")}`);
+      throw new Error(`the package has no readable ${packageJson.join("/")}`);
     }
     const info = parseReleaseInfo(packaged);
     if ("reason" in info) throw new Error(`the package is not a release: ${info.reason}`);
     if (info.version !== release.version) throw new Error(`the package says version ${info.version ?? "(none)"}, the release is ${release.version}`);
-    if (!parseReleasePage(info.releasePage)) throw new Error("the package records no release page (it could not update itself again)");
+    const repo = githubRepoOf(info.releasePage);
+    if (!repo) throw new Error("the package records no GitHub release page (it could not update itself again)");
+    const bridgeMirror = release.version === "0.3.1" && isLegacyDesktopRepo(source.repo) && sameRepo(repo, PROJECT_REPO);
+    if (!bridgeMirror && !sameRepo(repo, source.repo)) throw new Error("the package records a different release repository");
     const name = versionReleaseName(release.version, (n) => existsSync(join(opts.releasesDir, n)), opts.suffix ?? "");
     const dest = join(opts.releasesDir, name);
     renameSync(top, dest);
-    return dest;
+    return { dir: dest, launcher };
   } finally {
     rmSync(unpackDir, { recursive: true, force: true });
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+function entryExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+export function assertReleaseExecutable(dir: string, launcher: string[], win: boolean): void {
+  const path = join(dir, ...launcher);
+  try {
+    const st = lstatSync(path);
+    if (!st.isFile() || !samePath(join(realpathSync(dir), ...launcher), realpathSync(path), win)) throw new Error("not a release executable");
+    accessSync(path, win ? constants.F_OK : constants.X_OK);
+  } catch {
+    throw new Error(`the package has no executable ${launcher.join("/")} in ${dir}`);
+  }
+}
+
+export function verifyLauncherArchitecture(path: string, platform: ReleasePlatform): void {
+  const fd = openSync(path, "r");
+  const header = Buffer.alloc(64);
+  try {
+    if (readSync(fd, header, 0, header.length, 0) === header.length) {
+      if (platform === "linux-x64" && header.readUInt32BE(0) === 0x7f454c46 &&
+          header[4] === 2 && header[5] === 1 && header.readUInt16LE(18) === 62) return;
+      if (platform === "windows-x64" && header.readUInt16BE(0) === 0x4d5a) {
+        const pe = Buffer.alloc(6);
+        if (readSync(fd, pe, 0, pe.length, header.readUInt32LE(60)) === pe.length &&
+            pe.readUInt32BE(0) === 0x50450000 && pe.readUInt16LE(4) === 0x8664) return;
+      }
+      if (platform.startsWith("macos-") && hasMachSlice(fd, header, platform === "macos-arm64" ? 0x0100000c : 0x01000007)) return;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  throw new Error(`the package launcher does not support ${platform}`);
+}
+
+function hasMachSlice(fd: number, header: Buffer, cpu: number): boolean {
+  // Electron's Darwin launchers use a little-endian 64-bit Mach-O or a universal Mach-O container.
+  const magic = header.readUInt32BE(0);
+  if (magic === 0xcffaedfe) return header.readUInt32LE(4) === cpu;
+  if (magic !== 0xcafebabe && magic !== 0xcafebabf) return false;
+  const count = header.readUInt32BE(4);
+  if (count > 64) return false;
+  const width = magic === 0xcafebabf ? 32 : 20;
+  const slices = Buffer.alloc(count * width);
+  if (readSync(fd, slices, 0, slices.length, 8) !== slices.length) return false;
+  for (let offset = 0; offset < slices.length; offset += width) {
+    if (slices.readUInt32BE(offset) === cpu) return true;
+  }
+  return false;
 }
 
 /** Remove leftovers of an interrupted update (at start; the paths are fixed names under <base>). */
@@ -310,13 +399,18 @@ async function unpack(archive: string, into: string, topDir: string, win: boolea
  * (Node's downloads carry none, but strip it anyway) — and its (ad-hoc) signature must verify, deep
  * and strict, or the release is refused.
  */
-async function prepareMacBundle(bundle: string): Promise<void> {
-  if (!existsSync(join(bundle, "Contents", "Info.plist"))) throw new Error(`the package has no ${bundle}`);
+async function prepareMacBundle(bundle: string, launcher: string): Promise<void> {
+  const plist = join(bundle, "Contents", "Info.plist");
+  if (!existsSync(plist)) throw new Error(`the package has no ${bundle}`);
+  const field = async (key: string) => (await run("/usr/bin/plutil", ["-extract", key, "raw", "-o", "-", plist])).trim();
+  if (await field("CFBundleIdentifier") !== APP_USER_MODEL_ID || await field("CFBundleExecutable") !== launcher) {
+    throw new Error("the package records a different macOS bundle identity or executable");
+  }
   await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", bundle]).catch(() => {});
   try {
     await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", bundle]);
   } catch (error) {
-    throw new Error(`the package's Cutex.app signature does not verify: ${errorText(error)}`);
+    throw new Error(`the package's app signature does not verify: ${errorText(error)}`);
   }
 }
 

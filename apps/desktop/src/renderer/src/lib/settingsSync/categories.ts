@@ -115,7 +115,7 @@ export function missingSyncedModules(synced: SyncValues | null): string[] {
 
 /** 侧栏显示选项: how rows and groups look — never widths (those are 缩放、字号、密度与宽度). */
 export const SIDEBAR_DISPLAY_KEYS = [
-  "sidebarLayout", "systemRows", "statusChips", "rowPreview", "needsYouStrip", "titleTwoLines", "projectSeparation", "projectIconStyle",
+  "sidebarLayout", "systemRows", "sidebarBottom", "statusChips", "rowPreview", "needsYouStrip", "titleTwoLines", "projectSeparation", "projectIconStyle",
   "sectionCollapsedShows", "olderProjectsAfter", "noOnlineProjects", "projectGrouping", "runningAgents", "nameGrouping", "nameReading",
 ] as const satisfies readonly (keyof UiPrefs)[];
 const NULLABLE: ReadonlySet<string> = new Set(["nameGrouping", "nameReading"]);

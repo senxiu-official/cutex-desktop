@@ -33,7 +33,12 @@ export interface CommandDef {
 
 export const COMMANDS = [
   { id: "quickSwitch", desc: "quick-switch.shortcut", context: "global", defaults: ["Mod+KeyK"] },
+  // 消息搜索 (owner 2026-12-14, search entries design A): Ctrl+K's pair; Ctrl+Shift+F stays 面板全屏, Alt stays the 按键信息层's.
+  { id: "messageSearch", desc: "session-search.shortcut", context: "global", defaults: ["Mod+Shift+KeyK"] },
   { id: "sidebar", desc: "shortcuts.sidebar", context: "window", defaults: ["Mod+KeyB"] },
+  // 侧栏视图 (owner 2026-12-26, lib/sidebarViews): a view ⇄ 全部. Only 全选 uses Mod+A; Ctrl+Alt would be AltGr.
+  { id: "sidebarViewToggle", desc: "shortcuts.sidebarViewToggle", context: "window", defaults: ["Mod+Shift+KeyA"] },
+  { id: "altOverlay", desc: "altOverlay.command", context: "window", defaults: [] },
   { id: "settings", desc: "shortcuts.settingsToggle", context: "window", defaults: ["Mod+Comma"] },
   { id: "hostSwitcher", desc: "shortcuts.hostSwitcher", context: "window", defaults: ["Mod+Shift+KeyH"] },
   // ⌘` cycles a macOS app's windows, so macOS keeps ⌃` (VS Code's key).

@@ -32,7 +32,7 @@ interface IndexData {
 }
 interface VaultRecord { v: 1; id: string; publicKey: string; guardId: string; wrapped: string }
 
-export interface IndexIo { read(): string | null; write(text: string): void }
+export interface IndexIo { read(): string | null; write(text: string): void; backupCorrupt?(original: string): void }
 
 export interface PasswordStoreDeps {
   kind: BrowserPasswordStore["kind"];
@@ -62,26 +62,27 @@ const fail = (code: string): never => { throw new Error(code); };
 const slotName = (e: { identityId: string; id: string }) => `${e.identityId}/${e.id}`;
 const view = (e: IndexEntry): SavedLogin => ({ id: e.id, identityId: e.identityId, origin: e.origin, username: e.username, createdAt: e.createdAt, updatedAt: e.updatedAt, revision: e.revision });
 
-function parseIndex(text: string | null): IndexData {
-  const empty: IndexData = { version: 1, entries: [], deleted: [], neverSave: {} };
-  if (!text) return empty;
-  try {
-    const raw = JSON.parse(text) as Partial<IndexData>;
-    if (raw?.version !== 1) return empty;
-    const entries = (Array.isArray(raw.entries) ? raw.entries : []).filter((e): e is IndexEntry =>
-      !!e && typeof e.id === "string" && /^[a-f0-9]{32}$/.test(e.id) && isBrowserIdentityId(e.identityId) && isBrowserOrigin(e.origin)
-      && typeof e.username === "string" && typeof e.createdAt === "number" && typeof e.updatedAt === "number" && typeof e.revision === "number" && typeof e.vault === "string");
-    const deleted = (Array.isArray(raw.deleted) ? raw.deleted : []).filter((d) => !!d && typeof d.id === "string" && typeof d.revision === "number");
-    const neverSave: Record<string, string[]> = {};
-    for (const [id, list] of Object.entries(raw.neverSave ?? {})) if (isBrowserIdentityId(id) && Array.isArray(list)) neverSave[id] = list.filter(isBrowserOrigin);
-    return { version: 1, entries, deleted, neverSave };
-  } catch { return empty; }
+function parseIndex(text: string): IndexData | null {
+  let raw: Partial<IndexData>;
+  try { raw = JSON.parse(text); } catch { return null; }
+  if (raw?.version !== undefined && raw.version !== 1) return fail("password_store_unavailable");
+  if (raw?.version !== 1 || !Array.isArray(raw.entries) || !Array.isArray(raw.deleted)
+    || !raw.neverSave || typeof raw.neverSave !== "object" || Array.isArray(raw.neverSave)) return null;
+  if (!raw.entries.every(entry =>
+    !!entry && typeof entry.id === "string" && /^[a-f0-9]{32}$/.test(entry.id) && isBrowserIdentityId(entry.identityId) && isBrowserOrigin(entry.origin)
+    && typeof entry.username === "string" && typeof entry.createdAt === "number" && typeof entry.updatedAt === "number" && typeof entry.revision === "number" && typeof entry.vault === "string")) return null;
+  if (!raw.deleted.every(row => !!row && typeof row.id === "string" && typeof row.revision === "number")) return null;
+  for (const [id, list] of Object.entries(raw.neverSave)) {
+    if (!isBrowserIdentityId(id) || !Array.isArray(list) || !list.every(isBrowserOrigin)) return null;
+  }
+  return { version: 1, entries: raw.entries, deleted: raw.deleted, neverSave: raw.neverSave };
 }
 
 export function createPasswordStore(deps: PasswordStoreDeps): BrowserPasswordStoreImpl {
   const now = deps.now ?? Date.now;
   let data: IndexData | null = null;
   let ready: Promise<void> | null = null;
+  let indexRecovered = false;
   let queue: Promise<unknown> = Promise.resolve();
   let cached: { vaultId: string; pair: VaultKeyPair; until: number; timer: ReturnType<typeof setTimeout> } | null = null;
   let unlocking: { vaultId: string; promise: Promise<VaultKeyPair> } | null = null;
@@ -96,9 +97,16 @@ export function createPasswordStore(deps: PasswordStoreDeps): BrowserPasswordSto
 
   async function init(): Promise<IndexData> {
     ready ??= (async () => {
-      data = parseIndex(deps.index.read());
+      const original = deps.index.read();
+      const parsed = original === null ? null : parseIndex(original);
+      const damaged = original !== null && parsed === null;
+      if (damaged && !deps.index.backupCorrupt) return fail("password_store_unavailable");
+      data = parsed ?? { version: 1, entries: [], deleted: [], neverSave: {} };
       let slots: { name: string; username: string; comment: string }[];
-      try { slots = await deps.slots.list(); } catch { return; } // store unavailable: keep the index as it is
+      try { slots = await deps.slots.list(); } catch {
+        if (!parsed) return fail("password_store_unavailable");
+        return;
+      }
       const present = new Set(slots.map((s) => s.name));
       data.entries = data.entries.filter((e) => present.has(slotName(e)));
       const known = new Set(data.entries.map(slotName));
@@ -111,8 +119,12 @@ export function createPasswordStore(deps: PasswordStoreDeps): BrowserPasswordSto
         // Adopted (index lost / restored): vault unknown until it opens; assume the current one.
         data.entries.push({ id: m[2]!, identityId: m[1]!, origin, username: slot.username.slice(0, USERNAME_MAX), createdAt: at, updatedAt: at, revision: 1, vault: vault?.id ?? "" });
       }
+      if (damaged) {
+        deps.index.backupCorrupt!(original);
+        indexRecovered = true;
+      }
       persist();
-    })();
+    })().catch(error => { ready = null; data = null; throw error; });
     await ready;
     return data!;
   }
@@ -295,7 +307,7 @@ export function createPasswordStore(deps: PasswordStoreDeps): BrowserPasswordSto
       try { vault = await readVault(); present = !!vault && await deps.guard.present(vault.guardId); } catch { /* treated as lost below */ }
       const keyLost = index.entries.length > 0 && (!vault || !present);
       const unreadable = keyLost ? index.entries.length : index.entries.filter((e) => !!e.vault && e.vault !== vault!.id).length;
-      return { available: availability.available, ...(availability.available ? {} : { reason: availability.reason }), keyLost, unreadable, graceMinutes };
+      return { available: availability.available, ...(availability.available ? {} : { reason: availability.reason }), keyLost, unreadable, graceMinutes, ...(indexRecovered && { indexRecovered }) };
     },
 
     neverSave: {

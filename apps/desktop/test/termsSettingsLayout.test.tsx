@@ -12,7 +12,7 @@ vi.mock("../src/renderer/src/lib/portraitPacks", () => ({ portraitFor: () => nul
 vi.mock("../src/renderer/src/lib/avatarStylePreview", () => ({ useStyleAssignmentPreview: () => null }));
 import { I18nProvider } from "../src/renderer/src/i18n";
 import { TermsSection } from "../src/renderer/src/components/settings/TermsSettings";
-import { resetTerm, setSidebarRoleLabel, setTerm, TERM_IDS } from "../src/renderer/src/lib/terms";
+import { resetTerm, setEnglishTerms, setSidebarRoleLabel, setTerm, TERM_IDS } from "../src/renderer/src/lib/terms";
 import { TextInput } from "../src/renderer/src/components/settings/Form";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,14 +31,14 @@ describe("术语 layout", () => {
   for (const locale of ["zh-CN", "en"] as const) {
     it(`${locale}: one column, one field width, sidebar field stacked under Director / Operator`, async () => {
       await mount(locale);
-      const perRow = locale === "en" ? 2 : 1;
+      const perRow = (id: string) => (locale === "en" && id !== "frontpage" ? 2 : 1); // the front page has no plural
       const widths = new Set<string>();
       for (const id of TERM_IDS) {
         const col = fields(id);
         expect(col.className).toContain("flex-col");
         expect(col.className).toContain("items-end"); // one right edge
         const first = col.firstElementChild!;
-        expect(first.querySelectorAll("input")).toHaveLength(perRow);
+        expect(first.querySelectorAll("input")).toHaveLength(perRow(id));
         const sidebar = col.querySelector(`[data-term-sidebar="${id}"]`);
         if (id === "director" || id === "operator" || id === "assistant") {
           expect(sidebar).not.toBeNull();
@@ -67,6 +67,30 @@ describe("术语 layout", () => {
     act(() => restore[0]!.click());
     expect(row.hasAttribute("data-modified")).toBe(false);
     expect(fields("director").querySelector<HTMLInputElement>("[data-term-sidebar] input")!.value).toBe("主管");
+  });
+
+  it("updates default labels when the English-terms preference changes in either window", async () => {
+    const key = "cutex-desktop.terms.englishLocales";
+    await mount("zh-CN");
+    const agent = () => fields("agent").querySelector("input")!.placeholder;
+    const director = () => fields("director").querySelector<HTMLInputElement>("[data-term-sidebar] input")!.value;
+    expect([agent(), director()]).toEqual(["智能体", "主管"]);
+    try {
+      act(() => setEnglishTerms("zh-CN", true));
+      expect(localStorage.getItem(key)).toBe('["zh-CN"]');
+      expect([agent(), director()]).toEqual(["agent", "director"]);
+
+      act(() => {
+        localStorage.setItem(key, '["ja-JP"]');
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      });
+      expect([agent(), director()]).toEqual(["智能体", "主管"]);
+    } finally {
+      act(() => {
+        setEnglishTerms("zh-CN", false);
+        setEnglishTerms("ja-JP", false);
+      });
+    }
   });
 });
 

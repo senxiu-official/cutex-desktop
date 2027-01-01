@@ -4,9 +4,10 @@
 //   dev build        the in-memory store with a stand-in for Windows Hello (no OS dialog in any test, E2E or dev run),
 //                    unless CUTEX_DESKTOP_PASSWORD_STORE=secure asks for the real one. CUTEX_DESKTOP_PASSWORD_VERIFY=
 //                    cancel | unavailable makes the stand-in refuse (E2E of the refusal paths).
+import { desktopEnv } from "../../../shared/productEnv";
 import { readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { credentialPrefix, credentialSlots, devMemoryGuard, fileSlots, helloGuard, memorySlots, safeStorageGuard, type FakeVerdict, type SafeStorageLike } from "./guards";
 import { createPasswordStore, type BrowserPasswordStoreImpl } from "./store";
 
@@ -19,7 +20,13 @@ export function writePrivateFile(path: string, text: string): void {
   writeFileSync(temp, text, { flag: "wx", mode: 0o600 });
   try { renameSync(temp, path); } catch (error) { try { unlinkSync(temp); } catch { /* unchanged */ } throw error; }
 }
-const readOptional = (path: string): string | null => { try { return readFileSync(path, "utf8"); } catch { return null; } };
+const readOptional = (path: string): string | null => {
+  try { return readFileSync(path, "utf8"); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw Error("password_store_unavailable");
+  }
+};
 
 export interface PlatformStoreOptions {
   userData: string;
@@ -34,6 +41,7 @@ export interface PlatformStoreOptions {
   onUnlocked?(): void;
   /** The data folder is not the app's default (CUTEX_DESKTOP_USER_DATA): keep its Windows credentials and Hello key apart. */
   separateData?: boolean;
+  onHelloFailure?(stage: string, status: string): void;
 }
 
 /** 8 hex of the data folder path: the scope of an instance with its own data folder. */
@@ -41,18 +49,25 @@ export const dataScope = (userData: string) => createHash("sha256").update(userD
 
 export function createPlatformPasswordStore(o: PlatformStoreOptions): BrowserPasswordStoreImpl {
   const platform = o.platform ?? process.platform;
-  if (!o.packaged && o.env.CUTEX_DESKTOP_PASSWORD_STORE !== "secure") {
-    const raw = o.env.CUTEX_DESKTOP_PASSWORD_VERIFY;
+  if (!o.packaged && desktopEnv(o.env, "PASSWORD_STORE") !== "secure") {
+    const raw = desktopEnv(o.env, "PASSWORD_VERIFY");
     const verdict: FakeVerdict = raw === "cancel" || raw === "unavailable" ? raw : "ok";
     let text: string | null = null;
     return createPasswordStore({ kind: "devMemory", guard: devMemoryGuard(async () => verdict), slots: memorySlots(),
       index: { read: () => text, write: (t) => { text = t; } }, graceEnabled: o.graceEnabled, onUnlocked: o.onUnlocked });
   }
   const indexPath = join(o.userData, PASSWORD_INDEX_FILE);
-  const index = { read: () => readOptional(indexPath), write: (t: string) => writePrivateFile(indexPath, t) };
+  const index = {
+    read: () => readOptional(indexPath),
+    write: (text: string) => writePrivateFile(indexPath, text),
+    backupCorrupt(original: string) {
+      if (readOptional(indexPath) !== original) throw Error("password_store_unavailable");
+      renameSync(indexPath, `${indexPath}.corrupt-${randomUUID()}`);
+    },
+  };
   if (platform === "win32") {
     const scope = o.separateData ? dataScope(o.userData) : null;
-    return createPasswordStore({ kind: "secure", guard: helloGuard(o.locale, scope), slots: credentialSlots(credentialPrefix(scope)), index, graceEnabled: o.graceEnabled, onUnlocked: o.onUnlocked });
+    return createPasswordStore({ kind: "secure", guard: helloGuard(o.locale, scope, o.onHelloFailure), slots: credentialSlots(credentialPrefix(scope)), index, graceEnabled: o.graceEnabled, onUnlocked: o.onUnlocked });
   }
   const entries = join(o.userData, PASSWORD_ENTRIES_FILE);
   return createPasswordStore({ kind: "secure", guard: safeStorageGuard(o.safeStorage), slots: fileSlots(entries, { read: readOptional, write: writePrivateFile }), index, graceEnabled: o.graceEnabled, onUnlocked: o.onUnlocked });

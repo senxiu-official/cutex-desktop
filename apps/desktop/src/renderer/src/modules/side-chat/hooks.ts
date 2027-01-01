@@ -41,11 +41,21 @@ export function useSideTab({ instance, hostId }: SideTabProps<SideState>) {
 }
 /** 「#12」 for a turn of the loaded main timeline (all its earlier turns loaded too); null when it can't be told. */
 export function useTurnLabel(hostId: string, sessionId: string, turnId: string | null | undefined) {
-  return useApp(s => {
-    if (!turnId) return null;
-    const view = viewOf(s, hostId, sessionId), index = view?.timeline.turns.findIndex(t => t.id === turnId) ?? -1;
-    return view && !view.older && index >= 0 ? `#${index + 1}` : null;
-  });
+  return useApp(s => turnLabelOf(s, hostId, sessionId, turnId));
+}
+export function turnLabelOf(s: State, hostId: string, sessionId: string, turnId: string | null | undefined): string | null {
+  if (!turnId) return null;
+  const view = viewOf(s, hostId, sessionId), index = view?.timeline.turns.findIndex(t => t.id === turnId) ?? -1;
+  return view && !view.older && index >= 0 ? `#${index + 1}` : null;
+}
+
+/** The last reply of a turn of the loaded main timeline, in full (a quote of that turn); null when it isn't loaded. */
+export function turnReplyText(hostId: string, sessionId: string, turnId: string): string | null {
+  const timeline = viewOf(useApp.getState(), hostId, sessionId)?.timeline;
+  const turn = timeline?.turns.find(t => t.id === turnId);
+  if (!turn) return null;
+  const reply = turn.entryIds.map(id => timeline!.entries.get(id)).findLast(e => e?.kind === "agent" && e.text.trim());
+  return reply?.kind === "agent" ? reply.text.trim() : null;
 }
 
 /** The side chat's source turn in a few words (owner 2026-11-28): the owner's message, the start of the turn's last

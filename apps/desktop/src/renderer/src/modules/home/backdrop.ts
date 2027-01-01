@@ -1,22 +1,16 @@
-// The desktop background at startup (owner 2026-10-21: "every launch shows a launch-art portrait first, then
-// the desktop background"). The background (the home cover from the host's /v2/users/me/home, else the launch
-// art over the sky scene) is only known once the home settings — and the cover — have loaded; until then the
-// desktop used to fall back to the launch art, an unrelated portrait. Now:
+// The desktop background at startup (owner 2026-10-21). The background (the home cover from the host's
+// /v2/users/me/home, else the sky scene; owner 2026-12-04 removed the provider portrait 「桌面立绘」 that used to
+// stand there) is only known once the home settings — and the cover — have loaded. So:
 //   • the last resolved background is remembered on this device (localStorage, small: the cover as a
-//     size-limited data URL — scaled down when it is too big — or which launch art it was) and drawn at once;
+//     size-limited data URL — scaled down when it is too big) and drawn at once;
 //   • with nothing remembered: the neutral sky scene (never a portrait) until the background is known;
 //   • when the host's answer differs, the new background cross-fades in (components: Parts DeskBackdrop;
 //     instant with reduced motion).
 // Pure parts (resolveBackdrop, sameBackdrop, shownBackdrop) are unit-tested in test/homeBackdrop.test.ts.
-import type { PortraitProvider } from "../../lib/launchPortraits";
-import { PORTRAIT_ORDER } from "../../lib/launchPortraits";
 import type { HomeEntry } from "./store";
 import { coverDbActive, coverRecord, writeCoverRecord } from "./coverDb";
 
-/** Which provider's portrait the art background shows: Codex first, then the launcher's order. */
-export const ART_PREFERENCE: readonly PortraitProvider[] = ["codex", ...PORTRAIT_ORDER.filter((p) => p !== "codex")];
-
-/** A desktop background: the host's cover, a launch art (by provider), or the sky scene alone. */
+/** A desktop background: the host's cover, or the sky scene alone. */
 export type DeskBackdrop =
   | {
       kind: "cover";
@@ -27,7 +21,6 @@ export type DeskBackdrop =
       /** `dataUrl` is the host's image as it is (not scaled down): it can stand in for a read of the cover. */
       exact?: boolean;
     }
-  | { kind: "art"; provider: PortraitProvider }
   | { kind: "scene" };
 
 /** The cover read for a host + etag: undefined = not asked yet, null = loading, false = none, string = the image. */
@@ -41,10 +34,6 @@ export interface BackdropInput {
   /** The source host's document. */
   entry: Pick<HomeEntry, "status" | "source" | "coverEtag"> | null;
   cover: CoverRead;
-  /** The launch art is final (main answered with the imported art). */
-  artReady: boolean;
-  /** The provider whose portrait the art background shows (null: no art at all). */
-  artProvider: PortraitProvider | null;
 }
 
 /** The background the host's settings say (null: not known yet — still loading, or unreachable). Pure. */
@@ -56,15 +45,13 @@ export function resolveBackdrop(input: BackdropInput): DeskBackdrop | null {
     if (typeof input.cover === "string" && input.cover) return { kind: "cover", hostId, etag, dataUrl: input.cover, exact: true };
     if (input.cover !== false) return null;
   }
-  if (!input.artReady) return null;
-  return input.artProvider ? { kind: "art", provider: input.artProvider } : { kind: "scene" };
+  return { kind: "scene" };
 }
 
-/** The same background (a cover by host + etag, an art by provider). */
+/** The same background (a cover by host + etag). */
 export function sameBackdrop(a: DeskBackdrop | null, b: DeskBackdrop | null): boolean {
   if (!a || !b) return a === b;
   if (a.kind === "cover" && b.kind === "cover") return a.hostId === b.hostId && a.etag === b.etag;
-  if (a.kind === "art" && b.kind === "art") return a.provider === b.provider;
   return a.kind === b.kind;
 }
 
@@ -76,7 +63,6 @@ export function shownBackdrop(known: DeskBackdrop | null, cached: DeskBackdrop |
 /** A stable identity per drawn background (the cross-fade runs when it changes). */
 export function backdropId(b: DeskBackdrop): string {
   if (b.kind === "cover") return `cover|${b.hostId}|${b.etag}|${b.dataUrl ? "img" : "none"}`;
-  if (b.kind === "art") return `art|${b.provider}`;
   return "scene";
 }
 
@@ -108,7 +94,8 @@ export function parseBackdrop(raw: string | null): DeskBackdrop | null {
   try {
     const v = JSON.parse(raw) as Record<string, unknown>;
     if (v.kind === "scene") return { kind: "scene" };
-    if (v.kind === "art" && typeof v.provider === "string" && (PORTRAIT_ORDER as readonly string[]).includes(v.provider)) return { kind: "art", provider: v.provider as PortraitProvider };
+    // A provider portrait remembered by an earlier version (桌面立绘, removed 2026-12-04): the sky scene now.
+    if (v.kind === "art") return { kind: "scene" };
     if (v.kind === "cover" && typeof v.hostId === "string" && typeof v.etag === "string" && v.hostId && v.etag) {
       const dataUrl = typeof v.dataUrl === "string" && v.dataUrl.startsWith("data:image/") ? v.dataUrl : null;
       return { kind: "cover", hostId: v.hostId, etag: v.etag, dataUrl, ...(dataUrl && v.exact === true ? { exact: true } : {}) };

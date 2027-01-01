@@ -1,10 +1,20 @@
 import { inflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
+import { APP_LOCALES } from "../src/shared/locales";
 import { addAttentionDot, overlayPng } from "../src/main/icon";
 import { needsInputIds, waitingAgentCount } from "../src/renderer/src/lib/sidebar";
 import { attentionCount, closeAction, effectiveCloseBehavior, overlayDescription, parseNameHasOwner, parsePrefs, parseTerms, resolveLocale, shouldHideOnClose, trayMenuLabels, trayNoticeText, trayTooltip } from "../src/shared/shell";
 
 describe("desktop shell logic", () => {
+  it.each(APP_LOCALES)("uses the desktop display name for the %s tray and close notice", (locale) => {
+    expect(trayTooltip(0, locale)).toBe("TethysUNE");
+    expect(trayTooltip(1, locale)).toMatch(/^TethysUNE — /);
+    const notice = trayNoticeText(locale);
+    expect(notice.title).toBe("TethysUNE");
+    expect(notice.message).toContain(notice.title);
+    expect(notice.detail).toContain(notice.title);
+  });
+
   it("hides on close only with a tray, the tray pref, and no quit in progress", () => {
     expect(shouldHideOnClose({ quitting: false, trayAvailable: true, closeBehavior: "tray" })).toBe(true);
     expect(shouldHideOnClose({ quitting: true, trayAvailable: true, closeBehavior: "tray" })).toBe(false);
@@ -75,33 +85,33 @@ describe("desktop shell logic", () => {
   });
 
   it("tray tooltip and labels", () => {
-    expect(trayTooltip(0, "zh-CN")).toBe("Cutex");
-    expect(trayTooltip(2, "zh-CN")).toBe("Cutex — 2 个智能体等待处理");
-    expect(trayTooltip(1, "en")).toBe("Cutex — 1 agent waiting");
-    expect(trayTooltip(3, "en")).toBe("Cutex — 3 agents waiting");
-    expect(trayMenuLabels("zh-CN")).toEqual({ show: "显示窗口", newChat: "快速启动", board: "项目看板", quit: "退出" });
+    expect(trayTooltip(0, "zh-CN")).toBe("TethysUNE");
+    expect(trayTooltip(2, "zh-CN")).toBe("TethysUNE — 2 个智能体等待处理");
+    expect(trayTooltip(1, "en")).toBe("TethysUNE — 1 agent waiting");
+    expect(trayTooltip(3, "en")).toBe("TethysUNE — 3 agents waiting");
+    expect(trayMenuLabels("zh-CN")).toEqual({ show: "显示窗口", newChat: "快速启动", quit: "退出" });
     expect(trayMenuLabels("en").quit).toBe("Quit");
   });
 
   it("tray / overlay text follows the pushed terms when the locale tag matches, defaults otherwise", () => {
     const terms = { agent: { one: "Maid", many: "Maids" }, subagent: { one: "s", many: "ss" }, director: { one: "d", many: "dd" }, owner: { one: "o", many: "oo" } };
     const enMirror = { locale: "en" as const, terms };
-    expect(trayTooltip(1, "en", enMirror)).toBe("Cutex — 1 Maid waiting");
-    expect(trayTooltip(2, "en", enMirror)).toBe("Cutex — 2 Maids waiting");
+    expect(trayTooltip(1, "en", enMirror)).toBe("TethysUNE — 1 Maid waiting");
+    expect(trayTooltip(2, "en", enMirror)).toBe("TethysUNE — 2 Maids waiting");
     expect(overlayDescription(2, "en", enMirror)).toBe("2 Maids waiting");
     // language switched but the push has not arrived (or was lost): the new language's built-ins,
     // never the previous language's words
-    expect(trayTooltip(2, "zh-CN", enMirror)).toBe("Cutex — 2 个智能体等待处理");
+    expect(trayTooltip(2, "zh-CN", enMirror)).toBe("TethysUNE — 2 个智能体等待处理");
     expect(overlayDescription(2, "ru-RU", enMirror)).toBe("агент(ов) в ожидании: 2");
     const zhMirror = { locale: "zh-CN" as const, terms: { ...terms, agent: { one: "管家", many: "管家" } } };
-    expect(trayTooltip(2, "zh-CN", zhMirror)).toBe("Cutex — 2 个管家等待处理");
+    expect(trayTooltip(2, "zh-CN", zhMirror)).toBe("TethysUNE — 2 个管家等待处理");
     expect(overlayDescription(2, "zh-Hant-CN", { locale: "zh-Hant-CN", terms: { ...terms, agent: { one: "管家", many: "管家" } } })).toBe("2 個管家等待處理");
     // the push arrived before setLocale (reordered): the stale-tag mirror is ignored for the old
     // locale too
-    expect(trayTooltip(2, "en", zhMirror)).toBe("Cutex — 2 agents waiting");
+    expect(trayTooltip(2, "en", zhMirror)).toBe("TethysUNE — 2 agents waiting");
     // no mirror yet (tray before the renderer first pushed): the built-in words
-    expect(trayTooltip(2, "en", null)).toBe("Cutex — 2 agents waiting");
-    expect(trayTooltip(2, "zh-CN")).toBe("Cutex — 2 个智能体等待处理");
+    expect(trayTooltip(2, "en", null)).toBe("TethysUNE — 2 agents waiting");
+    expect(trayTooltip(2, "zh-CN")).toBe("TethysUNE — 2 个智能体等待处理");
   });
 
   it("parses a pushed terms mirror defensively", () => {

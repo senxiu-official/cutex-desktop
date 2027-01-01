@@ -10,8 +10,21 @@ export const ALARMS_CHANGED_EVENT = "cutex/alarms/changed";
 /** An alarm's unique id (its delivery message id, `alarm-<uuid>`). */
 export const ALARM_ID = /^alarm-[A-Za-z0-9-]{1,94}$/;
 
-/** scheduled = waiting for its time; queued = handed to the Agent Bus (delivered after the target's turn). */
-export type AlarmState = "scheduled" | "queued" | "cancelled";
+/**
+ * scheduled = waiting for its time; queued = handed to the Agent Bus (delivered after the target's turn);
+ * retired_lost = a queued alarm whose Bus record was lost, retired by the owner or a Director (`cutex alarms
+ * retire-lost`, cutex r47 fix/alarm-retire-lost). A later host may send states not listed here: the renderer shows them
+ * with a neutral label (modules/alarms/model alarmStateKey), never the raw key.
+ */
+export type AlarmState = "scheduled" | "queued" | "cancelled" | "retired_lost";
+
+/** Who retired a lost alarm, when and why (`retired_lost` only). `actor`: "owner" or the Director's cutex session id. */
+export interface AlarmRetirement {
+  at: string;
+  actor: string;
+  /** "queued_without_durable_bus_record" today. */
+  reason: string;
+}
 /** Seen from the agent asked about: it set the alarm (outgoing), it is woken by it (incoming), or both. */
 export type AlarmRelation = "outgoing" | "incoming" | "self";
 
@@ -24,6 +37,11 @@ export interface AlarmView {
   ownerName: string | null;
   targetCutexSessionId: string;
   targetName: string | null;
+  /**
+   * An alarm for 「the project's Director」 (alarm_set `to: "director"`): resolved when it fires. targetCutexSessionId is then
+   * that project's current Director, or cutex's all-zero placeholder while none is known; targetName is the literal "Director".
+   */
+  targetRef?: { kind: "projectDirector"; projectId: string | null } | null;
   /** Due time, RFC 3339. */
   at: string;
   delaySeconds: number | null;
@@ -36,6 +54,8 @@ export interface AlarmView {
   messageChars: number;
   messageTruncated: boolean;
   relation?: AlarmRelation;
+  /** Set on a `retired_lost` alarm (hosts with fix/alarm-retire-lost). */
+  retirement?: AlarmRetirement | null;
   /** Full text (single-alarm read only). */
   message?: string;
 }
@@ -47,7 +67,7 @@ export interface AlarmList {
   nextAt: string | null;
 }
 
-export type AlarmChangeReason = "created" | "scheduled" | "queued" | "cancelled" | "retrying" | "removed";
+export type AlarmChangeReason = "created" | "scheduled" | "queued" | "cancelled" | "retired_lost" | "retrying" | "removed";
 
 export interface AlarmChange {
   reason: AlarmChangeReason;

@@ -45,7 +45,7 @@ import { WS_CONVERSATION_MIN_W } from "../src/renderer/src/lib/workspaces";
 import { intersectRect, slotBox } from "../src/renderer/src/lib/sideSlots";
 import * as glide from "../src/renderer/src/lib/columnGlide";
 import { gutterLayout, topStripMode } from "../src/renderer/src/lib/gutterLayout";
-import { leadBand, reservedBands } from "../src/renderer/src/lib/timelineReserve";
+import { leadBand, MIN_HISTORY, reservedBands, topCardMaxHeight } from "../src/renderer/src/lib/timelineReserve";
 
 const { SideWorkArea } = await import("../src/renderer/src/components/side/SideArea");
 const { setRowReserve, setShelvesTaken, setSideWorkWidth, useSideWidthHandle } = await import("../src/renderer/src/lib/sideResize");
@@ -383,12 +383,36 @@ describe("(4) 搜索 / 书签 / 批注: one row beside the column, over it (the 
     expect(topStripMode({ side: "left", natural: 220, cardWidth: 900, geometry: geo(900) })).toBe("row");
   });
 
+  it("the start card above the history scrolls inside a height that leaves room for its strip and MIN_HISTORY of history (review r2)", () => {
+    // 1024 × 738 pane: frame 228 px, card 16 px from its top. The card stops at its floor (it scrolls within it).
+    expect(topCardMaxHeight(228, 16)).toBe(96);
+    // A tall pane: the card takes what is left after the strip's room and MIN_HISTORY.
+    expect(topCardMaxHeight(700, 16)).toBe(700 - 16 - 48 - MIN_HISTORY);
+    expect(topCardMaxHeight(700.6, 16)).toBe(Math.floor(700.6 - 16 - 48 - MIN_HISTORY));
+  });
+
   it("the timeline starts below a strip over the column (in flow), not under it; beside the column it takes nothing", () => {
     const frame = { left: 0, top: 100, right: 556, bottom: 900 };
     const column = { left: 24, top: 100, right: 532, bottom: 2000 };
     expect(leadBand(frame, column, [{ left: 8, top: 108, right: 240, bottom: 144 }])).toBe(44);
     expect(leadBand(frame, { left: 400, top: 100, right: 1000, bottom: 2000 }, [{ left: 8, top: 108, right: 240, bottom: 144 }])).toBe(0);
-    // The overlays' band is still measured from the scroller (the capsule): independent of the lead.
+    // Pushed below a floating card at the history's top in a narrow pane (UI audit 2026-12-17): the history starts below
+    // it, keeping at least MIN_HISTORY px (review 2026-12-18: never 0 px tall).
+    const tall = { left: 0, top: 100, right: 280, bottom: 600 };
+    expect(leadBand(tall, tall, [{ left: 8, top: 332, right: 127, bottom: 364 }])).toBe(264);
+    const narrow = { left: 0, top: 100, right: 280, bottom: 450 };
+    expect(leadBand(narrow, narrow, [{ left: 8, top: 332, right: 127, bottom: 364 }])).toBe(350 - MIN_HISTORY);
+    // Only partly inside the frame (the reviewer's 1024 × 738: frame 105–333, strip 305–337): capped, not 0 px of history.
+    const short = { left: 0, top: 105, right: 280, bottom: 333 };
+    expect(leadBand(short, short, [{ left: 8, top: 305, right: 127, bottom: 337 }])).toBe(228 - MIN_HISTORY);
+    // The strip plus the conversation's 6 px gap reaching the frame's bottom: still MIN_HISTORY left.
+    expect(leadBand(narrow, narrow, [{ left: 8, top: 412, right: 127, bottom: 444 }])).toBe(350 - MIN_HISTORY);
+    // A frame shorter than MIN_HISTORY: a strip at its top is still kept clear as before.
+    expect(leadBand({ ...narrow, bottom: 180 }, narrow, [{ left: 8, top: 108, right: 127, bottom: 140 }])).toBe(40);
+    // The card closed: the strip back at the top takes its own height only.
+    expect(leadBand(narrow, narrow, [{ left: 8, top: 108, right: 127, bottom: 140 }])).toBe(40);
+    // Wholly below the frame: nothing.
+    expect(leadBand(narrow, narrow, [{ left: 8, top: 460, right: 127, bottom: 492 }])).toBe(0);
     expect(reservedBands({ left: 0, top: 150, right: 556, bottom: 900 }, column, [{ left: 8, top: 108, right: 240, bottom: 144 }]).top).toBe(0);
   });
 });

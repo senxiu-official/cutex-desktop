@@ -3,8 +3,9 @@
 // workspace-write; the mock cutex stores the values and pushes them to the live thread.
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { SESSION_SANDBOX_EXTRAS_FEATURE, type PreloadBridge } from "../src/shared/ipc";
+import { describe, expect, it, vi } from "vitest";
+import { SESSION_SANDBOX_EXTRAS_FEATURE } from "../src/shared/ipc";
+import { patchedSandboxPolicy, sandboxExtrasOf, type SandboxPolicy } from "../src/renderer/src/dev/mockSandboxExtras";
 import { effectivePermissions, liveExtrasApply } from "@cutex-desktop/cutex-client/permissions";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
@@ -83,42 +84,33 @@ describe("menu footer", () => {
   });
 });
 
-async function install(search = ""): Promise<PreloadBridge> {
-  vi.resetModules();
-  vi.useFakeTimers();
-  const win: { cutex?: PreloadBridge } = {};
-  vi.stubGlobal("window", win);
-  vi.stubGlobal("location", { search });
-  vi.stubGlobal("document", { title: "" });
-  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-  const { installMockBridge } = await import("../src/renderer/src/dev/mockBridge");
-  installMockBridge();
-  return win.cutex!;
-}
-
 describe("mock cutex", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
   it("advertises the capability only on a current cutex", async () => {
     expect(MOCK_NEW_FEATURES).toContain(SESSION_SANDBOX_EXTRAS_FEATURE);
     expect(MOCK_BASE_FEATURES).not.toContain(SESSION_SANDBOX_EXTRAS_FEATURE);
   });
 
-  it("stores network / directories of a workspace agent and refuses unsafe or meaningless changes", async () => {
-    const api = (await install()).api;
-    // "eva" runs on the gamma profile (自动 = workspace-write).
-    const before = await api.sessionSandboxExtras("eva");
+  // The rules on their own (dev/mockSandboxExtras), without loading the whole preview bridge: loading it ran past the
+  // 5 s limit on EVA (review 867bb04a7).
+  it("stores network / directories of a workspace agent and refuses unsafe or meaningless changes", () => {
+    // A workspace-write agent (the preview's "eva" on the gamma profile).
+    let policy: SandboxPolicy = { type: "workspaceWrite", networkAccess: true, writableRoots: [] };
+    const before = sandboxExtrasOf("eva", "gamma", policy);
     expect(before).toMatchObject({ editable: true, sandbox: "workspace-write", networkAccess: true, writableRoots: [] });
-    const after = await api.setSessionSandboxExtras("eva", { networkAccess: false, writableRoots: ["/srv/data/", "/srv/data"] });
-    expect(after).toMatchObject({ networkAccess: false, writableRoots: ["/srv/data"], live: { status: "applied" } });
-    expect(await api.sessionSandboxExtras("eva")).toMatchObject({ networkAccess: false, writableRoots: ["/srv/data"] });
-    await expect(api.setSessionSandboxExtras("eva", { writableRoots: ["relative"] })).rejects.toThrow(/absolute/);
-    await expect(api.setSessionSandboxExtras("eva", { writableRoots: ["/home/alex/.cutex/runtime"] })).rejects.toThrow(/cutex home/);
-    // A full-access agent (omega profile): nothing to adjust.
-    expect((await api.sessionSandboxExtras("no-such-agent")).editable).toBe(false);
-    await expect(api.setSessionSandboxExtras("no-such-agent", { networkAccess: true })).rejects.toThrow(/workspace-write/);
+    policy = patchedSandboxPolicy(before, policy, { networkAccess: false, writableRoots: ["/srv/data/", "/srv/data"] });
+    expect(sandboxExtrasOf("eva", "gamma", policy)).toMatchObject({ networkAccess: false, writableRoots: ["/srv/data"] });
+    expect(policy.type).toBe("workspaceWrite");
+    const now = sandboxExtrasOf("eva", "gamma", policy);
+    expect(() => patchedSandboxPolicy(now, policy, { writableRoots: ["relative"] })).toThrow(/absolute/);
+    expect(() => patchedSandboxPolicy(now, policy, { writableRoots: ["/home/alex/.cutex/runtime"] })).toThrow(/cutex home/);
+    expect(patchedSandboxPolicy(now, policy, { writableRoots: ["C:/data/"] }).writableRoots).toEqual(["C:/data"]);
+    // A full-access agent: nothing to adjust.
+    const full = sandboxExtrasOf("no-such-agent", "omega", { type: "dangerFullAccess" });
+    expect(full).toMatchObject({ editable: false, sandbox: "danger-full-access", reason: "sandbox_not_workspace_write" });
+    expect(() => patchedSandboxPolicy(full, undefined, { networkAccess: true })).toThrow(/workspace-write/);
+    // A Claude agent: its own rules.
+    const claude = sandboxExtrasOf("sora", "claude", undefined);
+    expect(claude).toMatchObject({ editable: false, reason: "unsupported_runtime" });
+    expect(() => patchedSandboxPolicy(claude, undefined, { networkAccess: true })).toThrow(/Claude agents/);
   });
 });

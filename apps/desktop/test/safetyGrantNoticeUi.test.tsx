@@ -102,6 +102,29 @@ describe("接下来 row of the approval notice", () => {
   });
 });
 
+describe("safety-block card of a stale block (safety-block-stale)", () => {
+  const stale = (reason: string) => block({ state: "blocked", decidedAt: null, expiresAt: null, noticeInputId: undefined, hardExpiresAt: undefined, staleAt: iso(-2), staleReason: reason });
+  const buttons = () => [...container.querySelectorAll("[data-safety-stale-actions] button")].map((b) => b.textContent);
+  it("a quiet row 「已过时 · 原因」; turnMovedOn / aged keep 仍要批准一次", () => {
+    card(stale("turnMovedOn"));
+    expect(container.querySelector("[data-safety-state]")?.getAttribute("data-safety-state")).toBe("stale");
+    expect(container.querySelector("[data-note-look]")?.getAttribute("data-note-look")).toBe("row");
+    expect(stateLine()).toBe("safetyBlock.stale.label · safetyBlock.stale.turnMovedOn");
+    expect(buttons()).toEqual(["safetyBlock.stale.grant", "safetyBlock.stale.close"]);
+    card(stale("aged"));
+    expect(buttons()).toEqual(["safetyBlock.stale.grant", "safetyBlock.stale.close"]);
+  });
+  it("superseded / sameCommandSucceeded / an unknown reason: no 批准一次; the unknown code is shown", () => {
+    card(stale("superseded"));
+    expect(buttons()).toEqual(["safetyBlock.stale.close"]);
+    card(stale("sameCommandSucceeded"));
+    expect(buttons()).toEqual(["safetyBlock.stale.close"]);
+    card(stale("brandNewReason"));
+    expect(buttons()).toEqual(["safetyBlock.stale.close"]);
+    expect(stateLine()).toContain("brandNewReason");
+  });
+});
+
 describe("safety-block card of a granted block", () => {
   it("waiting for the read: the hard cap, and the hint explains the read window", () => {
     card(block());

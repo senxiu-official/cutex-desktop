@@ -1,6 +1,7 @@
 // 演讲者视图 (docs/design/presenter-view.md): one presentation at a time. The audience window is the owner tab's own page,
 // handed over by the browser module (browser/install.ts startPresenter) to a visible window with no Cutex content; this
 // file owns the presenter window, its narrow channel, the timers, the deck and the display placement.
+import { APP_NAME } from "../../shared/brand";
 import { app, BrowserWindow, ipcMain, screen, type Display, type IpcMainInvokeEvent, type WebContents } from "electron";
 import { join } from "node:path";
 import { devRendererUrl } from "../devRenderer";
@@ -70,7 +71,7 @@ class PresenterSession {
     const width = Math.min(1280, area.width), height = Math.min(820, area.height);
     const win = new BrowserWindow({
       x: area.x + Math.round((area.width - width) / 2), y: area.y + Math.round((area.height - height) / 2), width, height,
-      minWidth: 720, minHeight: 480, show: false, title: "Cutex", icon: this.deps.appIcon(), backgroundColor: "#141416", autoHideMenuBar: true,
+      minWidth: 720, minHeight: 480, show: false, title: APP_NAME, icon: this.deps.appIcon(), backgroundColor: "#141416", autoHideMenuBar: true,
       webPreferences: { preload: join(__dirname, "../preload/presenter.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, backgroundThrottling: false },
     });
     win.setMenu(null);

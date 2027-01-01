@@ -157,3 +157,25 @@ describe("HostManager routing epoch per connection", () => {
     expect(h.daemons.find(d => d.hostId === SSH)!.stop).toHaveBeenCalledTimes(1);
   });
 });
+
+it("does not install another local instance on a new epoch, and retries after the conflict clears", async () => {
+  const endpoint = { baseUrl: "http://127.0.0.1:28411", token: "mock-only", configPath: "fake", expectedInstanceId: "ci-original" };
+  fake.discover.mockReset().mockResolvedValueOnce(endpoint).mockResolvedValueOnce({ ...endpoint, expectedInstanceId: "ci-other" }).mockResolvedValue(endpoint);
+  const h = harness(false);
+  await h.state.start();
+  await flush();
+  const local = h.daemons[0]!;
+  Object.assign(local, { capabilities: async () => null });
+  h.state.onDaemonState("local", local.epoch, { kind: "connected", baseUrl: endpoint.baseUrl, hostId: "host", instanceId: "ci-original" });
+  await h.state.switchHost(SSH);
+  await h.state.switchHost("local");
+  await flush();
+  const blocked = h.state.connection("local")!.daemon as unknown as FakeDaemon;
+  expect(blocked.useEndpoint).not.toHaveBeenCalled();
+  expect(blocked.suspend).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "error" }), { remote: false });
+  blocked.currentState.kind = "error";
+  await h.state.reconnectHost("local");
+  await flush();
+  const retried = h.state.connection("local")!.daemon as unknown as FakeDaemon;
+  expect(retried.useEndpoint).toHaveBeenCalledWith(endpoint, { remote: false });
+});

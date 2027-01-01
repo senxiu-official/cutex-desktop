@@ -26,16 +26,18 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { contextMenu, openMenuFrom } from "../../lib/contextMenu";
 import { formatSpan } from "../../lib/delegations";
 import { jobMenu } from "../../lib/jobMenu";
-import { hasLocalOutput, JOB_SERVICE_FEATURE, jobOperations, jobSeconds, jobStatus, jobTitle, sortJobs, type JobGroup } from "../../lib/jobs";
+import { hasLocalOutput, JOB_SERVICE_FEATURE, jobOperations, jobSeconds, jobStatus, jobTitle, mergeJobs, sortJobs, type JobGroup } from "../../lib/jobs";
 import { useLocalJobMarks } from "../../lib/jobLocalMarks";
 import { canMarkExternal, NCI_MODULE, sourceLabel } from "../../lib/remoteJobs";
 import { JOB_EXTERNAL_FEATURE } from "../../../../shared/remoteJobs";
 import { MarkExternalDialog } from "./MarkExternalDialog";
 import { componentUsable, JOB_SERVICE_COMPONENT } from "../../lib/componentCard";
 import { componentUsableNow, useComponentStore } from "../../lib/componentStore";
-import { openJobOutput, refreshActiveJobs, refreshAllJobs, refreshHostJobs, useHostJobs, useJobs } from "../../lib/jobStore";
+import { hostJobIndex, openJobOutput, refreshActiveJobs, refreshAllJobs, refreshHostJobs, useHostJobs, useJobs } from "../../lib/jobStore";
 import { JobWaiters } from "../../components/JobParts";
 import { NciCheckLine } from "./NciCheckLine";
+import { searchMode, useJobSearch } from "./useJobSearch";
+import { isJobId } from "./jobToolCall";
 import { useListHosts } from "../../lib/hostLists";
 import { hostKey, type HostKey } from "../../lib/hostScope";
 import { useAllJobs } from "../../lib/jobsView";
@@ -61,7 +63,7 @@ import { useAgentPickerLabels } from "../../lib/useAgentPicker";
 import { ProjectLabel } from "../../components/StatusIcon";
 import { Tag } from "../../components/Tag";
 
-type Scope = JobGroup;
+type Scope = JobGroup | "all";
 const SCOPES: Scope[] = ["active", "queued", "done"];
 type Row = JobRow & { projectId: string | null; hostId: string; key: HostKey };
 /** Other hosts' lists: polled like the focus host's (lib/jobsView), faster while something runs. */
@@ -118,11 +120,11 @@ function ExternalTags({ job }: { job: JobRow }) {
   );
 }
 
-function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope }) {
+function JobList({ preset, presetHost, presetScope, presetQuery, target }: { preset?: string; presetHost?: string; presetScope?: Scope; presetQuery?: string; target?: { hostId: string; jobId: string } }) {
   const { t } = useI18n();
   const nciOn = useModuleEnabled(NCI_MODULE);
   const hosts = useListHosts();
-  const { byId, allIds } = useAllJobs();
+  const { byId, allIds } = useAllJobs(!target || target.hostId === hosts.focus);
   const nextCursor = useJobs((s) => s.nextCursor);
   const loading = useJobs((s) => s.allLoading);
   const error = useJobs((s) => s.error);
@@ -135,9 +137,10 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
   // …and whose job-service component is usable (cutex `components`; an unread list counts as not yet).
   const components = useComponentStore((s) => s.byHost);
   useEffect(() => {
-    for (const d of hosts.data) if (d.features.has(JOB_SERVICE_FEATURE)) componentUsableNow(d.hostId, JOB_SERVICE_COMPONENT, d.features);
-  }, [hosts.data]);
-  const served = useMemo(() => hosts.data.filter((d) => d.features.has(JOB_SERVICE_FEATURE) && componentUsable(d.features, components[d.hostId]?.list, JOB_SERVICE_COMPONENT)), [hosts.data, components]);
+    for (const d of hosts.data) if ((!target || target.hostId === d.hostId) && d.features.has(JOB_SERVICE_FEATURE)) componentUsableNow(d.hostId, JOB_SERVICE_COMPONENT, d.features);
+  }, [hosts.data, target]);
+  const served = useMemo(() => hosts.data.filter((d) => (!target || target.hostId === d.hostId) &&
+    d.features.has(JOB_SERVICE_FEATURE) && componentUsable(d.features, components[d.hostId]?.list, JOB_SERVICE_COMPONENT)), [hosts.data, components, target]);
   const others = useMemo(() => served.filter((d) => !d.focus).map((d) => d.hostId), [served]);
   const sidebars = useMemo(() => new Map(hosts.data.map((d) => [d.hostId, d.sidebar] as const)), [hosts.data]);
   const { who, projectOf } = useAgents(sidebars);
@@ -147,11 +150,11 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
   const focusServed = served.some((d) => d.focus);
   const [scope, setScope] = useState<Scope>(presetScope ?? "active");
   useEffect(() => setScope(presetScope ?? "active"), [presetScope, preset]);
-  // The agent filter is per host: a preset (the capsule's 查看全部) is an agent of the focus host.
-  const presetKey = preset ? hostKey(hosts.focus, preset) : "";
+  const presetKey = preset ? hostKey(presetHost ?? hosts.focus, preset) : "";
   const [agent, setAgent] = useState(presetKey);
   useEffect(() => setAgent(presetKey), [presetKey]);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(presetQuery ?? "");
+  useEffect(() => setQuery(presetQuery ?? ""), [presetQuery]);
   const [marking, setMarking] = useState<Row | null>(null);
 
   const othersRunning = others.some((id) => hostJobs[id]?.rows.some((j) => j.state === "running" || j.state === "launch_pending"));
@@ -165,17 +168,21 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
     return () => clearInterval(timer);
   }, [otherIds, othersRunning]);
 
-  // Other hosts: their newest page plus (r296 activeList) their active list, one row per job.
-  const otherRows = (hostId: string) => {
-    const h = hostJobs[hostId];
-    const rows = new Map((h?.rows ?? []).map((j) => [j.jobId, j]));
-    for (const j of h?.activeRows ?? []) if (!rows.has(j.jobId) || (rows.get(j.jobId)!.revision ?? 0) <= (j.revision ?? 0)) rows.set(j.jobId, j);
-    return [...rows.values()];
-  };
-  const all: Row[] = [
-    ...(focusServed ? Object.values(byId).map((j) => ({ ...j, hostId: hosts.focus, key: hostKey(hosts.focus, j.jobId) })) : []),
-    ...others.flatMap((hostId) => otherRows(hostId).map((j) => ({ ...j, hostId, key: hostKey(hostId, j.jobId) }))),
-  ].map((j) => ({ ...j, projectId: projectOf(j.hostId, j.sessionId) }));
+  const q = query.trim();
+  const searchHosts = served.filter(({ hostId }) => (!target || !hosts.stale.has(hostId)) &&
+    (!agent || hostId === (JSON.parse(agent) as [string, string])[0])).map(({ hostId, focus }) => {
+    const caps = focus ? focusCaps : hostJobs[hostId]?.caps;
+    return { hostId, mode: searchMode(caps), waiters: jobOperations(caps).activeList };
+  });
+  const search = useJobSearch(q, searchHosts);
+  const loadedFor = (hostId: string) => hostId === hosts.focus ? byId : hostJobIndex(hostJobs[hostId]);
+  const all: Row[] = served.flatMap(({ hostId }) => {
+    const found = search.pages.get(hostId)?.rows;
+    const cached = loadedFor(hostId);
+    return Object.values(found ? mergeJobs(found, Object.values(cached)) : cached).map((j) => ({
+      ...j, hostId, key: hostKey(hostId, j.jobId), projectId: projectOf(hostId, j.sessionId),
+    }));
+  });
   // r296: the hosts' own totals (only hosts that send them; others are left out and said so).
   const focusCounts = useJobs((s) => s.activeCounts);
   const focusWaiters = useJobs((s) => s.waitersAvailable);
@@ -214,14 +221,17 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
       return agentPickerOptions(rows, pickerLabels, { rank: pickerProjectRank(sidebar, pickerOrder ?? [], hostId) });
     }),
   ];
-  const q = query.trim().toLowerCase();
+  const exactId = q === target?.jobId ? q : null;
+  const lower = q.toLowerCase();
   const filtered = all
     .filter((j) => !agent || agentOf(j) === agent)
-    .filter((j) => !q || `${j.jobId} ${j.actionId} ${j.command ?? ""} ${j.cwd ?? ""} ${j.remoteId ?? ""} ${j.remoteName ?? ""} ${j.agentName ?? who(j.hostId, j.sessionId).name}`.toLowerCase().includes(q));
+    .filter((j) => exactId ? j.jobId === exactId : !q || search.pages.get(j.hostId)?.rows[j.jobId] ||
+      [j.jobId, j.actionId, j.sessionId, j.command, j.cwd, j.remoteId, j.remoteName, j.agentName ?? who(j.hostId, j.sessionId).name]
+        .some((field) => field?.toLowerCase().includes(lower)));
   const hostTotals = !q && !agent && counted.length > 0 && counted.length === served.length;
   const count = (s: Scope) =>
-    hostTotals && s !== "done" ? (s === "active" ? totals.running : totals.queued) : filtered.filter((j) => jobStatus(j).group === s).length;
-  const rows = sortJobs(filtered.filter((j) => jobStatus(j).group === scope)) as Row[];
+    s === "all" ? filtered.length : hostTotals && s !== "done" ? (s === "active" ? totals.running : totals.queued) : filtered.filter((j) => jobStatus(j).group === s).length;
+  const rows = sortJobs(scope === "all" ? filtered : filtered.filter((j) => jobStatus(j).group === scope)) as Row[];
   const icons = useProjectIcons();
   const groups = served.flatMap((d) => {
     const projects = d.sidebar?.projects?.projects ?? [];
@@ -251,7 +261,9 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
     jobMenu(j, t, (id) => who(j.hostId, id).name, opsOf(j.hostId), { hostId: j.hostId, remote: nciOn, markExternal: canMarkExternal(j, external(j.hostId)) ? () => setMarking(j) : undefined });
   const output = (j: Row) => opsOf(j.hostId).output && hasLocalOutput(j);
   const loaded = allIds !== null || others.some((id) => hostJobs[id]);
-  const otherError = others.map((id) => hostJobs[id]?.error).find((e) => !!e);
+  const listError = (focusServed && error) || others.map((id) => hostJobs[id]?.error).find((e) => !!e);
+  const searchFailed = [...search.pages.values()].some((p) => !!p.error);
+  const localSearch = [...search.pages.values()].some((p) => p.local);
 
   // 等它的委托 (r296 includeWaiters) in 进行中 / 排队, when a host answered about waiters: inline in the job cell (a
   // column of its own leaves the command no room in the side panel).
@@ -338,10 +350,10 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
 
   return (
     <>
-      <PageToolbar>
+      <PageToolbar fixed>
         <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("jobs.search")} className="mr-auto w-48 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" />
         <SearchableSelect value={agent} label={t("delegations.allAgents")} width="w-48" options={agentOptions} placeholder={pickerLabels.search} emptyLabel={pickerLabels.empty} hiddenNote={pickerLabels.hiddenNote} onChange={setAgent} />
-        <Segmented<Scope> value={scope} onChange={setScope} options={SCOPES.map((s) => ({ value: s, label: `${t(`jobs.scope.${s}` as MessageKey)} ${count(s)}` }))} />
+        <Segmented<Scope> value={scope} onChange={setScope} options={(target ? ["all" as const, ...SCOPES] : SCOPES).map((s) => ({ value: s, label: `${t(`jobs.scope.${s}` as MessageKey)} ${count(s)}` }))} />
       </PageToolbar>
       {counted.length > 0 && (
         <p className="mb-1 flex flex-wrap items-center gap-x-3 px-1 text-xs text-muted" data-jobs-totals="">
@@ -362,23 +374,42 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
           {t(m.state === "waiting" || m.state === "handoffRequired" || m.state === "needsAttention" ? `jobs.maintenance.${m.state}` : "jobs.maintenance.other", { version: m.selectedVersion ?? "", state: m.state })}
         </p>
       ))}
-      {nciOn && focusServed && external(hosts.focus) && <NciCheckLine />}
+      {nciOn && focusServed && external(hosts.focus) && <NciCheckLine key={hosts.focus} />}
       {hosts.multi && <MissingHosts hosts={hosts.missing} />}
-      {(focusServed ? error && allIds === null : !!otherError && !loaded) && <p className="py-2 text-sm text-subtle">{t("jobs.unavailableDetail", { error: (focusServed ? error : otherError)?.message || (focusServed ? error : otherError)?.code || "" })}</p>}
-      {!error && !loaded && <p className="text-sm text-subtle">{t("delegations.loading")}</p>}
-      {loaded && rows.length === 0 && <p className="py-2 text-sm text-subtle">{t(`jobs.none.${scope}` as MessageKey)}</p>}
+      {q && searchHosts.map(({ hostId, mode }) => {
+        const page = search.pages.get(hostId);
+        if (!page) return null;
+        const n = Object.keys(loadedFor(hostId)).length;
+        const hint = page.error ? t("jobs.unavailableDetail", { error: page.error })
+          : page.local ? t("jobs.searchLocal", { n })
+          : mode === "ids" ? t("jobs.searchIds", { n }) : null;
+        return hint && <p key={hostId} className="mb-1 flex items-center gap-1.5 px-1 text-xs text-muted">
+          {hosts.multi && hosts.look(hostId) && <HostMark host={hosts.look(hostId)!} />}
+          {hint}
+        </p>;
+      })}
+      {listError && !searchFailed && <p className="py-2 text-sm text-subtle">{t("jobs.unavailableDetail", { error: listError.message || listError.code })}</p>}
+      {(search.pending || (!q && !listError && !loaded)) && <p className="text-sm text-subtle">{t("delegations.loading")}</p>}
+      {!listError && !searchFailed && !search.pending && (loaded || search.pages.size > 0) && rows.length === 0 &&
+        <p className="py-2 text-sm text-subtle">{q || agent || (scope === "done" && nextCursor)
+          ? t("jobs.noMatches") : t(`jobs.none.${scope}` as MessageKey)}</p>}
       {rows.length > 0 && (
         // Never sideways (owner 2026-12-03): where 作业 would get less than 12rem, 提交者 / 开始 / 用时 / 退出码 go under it.
         <div className="min-w-0" data-jobs-table="">
           <DataTable columns={shown} groups={groups} rowKey={(j) => j.key} foldPrefix="jobs" fit={12} onRowContextMenu={(e, j) => contextMenu(() => menu(j))(e)} />
         </div>
       )}
-      {focusServed && activeCursor && scope !== "done" && (
+      {q && !search.pending && (search.hasMore || searchFailed) && (
+        <button onClick={search.more} className="press mt-2 rounded-sm px-2 text-xs text-accent hover:underline">
+          {t(searchFailed ? "jobs.searchRetry" : "jobs.searchMore")}
+        </button>
+      )}
+      {(!q || localSearch) && focusServed && activeCursor && scope !== "done" && (
         <button onClick={() => void refreshActiveJobs(true)} className="press mt-2 rounded-sm px-2 text-xs text-accent hover:underline" data-jobs-active-more="">
           {t("jobs.loadMoreActive")}
         </button>
       )}
-      {focusServed && nextCursor && scope === "done" && (
+      {(!q || localSearch) && focusServed && nextCursor && (scope === "done" || scope === "all") && (
         <button onClick={() => void refreshAllJobs(true)} disabled={loading} aria-busy={loading || undefined} className="press mt-2 rounded-sm px-2 text-xs text-accent enabled:hover:underline disabled:cursor-default disabled:opacity-50">
           {loading ? t("delegations.loading") : t("jobs.loadMore")}
         </button>
@@ -389,14 +420,18 @@ function JobList({ preset, presetScope }: { preset?: string; presetScope?: Scope
   );
 }
 
-/** The 作业 page `jobs.page` (params `agent` / `scope` preset the filters: the capsule's 查看全部). */
+/** The 作业 page `jobs.page` (params `agent` / `scope` preset the filters: the capsule's 查看全部; `q` the search: a
+ *  job-completion row opens its job by id). A job tool link supplies an exact job and its host. */
 export function JobsPage({ params }: { params: PageParams }) {
   const agent = params.agent;
-  useArchivedAgents();
+  const { hostId, jobId } = params;
+  const target = useMemo(() => hostId && isJobId(jobId) ? { hostId, jobId } : undefined, [hostId, jobId]);
+  useArchivedAgents(target?.hostId);
   const scope = params.scope === "active" || params.scope === "queued" || params.scope === "done" ? params.scope : undefined;
   return (
     <PageBody width="wide">
-      <JobList preset={agent} presetScope={scope} />
+      <JobList key={target && hostKey(target.hostId, target.jobId)} preset={agent} presetHost={hostId}
+        presetScope={target ? "all" : scope} presetQuery={target?.jobId ?? params.q} target={target} />
     </PageBody>
   );
 }

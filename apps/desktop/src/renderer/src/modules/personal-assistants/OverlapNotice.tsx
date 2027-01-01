@@ -1,8 +1,8 @@
 // The overlap warning (owner 2026-11-25: overlapping project sets are allowed, with a warning that can be dismissed):
 // one line per project naming the other assistants that cover it. The dismissal is kept on this device per assistant
 // and exact set of overlaps, so a new overlap shows again.
-import { TriangleAlert } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { overlapDismissKey } from "../../lib/personalAssistants";
 import type { PaOverlap } from "../../../../shared/personalAssistants";
 import { dismissOverlap, projectName, useOverlapDismissals, type PaHost } from "./paHooks";
@@ -16,7 +16,7 @@ export function OverlapNotice({ rows, more, selfId, host }: { rows: readonly PaO
   for (const r of rows) byProject.set(r.projectId, [...(byProject.get(r.projectId) ?? []), r.name]);
   return (
     <div className="my-2 flex items-start gap-2 rounded-lg bg-warn/10 px-3 py-2 text-caption/[inherit] text-foreground" role="status" data-pa-overlap="">
-      <TriangleAlert size={14} className="mt-0.5 shrink-0 text-warn" aria-hidden />
+      <Icon name="warning" className="mt-0.5 shrink-0 text-warn" />
       <div className="min-w-0 flex-1">
         <div className="font-medium">{t("personal-assistants.overlap.title")}</div>
         <ul className="mt-0.5">

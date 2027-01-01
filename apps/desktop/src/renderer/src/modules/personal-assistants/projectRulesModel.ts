@@ -104,3 +104,27 @@ export function useRuleText(hosts: readonly PaHost[], catalog?: readonly PaProje
   return { t: t as T, hostOf, hostLabel, project, folder, scope, role, side, reason, migrationReason, future };
 }
 export type RuleText = ReturnType<typeof useRuleText>;
+
+/** Up to this many projects the result is listed in full; more: a summary, the other projects, then 显示全部. */
+export const RESOLUTION_FULL_UP_TO = 6;
+/** The other projects listed under the summary before 显示全部 (the rest only in the full list). */
+export const RESOLUTION_OTHERS_SHOWN = 8;
+
+/** One way a project came out (included or not, its role, the rule that decided), active projects only. */
+export const outcomeKey = (i: { status: string; effective: { included: boolean; role: PaRole | null; winningRuleId: string | null; reason: string } }): string =>
+  i.status !== "active" ? `status:${i.status}` : `${i.effective.included ? i.effective.role ?? "" : "out"}\n${i.effective.winningRuleId ?? ""}\n${i.effective.reason}`;
+
+/**
+ * 各项目的结果 folded (owner 2026-12-16: 28 flat rows pushed the cards under it off the page): the most common outcome
+ * as one line, and the projects that came out otherwise (exceptions) listed first, in cutex's order. Null: list in full
+ * (few projects, or no outcome shared by two of them).
+ */
+export function resolutionSummary<T extends Parameters<typeof outcomeKey>[0]>(items: readonly T[]): { common: T; count: number; others: T[] } | null {
+  if (items.length <= RESOLUTION_FULL_UP_TO) return null;
+  const counts = new Map<string, number>();
+  for (const i of items) counts.set(outcomeKey(i), (counts.get(outcomeKey(i)) ?? 0) + 1);
+  let best: string | null = null;
+  for (const [key, n] of counts) if (!key.startsWith("status:") && n >= 2 && (best === null || n > counts.get(best)!)) best = key;
+  if (best === null) return null;
+  return { common: items.find((i) => outcomeKey(i) === best)!, count: counts.get(best)!, others: items.filter((i) => outcomeKey(i) !== best) };
+}

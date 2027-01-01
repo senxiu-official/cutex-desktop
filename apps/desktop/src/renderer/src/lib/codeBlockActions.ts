@@ -5,21 +5,21 @@ import { useMemo } from "react";
 import type { HostPlatform } from "../../../shared/hosts";
 import { useSlot } from "../modules/react";
 import { useApp } from "../store";
-import { lacks } from "./agentFeatures";
-import { useAgentFeatures } from "./agentFeaturesView";
+import { lacks, type AgentFeatures } from "./agentFeatures";
 import { useHostEntryGate } from "./hostGatingView";
 
-import type { CodeBlockActionEntry } from "./codeBlockScope";
+import type { CodeBlockScopeValue } from "./codeBlockScope";
 
 /** A host's OS as the host list knows it (null: unknown / never connected). */
 export function useHostPlatform(hostId: string): HostPlatform | null {
   return useApp((s) => s.hosts?.hosts.find((h) => h.id === hostId)?.platform ?? null);
 }
 
-/** The items that may act in this conversation (before `match`). */
-export function useCodeBlockActionItems(sessionId: string, hostId: string): CodeBlockActionEntry[] {
+/** One subscription set per conversation. Only the language match varies between fences. */
+export function useCodeBlockScope(sessionId: string, hostId: string, agent: AgentFeatures): CodeBlockScopeValue {
   const entries = useSlot("timeline.codeBlockAction");
-  const agent = useAgentFeatures(sessionId);
+  const platform = useHostPlatform(hostId);
   const onHost = useHostEntryGate(hostId);
-  return useMemo(() => entries.filter((e) => e.mode === "show" && !(agent && e.item.agentFeature && lacks(agent, e.item.agentFeature)) && onHost(e)), [entries, agent, onHost]);
+  const items = useMemo(() => entries.filter((e) => e.mode === "show" && !(e.item.agentFeature && lacks(agent, e.item.agentFeature)) && onHost(e)), [entries, agent, onHost]);
+  return useMemo(() => ({ sessionId, hostId, platform, items }), [sessionId, hostId, platform, items]);
 }

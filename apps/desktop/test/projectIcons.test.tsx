@@ -8,6 +8,7 @@ import type { SidebarGroup } from "../src/renderer/src/lib/sidebar";
 import { hostKey } from "../src/renderer/src/lib/hostKeys";
 import { cleanProjectIcon, groupIcon, migrateIcons, parseCustomIcon, projectIcon, projectLucideIcon, PROJECT_EMOJIS, PROJECT_LUCIDE_ICONS, searchProjectEmoji, searchProjectIcons, withIcon } from "../src/renderer/src/lib/projectIcons";
 import { ProjectBadge } from "../src/renderer/src/components/ProjectBadge";
+import { PROJECT_BADGE_SIZES, projectBadgeBoxWidth, projectBadgeSlotWidth, projectBadgeWidth, type ProjectBadgeSize } from "../src/renderer/src/lib/projectBadgeSize";
 
 describe("cleanProjectIcon", () => {
   it("keeps a catalog emoji and a catalog icon id", () => {
@@ -133,16 +134,36 @@ describe("ProjectBadge", () => {
     expect(icon).not.toContain(">CD<");
   });
 
-  it("every kind sits in one fixed square per size; one glyph size and stroke", () => {
-    const box = (out: string) => /width:(\d+(?:\.\d+)?)px;height:(\d+(?:\.\d+)?)px/.exec(out)?.slice(1);
-    const kinds = [{}, { icon: { kind: "text", value: "卷" } }, { icon: { kind: "text", value: "AB" } }, { icon: { kind: "emoji", value: "🦊" } }, { icon: { kind: "icon", value: "graduation-cap" } }] as const;
-    for (const k of kinds) expect(box(html({ ...k, size: "sm" }))).toEqual(["18", "18"]);
-    for (const k of kinds) expect(box(html({ ...k }))).toEqual(["16", "16"]);
+  it("every kind takes one slot per size: text tiles that wide, symbol and emoji tiles square in it; one glyph size and stroke", () => {
+    const boxes = (out: string) => [...out.matchAll(/width:(\d+(?:\.\d+)?)px;height:(\d+(?:\.\d+)?)px/g)].map((m) => [m[1], m[2]]);
+    const texts = [{}, { icon: { kind: "text", value: "卷" } }, { icon: { kind: "text", value: "AB" } }, { badge: "MAST" }, { icon: { kind: "text", value: "音声" } }] as const;
+    const glyphs = [{ icon: { kind: "emoji", value: "🦊" } }, { icon: { kind: "icon", value: "graduation-cap" } }] as const;
+    for (const k of texts) expect(boxes(html({ ...k, size: "sm" }))).toEqual([["30", "18"]]);
+    for (const k of texts) expect(boxes(html({ ...k }))).toEqual([["29", "16"]]);
+    for (const k of glyphs) expect(boxes(html({ ...k, size: "sm" }))).toEqual([["30", "18"], ["18", "18"]]);
+    for (const k of glyphs) expect(boxes(html({ ...k }))).toEqual([["29", "16"], ["16", "16"]]);
+    // fit (inline marks, the sidebar's 18px icon slot): the earlier boxes, a square for 1–2 columns and no slot.
+    for (const k of [...texts.slice(0, 3), ...glyphs]) expect(boxes(html({ ...k, size: "sm", fit: true }))).toEqual([["18", "18"]]);
+    expect(boxes(html({ badge: "MAST", size: "sm", fit: true }))).toEqual([["30", "18"]]);
     const cap = html({ icon: { kind: "icon", value: "graduation-cap" }, size: "sm" });
     const book = html({ icon: { kind: "icon", value: "book" }, size: "sm" });
     for (const svg of [cap, book]) {
       expect(svg).toContain('width="12"');
       expect(svg).toContain('stroke-width="2.3"');
+    }
+  });
+
+  it("regression (owner 2026-12-09): a badge's width does not follow its label, at every size", () => {
+    const labels = ["A", "AE", "ctx", "team", "MAST", "DPDR", "音", "音声", "手账", "GFL2"];
+    for (const size of Object.keys(PROJECT_BADGE_SIZES) as ProjectBadgeSize[]) {
+      const widths = new Set(labels.map((label) => projectBadgeWidth(null, label, size)));
+      expect(widths).toEqual(new Set([projectBadgeSlotWidth(size)]));
+      expect(new Set(labels.map((label) => projectBadgeBoxWidth(label, false, size)))).toEqual(new Set([projectBadgeSlotWidth(size)]));
+      // An icon or emoji badge takes the same slot (its tile stays the square box).
+      expect(projectBadgeWidth({ kind: "emoji", value: "🦊" }, "AE", size)).toBe(projectBadgeSlotWidth(size));
+      expect(projectBadgeBoxWidth("AE", true, size)).toBe(PROJECT_BADGE_SIZES[size].box);
+      // The slot is the widest label's tile: four columns never overflow it.
+      expect(projectBadgeSlotWidth(size)).toBe(projectBadgeBoxWidth("MAST", false, size, true));
     }
   });
 
@@ -162,12 +183,13 @@ describe("ProjectBadge", () => {
     const cap = html({ icon: { kind: "icon", value: "graduation-cap" }, size: "sm", look: "line" });
     expect(cap).toContain("project-icon-line");
     expect(cap).toContain('data-icon-style="line"');
-    expect(box(cap)).toEqual(["18", "18"]);
+    // Square glyph box (in the size's slot).
+    expect([...cap.matchAll(/width:(\d+(?:\.\d+)?)px;height:(\d+(?:\.\d+)?)px/g)].map((m) => [m[1], m[2]])).toEqual([["30", "18"], ["18", "18"]]);
     expect(cap).toContain('width="14"');
     // The same 1.15px stroke as the tile's 12px glyph.
     expect(cap).toMatch(/stroke-width="1\.97/);
     const letters = html({ size: "sm", look: "line" });
-    expect(box(letters)).toEqual(["18", "18"]);
+    expect(box(letters)).toEqual(["30", "18"]);
     expect(letters).toContain("font-size:9px");
     expect(letters).toContain("--project-icon-color:#22b8cf");
   });

@@ -476,6 +476,76 @@ describe("r265 D4 D-5: a restored pane of a host switched to", () => {
   });
 });
 
+describe("load speed #4: the restored agent's bootstrap", () => {
+  it("is read once its host's features are known, before the host's list arrives, and its open uses it", async () => {
+    // Real Date: settle() runs every pending timer (minutes of fake time), which would age the prefetched read.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    mock.responses.set("bootstrap", boot);
+    await start("local");
+    const panes = await import("../src/renderer/src/lib/paneStore");
+    const stop = panes.startPaneSync();
+    await store.getState().select("a1", "local");
+    await settle();
+    stop();
+    // Next start: the agent list is slow (a busy or remote host).
+    vi.resetModules();
+    mock.listeners.clear();
+    mock.calls.length = 0;
+    store = (await import("../src/renderer/src/store")).useApp;
+    let list!: () => void;
+    const listed = new Promise<void>((resolve) => (list = resolve));
+    mock.responses.set("local:sidebar", () => listed.then(sidebarOf([["a1", "Alpha"], ["b2", "Beta"]])));
+    mock.responses.set("hosts", () => hostsState("local"));
+    const again = await import("../src/renderer/src/lib/paneStore");
+    const stop2 = again.startPaneSync();
+    store.getState().init();
+    await settle();
+    await settle();
+    expect(store.getState().selectedId).toBeNull();
+    expect(callsOf("bootstrap")).toEqual([["local", "a1"]]);
+    list();
+    await settle();
+    await settle();
+    expect([store.getState().selectedHost, store.getState().selectedId]).toEqual(["local", "a1"]);
+    expect(store.getState().sessions[viewKey("local", "a1")]?.loading).toBe(false);
+    // The open took the prefetched read: still one bootstrap.
+    expect(callsOf("bootstrap")).toEqual([["local", "a1"]]);
+    stop2();
+  });
+
+  it("is read again by the open when the prefetched one is stale", async () => {
+    mock.responses.set("bootstrap", boot);
+    await start("local");
+    const panes = await import("../src/renderer/src/lib/paneStore");
+    const stop = panes.startPaneSync();
+    await store.getState().select("a1", "local");
+    await settle();
+    stop();
+    vi.resetModules();
+    mock.listeners.clear();
+    mock.calls.length = 0;
+    store = (await import("../src/renderer/src/store")).useApp;
+    let list!: () => void;
+    const listed = new Promise<void>((resolve) => (list = resolve));
+    mock.responses.set("local:sidebar", () => listed.then(sidebarOf([["a1", "Alpha"]])));
+    mock.responses.set("hosts", () => hostsState("local"));
+    const again = await import("../src/renderer/src/lib/paneStore");
+    const stop2 = again.startPaneSync();
+    store.getState().init();
+    await settle();
+    await settle();
+    expect(callsOf("bootstrap")).toEqual([["local", "a1"]]);
+    // The list takes longer than a prefetched read is kept.
+    await vi.advanceTimersByTimeAsync(6000);
+    list();
+    await settle();
+    await settle();
+    expect(store.getState().selectedId).toBe("a1");
+    expect(callsOf("bootstrap")).toEqual([["local", "a1"], ["local", "a1"]]);
+    stop2();
+  });
+});
+
 describe("multi-window P3: each window's own layout and selection, one copy per agent", () => {
   const DESK = "d000000000001";
   async function withDesk() {

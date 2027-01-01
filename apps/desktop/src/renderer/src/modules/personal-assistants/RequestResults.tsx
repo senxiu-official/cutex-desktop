@@ -14,7 +14,7 @@ import { InfoTip } from "../../components/settings/Form";
 import type { PaRequest } from "../../../../shared/personalAssistants";
 import { KNOWN_REQUEST_STATES, rowStatus } from "../../lib/personalAssistants";
 import { formatAbsolute } from "../../lib/time";
-import { usePaRequestCaps, type PaHost } from "./paHooks";
+import { usePaRequestCaps, type PaHost, type PaRequestCaps } from "./paHooks";
 import { AgentName } from "./PaMentions";
 
 const at = (iso: string) => {
@@ -32,33 +32,57 @@ const OUTCOME_TONE: Record<string, TagTone> = { succeeded: "ok", failed: "danger
 const KNOWN_OUTCOMES = new Set(["succeeded", "failed", "partial"]);
 
 /** The status beside a row's outcome (the stop while it matters, else the state; `completed` = 已回报 on r303 hosts). */
+/** A request's state word (its tag; the request lists' filter matches it too). */
+export function requestStateWord(t: ReturnType<typeof useI18n>["t"], state: string): string {
+  return KNOWN_REQUEST_STATES.includes(state as never) ? t(`personal-assistants.state.${state}` as MessageKey) : state;
+}
+
+/** The words of a row's status tag (RequestStatusTag), given its host's capabilities. */
+export function requestStatusWord(t: ReturnType<typeof useI18n>["t"], r: PaRequest, caps: PaRequestCaps): string {
+  const s = rowStatus(r, caps.stops);
+  if (s.kind === "stopping") return t(s.noDirector ? "personal-assistants.results.stoppingNoDirector" : "personal-assistants.results.stopping");
+  if (s.kind === "stopped") return t(s.partly ? "personal-assistants.results.stoppedPartly" : "personal-assistants.results.stopped");
+  if (r.state === "completed" && caps.outcomes) return t("personal-assistants.results.reported");
+  return requestStateWord(t, r.state);
+}
+
 export function RequestStatusTag({ hostId, request: r }: { hostId: string; request: PaRequest }) {
   const { t } = useI18n();
   const caps = usePaRequestCaps(hostId, r.assistantId);
   const s = rowStatus(r, caps.stops);
-  if (s.kind === "stopping") return <Tag tone="attention" data-pa-state={r.state} data-pa-stop="stopping">{t(s.noDirector ? "personal-assistants.results.stoppingNoDirector" : "personal-assistants.results.stopping")}</Tag>;
-  if (s.kind === "stopped") return <Tag tone={s.partly ? "attention" : "neutral"} data-pa-state={r.state} data-pa-stop={s.partly ? "stoppedPartly" : "stopped"}>{t(s.partly ? "personal-assistants.results.stoppedPartly" : "personal-assistants.results.stopped")}</Tag>;
-  if (r.state === "completed" && caps.outcomes) return <Tag tone="neutral" data-pa-state="completed" data-pa-reported="">{t("personal-assistants.results.reported")}</Tag>;
+  const word = requestStatusWord(t, r, caps);
+  if (s.kind === "stopping") return <Tag tone="attention" data-pa-state={r.state} data-pa-stop="stopping">{word}</Tag>;
+  if (s.kind === "stopped") return <Tag tone={s.partly ? "attention" : "neutral"} data-pa-state={r.state} data-pa-stop={s.partly ? "stoppedPartly" : "stopped"}>{word}</Tag>;
+  if (r.state === "completed" && caps.outcomes) return <Tag tone="neutral" data-pa-state="completed" data-pa-reported="">{word}</Tag>;
   const tone: TagTone = r.state === "awaitingOwner" ? "attention" : r.state === "completed" ? "ok" : r.state === "declined" ? "danger" : r.state === "cancelled" ? "neutral" : "accent";
-  return <Tag tone={tone} data-pa-state={r.state}>{KNOWN_REQUEST_STATES.includes(r.state) ? t(`personal-assistants.state.${r.state}` as MessageKey) : r.state}</Tag>;
+  return <Tag tone={tone} data-pa-state={r.state}>{word}</Tag>;
 }
 
 /** The outcome as a small tag (成功 / 失败 / 部分完成). */
 function OutcomeTag({ outcome }: { outcome: string }) {
   const { t } = useI18n();
-  return <Tag tone={OUTCOME_TONE[outcome] ?? "neutral"} data-pa-outcome={outcome}>{t(`personal-assistants.results.outcome.${outcome}` as MessageKey)}</Tag>;
+  return <Tag tone={OUTCOME_TONE[outcome] ?? "neutral"} data-pa-outcome={outcome}>{outcomeWord(t, outcome)}</Tag>;
+}
+const outcomeWord = (t: ReturnType<typeof useI18n>["t"], outcome: string): string => t(`personal-assistants.results.outcome.${outcome}` as MessageKey);
+
+/** The words of a row's result · waiting on · next check (ResultBits; `outcomeOnly`: the one-line rows). */
+export function requestResultWords(t: ReturnType<typeof useI18n>["t"], r: PaRequest, caps: PaRequestCaps, outcomeOnly = false): { part: "outcome" | "waiting" | "next"; text: string }[] {
+  const out: { part: "outcome" | "waiting" | "next"; text: string }[] = [];
+  if (caps.outcomes && r.reportOutcome && KNOWN_OUTCOMES.has(r.reportOutcome)) out.push({ part: "outcome", text: outcomeWord(t, r.reportOutcome) });
+  if (outcomeOnly) return out;
+  if (caps.followup && r.waitingOn) out.push({ part: "waiting", text: t("personal-assistants.results.waitingOn", { who: r.waitingOn }) });
+  if (caps.followup && r.nextCheckAt) out.push({ part: "next", text: t("personal-assistants.results.nextCheck", { at: short(r.nextCheckAt) }) });
+  return out;
 }
 
 /** The row's result · waiting on · next check, whichever there is. */
 function useResultBits(hostId: string, r: PaRequest, outcomeOnly: boolean): ReactNode[] {
   const { t } = useI18n();
   const caps = usePaRequestCaps(hostId, r.assistantId);
-  const out: ReactNode[] = [];
-  if (caps.outcomes && r.reportOutcome && KNOWN_OUTCOMES.has(r.reportOutcome)) out.push(<OutcomeTag key="o" outcome={r.reportOutcome} />);
-  if (outcomeOnly) return out;
-  if (caps.followup && r.waitingOn) out.push(<span key="w" className="truncate" data-pa-waiting-on="">{t("personal-assistants.results.waitingOn", { who: r.waitingOn })}</span>);
-  if (caps.followup && r.nextCheckAt) out.push(<span key="n" className="shrink-0" data-pa-next-check="">{t("personal-assistants.results.nextCheck", { at: short(r.nextCheckAt) })}</span>);
-  return out;
+  return requestResultWords(t, r, caps, outcomeOnly).map(({ part, text }) =>
+    part === "outcome" ? <OutcomeTag key="o" outcome={r.reportOutcome!} />
+    : part === "waiting" ? <span key="w" className="truncate" data-pa-waiting-on="">{text}</span>
+    : <span key="n" className="shrink-0" data-pa-next-check="">{text}</span>);
 }
 
 /**

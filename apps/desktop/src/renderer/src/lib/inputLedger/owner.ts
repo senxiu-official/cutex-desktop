@@ -22,6 +22,8 @@ export interface LedgerOwnerOutbox {
   predictedSurface?: "timeline" | "nextUp";
   createdAt: string;
   phase: "sending" | "unconfirmed";
+  /** Verified POST receipt, kept until an authoritative record takes over the row. */
+  ingressSequence?: number;
   error?: string;
 }
 
@@ -45,6 +47,8 @@ export function ownerTimelineEntry(record: InputRecord, outbox?: LedgerOwnerOutb
 export interface TimelineRecordIndex {
   byItemId: ReadonlyMap<string, readonly InputRecord[]>;
   byInputId: ReadonlyMap<string, InputRecord>;
+  /** The owner's timeline records by the turn cutex says carried them. */
+  ownerByTurn?: ReadonlyMap<string, readonly InputRecord[]>;
 }
 
 // Keep a received row's memo props stable when an unrelated input changes.
@@ -54,6 +58,7 @@ const itemGroups = new WeakMap<InputRecord, Map<string, InputRecord[]>>();
 export function timelineRecordIndex(records: ReadonlyMap<string, InputRecord> | undefined): TimelineRecordIndex {
   const byItemId = new Map<string, InputRecord[]>();
   const byInputId = new Map<string, InputRecord>();
+  const ownerByTurn = new Map<string, InputRecord[]>();
   const addItem = (itemId: string, record: InputRecord) => {
     const linked = byItemId.get(itemId);
     if (linked) linked.push(record); else byItemId.set(itemId, [record]);
@@ -61,6 +66,7 @@ export function timelineRecordIndex(records: ReadonlyMap<string, InputRecord> | 
   for (const record of records?.values() ?? []) {
     if (record.surface !== "timeline") continue;
     byInputId.set(record.inputId, record);
+    if (record.kind === "owner" && record.turnId) { const list = ownerByTurn.get(record.turnId); if (list) list.push(record); else ownerByTurn.set(record.turnId, [record]); }
     if (record.timelineItemId) addItem(record.timelineItemId, record);
     if (record.kind !== "owner" && record.inputId !== record.timelineItemId) addItem(record.inputId, record);
   }
@@ -71,11 +77,37 @@ export function timelineRecordIndex(records: ReadonlyMap<string, InputRecord> | 
     else cached.set(itemId, group);
     itemGroups.set(group[0]!, cached);
   }
-  return { byItemId, byInputId };
+  return { byItemId, byInputId, ownerByTurn };
+}
+
+/**
+ * An owner message item without the client id (an ACP adapter that did not keep it, owner 2026-12-10: the message
+ * showed twice, once as 「未进入记录」): the one owner record cutex bound to that same turn. Ids only — never text;
+ * nothing when the turn carried more than one owner record.
+ */
+function ownerOfTurn(index: TimelineRecordIndex, entry: TimelineEntry): InputRecord | undefined {
+  if (entry.kind !== "user" || entry.clientId || !entry.turnId) return undefined;
+  const list = index.ownerByTurn?.get(entry.turnId);
+  return list?.length === 1 ? list[0] : undefined;
+}
+
+/** The ids a received item answers to: its own, and the bus message id an ACP item carries (`cutexMessageId`). */
+export function receivedIds(entry: Extract<TimelineEntry, { kind: "received" }>): readonly string[] {
+  return entry.messageId ? [entry.id, entry.messageId] : [entry.id];
+}
+
+/** The records a received item shows (by item id, else by the bus message id it carries; owner 2026-12-10: one
+ *  operation notice showed twice on an ACP agent, as 「未进入记录」 and as the native 系统通知). */
+export function receivedRecords(index: TimelineRecordIndex, entry: Extract<TimelineEntry, { kind: "received" }>): readonly InputRecord[] | undefined {
+  for (const id of receivedIds(entry)) {
+    const linked = index.byItemId.get(id) ?? (index.byInputId.has(id) ? [index.byInputId.get(id)!] : undefined);
+    if (linked) return linked;
+  }
+  return undefined;
 }
 
 export function ownerRecordFor(records: ReadonlyMap<string, InputRecord> | undefined, entry: TimelineEntry, index?: TimelineRecordIndex): InputRecord | undefined {
-  if (index) return index.byItemId.get(entry.id)?.[0] ?? (entry.kind === "user" && entry.clientId ? index.byInputId.get(entry.clientId) : entry.kind === "received" ? index.byInputId.get(entry.id) : undefined);
+  if (index) return entry.kind === "received" ? receivedRecords(index, entry)?.[0] : index.byItemId.get(entry.id)?.[0] ?? (entry.kind === "user" && entry.clientId ? index.byInputId.get(entry.clientId) : ownerOfTurn(index, entry));
   if (!records) return undefined;
   // Common owner echo is O(1), including callers that have no memoized index.
   if (entry.kind === "user" && entry.clientId) {
@@ -85,10 +117,13 @@ export function ownerRecordFor(records: ReadonlyMap<string, InputRecord> | undef
   // External-input items explicitly use the bus message id. Join that identity without
   // inferring delivery from its presence, turn activity or message text.
   if (entry.kind === "received") {
-    const record = records.get(entry.id);
-    if (record?.surface === "timeline") return record;
+    for (const id of receivedIds(entry)) {
+      const record = records.get(id);
+      if (record?.surface === "timeline") return record;
+    }
   }
-  for (const record of records.values()) if (record.surface === "timeline" && record.timelineItemId === entry.id) return record;
+  const ids = entry.kind === "received" ? receivedIds(entry) : [entry.id];
+  for (const record of records.values()) if (record.surface === "timeline" && record.timelineItemId && ids.includes(record.timelineItemId)) return record;
   return undefined;
 }
 
@@ -116,7 +151,7 @@ export function missingTimelineRecords(records: ReadonlyMap<string, InputRecord>
   if (!records) return [];
   const joined = new Set<string>();
   for (const entry of entries) {
-    for (const record of index.byItemId.get(entry.id) ?? []) joined.add(record.inputId);
+    for (const id of entry.kind === "received" ? receivedIds(entry) : [entry.id]) for (const record of index.byItemId.get(id) ?? []) joined.add(record.inputId);
     const record = ownerRecordFor(records, entry, index);
     if (record) joined.add(record.inputId);
   }
@@ -146,8 +181,20 @@ export interface MissingPlacement {
 const finished = (turn: PlacedTurn | undefined) => !!turn && turn.status !== "inProgress";
 
 /**
+ * The record's turn is over although it is not among `turns` (older than the loaded page, or reverted): an agent runs
+ * one turn at a time, so a turn that started after the record entered its state has replaced it. Owner 2026-12-29:
+ * three delegation results stayed 「accepted」 when the runtime exited right after reading them, and sat below every
+ * new message. startedAt is whole seconds; a start within the same second proves nothing.
+ */
+const turnReplaced = (record: InputRecord, turns: readonly PlacedTurn[]) => {
+  const since = Date.parse(record.since);
+  return !!record.turnId && turns.some(turn => turn.id !== record.turnId && turn.startedAt !== null && turn.startedAt * 1000 > since);
+};
+
+/**
  * Places `missing` (missingTimelineRecords) against the rendered segments (`segmentTurnIds[i]` = segment i's turn).
- * Trailing: received / held / waiting / sending / accepted, while their turn (if any) has not finished. Every other
+ * Trailing: received / held / waiting / sending / accepted, while their turn (if any) is not over (finished, or not
+ * loaded and replaced by a later one). Every other
  * record is inline: before the first segment of its own turn or a later one (a turn that ended with no items has no
  * segments of its own), else — no loaded turn — before the first segment of a turn that started after it was sent.
  * `hidden`: inline records whose place is in history not shown now (never applied to trailing ones).
@@ -159,7 +206,7 @@ export function placeMissingRecords(missing: readonly InputRecord[], segmentTurn
   const segOrder = segmentTurnIds.map(id => (id ? order.get(id) : undefined));
   for (const record of missing) {
     const own = record.turnId ? byId.get(record.turnId) : undefined;
-    if (!isInputSettled(record.state) && !finished(own)) { placed.trailing.push(record); continue; }
+    if (!isInputSettled(record.state) && !(own ? finished(own) : turnReplaced(record, turns))) { placed.trailing.push(record); continue; }
     // Inline in history that is not on screen (behind 显示更早 / the older page): it shows when that history does.
     if (hidden?.(record)) continue;
     let at = -1;
@@ -198,10 +245,12 @@ export function ownerOutboxTimelineEntry(entry: LedgerOwnerOutbox): Extract<Time
  * `offline`: the runtime is away, the request never left this host.
  * `onlyDismiss`: cutex says no later resend can change this (`retryCannotHelp`).
  */
-export function retryRefusal(result: unknown): { code: string; nothingSent: boolean; offline: boolean; onlyDismiss: boolean } | null {
-  const redelivery = (result as { redelivery?: { ok?: unknown; error?: { code?: unknown; details?: { retryCannotHelp?: unknown; nothingSent?: unknown } } | null } } | null | undefined)?.redelivery;
+export function retryRefusal(result: unknown): { code: string; nothingSent: boolean; offline: boolean; onlyDismiss: boolean; notRetryable: boolean } | null {
+  const redelivery = (result as { redelivery?: { ok?: unknown; error?: { code?: unknown; retryable?: unknown; details?: { retryCannotHelp?: unknown; nothingSent?: unknown } } | null } } | null | undefined)?.redelivery;
   if (redelivery?.ok !== false) return null;
   const code = typeof redelivery.error?.code === "string" ? redelivery.error.code : "unknown";
   const offline = code === "app_server_unavailable" || code === "session_offline";
-  return { code, nothingSent: offline || redelivery.error?.details?.nothingSent === true || code === "user_input_in_progress", offline, onlyDismiss: redelivery.error?.details?.retryCannotHelp === true };
+  // `notRetryable`: the host says asking again cannot help (attachment_message_conflict, or retryable: false).
+  return { code, nothingSent: offline || redelivery.error?.details?.nothingSent === true || code === "user_input_in_progress", offline, onlyDismiss: redelivery.error?.details?.retryCannotHelp === true,
+    notRetryable: code === "attachment_message_conflict" || redelivery.error?.retryable === false };
 }

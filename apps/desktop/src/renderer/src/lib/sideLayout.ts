@@ -9,643 +9,50 @@
 // views are gone, owner 2026-10-20): what a pane shows follows the bindings. No React, no store, no feature
 // names: every function takes a layout and returns a new one (the input is never mutated), so tests build
 // layouts as JSON. lib/paneLayout.ts stores it inside the pane layout JSON (v2: `shelves`).
-import type { SideBinding, SidePageCandidate, SidePlacement } from "../modules/slots";
+import type { SideBinding } from "../modules/slots";
 import type { ItemId, Json } from "../modules/types";
-import { MAX_ROWS, MAX_STORED_CHIPS, MAX_TOOL_COLUMNS, MAX_TOOL_PANES } from "./paneLayout";
-import { foldHeld } from "./foldHysteresis";
+import { MAX_STORED_CHIPS } from "./paneLayout";
 import { MAX_SHELF_PAGES } from "./shelfLimits";
+import {
+  MAX_PAGES, MAX_CARDS, LEGACY_MAX_PAGES, type PageIcon, PAGE_ICON_ID, LEGACY_PAGE_ICON_RENAME,
+  cleanPageColor, STATE_LIMIT, MAX_INSTANCES, MAX_OVERRIDES, DEFAULT_ORDER, USER_GROUP, type SideCard,
+  type SidePage, type ShelfSide, type ShelfOptions, type Shelf, type SideInstance, type SideChip,
+  type SideLayout, type PlaceSpec, placeSpec, emptyLayout, shelfLimit,
+} from "./sideModel";
+import {
+  canAddShelf, sameBinding, type InstanceLocation, locate, findCard, findPage, SIDE_ORDER, otherSide,
+  shelvesConsistent, withShelves, shelvesOf, findShelf, shelfOnSide, shelfOfPage, pagesOfShelf,
+  focusedShelf, draft, nextId, normalise, makeShelf, fixShelves, movedTo,
+} from "./sideLookup";
+import {
+  mostRecent, freshestCard, cardHolds, filled, roomForCard, type SidePlaceDecision, newCardIndex, place,
+} from "./sidePlacement";
+
 export { MAX_SHELF_PAGES } from "./shelfLimits";
-
-/** Shelves on screen (§24.12: one per side of the conversation columns). */
-export const MAX_SHELVES = MAX_TOOL_COLUMNS;
-/** Pages in all (every Shelf full). */
-export const MAX_PAGES = MAX_SHELVES * MAX_SHELF_PAGES;
-/** Panes (former cards) per page; more → tabs of the bottom pane. */
-export const MAX_CARDS = MAX_ROWS;
-/** Pages a stored v1.16 side layout may have had (= a Shelf's pages). */
-export const LEGACY_MAX_PAGES = 9;
-/** The Shelf Rail's width (page buttons; outer or inner edge of its Shelf). */
-export const RAIL_WIDTH = 40;
-/** The page icons a page can carry (lucide names the rail maps; absent = its first pane's kind icon). */
-export const PAGE_ICONS = ["layers", "headphones", "file", "globe", "prompt", "list-todo", "bot", "users", "check", "image", "chart", "star", "folder", "code", "flag", "book", "home", "bell", "grid", "sun", "inbox", "square"] as const;
-export type PageIcon = (typeof PAGE_ICONS)[number];
-/** The dedupe key of a singleton component (one instance per binding). */
-export const SINGLETON_KEY = "∅";
-export const CARD_HEADER = 36;
-export const CARD_GAP = 8;
-/**
- * Between two panes of a Shelf page: the standard gap (Rail look A, owner 2026-10-23: each pane its own rounded card
- * on the Rail; components/side/shelfCard.css). Was a 1 px line inside one card (design 009) — the lower pane then
- * read as laid over the upper one.
- */
-export const SHELF_PANE_GAP = CARD_GAP;
-export const MIN_CARD_HEIGHT = 120;
-/** The vertical page-button lane at the window's right edge (column closed, ≥ 2 pages, 保留页按钮). */
-export const LANE_WIDTH = 44;
-/** Below MIN_CONVERSATION + MIN_SIDE of work area the right side becomes a drawer over the conversation. */
-export const MIN_CONVERSATION = 360;
-export const MIN_SIDE = 260;
-export const DRAWER_MARGIN = 48;
-/** Persistence limits (§18.11). */
-export const STATE_LIMIT = 4096;
-export const MAX_INSTANCES = 200;
-export const MAX_OVERRIDES = 100;
-export const DEFAULT_ORDER = 500;
-export const DEFAULT_MIN_HEIGHT = MIN_CARD_HEIGHT;
-/** Prefix of the page group a user-made page carries (moved to a new page). */
-export const USER_GROUP = "user:";
-
-export interface SideCard {
-  id: string;
-  /**
-   * The pane's home kind (the kind it was made for: its declared order, min height, menu name). Its
-   * tabs are of that kind, except when a full column took another kind's tab in its bottom pane (§24).
-   */
-  kind: ItemId;
-  /** Instance ids, tab order. */
-  tabs: string[];
-  active: string | null;
-  /** Share of the page height (the page's cards sum to 1). */
-  size: number;
-  collapsed: boolean;
-}
-
-export interface SidePage {
-  id: string;
-  /** Page groups (placement rules match them). */
-  groups: string[];
-  /** User-given name; generated from the cards otherwise. */
-  name?: string;
-  /** Top → bottom. Empty for a launcher, owner-kept page or retained content preview. */
-  cards: SideCard[];
-  /** A page made by 新页面 that has not received a card yet (in memory only). */
-  launcher?: boolean;
-  /** The Shelf it belongs to (§24.12; absent / unknown in a stored or hand-made layout: the right Shelf). */
-  shelf?: string;
-  /** Its rail icon (one of PAGE_ICONS; absent = its first pane's kind icon). */
-  icon?: PageIcon;
-  /** Made by the owner (the rail's ＋, a drop on ＋): stays, empty or not, until deleted. */
-  kept?: boolean;
-  /** Kind retained after its last item closes; empty pages can be refilled by the same kind. */
-  emptyKind?: ItemId;
-  /**
-   * 在所有对话中显示 (canvas principles §7, owner 2026-10-21): a shared page — one instance of it, in every
-   * conversation's Shelf (it moves with the focus; lib/convShelves). Absent = this conversation's own page.
-   */
-  shared?: boolean;
-  /** The fixed page of a placement group (SidePlacement.fixedPage, e.g. 「我的浏览器」): shared and kept. */
-  fixedHome?: string;
-}
-
-export type ShelfSide = "left" | "right";
-
-export interface ShelfOptions {
-  /** 允许混排: a pane's tab bar may hold tabs of different kinds (off: a different kind becomes a pane of its own). */
-  allowMixing: boolean;
-  /** Where its Shelf Rail sits: on the window side ("outer") or next to the conversations ("inner"). */
-  railPlacement: "outer" | "inner";
-}
-
-/**
- * A Shelf (§24.12, owner 2026-10-20; the right side's pages, back): a column of pages left or right of
- * the conversation columns, one page in view, switched with its Shelf Rail.
- */
-export interface Shelf {
-  id: string;
-  side: ShelfSide;
-  /** Its own width (px, its rail not included); absent = appearance.sidePaneWidth (Settings). */
-  width?: number;
-  /** The page in view. */
-  active: string | null;
-  options: ShelfOptions;
-  /**
-   * 收起 (owner 2026-10-21): only its Shelf Rail shows, a strip in place on its outer edge (its page and
-   * panes off screen, its pages and badges on the rail); absent = expanded. Stored before as `chip` (a whole
-   * Shelf in the tray, file v3), read as collapsed.
-   */
-  collapsed?: boolean;
-}
-
-export interface SideInstance {
-  kind: ItemId;
-  binding: SideBinding;
-  /** Dedupe key (SINGLETON_KEY for singletons, null = never reused). */
-  key: string | null;
-  state: Json;
-  /** The component's stateVersion when `state` was written. */
-  v: number;
-  pinned: boolean;
-  lastActiveAt: number;
-}
-
-/**
- * A collapsed pane (step 4, a chip in the tray): the card itself and where it goes back — its column
- * (id, groups, name, index: the column may be gone by then) and the panes above / below it then.
- */
-export interface SideChip {
-  card: SideCard;
-  /** Its page then (`shelf` / `side`: the page's Shelf and its side; `index`: its place in the rail). */
-  page: { id: string; groups: string[]; name?: string; index: number; shelf?: string; side?: ShelfSide };
-  above: string | null;
-  below: string | null;
-  /** When it was collapsed (the tray's order). */
-  at: number;
-}
-
-export interface SideOverride {
-  page: string;
-  groups: string[];
-  at: number;
-}
-
-export interface SideLayout {
-  /** The tool columns are shown (one switch for every agent: the title-bar toggle, Ctrl+Alt+B). */
-  open: boolean;
-  /** The focused tool column (last opened into / clicked): page modes, the 「active」 placement candidate. */
-  activePage: string | null;
-  /** The tool columns, left → right (the last one is the right-most). */
-  pages: SidePage[];
-  instances: Record<string, SideInstance>;
-  /** User overrides per component kind (§18.7). */
-  overrides: Record<string, SideOverride>;
-  /** Id counter: ids are never reused, so an override never points at an unrelated new page. */
-  seq: number;
-  /** Collapsed panes (step 4), oldest first; absent = none. Their instances stay in `instances`. */
-  chips?: SideChip[];
-  /**
-   * The Shelves (§24.12), at most one per side. Absent (a hand-made or older layout): every page is the
-   * right Shelf's (mixing off, like every Shelf since 2026-10-20). The engine keeps it consistent (`shelvesOf`).
-   */
-  shelves?: Shelf[];
-  /**
-   * 只用一个 Shelf (单一 Shelf 模式, owner 2026-10-20): no second Shelf is made — an edge drop adds a page to
-   * the Shelf there is, 移到另一边 still works. Shelves already there stay. Absent = off (an existing layout).
-   */
-  singleShelf?: boolean;
-}
-
-/** A component's placement with the defaults filled in (what place() reads). */
-export interface PlaceSpec {
-  home: string;
-  prefer: readonly SidePageCandidate[];
-  otherwise: "new-page" | "active-page";
-  order: number;
-  share: number | null;
-  /** SidePlacement.fixedPage: host-bound opens go to the one fixed page of `home`. */
-  fixedPage?: { icon: PageIcon };
-}
-
-export function placeSpec(p: SidePlacement): PlaceSpec {
-  const share = typeof p.share === "number" && Number.isFinite(p.share) ? Math.min(0.85, Math.max(0.15, p.share)) : null;
-  return {
-    home: p.home,
-    prefer: p.prefer ?? [{ group: p.home }],
-    otherwise: p.otherwise ?? "new-page",
-    order: p.order ?? DEFAULT_ORDER,
-    share,
-    ...(p.fixedPage ? { fixedPage: { icon: p.fixedPage.icon } } : {}),
-  };
-}
-
-export function emptyLayout(): SideLayout {
-  return { open: false, activePage: null, pages: [], instances: {}, overrides: {}, seq: 0, shelves: [] };
-}
-
-/** A new Shelf's options: mixing off (a pane holds one kind) — every Shelf, one made from an older layout too (owner 2026-10-20). */
-/** Where a new Shelf's rail goes (Settings → Shelf Rail 在 Shelf 的, lib/sideLayoutStore setEveryShelfRail). */
-let newRailPlacement: ShelfOptions["railPlacement"] = "outer";
-export function setNewShelfRailPlacement(placement: ShelfOptions["railPlacement"]): void {
-  newRailPlacement = placement;
-}
-export const defaultShelfOptions = (): ShelfOptions => ({ allowMixing: false, railPlacement: newRailPlacement });
-
-/** How many Shelves the layout may have: 1 in 单一 Shelf 模式, else MAX_SHELVES. */
-export const shelfLimit = (layout: Pick<SideLayout, "singleShelf">): number => (layout.singleShelf ? 1 : MAX_SHELVES);
-
-/** Another Shelf may be made (fewer than `shelfLimit`). */
-export const canAddShelf = (layout: SideLayout): boolean => shelvesOf(layout).length < shelfLimit(layout);
-
-// ── Lookups ─────────────────────────────────────────────────────────────────────────────────
-
-export function sameBinding(a: SideBinding, b: SideBinding): boolean {
-  if (a.kind !== b.kind) return false;
-  switch (a.kind) {
-    case "follow":
-      return b.kind === "follow" && a.hostId === b.hostId;
-    case "agent":
-      return b.kind === "agent" && a.hostId === b.hostId && a.sessionId === b.sessionId;
-    case "workspace":
-      return b.kind === "workspace" && a.hostId === b.hostId && a.key === b.key;
-    case "host":
-      return b.kind === "host" && a.hostId === b.hostId;
-  }
-}
-
-export interface InstanceLocation {
-  page: SidePage;
-  card: SideCard;
-  pageIndex: number;
-  cardIndex: number;
-}
-
-export function locate(layout: SideLayout, instanceId: string): InstanceLocation | null {
-  for (let p = 0; p < layout.pages.length; p++) {
-    const page = layout.pages[p]!;
-    for (let c = 0; c < page.cards.length; c++) {
-      const card = page.cards[c]!;
-      if (card.tabs.includes(instanceId)) return { page, card, pageIndex: p, cardIndex: c };
-    }
-  }
-  return null;
-}
-
-export function findCard(layout: SideLayout, cardId: string): { page: SidePage; card: SideCard; pageIndex: number; cardIndex: number } | null {
-  for (let p = 0; p < layout.pages.length; p++) {
-    const page = layout.pages[p]!;
-    const c = page.cards.findIndex((x) => x.id === cardId);
-    if (c >= 0) return { page, card: page.cards[c]!, pageIndex: p, cardIndex: c };
-  }
-  return null;
-}
-
-export function findPage(layout: SideLayout, pageId: string | null | undefined): SidePage | null {
-  return pageId ? layout.pages.find((p) => p.id === pageId) ?? null : null;
-}
-
-// ── Shelves (§24.12) ──────────────────────────────────────────────────────────────────────────────
-
-const SIDE_ORDER: Record<ShelfSide, number> = { left: 0, right: 1 };
-export const otherSide = (side: ShelfSide): ShelfSide => (side === "left" ? "right" : "left");
-
-/** The Shelves are what the engine keeps: every page in one existing Shelf, ≤ 9 each, one per side, each with its page in view. */
-function shelvesConsistent(layout: SideLayout): boolean {
-  const shelves = layout.shelves;
-  if (!shelves) return layout.pages.length === 0;
-  if (shelves.length > MAX_SHELVES || new Set(shelves.map((x) => x.side)).size !== shelves.length) return false;
-  const count = new Map<string, number>();
-  for (const sh of shelves) count.set(sh.id, 0);
-  if (count.size !== shelves.length) return false;
-  for (const p of layout.pages) {
-    if (!p.shelf || !count.has(p.shelf)) return false;
-    count.set(p.shelf, count.get(p.shelf)! + 1);
-  }
-  for (const sh of shelves) {
-    const n = count.get(sh.id)!;
-    if (!n || n > MAX_SHELF_PAGES || findPage(layout, sh.active)?.shelf !== sh.id) return false;
-  }
-  return true;
-}
-
-const normalised = new WeakMap<SideLayout, SideLayout>();
-
-/** The layout with consistent Shelves (the same object when it already is; a hand-made / older one: a fixed copy). */
-export function withShelves(layout: SideLayout): SideLayout {
-  if (shelvesConsistent(layout)) return layout;
-  let fixed = normalised.get(layout);
-  if (!fixed) {
-    fixed = draft(layout);
-    normalised.set(layout, fixed);
-  }
-  return fixed;
-}
-
-/** The Shelves, left first. */
-export function shelvesOf(layout: SideLayout): Shelf[] {
-  return withShelves(layout).shelves ?? [];
-}
-
-export function findShelf(layout: SideLayout, shelfId: string | null | undefined): Shelf | null {
-  return shelfId ? shelvesOf(layout).find((x) => x.id === shelfId) ?? null : null;
-}
-
-export function shelfOnSide(layout: SideLayout, side: ShelfSide): Shelf | null {
-  return shelvesOf(layout).find((x) => x.side === side) ?? null;
-}
-
-/** The Shelf a page belongs to. */
-export function shelfOfPage(layout: SideLayout, pageId: string | null | undefined): Shelf | null {
-  const L = withShelves(layout);
-  return findShelf(L, findPage(L, pageId)?.shelf);
-}
-
-/** A Shelf's pages, rail order. */
-export function pagesOfShelf(layout: SideLayout, shelfId: string): SidePage[] {
-  const L = withShelves(layout);
-  return L.pages.filter((p) => p.shelf === shelfId);
-}
-
-/** The Shelf the keys and the launchers act on: the focused page's, else the right one, else any. */
-export function focusedShelf(layout: SideLayout): Shelf | null {
-  return shelfOfPage(layout, layout.activePage) ?? shelfOnSide(layout, "right") ?? shelvesOf(layout)[0] ?? null;
-}
-
-/** Where tools go by default (§24.12): the right Shelf (else the left one). */
-export function defaultShelf(layout: SideLayout): Shelf | null {
-  return shelfOnSide(layout, "right") ?? shelfOnSide(layout, "left");
-}
-
-/** The default Shelf's page in view (tools go there, §24), or null without Shelves. */
-export function rightmostPage(layout: SideLayout): SidePage | null {
-  const L = withShelves(layout);
-  const shelf = defaultShelf(L);
-  return shelf ? findPage(L, shelf.active) : (L.pages[L.pages.length - 1] ?? null);
-}
-
-/** The pages in view of the expanded Shelves (a collapsed one shows only its rail), left first: what the limits count. */
-export function pagesOnScreen(layout: SideLayout): SidePage[] {
-  const L = withShelves(layout);
-  return shelvesOf(L).flatMap((x) => {
-    const page = !x.collapsed ? findPage(L, x.active) : null;
-    return page ? [page] : [];
-  });
-}
-
-/** The page's Shelf allows mixing kinds in one pane (no Shelf: it does not, like a new Shelf). */
-export function mixingAllowed(layout: SideLayout, pageId: string | null | undefined): boolean {
-  return shelfOfPage(layout, pageId)?.options.allowMixing ?? false;
-}
-
-/** The kinds of a card's tabs (its home kind when it has none). */
-export function cardKinds(layout: SideLayout, card: SideCard, except: readonly string[] = []): Set<ItemId> {
-  const kinds = new Set<ItemId>();
-  for (const id of card.tabs) if (!except.includes(id)) kinds.add(layout.instances[id]?.kind ?? card.kind);
-  return kinds;
-}
-
-/**
- * Tabs of `kinds` may join `card` (§24.12 允许混排): its Shelf allows mixing, or the card would still hold
- * one kind only (the moved tabs `except` leave it first).
- */
-export function canJoin(layout: SideLayout, cardId: string, kinds: readonly ItemId[], except: readonly string[] = []): boolean {
-  const at = findCard(layout, cardId);
-  if (!at) return false;
-  if (mixingAllowed(layout, at.page.id)) return true;
-  const all = cardKinds(layout, at.card, except);
-  for (const k of kinds) all.add(k);
-  return all.size <= 1;
-}
-
-/** The instance with the latest lastActiveAt among `ids` (null when empty). */
-function mostRecent(layout: SideLayout, ids: readonly string[]): string | null {
-  let best: string | null = null;
-  for (const id of ids) {
-    const at = layout.instances[id]?.lastActiveAt ?? -Infinity;
-    if (best === null || at > (layout.instances[best]?.lastActiveAt ?? -Infinity)) best = id;
-  }
-  return best;
-}
-
-/** Of several same-kind cards, the one whose active tab was used most recently (§18.4). */
-function freshestCard(layout: SideLayout, cards: readonly SideCard[]): SideCard | null {
-  let best: SideCard | null = null;
-  let bestAt = -Infinity;
-  for (const card of cards) {
-    const at = card.active ? layout.instances[card.active]?.lastActiveAt ?? -Infinity : -Infinity;
-    if (best === null || at > bestAt) {
-      best = card;
-      bestAt = at;
-    }
-  }
-  return best;
-}
-
-/** The card is `kind`'s: made for it, or holding one of its tabs (a full column's bottom pane, §24). */
-export function cardHolds(layout: SideLayout, card: SideCard, kind: ItemId): boolean {
-  return card.kind === kind || card.tabs.some((id) => layout.instances[id]?.kind === kind);
-}
-
-const filled = (cards: readonly SideCard[]) => cards.filter((c) => c.tabs.length > 0).length;
-
-/** The pages in view of the other Shelves on screen (raw: works on a draft mid-reducer; no Shelves = one Shelf). */
-function otherPagesOnScreen(layout: SideLayout, page: SidePage): SidePage[] {
-  const shelves = layout.shelves ?? [];
-  return shelves.flatMap((x) => (!x.collapsed && x.id !== page.shelf ? layout.pages.filter((p) => p.id === x.active && p !== page) : []));
-}
-
-/** Tool panes on screen: the pages in view of the Shelves on screen (a card emptied mid-reducer does not count). */
-export const cardCount = (layout: SideLayout): number => pagesOnScreen(layout).reduce((n, p) => n + filled(p.cards), 0);
-
-/**
- * A new card fits on `page`: fewer than 3 on the page and, with the page in view, fewer than
- * MAX_TOOL_PANES tool panes on screen (§24 限额; the other Shelf's page in view counts, hidden pages do not).
- */
-export function roomForCard(layout: SideLayout, page: SidePage): boolean {
-  const own = filled(page.cards);
-  return own < MAX_CARDS && own + otherPagesOnScreen(layout, page).reduce((n, p) => n + filled(p.cards), 0) < MAX_TOOL_PANES;
-}
-
-// ── place() (§18.6) ─────────────────────────────────────────────────────────────────────────
-
-export interface SidePlaceRequest {
-  kind: ItemId;
-  binding: SideBinding;
-  key: string | null; // dedupe key (singleton → SINGLETON_KEY)
-  transient: boolean;
-  page?: string; // explicit target (opts.page)
-  /** The source's Shelf, without requesting a split on its page. */
-  shelf?: string;
-  activePage: string | null;
-  columnOpen: boolean;
-  /** The work area fits another tool column at the panes' minimum width (step 4 minSize; default true): else no new column — a tab instead. */
-  roomForColumn?: boolean;
-}
-
-export type SidePlaceDecision =
-  | { op: "activate"; instance: string }
-  | { op: "replace"; instance: string }
-  | {
-      op: "insert";
-      /** An existing page, or a new one: in Shelf `shelf` (absent: a new Shelf on the right). */
-      page: { id: string } | { new: { groups: string[]; index: number; shelf?: string; fixed?: { home: string; icon: PageIcon } } };
-      card: { id: string } | { new: { index: number; share: number | null; collapsed?: boolean } };
-      via: "explicit" | "override" | "rule" | "otherwise" | "limit";
-    };
-
-type InsertDecision = Extract<SidePlaceDecision, { op: "insert" }>;
-type PagePick = { id: string } | { new: string[] };
-
-/** Index of a new card of `order` in `cards`: after the last card whose declared order ≤ order (visual order). */
-export function newCardIndex(cards: readonly SideCard[], order: number, orderOf: (kind: ItemId) => number): number {
-  let index = 0;
-  cards.forEach((card, k) => {
-    if (orderOf(card.kind) <= order) index = k + 1;
-  });
-  return index;
-}
-
-/**
- * Where an opened instance goes. Pure: reads the layout, returns a decision (the reducer executes
- * it). Ignores binding visibility (the layout's shape is the same for every agent). `orderOf` gives
- * the declared order of other kinds (new-card position); unknown kinds count as DEFAULT_ORDER.
- */
-export function place(input: SideLayout, req: SidePlaceRequest, spec: PlaceSpec, orderOf: (kind: ItemId) => number = () => DEFAULT_ORDER): SidePlaceDecision {
-  const layout = withShelves(input);
-  const placed = (id: string) => !!locate(layout, id);
-  // 1. reuse: same kind + binding + key
-  if (req.key !== null) {
-    for (const [id, inst] of Object.entries(layout.instances)) {
-      if (inst.kind === req.kind && inst.key === req.key && sameBinding(inst.binding, req.binding) && placed(id)) return { op: "activate", instance: id };
-    }
-  }
-  // 2. transient: replace an unpinned instance of the same kind + binding in place
-  if (req.transient) {
-    for (const [id, inst] of Object.entries(layout.instances)) {
-      if (inst.kind === req.kind && !inst.pinned && sameBinding(inst.binding, req.binding) && placed(id)) return { op: "replace", instance: id };
-    }
-  }
-  // D1: a host-bound open of a kind with a fixed page goes there (made on first use at the top of the default Shelf).
-  if (spec.fixedPage && req.binding.kind === "host" && !findPage(layout, req.page)) {
-    const fixed = layout.pages.find((p) => p.fixedHome === spec.home);
-    if (fixed) {
-      const same = freshestCard(layout, fixed.cards.filter((c) => cardHolds(layout, c, req.kind)));
-      if (same) return { op: "insert", page: { id: fixed.id }, card: { id: same.id }, via: "rule" };
-      return { op: "insert", page: { id: fixed.id }, card: { new: { index: newCardIndex(fixed.cards, spec.order, orderOf), share: spec.share } }, via: "rule" };
-    }
-    const shelf = defaultShelf(layout);
-    const first = shelf ? pagesOfShelf(layout, shelf.id)[0] : undefined;
-    const index = first ? layout.pages.indexOf(first) : 0;
-    return { op: "insert", page: { new: { groups: [spec.home], index, ...(shelf ? { shelf: shelf.id } : {}), fixed: { home: spec.home, icon: spec.fixedPage.icon } } }, card: { new: { index: 0, share: spec.share } }, via: "rule" };
-  }
-  // Normal opens never split a populated page. Kind declarations and stored placement hints
-  // still decide the fallback at the sanity limit; an explicit page remains an intentional target.
-  if (!findPage(layout, req.page)) {
-    const holding = layout.pages.filter((p) => !p.shared && p.cards.some((c) => cardHolds(layout, c, req.kind)));
-    const samePage = holding.find((p) => p.id === req.activePage) ?? holding[0];
-    if (samePage) {
-      const card = freshestCard(layout, samePage.cards.filter((c) => cardHolds(layout, c, req.kind)))!;
-      return { op: "insert", page: { id: samePage.id }, card: { id: card.id }, via: "rule" };
-    }
-    const empty = layout.pages.find((p) => !p.shared && !p.cards.length && p.emptyKind === req.kind);
-    if (empty) return { op: "insert", page: { id: empty.id }, card: { new: { index: 0, share: spec.share } }, via: "rule" };
-    const active = findPage(layout, req.activePage);
-    if (active && !active.shared && active.cards.length === 0 && !active.emptyKind) {
-      return { op: "insert", page: { id: active.id }, card: { new: { index: 0, share: spec.share } }, via: "rule" };
-    }
-    const shelf = findShelf(layout, req.shelf) ?? defaultShelf(layout);
-    const own = shelf ? pagesOfShelf(layout, shelf.id) : [];
-    if (!shelf || own.length < MAX_SHELF_PAGES) {
-      const index = own.length ? layout.pages.indexOf(own[own.length - 1]!) + 1 : layout.pages.length;
-      return { op: "insert", page: { new: { groups: [spec.home], index, ...(shelf ? { shelf: shelf.id } : {}) } }, card: { new: { index: 0, share: spec.share } }, via: "otherwise" };
-    }
-  }
-  // 3. explicit target, or the existing placement rules at the sanity limit
-  let pick: PagePick | null = null;
-  let via: InsertDecision["via"] = "rule";
-  const explicit = findPage(layout, req.page);
-  if (explicit) {
-    pick = { id: explicit.id };
-    via = "explicit";
-  } else if (movedTo(layout, req.kind)) {
-    via = "override";
-    pick = { id: movedTo(layout, req.kind)!.id };
-  } else {
-    for (const candidate of spec.prefer) {
-      let hit: SidePage | null = null;
-      if (candidate === "active") hit = req.columnOpen ? findPage(layout, req.activePage) : null;
-      else if ("group" in candidate) hit = layout.pages.find((p) => p.groups.includes(candidate.group)) ?? null;
-      else hit = layout.pages.find((p) => p.cards.some((c) => cardHolds(layout, c, candidate.containing))) ?? null;
-      if (hit) {
-        pick = { id: hit.id };
-        via = "rule";
-        break;
-      }
-    }
-    if (!pick) {
-      via = "otherwise";
-      if (spec.otherwise === "active-page") {
-        // The focused page, else the right Shelf's page in view; a new page (and Shelf) only when there is none yet.
-        const active = req.columnOpen ? findPage(layout, req.activePage) : null;
-        const target = active ?? rightmostPage(layout);
-        pick = target ? { id: target.id } : { new: [spec.home] };
-      } else {
-        // Design 038 (owner 2026-10-23): "new-page" (the default, every page kind) — a page already holding a pane of
-        // this kind (it gets a tab and shows), else a page of its own at full height; never a silent split of the
-        // page in view.
-        const holding = layout.pages.filter((p) => !p.shared && p.cards.some((c) => cardHolds(layout, c, req.kind)));
-        const hit = holding.find((p) => p.id === req.activePage) ?? holding[0];
-        pick = hit ? { id: hit.id } : { new: [spec.home] };
-      }
-    }
-  }
-  // §24.13: a shared page (在所有对话中显示) only takes what is opened into it on purpose (an explicit page, the
-  // owner's override); anything else goes onto a page of the conversation's own.
-  if ("id" in pick && via !== "explicit" && via !== "override" && findPage(layout, pick.id)?.shared) {
-    const shelf = shelfOfPage(layout, pick.id);
-    const own = shelf ? pagesOfShelf(layout, shelf.id).filter((p) => !p.shared && roomForCard(layout, p)) : [];
-    const page = own.find((p) => p.cards.some((c) => cardHolds(layout, c, req.kind))) ?? own[0];
-    pick = page ? { id: page.id } : { new: [spec.home] };
-  }
-  if ("new" in pick) {
-    // A new page goes into the default Shelf (its rail has room for ≤ 50); without any Shelf, a new right Shelf.
-    const shelf = defaultShelf(layout);
-    if (!shelf) return { op: "insert", page: { new: { groups: pick.new, index: layout.pages.length } }, card: { new: { index: 0, share: spec.share } }, via };
-    const own = pagesOfShelf(layout, shelf.id);
-    if (own.length < MAX_SHELF_PAGES) {
-      return { op: "insert", page: { new: { groups: pick.new, index: layout.pages.indexOf(own[own.length - 1]!) + 1, shelf: shelf.id } }, card: { new: { index: 0, share: spec.share } }, via };
-    }
-    pick = { id: shelf.active! };
-    via = "limit";
-  }
-  const page = findPage(layout, pick.id)!;
-  // 4. the pane: an existing pane of this kind (the freshest of several) gets a new tab
-  const same = freshestCard(layout, page.cards.filter((c) => cardHolds(layout, c, req.kind)));
-  if (same) return { op: "insert", page: { id: page.id }, card: { id: same.id }, via };
-  if (roomForCard(layout, page)) {
-    return { op: "insert", page: { id: page.id }, card: { new: { index: newCardIndex(page.cards, spec.order, orderOf), share: spec.share } }, via };
-  }
-  // 5. a full page (3 panes, or MAX_TOOL_PANES on screen): a pane of this kind on the other Shelf's page in
-  // view, else on another page of this Shelf; else a new pane on the other Shelf's page in view if it has
-  // room; else — a Shelf that allows mixing — a tab of this page's bottom pane, or — one that does not — a
-  // new page of this Shelf (§24.12; a Shelf with 50 pages: the bottom pane's tab after all).
-  const shelf = findShelf(layout, page.shelf);
-  const shown = pagesOnScreen(layout).filter((p) => p !== page);
-  const ownOthers = shelf ? pagesOfShelf(layout, shelf.id).filter((p) => p !== page) : [];
-  for (const other of [...shown, ...ownOthers]) {
-    const otherSame = freshestCard(layout, other.cards.filter((c) => cardHolds(layout, c, req.kind)));
-    if (otherSame) return { op: "insert", page: { id: other.id }, card: { id: otherSame.id }, via: "limit" };
-  }
-  for (const other of shown) {
-    if (roomForCard(layout, other)) {
-      return { op: "insert", page: { id: other.id }, card: { new: { index: newCardIndex(other.cards, spec.order, orderOf), share: spec.share } }, via: "limit" };
-    }
-  }
-  if (shelf && !shelf.options.allowMixing && pagesOfShelf(layout, shelf.id).length < MAX_SHELF_PAGES) {
-    return { op: "insert", page: { new: { groups: [spec.home], index: layout.pages.indexOf(page) + 1, shelf: shelf.id } }, card: { new: { index: 0, share: spec.share } }, via: "limit" };
-  }
-  return { op: "insert", page: { id: page.id }, card: { id: page.cards[page.cards.length - 1]!.id }, via: "limit" };
-}
+export {
+  RAIL_NARROW, RAIL_WIDE, RAIL_WIDTH, COLLAPSED_SHELF_WIDTH, NARROW_RAIL_BOX, setRailWidth,
+  CARD_HEADER, CARD_GAP, SHELF_PANE_GAP, MIN_CARD_HEIGHT, MIN_CONVERSATION, MIN_SIDE, DRAWER_MARGIN,
+  cardHeights, dragGap, unfoldSizes, isNarrow, sideWidth, shelfRow, frameMins,
+  type CardBox, type FrameMins, type ShelfRowInput, type ShelfRow,
+} from "./sideGeometry";
+export {
+  MAX_SHELVES, MAX_PAGES, MAX_CARDS, LEGACY_MAX_PAGES, type PageIcon, LEGACY_PAGE_ICON_RENAME,
+  cleanPageColor, SINGLETON_KEY, LANE_WIDTH, STATE_LIMIT, MAX_INSTANCES, MAX_OVERRIDES, DEFAULT_ORDER,
+  DEFAULT_MIN_HEIGHT, USER_GROUP, type SideCard, type SidePage, type ShelfSide, type ShelfOptions,
+  type Shelf, type SideInstance, type SideChip, type SideOverride, type SideLayout, type PlaceSpec,
+  placeSpec, emptyLayout, setNewShelfRailPlacement, defaultShelfOptions, shelfLimit,
+} from "./sideModel";
+export {
+  canAddShelf, sameBinding, type InstanceLocation, locate, findCard, findPage, otherSide, withShelves,
+  shelvesOf, findShelf, shelfOnSide, shelfOfPage, pagesOfShelf, focusedShelf, defaultShelf, rightmostPage,
+  pagesOnScreen, mixingAllowed, movedTo,
+} from "./sideLookup";
+export {
+  cardKinds, canJoin, cardHolds, cardCount, roomForCard, type SidePlaceRequest, type SidePlaceDecision,
+  newCardIndex, place,
+} from "./sidePlacement";
 
 // ── Mutation helpers (on a draft copy) ────────────────────────────────────────────────────────
-
-/** A copy whose pages / cards / tab arrays / maps can be changed in place (instances are replaced, never edited). */
-function draft(layout: SideLayout): SideLayout {
-  const d: SideLayout = {
-    ...layout,
-    pages: layout.pages.map((p) => ({ ...p, groups: [...p.groups], cards: p.cards.map((c) => ({ ...c, tabs: [...c.tabs] })) })),
-    instances: { ...layout.instances },
-    overrides: { ...layout.overrides },
-  };
-  if (layout.chips) d.chips = layout.chips.map((c) => ({ ...c, card: { ...c.card, tabs: [...c.card.tabs] }, page: { ...c.page, groups: [...c.page.groups] } }));
-  d.shelves = (layout.shelves ?? []).map((x) => ({ ...x, options: { ...x.options } }));
-  // A hand-made or older layout (no Shelves): its pages become the right Shelf's.
-  if (!shelvesConsistent(d)) fixShelves(d, new Map());
-  return d;
-}
-
-function nextId(d: SideLayout, prefix: "p" | "c" | "i" | "s"): string {
-  d.seq += 1;
-  return `${prefix}${d.seq}`;
-}
-
-function normalise(cards: SideCard[]): void {
-  const total = cards.reduce((a, c) => a + (Number.isFinite(c.size) && c.size > 0 ? c.size : 0), 0);
-  if (!cards.length) return;
-  if (total <= 0) {
-    for (const c of cards) c.size = 1 / cards.length;
-    return;
-  }
-  for (const c of cards) c.size = (Number.isFinite(c.size) && c.size > 0 ? c.size : 0) / total;
-}
 
 function addCard(d: SideLayout, page: SidePage, kind: ItemId, index: number, share: number | null): SideCard {
   delete page.emptyKind;
@@ -675,13 +82,6 @@ function newPage(d: SideLayout, groups: string[], index = d.pages.length, shelf?
   return page;
 }
 
-/** A new Shelf on `side` (mixing off), kept in side order. */
-function makeShelf(d: SideLayout, side: ShelfSide): Shelf {
-  const shelf: Shelf = { id: nextId(d, "s"), side, active: null, options: defaultShelfOptions() };
-  d.shelves = [...(d.shelves ?? []), shelf].sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side]);
-  return shelf;
-}
-
 /** Index in `pages` right after a Shelf's last page (its end in the rail). */
 function shelfEnd(d: SideLayout, shelfId: string): number {
   let at = -1;
@@ -689,54 +89,6 @@ function shelfEnd(d: SideLayout, shelfId: string): number {
     if (p.shelf === shelfId) at = k;
   });
   return at < 0 ? d.pages.length : at + 1;
-}
-
-/**
- * Makes a draft's Shelves consistent (in place): at most one Shelf per side (≤ MAX_SHELVES); a page with no
- * (known) Shelf joins the right one — made when missing (the layout predates Shelves; in 单一 Shelf 模式 the
- * Shelf there is, whatever its side);
- * beyond the sanity limit a Shelf's extra pages fold into its last; a Shelf without pages goes; each Shelf's page in
- * view exists (else its neighbour in `before`'s rail order, else its first page).
- */
-function fixShelves(d: SideLayout, before: Map<string, string[]>): void {
-  const out: Shelf[] = [];
-  for (const shelf of d.shelves ?? []) {
-    if (out.length >= MAX_SHELVES || out.some((o) => o.id === shelf.id)) continue;
-    if (out.some((o) => o.side === shelf.side)) {
-      if (out.some((o) => o.side === otherSide(shelf.side))) continue;
-      shelf.side = otherSide(shelf.side);
-    }
-    out.push(shelf);
-  }
-  d.shelves = out;
-  for (const page of d.pages) {
-    if (page.shelf && d.shelves.some((o) => o.id === page.shelf)) continue;
-    const home = d.shelves.find((o) => o.side === "right") ?? (d.shelves.length >= shelfLimit(d) ? d.shelves[d.shelves.length - 1]! : makeShelf(d, "right"));
-    page.shelf = home.id;
-  }
-  for (const shelf of d.shelves) {
-    const own = d.pages.filter((p) => p.shelf === shelf.id);
-    if (own.length <= MAX_SHELF_PAGES) continue;
-    const into = own[MAX_SHELF_PAGES - 1]!;
-    for (const extra of own.slice(MAX_SHELF_PAGES)) {
-      for (const card of extra.cards) into.cards.push(card);
-      into.groups = [...new Set([...into.groups, ...extra.groups])];
-      for (const [kind, ov] of Object.entries(d.overrides)) if (ov.page === extra.id) d.overrides[kind] = { ...ov, page: into.id };
-      if (shelf.active === extra.id) shelf.active = into.id;
-    }
-    const gone = new Set(own.slice(MAX_SHELF_PAGES));
-    d.pages = d.pages.filter((p) => !gone.has(p));
-    normalise(into.cards);
-  }
-  d.shelves = d.shelves.filter((x) => d.pages.some((p) => p.shelf === x.id)).sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side]);
-  for (const shelf of d.shelves) {
-    const own = d.pages.filter((p) => p.shelf === shelf.id);
-    if (shelf.active && own.some((p) => p.id === shelf.active)) continue;
-    const order = before.get(shelf.id) ?? [];
-    const k = shelf.active ? order.indexOf(shelf.active) : -1;
-    const near = k >= 0 ? [...order.slice(0, k).reverse(), ...order.slice(k + 1)].find((id) => own.some((p) => p.id === id)) : undefined;
-    shelf.active = near ?? own.find((p) => p.id === d.activePage)?.id ?? own[0]!.id;
-  }
 }
 
 /** Removes an instance from its card, or from a chip's card (the instance record stays). */
@@ -849,17 +201,6 @@ function setActivePage(d: SideLayout, pageId: string | null): void {
 function touch(d: SideLayout, id: string, now: number): void {
   const inst = d.instances[id];
   if (inst) d.instances[id] = { ...inst, lastActiveAt: now };
-}
-
-/**
- * The owner's move of a kind (§18.7) while its page is there. Once that page is closed the move is over (owner
- * 2026-11-24: 「已移到「已关闭的页」」 named no place): a normal open never read it anyway (the page holding the kind,
- * else a page of its default group), the sanity-limit fallback follows the default rules too, the settings show no
- * move, and the record is dropped on save.
- */
-export function movedTo(layout: SideLayout, kind: string): SidePage | null {
-  const override = layout.overrides[kind];
-  return override ? findPage(layout, override.page) : null;
 }
 
 function setOverride(d: SideLayout, kind: ItemId, page: SidePage, now: number): void {
@@ -1043,19 +384,49 @@ export function renamePage(layout: SideLayout, pageId: string, name: string | nu
  * New launcher page (empty, in view; dropped when left without content) in Shelf `shelfId` (default: the
  * focused Shelf; none yet: a new right Shelf). Refused at MAX_SHELF_PAGES pages in that Shelf.
  */
-export function openLauncherPage(layout: SideLayout, shelfId?: string): { layout: SideLayout; pageId: string | null } {
+export function openLauncherPage(layout: SideLayout, shelfId?: string, shared = false): { layout: SideLayout; pageId: string | null } {
   const L = withShelves(layout);
   const target = findShelf(L, shelfId) ?? focusedShelf(L);
-  const existing = L.pages.find((p) => !p.cards.length && !p.kept && (!target || p.shelf === target.id));
+  const existing = L.pages.find((p) => isEmptyLauncher(p) && !!p.shared === shared && (!target || p.shelf === target.id));
   if (existing) return { layout: { ...switchPage(L, existing.id), open: true }, pageId: existing.id };
   if (target && pagesOfShelf(L, target.id).length >= MAX_SHELF_PAGES) return { layout, pageId: null };
   const d = draft(L);
   const shelf = findShelfRaw(d, target?.id) ?? makeShelf(d, "right");
   const page = newPage(d, [], shelfEnd(d, shelf.id), shelf.id);
   page.launcher = true;
+  if (shared) page.shared = true;
   d.open = true;
   setActivePage(d, page.id);
-  return { layout: d, pageId: page.id };
+  return { layout: zoneOrder(d), pageId: page.id };
+}
+
+export function isEmptyLauncher(page: SidePage): boolean {
+  return !!page.launcher && !page.cards.length && !page.kept && !page.emptyKind;
+}
+
+/** An explicit save makes the launcher a user page, with its own placement group. */
+export function keepLauncherPage(layout: SideLayout, pageId: string, name: string, icon: PageIcon | null, color: string | null = null): SideLayout {
+  const page = findPage(layout, pageId);
+  if (!page || !isEmptyLauncher(page)) return layout;
+  const d = draft(layout);
+  const kept = findPage(d, pageId)!;
+  delete kept.launcher;
+  kept.kept = true;
+  kept.groups = [`${USER_GROUP}${kept.id}`];
+  const label = name.trim().slice(0, 80);
+  if (label) kept.name = label;
+  if (icon) kept.icon = icon;
+  const tint = cleanPageColor(color);
+  if (tint) kept.color = tint;
+  return d;
+}
+
+/** Discard launchers that have left their visible workspace. Kept and typed empty pages survive. */
+export function discardEmptyLaunchers(layout: SideLayout, sharedOnly = false): SideLayout {
+  for (const page of layout.pages) {
+    if (isEmptyLauncher(page) && (!sharedOnly || page.shared)) layout = dropEmptyPage(layout, page.id);
+  }
+  return layout;
 }
 
 /** Card heights in a page: sizes as shares of 1 (the user dragged a gap handle). */
@@ -1302,11 +673,77 @@ export function reorderPage(input: SideLayout, pageId: string, targetId: string,
   const from = layout.pages.findIndex((p) => p.id === pageId);
   if (from < 0 || !findPage(layout, targetId)) return layout;
   const pages = [...layout.pages];
-  const [page] = pages.splice(from, 1);
+  let [page] = pages.splice(from, 1);
+  // 公共区 (owner 2026-12-05): dropped beside a page of the other zone, the page crosses the line into that zone.
+  const target = findPage(layout, targetId)!;
+  if (!!page!.shared !== !!target.shared) page = zoned(page!, !!target.shared);
   const k = pages.findIndex((p) => p.id === targetId);
   pages.splice(after ? k + 1 : k, 0, page!);
   if (pages.every((p, k2) => p === layout.pages[k2])) return layout;
-  return { ...layout, pages };
+  return zoneOrder({ ...layout, pages });
+}
+
+/** A page in the 公共区 (`shared`) or the private zone (owner 2026-12-05). */
+function zoned(page: SidePage, shared: boolean): SidePage {
+  const out = { ...page };
+  setZone(out, shared);
+  return out;
+}
+
+/**
+ * A page's zone, in place. Into the 私有区, a fixed page (我的浏览器, ChatGPT; it lives in the 公共区 only) becomes an
+ * ordinary page of this conversation, so the next open of its kind makes a new fixed page — the same for the menu, a
+ * drag beside a private page, a drop at the private zone's end or on ＋ (external review 2026-12-06, D3).
+ */
+function setZone(page: SidePage, shared: boolean): void {
+  if (shared) page.shared = true;
+  else {
+    delete page.shared;
+    delete page.fixedHome;
+  }
+}
+
+/**
+ * The rail's two zones (owner 2026-12-05, 公共区): each Shelf's private pages first, then its 公共区 pages, each zone in
+ * its own order. Stable: a page that crossed the line lands at the line (first of the 公共区 / last of the private
+ * zone). Already in order: the same object.
+ */
+export function zoneOrder(layout: SideLayout): SideLayout {
+  const own = layout.pages.filter((p) => !p.shared);
+  const shared = layout.pages.filter((p) => p.shared);
+  const pages = [...own, ...shared];
+  return pages.every((p, k) => p === layout.pages[k]) ? layout : { ...layout, pages };
+}
+
+/**
+ * A page dragged onto a Shelf's 公共区 divider (owner 2026-12-05): into that Shelf's rail, the first page of its 公共区
+ * (just below the line). Already there / no room in that Shelf: the same layout object.
+ */
+export function pageToZone(input: SideLayout, pageId: string, shelfId: string): SideLayout {
+  const layout = withShelves(input);
+  const page = findPage(layout, pageId);
+  if (!page || !findShelf(layout, shelfId)) return input;
+  const first = layout.pages.find((p) => p.shelf === shelfId && p.shared && p.id !== pageId);
+  if (page.shared && page.shelf === shelfId) return input;
+  const moved = first ? movePageTo(layout, pageId, shelfId, first.id) : movePageTo(layout, pageId, shelfId, null);
+  if (moved === input && page.shelf !== shelfId) return input;
+  return setPageShared(moved, pageId, true);
+}
+
+/** A pane / tab dragged onto a Shelf's 公共区 divider: a new page of its own, the first of that 公共区. */
+export function paneToZone(input: SideLayout, src: PaneSource, shelfId: string, now: number): SideLayout {
+  const before = new Set(input.pages.map((p) => p.id));
+  const moved = moveToNewPage(input, src, shelfId, now);
+  const made = moved.pages.find((p) => !before.has(p.id));
+  if (!made) return moved;
+  // Just below the line: before the 公共区's first page (that makes it a 公共区 page), else the 公共区 is just it.
+  const first = moved.pages.find((p) => p.shelf === shelfId && p.shared && p.id !== made.id);
+  return first ? movePageTo(moved, made.id, shelfId, first.id) : setPageShared(moved, made.id, true);
+}
+
+/** A page's zone (公共区 or private; the rail's divider, its menu): moved to the line between the two. */
+export function movePageToZone(input: SideLayout, pageId: string, shared: boolean): SideLayout {
+  return setPageShared(input, pageId, shared);
 }
 
 /**
@@ -1315,7 +752,7 @@ export function reorderPage(input: SideLayout, pageId: string, targetId: string,
  * pages there) = the page moves with its panes and shows there, and a Shelf left without pages goes. Unchanged
  * (its own place, a full Shelf): the same layout object.
  */
-export function movePageTo(input: SideLayout, pageId: string, shelfId: string, before: string | null): SideLayout {
+export function movePageTo(input: SideLayout, pageId: string, shelfId: string, before: string | null, shared?: boolean): SideLayout {
   const layout = withShelves(input);
   const page = findPage(layout, pageId);
   const to = findShelf(layout, shelfId);
@@ -1328,6 +765,12 @@ export function movePageTo(input: SideLayout, pageId: string, shelfId: string, b
   const k = d.pages.findIndex((p) => p.id === pageId);
   const [moved] = d.pages.splice(k, 1);
   moved!.shelf = to.id;
+  // 公共区: `shared` given = the zone the drop named (the page or the ＋ it hit: a drop on the private zone's last page's
+  // lower edge stays private though its insert neighbour is a 公共区 page; external review 2026-12-06, D2). Not given:
+  // placed before a page of the other zone, it joins that zone.
+  const beforePage = before === null ? null : d.pages.find((p) => p.id === before);
+  const zone = shared ?? (beforePage ? !!beforePage.shared : !!moved!.shared);
+  if (zone !== !!moved!.shared) setZone(moved!, zone);
   let at = before === null ? -1 : d.pages.findIndex((p) => p.id === before);
   if (at < 0) {
     let last = -1;
@@ -1335,11 +778,13 @@ export function movePageTo(input: SideLayout, pageId: string, shelfId: string, b
     at = last < 0 ? d.pages.length : last + 1;
   }
   d.pages.splice(at, 0, moved!);
-  if (!across) return d.pages.every((p, i) => p.id === layout.pages[i]?.id) ? input : d;
-  fixShelves(d, rails);
-  d.open = true;
-  setActivePage(d, pageId);
-  return d;
+  const ordered = zoneOrder(d);
+  if (!across) return ordered.pages.every((p, i) => p.id === layout.pages[i]?.id && !!p.shared === !!layout.pages[i]?.shared && p.fixedHome === layout.pages[i]?.fixedHome) ? input : ordered;
+  const out = draft(ordered);
+  fixShelves(out, rails);
+  out.open = true;
+  setActivePage(out, pageId);
+  return out;
 }
 
 /** 拆到新卡片: the tab becomes its own card of the same kind right below, same page. No override. */
@@ -1498,12 +943,19 @@ export function splitCardOut(input: SideLayout, cardId: string, now: number): Si
   return d;
 }
 
+export function pageZoneRail(input: SideLayout, pageId: string): SidePage[] {
+  const layout = withShelves(input);
+  const page = findPage(layout, pageId);
+  return page ? layout.pages.filter(candidate => candidate.shelf === page.shelf && !!candidate.shared === !!page.shared) : [];
+}
+
 /** 上移 / 下移 in the Shelf Rail: the page swaps with its neighbour in its Shelf. */
 export function movePage(input: SideLayout, pageId: string, delta: -1 | 1): SideLayout {
   const layout = withShelves(input);
   const page = findPage(layout, pageId);
   if (!page) return input;
-  const rail = layout.pages.filter((p) => p.shelf === page.shelf);
+  // 上移 / 下移 stay in the page's zone (公共区 or private): the rail shows them apart.
+  const rail = pageZoneRail(layout, pageId);
   const k = rail.indexOf(page);
   const other = rail[k + delta];
   if (!other) return input;
@@ -1933,9 +1385,32 @@ export function dormant(layout: SideLayout, instanceId: string, ctx: SideViewCon
   return !inst || !ctx.available(inst.kind);
 }
 
+/** Instance ids on 公共区 pages (memo per layout object). */
+const publicIdsMemo = new WeakMap<SideLayout, ReadonlySet<string>>();
+export function publicInstanceIds(layout: SideLayout): ReadonlySet<string> {
+  let set = publicIdsMemo.get(layout);
+  if (!set) {
+    set = new Set(layout.pages.filter((p) => p.shared).flatMap((p) => p.cards.flatMap((c) => c.tabs)));
+    publicIdsMemo.set(layout, set);
+  }
+  return set;
+}
+
+/**
+ * A binding seen from `ctx` where it is placed (owner 2026-12-05, 公共区 across hosts): on a 公共区 page a pane that
+ * holds one host's thing (a service page, a browser tab — binding `host`) or one workspace's thing (a terminal —
+ * binding `workspace`: the PTY is the workspace's in cutex, not an agent's; owner 2026-12-11) shows for every agent,
+ * whatever its host; it keeps its own host and workspace. An agent's own pane (binding `agent`: side chat, diff,
+ * projection) and one that follows the agent in view (`follow`) as bindingVisible.
+ */
+export function placedVisible(binding: SideBinding, ctx: Pick<SideViewContext, "hostId" | "sessionId" | "workspaceKey">, onPublic: boolean): boolean {
+  if (onPublic && (binding.kind === "host" || binding.kind === "workspace")) return true;
+  return bindingVisible(binding, ctx);
+}
+
 export function instanceVisible(layout: SideLayout, instanceId: string, ctx: SideViewContext): boolean {
   const inst = layout.instances[instanceId];
-  if (!inst || !ctx.available(inst.kind) || !bindingVisible(inst.binding, ctx)) return false;
+  if (!inst || !ctx.available(inst.kind) || !placedVisible(inst.binding, ctx, publicInstanceIds(layout).has(instanceId))) return false;
   const session = resolveBinding(inst.binding, ctx).sessionId;
   return !ctx.lacks?.(inst.kind, session);
 }
@@ -1999,6 +1474,7 @@ export function shelfLanePages(input: SideLayout, shelfId: string, ctx: SideView
   const shelf = findShelf(layout, shelfId);
   return layout.pages.filter((p) => {
     if (p.shelf !== shelfId) return false;
+    if (isEmptyLauncher(p)) return p.id === shelf?.active;
     if (p.kept || p.shared || p.emptyKind) return true;
     const v = pageVisibility(layout, p, ctx);
     return v === "shown" || (v === "launcher" && p.id === shelf?.active);
@@ -2038,7 +1514,7 @@ export function pageHasContentFor(layout: SideLayout, page: SidePage, ctx: Bindi
   return page.cards.some((c) =>
     c.tabs.some((id) => {
       const inst = layout.instances[id];
-      return !!inst && bindingVisible(inst.binding, ctx);
+      return !!inst && placedVisible(inst.binding, ctx, !!page.shared);
     }),
   );
 }
@@ -2191,14 +1667,62 @@ export function addShelf(input: SideLayout, side: ShelfSide): { layout: SideLayo
   return { layout: d, shelfId: shelf.id, pageId: page.id };
 }
 
-/** 换图标: the page's rail icon (null = its first pane's kind icon). */
+/**
+ * 换图标: the page's rail icon (null = 自动). A page of one pane: its icon replaces one its pane brought along (split
+ * out of a capsule, pageGlyph draws it). A page of several panes keeps none (paneIconsHome): use setCardIcon.
+ */
 export function setPageIcon(layout: SideLayout, pageId: string, icon: PageIcon | null): SideLayout {
   const page = findPage(layout, pageId);
-  if (!page || (page.icon ?? null) === icon) return layout;
+  const carried = page && page.cards.length === 1 ? page.cards[0]!.icon ?? null : null;
+  if (!page || ((page.icon ?? null) === icon && !carried)) return layout;
   const d = draft(layout);
   const p = findPage(d, pageId)!;
   if (icon) p.icon = icon;
   else delete p.icon;
+  if (carried) delete p.cards[0]!.icon;
+  return d;
+}
+
+/** A pane's own Rail icon in a capsule (owner 2026-12-21; null = 自动: what the pane shows). */
+export function setCardIcon(layout: SideLayout, cardId: string, icon: PageIcon | null): SideLayout {
+  const at = findCard(layout, cardId);
+  if (!at || ((at.card.icon ?? null) === icon && !(at.cardIndex === 0 && at.page.icon))) return layout;
+  const d = draft(layout);
+  const { page, card } = findCard(d, cardId)!;
+  if (icon) card.icon = icon;
+  else delete card.icon;
+  // The first pane's pick replaces an older page icon it stood in for.
+  if (page.cards[0] === card) delete page.icon;
+  return d;
+}
+
+/**
+ * Owner 2026-12-21: a capsule draws an icon per pane and none for its page. A page of several panes that still has a
+ * page icon (picked before, or a one-pane page that took more panes) gives it to its first pane unless that pane has
+ * its own. The same layout object when nothing moves.
+ */
+export function paneIconsHome(layout: SideLayout): SideLayout {
+  if (!layout.pages.some((p) => p.icon && p.cards.length > 1)) return layout;
+  return {
+    ...layout,
+    pages: layout.pages.map((p) => {
+      if (!p.icon || p.cards.length < 2) return p;
+      const { icon, ...rest } = p;
+      const [first, ...others] = p.cards;
+      return { ...rest, cards: [first!.icon ? first! : { ...first!, icon }, ...others] };
+    }),
+  };
+}
+
+/** The page's rail icon colour (null = not tinted). */
+export function setPageColor(layout: SideLayout, pageId: string, color: string | null): SideLayout {
+  const page = findPage(layout, pageId);
+  const tint = cleanPageColor(color);
+  if (!page || (page.color ?? null) === tint) return layout;
+  const d = draft(layout);
+  const p = findPage(d, pageId)!;
+  if (tint) p.color = tint;
+  else delete p.color;
   return d;
 }
 
@@ -2207,10 +1731,10 @@ export function setPageShared(layout: SideLayout, pageId: string, shared: boolea
   const page = findPage(layout, pageId);
   if (!page || !!page.shared === shared) return layout;
   const d = draft(layout);
-  const p = findPage(d, pageId)!;
-  if (shared) p.shared = true;
-  else delete p.shared;
-  return d;
+  // A fixed page (我的浏览器, ChatGPT) lives in the 公共区 (stored only there, sanitizeLayout): moved back to the 私有区 it
+  // becomes an ordinary page of this conversation; the next open of its kind makes a new fixed page (setZone).
+  setZone(findPage(d, pageId)!, shared);
+  return zoneOrder(d);
 }
 
 function editShelf(input: SideLayout, shelfId: string, fn: (shelf: Shelf, d: SideLayout) => boolean): SideLayout {
@@ -2405,173 +1929,6 @@ export function restoreRemoved(input: SideLayout, removed: RemovedShelfPart): Si
   return d;
 }
 
-// ── Heights (§18.4) ───────────────────────────────────────────────────────────────────────────
-
-export interface CardBox {
-  /** Header only (collapsed by the user or folded for lack of room). */
-  folded: boolean;
-  height: number;
-}
-
-/**
- * Pixel heights of a page's visible cards in `total` px (gaps of CARD_GAP between them). One card
- * takes everything (no collapse). Collapsed cards get the header; the expanded ones share the rest
- * by their sizes, each at least its min height (a card whose share is under its min gets its min, the
- * room taken from the others by their sizes). A card folds for lack of room only when the expanded
- * cards' minimums do not fit; then the bottom ones fold first (owner 2026-10-27, fix/shelf-collapse-again:
- * a share under the min used to fold the card although the page had room — a gap dragged to its limit
- * folded the pane at once, a shorter window folded a pane that had 200 px).
- */
-export function cardHeights(cards: readonly { size: number; collapsed: boolean; minHeight?: number }[], total: number, gap = CARD_GAP): CardBox[] {
-  const n = cards.length;
-  if (!n) return [];
-  if (n === 1) return [{ folded: false, height: Math.max(0, total) }];
-  const room = Math.max(0, total - gap * (n - 1));
-  const folded = cards.map((c) => c.collapsed);
-  if (folded.every(Boolean)) folded[0] = false; // keep one open: the page would be all headers
-  const minOf = (k: number) => cards[k]!.minHeight ?? MIN_CARD_HEIGHT;
-  for (;;) {
-    const open = cards.map((_, k) => k).filter((k) => !folded[k]);
-    const left = room - CARD_HEADER * (n - open.length);
-    // Half a pixel of slack: shares stored at a min (a gap dragged to its limit) come back a hair under it.
-    if (open.length > 1 && open.reduce((a, k) => a + minOf(k), 0) > left + 0.5) {
-      folded[open[open.length - 1]!] = true; // the bottom expanded card folds first
-      continue;
-    }
-    const heights = new Map<number, number>();
-    if (open.length <= 1) for (const k of open) heights.set(k, Math.max(CARD_HEADER, left));
-    else {
-      // Shares of what is left; a card under its min is held at its min and the others share the rest, until none is under.
-      const held = new Set<number>();
-      for (;;) {
-        const free = open.filter((k) => !held.has(k));
-        const rest = left - [...held].reduce((a, k) => a + minOf(k), 0);
-        const sum = free.reduce((a, k) => a + Math.max(cards[k]!.size, 0.0001), 0);
-        const under = free.filter((k) => (rest * Math.max(cards[k]!.size, 0.0001)) / sum < minOf(k));
-        if (!under.length || under.length === free.length) {
-          for (const k of held) heights.set(k, minOf(k));
-          for (const k of free) heights.set(k, (Math.max(0, rest) * Math.max(cards[k]!.size, 0.0001)) / sum);
-          break;
-        }
-        for (const k of under) held.add(k);
-      }
-    }
-    return cards.map((_, k) => (folded[k] ? { folded: true, height: CARD_HEADER } : { folded: false, height: heights.get(k)! }));
-  }
-}
-
-/** Shares after dragging the gap between cards a and b (indices into `sizes`) by `dy` px of `room` px. */
-export function dragGap(sizes: readonly number[], a: number, b: number, dy: number, room: number, minShare: number): number[] {
-  const out = [...sizes];
-  const total = out[a]! + out[b]!;
-  const delta = room > 0 ? dy / room : 0;
-  const na = Math.min(total - minShare, Math.max(minShare, out[a]! + delta));
-  out[a] = na;
-  out[b] = total - na;
-  return out;
-}
-
-/**
- * Stored sizes that open folded card `f` (collapsed, or folded for lack of room by cardHeights) at `want` px, the
- * room taken from the open card `donor`; the other open cards keep their heights. `want` is clamped to [f's min,
- * what the donor can give down to its min]; null when that is not even f's min (the page is too short) or nothing
- * is measured yet. Pass f's and every open card's result to setCardSizes (and clear f's collapsed).
- */
-export function unfoldSizes(cards: readonly { size: number }[], boxes: readonly CardBox[], f: number, donor: number, want: number, mins: { f: number; donor: number }): number[] | null {
-  const open = boxes.map((_, k) => k).filter((k) => !boxes[k]!.folded);
-  if (!boxes[f]?.folded || !open.includes(donor)) return null;
-  const sum = open.reduce((a, k) => a + Math.max(cards[k]!.size, 0.0001), 0);
-  const px = open.reduce((a, k) => a + boxes[k]!.height, 0);
-  if (px <= 0 || sum <= 0) return null;
-  // +1 px: cardHeights compares against the min with floats; a share exactly at the min could fold again.
-  const room = boxes[donor]!.height + boxes[f]!.height - (mins.donor + 1);
-  const h = Math.min(Math.max(want, mins.f + 1), room);
-  if (h < mins.f + 1) return null;
-  const unit = sum / px;
-  // The open cards' shares as drawn (one held at its min by cardHeights is drawn taller than its share).
-  const out = cards.map((c, k) => (open.includes(k) ? boxes[k]!.height * unit : c.size));
-  out[f] = h * unit;
-  out[donor] = (boxes[donor]!.height + boxes[f]!.height - h) * unit;
-  return out;
-}
-
-// ── Geometry (§18.3 widths, narrow windows) ─────────────────────────────────────────────────────
-
-/** What the conversations and the tool area each need at least (step 4 minSize: every column ≥ its minimum width). */
-export interface FrameMins {
-  conversation: number;
-  side: number;
-}
-
-const DEFAULT_MINS: FrameMins = { conversation: MIN_CONVERSATION, side: MIN_SIDE };
-
-/** The work area (conversation card + right side) cannot hold both minimums: the side becomes a drawer. */
-export function isNarrow(workAreaWidth: number, mins: FrameMins = DEFAULT_MINS): boolean {
-  return workAreaWidth < mins.conversation + mins.side;
-}
-
-/** Width of the open right side (its 8 px seam included) for the stored width in a work area of `room` px. */
-export function sideWidth(stored: number, room: number, narrow: boolean, mins: FrameMins = DEFAULT_MINS): number {
-  if (narrow) return Math.max(0, Math.min(stored, room - DRAWER_MARGIN));
-  return Math.round(Math.max(mins.side, Math.min(stored, room - mins.conversation - CARD_GAP)));
-}
-
-
-/** A collapsed Shelf's box in the row (§24.12, owner 2026-10-21): its rail and the 8 px seam to the conversations. */
-export const COLLAPSED_SHELF_WIDTH = RAIL_WIDTH + CARD_GAP;
-
-export interface ShelfRowInput {
-  /** The work area's width (0 = not measured yet). */
-  areaWidth: number;
-  /** The left Shelf: expanded (`width`: its width with its rail), collapsed, or none. */
-  left: { collapsed: false; width: number } | { collapsed: true } | null;
-  /** The right Shelf: expanded (it goes through lib/sideFrame), collapsed, or none. */
-  right: "expanded" | "collapsed" | null;
-  /** The conversations' minimum width together. */
-  conversationMin: number;
-  /** A tool page / pane is maximised or full screen (the left Shelf is not in the row then). */
-  layered: boolean;
-  /** The expanded left Shelf was off the row for lack of room: it comes back with lib/foldHysteresis's slack. */
-  leftWasOut?: boolean;
-}
-
-export interface ShelfRow {
-  /** The expanded left Shelf stays in the row (else it leaves the screen until the window is wide enough). */
-  leftFits: boolean;
-  /** Width the left Shelf takes from the row (expanded: width + seam; collapsed: COLLAPSED_SHELF_WIDTH). */
-  leftTaken: number;
-  /** Width a collapsed right Shelf takes from the row. */
-  rightRail: number;
-  /** What the conversations and the expanded right Shelf share (lib/sideFrame's areaWidth). */
-  rightRoom: number;
-}
-
-/**
- * The work area's row (§24.12): [left Shelf][conversations][right Shelf]. A collapsed Shelf is its rail only,
- * the conversations get the rest; an expanded left Shelf stays while the conversations keep their minimum
- * beside it (and beside the right Shelf's). Pure; tested.
- */
-export function shelfRow(i: ShelfRowInput): ShelfRow {
-  const rightRail = i.right === "collapsed" ? COLLAPSED_SHELF_WIDTH : 0;
-  const left = i.left;
-  const need = i.conversationMin + (i.right === "expanded" ? MIN_SIDE : 0);
-  const short = (slack: number) => !!left && !left.collapsed && i.areaWidth - left.width - CARD_GAP - rightRail < need + slack;
-  const leftFits = !!left && !left.collapsed && !i.layered && (i.areaWidth === 0 || !foldHeld(short, !!i.leftWasOut));
-  const leftTaken = left && !left.collapsed ? (leftFits ? left.width + CARD_GAP : 0) : left && !i.layered ? COLLAPSED_SHELF_WIDTH : 0;
-  return { leftFits, leftTaken, rightRail, rightRoom: Math.max(0, i.areaWidth - leftTaken - rightRail) };
-}
-/**
- * The minimums of `conversations` conversation columns (`conversationW` px each) and `tools` tool columns
- * (`toolW` px each) — step 4 minSize: two conversations beside two tool columns no longer squeeze each other
- * below them; the tool area becomes the drawer first. One of each: today's MIN_CONVERSATION / MIN_SIDE.
- */
-export function frameMins(conversations: number, tools: number, conversationW: number, toolW: number): FrameMins {
-  return {
-    conversation: conversations <= 1 ? MIN_CONVERSATION : conversations * conversationW,
-    side: tools <= 1 ? MIN_SIDE : tools * toolW + (tools - 1) * CARD_GAP + CARD_GAP,
-  };
-}
-
 // ── Names ─────────────────────────────────────────────────────────────────────────────────────
 
 /** A page's name: the user's, else the first two card names + "+n" (distinct names). */
@@ -2665,11 +2022,15 @@ export function sanitizeLayout(raw: unknown, hostId = "local", opts: { legacy?: 
       const page: SidePage = { id: p.id, groups: Array.isArray(p.groups) ? [...new Set(p.groups.filter((g): g is string => typeof g === "string" && g.length > 0 && g.length <= 100))] : [], cards: [] };
       if (typeof p.name === "string" && p.name.trim()) page.name = p.name.trim().slice(0, 80);
       if (typeof p.shelf === "string" && /^s\d+$/.test(p.shelf)) page.shelf = p.shelf;
-      if (typeof p.icon === "string" && (PAGE_ICONS as readonly string[]).includes(p.icon)) page.icon = p.icon as PageIcon;
+      if (typeof p.icon === "string" && PAGE_ICON_ID.test(p.icon)) page.icon = LEGACY_PAGE_ICON_RENAME[p.icon] ?? p.icon;
+      const tint = cleanPageColor(p.color);
+      if (tint) page.color = tint;
       if (p.kept === true) page.kept = true;
       if (typeof p.emptyKind === "string" && ITEM_ID.test(p.emptyKind)) page.emptyKind = p.emptyKind as ItemId;
       if (p.shared === true) page.shared = true;
       if (p.shared === true && typeof p.fixedHome === "string" && /^[a-z][a-z0-9-]{0,39}$/.test(p.fixedHome) && !out.pages.some((o) => o.fixedHome === p.fixedHome)) page.fixedHome = p.fixedHome;
+      // ChatGPT's fixed page was made with the robot icon until its own mark (owner 2026-12-05).
+      if (page.fixedHome === "chatgpt" && page.icon === "bot") page.icon = "chatgpt";
       if (Array.isArray(p.cards)) {
         for (const c of p.cards) {
           if (!isRecord(c) || typeof c.id !== "string" || !/^c\d+$/.test(c.id) || seen.has(c.id) || typeof c.kind !== "string" || !Array.isArray(c.tabs)) continue;
@@ -2690,6 +2051,7 @@ export function sanitizeLayout(raw: unknown, hostId = "local", opts: { legacy?: 
             active: typeof c.active === "string" && tabs.includes(c.active) ? c.active : tabs[0]!,
             size: typeof c.size === "number" && Number.isFinite(c.size) && c.size > 0 ? c.size : 1,
             collapsed: c.collapsed === true,
+            ...(typeof c.icon === "string" && PAGE_ICON_ID.test(c.icon) ? { icon: LEGACY_PAGE_ICON_RENAME[c.icon] ?? c.icon } : {}),
           });
         }
       }
@@ -2768,7 +2130,8 @@ export function sanitizeLayout(raw: unknown, hostId = "local", opts: { legacy?: 
   fixShelves(d, rails);
   if (!findPage(d, d.activePage)) d.activePage = d.shelves?.find((x) => x.side === "right")?.active ?? d.shelves?.[0]?.active ?? null;
   else if (findShelfRaw(d, findPage(d, d.activePage)!.shelf)?.active !== d.activePage) d.activePage = findShelfRaw(d, findPage(d, d.activePage)!.shelf)?.active ?? d.activePage;
-  return d;
+  // Owner 2026-12-21: a capsule's older page icon goes to its first pane.
+  return paneIconsHome(d);
 }
 
 export interface SaveOptions {

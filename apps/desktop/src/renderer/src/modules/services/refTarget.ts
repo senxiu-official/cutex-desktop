@@ -3,8 +3,8 @@
 // 打开 (lib/services.ts openServiceTab): a link of another host than the Shelf shows opens that host's agent first
 // (Director 2026-11-24, auto-switch; this machine's services too since owner 2026-11-28); the system browser only with
 // the browser module off. A host with no agent to open is unavailable (a toast says why).
-import { Server } from "lucide-react";
 import { openServiceTab } from "../../lib/services";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { isWorkerOn, showWorker } from "../../lib/serviceWorker";
 import type { CutexRef, RefLinkView, RefOpenResult } from "../slots";
 import { revealPath } from "./reveal";
@@ -45,5 +45,5 @@ export async function openServiceRef(ref: CutexRef, how: "auto" | "peek" | "page
 export function useServiceLink(ref: CutexRef): RefLinkView | null {
   const target = parseServiceRefKey(ref.key);
   if (!target) return { tone: "muted", tooltip: ref.key };
-  return { icon: Server, tooltip: `${target.slug}${target.path === "/" ? "" : target.path}` };
+  return { icon: ICONS.service, tooltip: `${target.slug}${target.path === "/" ? "" : target.path}` };
 }

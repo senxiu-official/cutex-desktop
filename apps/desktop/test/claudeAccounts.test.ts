@@ -2,7 +2,11 @@
 // adapter, and the pure view helpers of Settings → Profile → Claude 账户 and its add flow.
 import { describe, expect, it } from "vitest";
 import { claudeAccountCreateBody, claudeAccountId, claudeAccountKeyBody, claudeAccountLabel, claudeAccountQuota, claudeAccountRenameBody, claudeApiKey, type ClaudeAccount } from "../src/shared/claudeAccounts";
-import { accountCreateRequest, accountsNeedingAttention, accountState, accountSummary, apiKeyCommand, baseUrlLabel, checkedAtSeconds, formatCost, guessKeyShell, needsTerminal, parseEnvLines, planLabel, quotaNote, refusalKey } from "../src/renderer/src/modules/claude-accounts/accountView";
+import { accountCreateRequest, accountsNeedingAttention, accountState, accountSummary, apiKeyCommand, claudeLoginCommand, baseUrlLabel, checkedAtSeconds, formatCost, guessKeyShell, needsTerminal, parseEnvLines, planLabel, quotaNote, refusalKey } from "../src/renderer/src/modules/claude-accounts/accountView";
+import { credentialFailureText, keyringUnavailableKey } from "../src/renderer/src/lib/credentialFailure";
+import { en } from "../src/renderer/src/i18n/en";
+import { enAU } from "../src/renderer/src/i18n/en-AU";
+import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 
 function account(over: Partial<ClaudeAccount>): ClaudeAccount {
   return { id: "ca-a1", label: "Work", kind: "subscription", isDefault: false, home: null, createdAt: null, api: null, status: null, loginCommand: null, profiles: [], sessions: { active: 0, online: 0, retired: 0 }, removable: true, ...over };
@@ -68,7 +72,7 @@ describe("claudeAccountQuota (GET /v2/profiles/{p}/quota of a bound profile)", (
   const gauge = { id: "claude-0", label: "Claude", kind: "window" as const, remainingPercent: 62, balance: null, resetAt: 1, windowLabel: "5h", observedAt: 1, stale: false };
 
   it("subscription: the windows, last error, staleness and an in-flight read", () => {
-    expect(claudeAccountQuota({ source: "claude", gauges: [gauge], nativeQuota: { stale: false, refreshing: false, lastError: null } })).toEqual({ kind: "windows", gauges: [gauge], lastError: null, stale: false, refreshing: false, credentialsExpired: false, apiUsage: null });
+    expect(claudeAccountQuota({ source: "claude", gauges: [gauge], nativeQuota: { stale: false, refreshing: false, lastError: null } })).toEqual({ kind: "windows", gauges: [gauge], lastError: null, stale: false, refreshing: false, credentialsExpired: false, tokenProblem: null, tokenRaw: "", apiUsage: null });
     expect(claudeAccountQuota({ source: "claude", gauges: [], nativeQuota: { stale: true, refreshing: true, lastError: "read failed: os error 2" } })).toMatchObject({ kind: "windows", gauges: [], lastError: "read failed: os error 2", stale: true, refreshing: true });
   });
 
@@ -111,6 +115,17 @@ describe("claudeAccountQuota (GET /v2/profiles/{p}/quota of a bound profile)", (
 });
 
 describe("account view", () => {
+  it("uses only the exact login command advertised for this account, without retaining another host's choice", () => {
+    const args = "human claude account login ca-sam";
+    const modern = `tethys-une-core ${args}`;
+    expect(claudeLoginCommand("ca-sam", modern)).toEqual({ program: "tethys-une-core", text: modern });
+    for (const reported of [undefined, "", "r360", "0.3.1", "tethys-une-core", `cutex ${args}`,
+      "tethys-une-core human claude account login ca-other", `${modern} && echo extra`, `other ${args}`]) {
+      expect(claudeLoginCommand("ca-sam", reported)).toEqual({ program: "cutex", text: `cutex ${args}` });
+    }
+    expect(claudeLoginCommand("ca-sam extra", modern)).toBeNull();
+  });
+
   it("states: subscription by its last check, API by the stored key", () => {
     expect(accountState(account({ status: null }))).toBe("unchecked");
     expect(accountState(account({ status: { loggedIn: true, email: "a@b" } }))).toBe("loggedIn");
@@ -172,12 +187,38 @@ describe("account view", () => {
   it("refusals and costs", () => {
     expect(refusalKey("claude_account_in_use")).toBe("claude-accounts.refusal.inUse");
     expect(refusalKey("claude_account_label_taken")).toBe("claude-accounts.refusal.labelTaken");
+    expect(refusalKey("claude_account_kind_mismatch")).toBe("claude-accounts.refusal.kindMismatch");
+    expect(refusalKey("credential_request_failed")).toBe("credential.error.requestFailed");
     expect(refusalKey("invalid_request")).toBeNull();
     expect(formatCost(0.002948, "USD")).toBe("<$0.01");
     expect(formatCost(1.234, "USD")).toBe("$1.23");
     expect(formatCost(512, "CNY")).toBe("¥512");
     expect(formatCost(2, "CHF")).toBe("CHF 2.00");
     expect(formatCost(0, null)).toBe("$0.00");
+  });
+
+  it("gives a next step for fixed credential failures in English and Chinese", () => {
+    expect(credentialFailureText(new Error("credential request failed"), key => en[key])).toContain("Check the host connection");
+    expect(credentialFailureText(new Error("Error invoking remote method 'invoke': Error: credential request failed"), key => en[key])).toBe(en["credential.error.requestFailed"]);
+    expect(credentialFailureText({ code: "credential_request_failed", message: "fixture private body" }, key => zhCN[key])).toContain("检查主机连接");
+    expect(credentialFailureText({ code: "claude_account_kind_mismatch" }, key => en[key])).toContain("Choose an API account");
+    expect(credentialFailureText({ code: "claude_account_kind_mismatch" }, key => zhCN[key])).toContain("请选择 API 账号");
+    expect(credentialFailureText(new Error("unrelated error"), key => en[key])).toBeNull();
+    expect(zhCN["host.keyringRetry"]).toBe("请重试连接或配对主机。");
+    expect(enAU["claude-accounts.refusal.kindMismatch"]).toBe(en["claude-accounts.refusal.kindMismatch"]);
+  });
+
+  it.each([
+    ["linux", "gnome-keyring or KWallet", "gnome-keyring 或 KWallet"],
+    ["darwin", "login keychain", "登录钥匙串"],
+    ["win32", "Windows account", "Windows 帐户"],
+    [undefined, "store credentials securely", "安全保存凭据"],
+    ["freebsd", "store credentials securely", "安全保存凭据"],
+  ] as const)("shows keyring recovery instructions for %s", (platform, english, chinese) => {
+    const key = keyringUnavailableKey(platform);
+    expect(en[key]).toContain(english);
+    expect(zhCN[key]).toContain(chinese);
+    if (platform !== "linux") expect(en[key]).not.toMatch(/gnome-keyring|KWallet/);
   });
 });
 

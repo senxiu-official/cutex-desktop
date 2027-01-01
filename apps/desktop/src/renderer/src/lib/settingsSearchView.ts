@@ -11,14 +11,18 @@ import { flashElement } from "./focusRequest";
 import { cleanText, type SearchText, type SettingsSearchDoc } from "./settingsSearch";
 import { settingsNavGroups, settingsAnchorId } from "./settingsNav";
 import type { SettingsPageItem, SettingsSearchSection, SettingsSectionItem } from "../modules/slots";
+import { browserIdentityBridge } from "./browserIdentityAccess";
 import { hostGate } from "./hostGating";
 import { capabilitiesOf } from "./hostGatingView";
 import { isSettingsHostPage, settingsCardGate, settingsPageAccess, settingsSectionGate, type SettingsGate, type SettingsGateTarget } from "./settingsGate";
 import { useSettingsGateTarget } from "./settingsGateView";
 import { SETTINGS_HOST_PAGES, useSettingsHost } from "./settingsHost";
 import { useHostScope } from "./useHostScope";
-import { applyTerms, DEFAULT_TERMS, TERM_IDS, resolveTerms, useTermOverrides, type TermLocale, type TermOverrides } from "./terms";
+import { applyTerms, DEFAULT_TERMS, FRONT_PAGE_FORMER_NAMES, TERM_IDS, resolveTerms, useTermOverrides, type TermLocale, type TermOverrides } from "./terms";
 import { useOwnerWindow } from "./ownerContext";
+import { usePa } from "./personalAssistantStore";
+import { hiddenSettingsCards, unsupportedSettingsCards } from "./settingsCardsShown";
+import { moduleListed, useListedFeatures } from "../modules/moduleListing";
 
 type Entry<T> = { item: T; moduleId: string; mode: "show" | "disable" | "notice"; missing: readonly string[]; waiting: boolean };
 
@@ -38,16 +42,21 @@ export interface SettingsIndexInput {
   capabilitiesOf(moduleId: string, item?: { requires?: { capabilities?: readonly string[] } }): string[];
   termKeywords?: readonly SearchText[];
   moduleEntries?: readonly { id: string; title: SearchText; keywords: readonly SearchText[] }[];
+  /** `page#anchor` of cards not drawn now on what the host holds (lib/settingsCardsShown): left out. */
+  hiddenCards?: ReadonlySet<string>;
+  /** `page#anchor` of cards this desktop app cannot draw, with the reason (lib/settingsCardsShown): greyed. */
+  unsupportedCards?: ReadonlyMap<string, MessageKey>;
 }
 
 /** Keep both the effective aliases and shipped names discoverable after renaming. */
 export function settingsTermSearchTexts(overrides: TermOverrides, locale: TermLocale, other: TermLocale): SearchText[] {
   const current = resolveTerms(overrides, locale);
   const translated = resolveTerms(overrides, other);
-  return TERM_IDS.flatMap((id) => (["one", "many"] as const).flatMap((form) => [
+  const former = FRONT_PAGE_FORMER_NAMES.map((name) => ({ current: name, other: name }));
+  return [...TERM_IDS.flatMap((id) => (["one", "many"] as const).flatMap((form) => [
     { current: current[id][form], other: translated[id][form] },
     { current: DEFAULT_TERMS[locale][id][form], other: DEFAULT_TERMS[other][id][form] },
-  ]));
+  ])), ...former];
 }
 
 /**
@@ -55,8 +64,9 @@ export function settingsTermSearchTexts(overrides: TermOverrides, locale: TermLo
  * (lib/settingsGate): no result leads to a card the page leaves out; a card the page shows as
  * 「需要升级 cutex」 or a page this connection cannot use is a greyed result with the reason.
  */
-export function settingsSearchDocs({ pages, sections, text, t, hostTarget, appTarget, hostLabel, capabilitiesOf, termKeywords = [], moduleEntries = [] }: SettingsIndexInput): SettingsSearchDoc[] {
-  const upgrade = (missing: readonly string[]) => t("modules.needsUpgrade", { feature: missing.join(", ") });
+export function settingsSearchDocs({ pages, sections, text, t, hostTarget, appTarget, hostLabel, capabilitiesOf, termKeywords = [], moduleEntries = [], hiddenCards, unsupportedCards }: SettingsIndexInput): SettingsSearchDoc[] {
+  // The reason, then the capability names (as the card shows them beside the sentence).
+  const upgrade = (missing: readonly string[]) => `${t("modules.needsUpgrade")} (${missing.join(", ")})`;
   const docs: SettingsSearchDoc[] = [];
   // Nav order: group, then slot order inside the group (= SettingsNav).
   const ordered = settingsNavGroups(pages, true).flatMap((g) => g.entries);
@@ -81,13 +91,16 @@ export function settingsSearchDocs({ pages, sections, text, t, hostTarget, appTa
     const pageTitle = text(item.titleKey);
     // Host pages: their header picks the host (multi-host; 「主机选择」 finds them).
     const pageKeywords = [...(item.keywords ?? []), ...(SETTINGS_HOST_PAGES.has(item.page) ? (["hostPicker.searchKeyword"] as const) : [])];
-    docs.push({ page: item.page, pageOrder, pageTitle, anchor: null, sectionTitle: null, keywords: pageKeywords.map(text), disabled: pageDisabled });
+    // The old overview and the module share a name. Enter should open the MCP settings.
+    const navAliases = item.page === "mcp" ? [text("settings.navSet.mcp"), text("runtimeConfig.nav")] : undefined;
+    docs.push({ page: item.page, pageOrder, pageTitle, navAliases, anchor: null, sectionTitle: null, keywords: pageKeywords.map(text), disabled: pageDisabled });
     if (item.page === "modules") for (const module of moduleEntries) {
       docs.push({ page: item.page, pageOrder, pageTitle, anchor: `module-${module.id}`, sectionTitle: module.title, keywords: module.keywords, disabled: pageDisabled });
     }
     const card = (s: SettingsSearchSection, gate: SettingsGate) => {
-      if (gate.kind === "hidden") return;
-      const disabled = pageDisabled ?? (gate.kind === "notice" ? upgrade(gate.missing) : null);
+      if (gate.kind === "hidden" || hiddenCards?.has(`${item.page}#${s.anchor}`)) return;
+      const unsupported = unsupportedCards?.get(`${item.page}#${s.anchor}`);
+      const disabled = pageDisabled ?? (gate.kind === "notice" ? upgrade(gate.missing) : unsupported ? t(unsupported) : null);
       docs.push({ page: item.page, pageOrder, pageTitle, anchor: s.anchor, sectionTitle: text(s.titleKey), keywords: [...(s.keywords ?? []).map(text), ...(item.page === "general" && s.anchor === "terms" ? termKeywords : [])], disabled });
     };
     // A mixed page's host part (SettingsHostPart) is on the Settings target host, like the host pages.
@@ -124,6 +137,10 @@ export function useSettingsSearchIndex(): SettingsSearchDoc[] {
   // en loads on demand (i18n): the index is rebuilt when it arrives, so a search typed before then also finds the
   // English names. Opening Settings starts the load (the search lives there).
   const enCatalog = useEnglishCatalog();
+  const paByHost = usePa((s) => s.byHost);
+  const offered = useListedFeatures(appModules().modules.map((m) => m.id));
+  const hiddenCards = useMemo(() => hiddenSettingsCards(paByHost, settingsHost), [paByHost, settingsHost]);
+  const browserEgress = !!browserIdentityBridge()?.egress;
   return useMemo(() => {
     // The other shipped language, with its own display terms: zh UI also matches English,
     // en-family UI also Chinese, other languages also English.
@@ -132,12 +149,12 @@ export function useSettingsSearchIndex(): SettingsSearchDoc[] {
     const otherTerms = resolveTerms(overrides, otherLocale);
     const text = (key: MessageKey): SearchText => ({ current: cleanText(t(key)), other: cleanText(applyTerms(otherCatalog[key] ?? enCatalog?.[key] ?? zhCatalog[key] ?? key, otherTerms, otherLocale)) });
     const modules = appModules();
-    const moduleEntries = modules.modules.map((m) => ({
+    const moduleEntries = modules.modules.filter((m) => moduleListed(m.id, statuses.get(m.id), offered)).map((m) => ({
       id: m.id, title: m.displayName ? { current: m.displayName, other: m.displayName } : text(m.titleKey), keywords: [text(m.titleKey)],
     }));
     return settingsSearchDocs({ pages, sections, text, t, hostTarget, appTarget, hostLabel, capabilitiesOf,
-      termKeywords: settingsTermSearchTexts(overrides, locale, otherLocale), moduleEntries });
-  }, [t, locale, overrides, hostTarget, appTarget, hostLabel, pages, sections, statuses, enCatalog]);
+      termKeywords: settingsTermSearchTexts(overrides, locale, otherLocale), moduleEntries, hiddenCards, unsupportedCards: unsupportedSettingsCards({ browserEgress }) });
+  }, [t, locale, overrides, hostTarget, appTarget, hostLabel, pages, sections, statuses, offered, enCatalog, hiddenCards, browserEgress]);
 }
 
 // ---- reveal (scroll + flash after the page renders) ----
@@ -164,6 +181,19 @@ export function useOnSettingsReveal(anchor: string, onReveal: () => void): void 
   }, [anchor]);
 }
 
+/** `useOnSettingsReveal` for a family of anchors (`prefix` + an id, e.g. one row of a list): `onReveal` gets the anchor. */
+export function useOnSettingsRevealPrefix(prefix: string, onReveal: (anchor: string) => void): void {
+  const callback = useRef(onReveal);
+  callback.current = onReveal;
+  useEffect(() => {
+    const now = useReveal.getState().anchor;
+    if (now?.startsWith(prefix)) callback.current(now);
+    return useReveal.subscribe((s, prev) => {
+      if (s.anchor?.startsWith(prefix) && s.nonce !== prev.nonce) callback.current(s.anchor);
+    });
+  }, [prefix]);
+}
+
 const REVEAL_TIMEOUT_MS = 3000;
 
 /** Mounted by the Settings page: waits (pages load their data first) for the card, then flashes it. */
@@ -176,14 +206,16 @@ export function useSettingsReveal(): void {
     let frame = 0;
     const tick = () => {
       const el = win.document.getElementById(settingsAnchorId(anchor));
-      if (el) {
+      const late = Date.now() - started >= REVEAL_TIMEOUT_MS;
+      // A section's wrapper is there before its (lazy) card: wait for the card, or the flash has nothing to outline.
+      if (el && (el.hasChildNodes() || late)) {
         flashElement(el);
         useReveal.setState({ anchor: null });
         // Not stopped with this effect (clearing the anchor re-runs it): it ends by itself.
         followIntoView(win, el);
         return;
       }
-      if (Date.now() - started < REVEAL_TIMEOUT_MS) frame = win.requestAnimationFrame(tick);
+      if (!late) frame = win.requestAnimationFrame(tick);
       else useReveal.setState({ anchor: null });
     };
     frame = win.requestAnimationFrame(tick);

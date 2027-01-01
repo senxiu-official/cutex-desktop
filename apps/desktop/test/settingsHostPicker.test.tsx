@@ -20,6 +20,8 @@ vi.mock("../src/renderer/src/lib/settingsHost", async (original) => ({
   useSettingsTarget: () => ({ hostId: "remote", available: true }),
   setSettingsHost: () => {},
 }));
+// 要做的事 above the search results: covered by settingsQuickNav.test.
+vi.mock("../src/renderer/src/lib/quickNavView", () => ({ QUICK_NAV_CLOSED: { intent: null, answer: null }, quickNavSelectable: () => false, useQuickNavRows: () => () => [] }));
 vi.mock("../src/renderer/src/lib/hostPick", () => ({ hostPickerMode: () => "picker" }));
 vi.mock("../src/renderer/src/lib/hostAccess", () => ({ useHostAccess: () => ({ isOwner: true, pending: false }) }));
 vi.mock("../src/renderer/src/lib/useHostScope", () => ({ useHostScope: () => ({ host: () => ({ label: "remote" }) }) }));

@@ -1,5 +1,6 @@
 // 项目图标 on the host (cutex `project-icon`, lib/projectIconSync): which value each surface shows with
 // and without the capability, the picker's write path, and the one-time upload of local choices.
+import { noteHostAccess } from "../src/renderer/src/lib/hostAccess";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +20,10 @@ const fx = vi.hoisted(() => ({
 vi.mock("../src/renderer/src/store", () => ({
   useApp: Object.assign((select: (s: any) => unknown) => select(fx.state), { getState: () => fx.state, subscribe: (l: (s: any) => void) => (fx.listeners.add(l), () => fx.listeners.delete(l)) }),
   hostApi: (hostId: string) => ({
+    async putProjectIconPicture(projectId: string, body: unknown) {
+      fx.calls.push({ hostId, projectId, expected: null, presentation: body });
+      if (fx.refuse) throw new Error("conflict");
+    },
     async projectPresentation(projectId: string, expected: unknown, presentation: any) {
       fx.calls.push({ hostId, projectId, expected, presentation });
       const hook = fx.onWrite;
@@ -77,6 +82,7 @@ function hosts(local: { features: string[]; projects: ProjectSummary[] | null },
 }
 
 beforeEach(() => {
+  noteHostAccess("local", { user: { isOwner: true, scope: "full" } });
   fx.icons = {};
   fx.calls = [];
   fx.refuse = false;
@@ -150,6 +156,78 @@ describe("writing (the picker)", () => {
     await setProjectIconOn("local", "a", fox, failed);
     expect(failed).toHaveBeenCalledOnce();
     expect(sync.projectIconsNow()).toEqual({ [hostKey("local", "a")]: wave });
+  });
+});
+
+describe("private pictures", () => {
+  it("keeps local overrides out of auto-upload and isolates a different instance under the same connection", async () => {
+    hosts({ features: ["project-icon"], projects: [project("a", fox)] });
+    setState({ ...fx.state, daemon: { kind: "connected", instanceId: "first" } });
+    await setProjectIconOn("local", "a", { kind: "icon", value: "", picture: { key: "p/item" } });
+    expect(sync.projectIconsNow()[hostKey("local", "a")]?.picture).toEqual({ key: "p/item" });
+    setState({ ...fx.state, daemon: { kind: "connected", instanceId: "second" } });
+    expect(sync.projectIconsNow()[hostKey("local", "a")]).toEqual(fox);
+    setState({ ...fx.state, daemon: { kind: "connected", instanceId: "first" }, features: new Set(["project-icon", "project-icon-pictures"]) });
+    sync.restoreProjectPicture("local", "a");
+    expect(sync.projectIconsNow()[hostKey("local", "a")]).toEqual(fox);
+    expect(fx.calls).toHaveLength(0);
+    expect(fx.icons).toEqual({});
+  });
+  it("only sends the selected rasters, and does not send them to a replacement host", async () => {
+    const { acceptCatalog } = await import("../src/renderer/src/lib/iconPacks");
+    const item = { id: "star", name: "Private name", mode: "original" as const, tags: ["personal"],
+      images: { image: "a", dark: "b", light: "c", small: "d" } };
+    const catalog = { packs: [{ id: "pack", name: "Private pack", entries: [item] }] };
+    const read = vi.fn(async (version: string) => "data:image/png;base64," + btoa(version));
+    vi.stubGlobal("window", { cutex: { iconPacks: { image: read } } });
+    const choice: ProjectIconChoice = { kind: "icon", value: "", picture: { key: "pack/star", sync: true } };
+    const failed = vi.fn();
+    try {
+      acceptCatalog(catalog);
+      hosts({ features: ["project-icon"], projects: [project("a")] });
+      setState({ ...fx.state, daemon: { kind: "connected", instanceId: "one" } });
+      await setProjectIconOn("local", "a", choice, failed);
+      expect(failed).toHaveBeenCalledOnce();
+      expect(read).not.toHaveBeenCalled();
+      setState({ ...fx.state, features: new Set(["project-icon", "project-icon-pictures"]) });
+      await setProjectIconOn("local", "a", choice, failed);
+      expect(fx.calls).toHaveLength(1);
+      expect(fx.calls[0]?.presentation).toEqual({ expectedAuthorityEpoch: 2, expectedPresentationRevision: 5,
+        picture: { mode: "original", image: { content_type: "image/png", data: btoa("a") },
+          dark: { content_type: "image/png", data: btoa("b") }, light: { content_type: "image/png", data: btoa("c") } } });
+      expect(read).toHaveBeenCalledTimes(3);
+      acceptCatalog(catalog);
+      const sending = setProjectIconOn("local", "a", choice, failed);
+      setState({ ...fx.state, daemon: { kind: "connected", instanceId: "two" } });
+      await sending;
+      expect(failed).toHaveBeenCalledTimes(2);
+      expect(fx.calls).toHaveLength(1);
+    } finally { acceptCatalog({ packs: [] }); vi.unstubAllGlobals(); }
+  });
+  it("only clears a local picture if the ordinary icon save is still the latest pick for that project", async () => {
+    hosts({ features: ["project-icon"], projects: [project("a"), project("b")] });
+    setState({ ...fx.state, daemon: { kind: "connected", instanceId: "same" } });
+    const local: ProjectIconChoice = { kind: "icon", value: "", picture: { key: "pack/y" } };
+    try {
+      await setProjectIconOn("local", "b", local);
+      const older = setProjectIconOn("local", "a", fox);
+      const other = setProjectIconOn("local", "b", wave);
+      await setProjectIconOn("local", "a", local);
+      await Promise.all([older, other]);
+      const current = sync.projectIconsNow();
+      expect(current[hostKey("local", "a")]?.picture).toEqual(local.picture);
+      expect(current[hostKey("local", "b")]).toEqual(wave);
+    } finally {
+      for (const id of ["a", "b"]) sync.restoreProjectPicture("local", id);
+    }
+  });
+  it("draws a host image over the fallback and clears the picture atomically with the normal icon", async () => {
+    const p = project("a", fox);
+    p.presentation.icon_picture = { version: "a".repeat(64), mode: "mask" };
+    hosts({ features: ["project-icon", "project-icon-pictures"], projects: [p] });
+    expect(sync.projectIconsNow()[hostKey("local", "a")]).toMatchObject({ ...fox, picture: { projectId: "a", image: p.presentation.icon_picture } });
+    await setProjectIconOn("local", "a", wave);
+    expect(fx.calls[0]?.presentation).toEqual({ picture: null, icon: wave, expectedAuthorityEpoch: 2, expectedPresentationRevision: 5 });
   });
 });
 

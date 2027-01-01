@@ -2,14 +2,15 @@
 // `cutex/ownerPin/changed` on a host's feed patches the pin it carries; a resync or a newly connected host
 // reloads; a slow safety poll covers a missed event. cutex owns the pins; nothing here is stored.
 import { create } from "zustand";
-import { OWNER_PINS_FEATURE, ownerPinChangeOf, type OwnerPin, type OwnerPinChange } from "../../../../../shared/ownerPins";
+import { OWNER_PINS_FEATURE, ownerPinChangeOf, type OwnerPin, type OwnerPinChange, type OwnerPinUpdateResult } from "../../../../../shared/ownerPins";
 import { LOCAL_HOST_ID } from "../../../../../shared/hosts";
 import { bridge } from "../../../bridge";
-import { translate } from "../../../i18n";
+import { translate, type MessageKey } from "../../../i18n";
 import { featuresOf, useApp } from "../../../store";
 import { services } from "../../app";
 import type { ModuleContext } from "../../slots";
 import { withPin } from "./model";
+import { withCode } from "../../../lib/unknownCode";
 
 interface Entry { pins: OwnerPin[]; loaded: boolean; error: string | null }
 export const usePins = create<{ byHost: Record<string, Entry> }>(() => ({ byHost: {} }));
@@ -54,23 +55,38 @@ function bury(hostId: string, pinId: string): void {
   deleted.set(hostId, ids);
 }
 const alive = (hostId: string) => (p: OwnerPin) => !isDeleted(hostId, p.pinId);
-const loads = new Map<string, { seq: number; promise: Promise<void> }>();
+const loads = new Map<string, { seq: number; promise: Promise<boolean> }>();
+/** The newest finished read per host: whether it brought the list (a read overtaken by a newer one answers with that). */
+const lastRead = new Map<string, { seq: number; ok: boolean }>();
 const during = new Map<string, { at: number; pinId: string; pin: OwnerPin | null }[]>();
-export function loadPins(hostId: string, opts: { fresh?: boolean } = {}): Promise<void> {
+/** Read a host's pins. Resolves true when the cache now holds a list read at or after this call; a read overtaken by a newer
+ *  one waits for that one (review 35296e66b P2-4: an overtaken read that failed must not count as read). */
+export function loadPins(hostId: string, opts: { fresh?: boolean } = {}): Promise<boolean> {
   const running = loads.get(hostId);
   if (running && !opts.fresh) return running.promise;
   const seq = ++tick;
   if (!during.has(hostId)) during.set(hostId, []);
   const latest = () => loads.get(hostId)?.seq === seq;
-  const promise = Promise.resolve().then(async () => {
+  const newer = (): Promise<boolean> => {
+    const now = loads.get(hostId);
+    if (now && now.seq > seq) return now.promise;
+    const done = lastRead.get(hostId);
+    return Promise.resolve(!!done && done.seq > seq && done.ok);
+  };
+  const promise = Promise.resolve().then(async (): Promise<boolean> => {
     try {
       const list = await services.daemonFor(hostId).ownerPins({ state: "all" });
-      if (!latest()) return;
+      if (!latest()) return newer();
       let pins = (list?.pins ?? []).filter(alive(hostId));
       for (const c of during.get(hostId) ?? []) if (c.at > seq) pins = withPin(pins, c.pinId, c.pin);
       usePins.setState((s) => ({ byHost: { ...s.byHost, [hostId]: { pins, loaded: true, error: null } } }));
+      lastRead.set(hostId, { seq, ok: true });
+      return true;
     } catch (e) {
-      if (latest()) usePins.setState((s) => ({ byHost: { ...s.byHost, [hostId]: { pins: s.byHost[hostId]?.pins ?? [], loaded: true, error: errorText(e) } } }));
+      if (!latest()) return newer();
+      usePins.setState((s) => ({ byHost: { ...s.byHost, [hostId]: { pins: s.byHost[hostId]?.pins ?? [], loaded: true, error: errorText(e) } } }));
+      lastRead.set(hostId, { seq, ok: false });
+      return false;
     } finally {
       if (latest()) { loads.delete(hostId); during.delete(hostId); }
     }
@@ -104,15 +120,66 @@ export async function changePin(hostId: string, pinId: string, change: OwnerPinC
   const seen = "state" in change && change.expectedRevision === undefined ? pinOf(hostId, pinId)?.revision : undefined;
   const sent: OwnerPinChange = "state" in change && seen !== undefined ? { ...change, expectedRevision: seen } : change;
   try {
-    const r = await services.daemonFor(hostId).ownerPinUpdate(pinId, sent);
-    if (r.ok) patch(hostId, pinId, r.pin);
-    else {
-      void loadPins(hostId, { fresh: true });
-      const conflict = r.error.code === "pin_revision_conflict";
-      services.ui.notice(conflict ? translate("bookmarks.memo.conflict", { board: translate("bookmarks.memo.title") }) : translate("bookmarks.memo.failed", { error: r.error.message, board: translate("bookmarks.memo.title") }), conflict ? "info" : "error");
-    }
+    applyPinUpdate(hostId, pinId, await services.daemonFor(hostId).ownerPinUpdate(pinId, sent));
   } catch (e) {
     services.ui.notice(translate("bookmarks.memo.failed", { error: errorText(e), board: translate("bookmarks.memo.title") }), "error");
+  }
+}
+
+
+/** A state change's reply (changePin): the new pin, or read again and say why. */
+function applyPinUpdate(hostId: string, pinId: string, r: OwnerPinUpdateResult): void {
+  if (r.ok) return patch(hostId, pinId, r.pin);
+  void loadPins(hostId, { fresh: true });
+  const conflict = r.error.code === "pin_revision_conflict" || r.error.code === "revision_conflict";
+  services.ui.notice(conflict ? translate("bookmarks.memo.conflict", { board: translate("bookmarks.memo.title") }) : translate("bookmarks.memo.failed", { error: r.error.message, board: translate("bookmarks.memo.title") }), conflict ? "info" : "error");
+}
+
+/** How an answer went: shown inline by the answer form (pins/Answer), never as a pop-up. */
+export type AnswerOutcome = { ok: true } | { ok: false; tone: "info" | "error"; text: string };
+/** answerPin's result: a refusal for a changed pin says whether it was read again ("failed": the old state still shows). */
+export type AnswerResult = { ok: true } | { ok: false; tone: "info" | "error"; text: string; refresh?: "read" | "failed" };
+
+// cutex's codes for POST /v2/owner-pins/{id}/answer (owner-pin-choices contract 2026-12-14). A changed pin or one already
+// answered is read again and shows its current state; the rest say what to do. An unknown code is shown as it is.
+const REFRESH: Record<string, MessageKey> = {
+  revision_conflict: "bookmarks.memo.answer.changed",
+  pin_revision_conflict: "bookmarks.memo.answer.changed",
+  pin_answer_conflict: "bookmarks.memo.answer.already",
+  pin_not_open: "bookmarks.memo.answer.already",
+  pin_not_found: "bookmarks.memo.gone",
+};
+const REFUSED: Record<string, MessageKey> = {
+  pin_custom_answer_disabled: "bookmarks.memo.answer.optionsOnly",
+  invalid_arguments: "bookmarks.memo.answer.invalid",
+  invalid_request: "bookmarks.memo.answer.invalid",
+  pin_not_decision: "bookmarks.memo.answer.notDecision",
+  owner_pin_owner_required: "bookmarks.memo.answer.ownerOnly",
+  owner_pins_unavailable: "bookmarks.memo.answer.unavailable",
+};
+
+/** The owner answers a decision pin (r336 owner-pin-answers) with the revision they saw (`seen`, fixed when they chose: never
+ *  the cache's current one, review 81afa7f9c P1-1): an option, or own text. */
+export async function answerPin(hostId: string, pinId: string, answer: { optionIndex: number } | { text: string }, note: string | undefined, seen: number): Promise<AnswerResult> {
+  if (!pinOf(hostId, pinId)) return { ok: false, tone: "info", text: translate("bookmarks.memo.gone") };
+  try {
+    const r = await services.daemonFor(hostId).ownerPinAnswer(pinId, { expectedRevision: seen, ...answer, ...(note?.trim() ? { note: note.trim() } : {}) });
+    if (r.ok) {
+      // An answer never deletes: a pin the main process could not read is read again, not buried.
+      if (r.pin) patch(hostId, pinId, r.pin);
+      else await loadPins(hostId, { fresh: true });
+      return { ok: true };
+    }
+    const code = r.error.code;
+    if (REFRESH[code]) {
+      // Not read again (this read failed, or the read that overtook it did): the old state still shows, so say so instead
+      // of 「已显示最新内容」.
+      if (!(await loadPins(hostId, { fresh: true }))) return { ok: false, tone: "error", text: translate("bookmarks.memo.answer.rereadFailed"), refresh: "failed" };
+      return { ok: false, tone: "info", text: translate(REFRESH[code]), refresh: "read" };
+    }
+    return { ok: false, tone: "error", text: REFUSED[code] ? translate(REFUSED[code]) : withCode(translate, translate("bookmarks.memo.answer.notSent"), code) };
+  } catch (e) {
+    return { ok: false, tone: "error", text: translate("bookmarks.memo.answer.failed", { error: errorText(e) }) };
   }
 }
 

@@ -31,6 +31,11 @@ export const NO_INDEX_MARKER = ".metadata_never_index";
 /** macOS: suffix of new release dir names (Spotlight does not index folders ending in `.noindex`). */
 export const MAC_RELEASE_SUFFIX = ".noindex";
 export const MAC_BUNDLE = "Cutex.app";
+export const MAC_BUNDLES = [MAC_BUNDLE, "TethysUNE.app"] as const;
+export function macLauncherFile(bundle: string): string {
+  if (!MAC_BUNDLES.some(name => name === bundle)) throw new Error("Unsupported macOS launcher");
+  return "." + bundle + ".install.json";
+}
 export const MAC_ARCHIVED_BUNDLE = "Cutex.app.old";
 /**
  * macOS: next to a launcher cloned from a release package (CI-built, `--no-source`: its package.json
@@ -41,6 +46,7 @@ export const MAC_ARCHIVED_BUNDLE = "Cutex.app.old";
 export const LAUNCHER_INSTALL_FILE = ".Cutex.app.install.json";
 /** Suffix of an old release being deleted (renamed first: a locked dir on Windows fails the rename, not half the delete). */
 export const DELETING_SUFFIX = ".deleting";
+export const OLD_RELEASE_RESOURCES_PENDING = "old_release_resources_pending";
 /** Releases younger than this stay in releases/ (an install script may still be writing one). */
 export const ARCHIVE_MIN_AGE_MS = 15 * 60_000;
 /** Archived releases are deleted automatically this many days after the move. */
@@ -222,7 +228,12 @@ export function archiveOldReleases(
     }
     const target = archiveName(name, (n) => ops.exists(joinPath(opts, oldDir, n)));
     const to = joinPath(opts, oldDir, target);
-    if (opts.mac && ops.unregisterApp && ops.exists(joinPath(opts, from, MAC_BUNDLE))) ops.unregisterApp(joinPath(opts, from, MAC_BUNDLE));
+    if (opts.mac && ops.unregisterApp) {
+      for (const name of MAC_BUNDLES) {
+        const bundle = joinPath(opts, from, name);
+        if (ops.exists(bundle)) ops.unregisterApp(bundle);
+      }
+    }
     try {
       ops.rename(from, to);
     } catch (error) {
@@ -236,9 +247,10 @@ export function archiveOldReleases(
       // the dir's mtime (the move) stands in
     }
     // No longer an app: the Apps picker / Spotlight drop it.
-    if (opts.mac && ops.exists(joinPath(opts, to, MAC_BUNDLE)) && !ops.exists(joinPath(opts, to, MAC_ARCHIVED_BUNDLE))) {
+    if (opts.mac) for (const bundle of MAC_BUNDLES) {
+      if (!ops.exists(joinPath(opts, to, bundle)) || ops.exists(joinPath(opts, to, bundle + ".old"))) continue;
       try {
-        ops.rename(joinPath(opts, to, MAC_BUNDLE), joinPath(opts, to, MAC_ARCHIVED_BUNDLE));
+        ops.rename(joinPath(opts, to, bundle), joinPath(opts, to, bundle + ".old"));
       } catch {
         // unregistered already; the next start does not retry this one (it is out of releases/)
       }
@@ -327,33 +339,58 @@ export function bundlePackageJson(style: PathStyle, bundle: string): string {
   return joinPath(style, bundle, "Contents", "Resources", "app", "package.json");
 }
 
-/**
- * macOS: keep `<launcherDir>/Cutex.app` an up-to-date clone of current's `Cutex.app`, so the Dock pin
- * and the Apps picker entry stay on one stable path across updates. A launcher that was not cloned from
- * this install (its package.json names no release under `<base>/releases` or `<base>/old-releases`) is
- * left alone ("foreign"). The swap: clone to `.Cutex.app.new-<tag>`, move the old launcher to
- * `.Cutex.app.old-<tag>`, move the clone in, delete the old one (restored when the swap fails).
- */
-export function syncMacLauncher(
-  ops: LauncherOps,
-  opts: { launcherDir: string; baseDir: string; tag: string },
-): { action: LauncherAction; launcher: string; error?: string } {
-  const style: PathStyle = { sep: "/", win: false };
-  const launcher = joinPath(style, opts.launcherDir, MAC_BUNDLE);
+type LauncherOptions = { launcherDir: string; baseDir: string; tag: string; bundle?: string };
+type LauncherResult = { action: LauncherAction; launcher: string; error?: string };
+type LauncherPlan = {
+  launcher: string; source: string; current: string; tmp: string; old: string;
+  existed: boolean; viaSidecar: boolean; sidecar: string; stagedSidecar: string;
+  sourcePackage: string | null;
+};
+const macLauncherStyle: PathStyle = { sep: "/", win: false };
+
+function planMacLauncher(ops: LauncherOps, opts: LauncherOptions): LauncherPlan | LauncherResult {
+  const style = macLauncherStyle;
+  const bundle = opts.bundle ?? MAC_BUNDLE;
+  const sidecar = joinPath(style, opts.launcherDir, macLauncherFile(bundle));
+  const stagedSidecar = sidecar + ".pending";
+  const launcher = joinPath(style, opts.launcherDir, bundle);
+  if (!safeChildName(opts.tag)) return { action: "failed", launcher, error: "invalid launcher operation" };
   const current = ops.realpath(joinPath(style, opts.baseDir, "current"));
   const realReleases = ops.realpath(joinPath(style, opts.baseDir, RELEASES_DIR));
   if (!current || !realReleases || !isDirectChild(realReleases, current, false)) return { action: "failed", launcher, error: "no current release" };
-  const source = joinPath(style, current, MAC_BUNDLE);
+  const source = joinPath(style, current, bundle);
+  if (!samePath(ops.realpath(source) ?? "", source, false)) return { action: "failed", launcher, error: "missing or linked bundle" };
+  if (MAC_BUNDLES.some(name => name !== bundle && ops.exists(joinPath(style, current, name)))) {
+    return { action: "failed", launcher, error: "ambiguous release bundles" };
+  }
   const sourcePackage = ops.readFile(bundlePackageJson(style, source));
-  const sidecar = joinPath(style, opts.launcherDir, LAUNCHER_INSTALL_FILE);
+
   // A release package (no releaseDir in its sealed bundle) records its release in the sidecar instead.
   const viaSidecar = !launcherReleaseDir(sourcePackage) && isReleasePackageJson(sourcePackage);
   const sourceRelease = launcherReleaseDir(sourcePackage) ?? (viaSidecar ? current : null);
   // A release packaged before `releaseDir` was recorded cannot find its install from a clone.
   if (!sourceRelease) return { action: "noReleaseDir", launcher };
+  if (!samePath(ops.realpath(sourceRelease) ?? sourceRelease, current, false)) return { action: "foreign", launcher };
+  const entries = ops.exists(opts.launcherDir) ? ops.list(opts.launcherDir) : [];
+  for (const receipt of [sidecar, stagedSidecar]) {
+    if (!ops.exists(receipt)) continue;
+    if (entries.find(item => item.name === baseName(receipt))?.kind !== "file") return { action: "foreign", launcher };
+    const dir = sidecarReleaseDir(ops.readFile(receipt));
+    if (!dir || !isDirectChild(realReleases, dir, false)) return { action: "foreign", launcher };
+  }
   if (ops.exists(launcher)) {
+    if (entries.find(item => item.name === bundle)?.kind !== "dir") return { action: "foreign", launcher };
     const launcherPackage = ops.readFile(bundlePackageJson(style, launcher));
-    const recorded = launcherReleaseDir(launcherPackage) ?? (isReleasePackageJson(launcherPackage) ? sidecarReleaseDir(ops.readFile(sidecar)) : null);
+    // During rollback current may already point back at the predecessor.
+    // Verify the staged receipt against its own release before resuming.
+    const staged = sidecarReleaseDir(ops.readFile(stagedSidecar));
+    if (staged && isReleasePackageJson(launcherPackage) && samePath(ops.realpath(staged) ?? "", staged, false)
+        && launcherPackage === ops.readFile(bundlePackageJson(style, joinPath(style, staged, bundle)))) {
+      try { ops.rename(stagedSidecar, sidecar); }
+      catch (error) { return { action: "failed", launcher, error: errorText(error) }; }
+    }
+    const recorded = launcherReleaseDir(launcherPackage) ?? launcherSidecarRelease(ops.readFile(sidecar), launcherPackage,
+      dir => isDirectChild(realReleases, dir, false) ? ops.readFile(bundlePackageJson(style, joinPath(style, dir, bundle))) : null);
     if (!recorded) return { action: "foreign", launcher };
     const resolved = ops.realpath(recorded) ?? recorded;
     if (samePath(resolved, current, false)) return { action: "current", launcher };
@@ -361,20 +398,26 @@ export function syncMacLauncher(
     const ours = [RELEASES_DIR, OLD_RELEASES_DIR].some((d) => isDirectChild(joinPath(style, realBase, d), resolved, false) || isDirectChild(joinPath(style, opts.baseDir, d), recorded, false));
     if (!ours) return { action: "foreign", launcher };
   }
-  const tmp = joinPath(style, opts.launcherDir, `.${MAC_BUNDLE}.new-${opts.tag}`);
-  const old = joinPath(style, opts.launcherDir, `.${MAC_BUNDLE}.old-${opts.tag}`);
+  const tmp = joinPath(style, opts.launcherDir, `.${bundle}.new-${opts.tag}`);
+  const old = joinPath(style, opts.launcherDir, `.${bundle}.old-${opts.tag}`);
   const existed = ops.exists(launcher);
+  return { launcher, source, current, tmp, old, existed, viaSidecar, sidecar, stagedSidecar, sourcePackage };
+}
+
+/** Keep the launcher's bundle path stable for the Dock and Apps picker across same-name updates. */
+export function syncMacLauncher(ops: LauncherOps, opts: LauncherOptions): LauncherResult {
+  const plan = planMacLauncher(ops, opts);
+  if ("action" in plan) return plan;
+  const { launcher, tmp, old, source } = plan;
+  if (ops.exists(tmp) || ops.exists(old)) return { action: "failed", launcher, error: "launcher temporary in use" };
   try {
     if (!ops.exists(opts.launcherDir)) ops.mkdir(opts.launcherDir);
-    if (ops.exists(tmp)) ops.removeTree(tmp);
     ops.clone(source, tmp);
-    if (existed) ops.rename(launcher, old);
-    try {
-      ops.rename(tmp, launcher);
-    } catch (error) {
-      if (existed) ops.rename(old, launcher);
-      throw error;
+    const result = publishLauncher(ops, plan);
+    if (result.action === "refreshed") {
+      try { ops.removeTree(old); } catch { /* Leave the backup if cleanup fails. */ }
     }
+    return result;
   } catch (error) {
     try {
       if (ops.exists(tmp)) ops.removeTree(tmp);
@@ -383,26 +426,60 @@ export function syncMacLauncher(
     }
     return { action: "failed", launcher, error: errorText(error) };
   }
+}
+
+/** Startup can copy the bundle without blocking IPC. Revalidate after the copy, then swap
+ * synchronously so a quit cannot interrupt the two renames or their rollback. */
+export async function syncMacLauncherAsync(
+  ops: LauncherOps, opts: LauncherOptions,
+  clone: (from: string, to: string) => Promise<void>, remove: (path: string) => Promise<void>,
+): Promise<LauncherResult> {
+  const plan = planMacLauncher(ops, opts);
+  if ("action" in plan) return plan;
+  const { launcher, tmp, old, source } = plan;
+  if (ops.exists(tmp) || ops.exists(old)) return { action: "failed", launcher, error: "launcher staging path occupied" };
+  try {
+    if (!ops.exists(opts.launcherDir)) ops.mkdir(opts.launcherDir);
+    await clone(source, tmp);
+    const fresh = planMacLauncher(ops, opts);
+    if ("action" in fresh) return fresh;
+    if (fresh.source !== source || fresh.sourcePackage !== plan.sourcePackage)
+      return { action: "failed", launcher, error: "current release changed while cloning" };
+    const result = publishLauncher(ops, fresh);
+    if (result.action === "refreshed") await remove(old).catch(() => {});
+    return result;
+  } catch (error) {
+    return { action: "failed", launcher, error: errorText(error) };
+  } finally {
+    if (ops.exists(tmp)) await remove(tmp).catch(() => {});
+  }
+}
+
+function publishLauncher(ops: LauncherOps, plan: LauncherPlan): LauncherResult {
+  const { launcher, tmp, old, existed, viaSidecar, sidecar, stagedSidecar, current, sourcePackage } = plan;
+  if (ops.exists(old)) throw new Error("launcher temporary in use");
+  if (ops.readFile(bundlePackageJson(macLauncherStyle, tmp)) !== sourcePackage) throw new Error("launcher clone mismatch");
+  if (viaSidecar) ops.writeFile(stagedSidecar, JSON.stringify({ releaseDir: current }) + "\n");
+  if (existed) ops.rename(launcher, old);
+  try {
+    ops.rename(tmp, launcher);
+  } catch (error) {
+    if (existed) ops.rename(old, launcher);
+    throw error;
+  }
   if (viaSidecar) {
     try {
-      ops.writeFile(sidecar, `${JSON.stringify({ releaseDir: current })}\n`);
+      ops.rename(stagedSidecar, sidecar);
     } catch (error) {
       return { action: "failed", launcher, error: `launcher cloned, but ${sidecar} not written: ${errorText(error)}` };
-    }
-  }
-  if (existed) {
-    try {
-      ops.removeTree(old);
-    } catch {
-      // a stale `.Cutex.app.old-*` (not an app: the name does not end in .app) is removed by the next sync
     }
   }
   return { action: existed ? "refreshed" : "created", launcher };
 }
 
-/** Leftover launcher temporaries from an interrupted sync (`.Cutex.app.new-*` / `.Cutex.app.old-*`). */
+/** Names matching the launcher staging convention for an interrupted sync. */
 export function staleLauncherTemps(names: string[]): string[] {
-  return names.filter((n) => n.startsWith(`.${MAC_BUNDLE}.new-`) || n.startsWith(`.${MAC_BUNDLE}.old-`)).filter(safeChildName);
+  return names.filter(n => /^\.(?:Cutex|TethysUNE)\.app\.(?:new|old)-\d+(?:-[a-f0-9]{32})?$/.test(n) && safeChildName(n));
 }
 
 export const LSREGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";

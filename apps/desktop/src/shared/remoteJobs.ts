@@ -4,6 +4,12 @@
 // `nci-qstat`). Wire names kept. Credentials (the mailbox app password, the SSH private key) are
 // write-only: no status shape carries them and main never returns them to the renderer.
 
+/** Mirror human_jobs::mark_external_params on the trimmed wire value. */
+export function markNoteError(note: string): "noteTooLong" | "noteControl" | null {
+  if (new TextEncoder().encode(note).length > 2048) return "noteTooLong";
+  return /[^\P{Cc}\n\t]/u.test(note) ? "noteControl" : null;
+}
+
 /** Job Service accepts owner marking of external jobs (`POST /v2/job-service/mark-external`). */
 export const JOB_EXTERNAL_FEATURE = "job-external";
 /** cutex has the inbound mailbox (Linux builds). */
@@ -134,6 +140,6 @@ export interface MarkExternalInput {
   state: ExternalTerminalState;
   /** Required (>= 0) for `exited`. */
   exitCode?: number;
-  /** Private owner audit note (<= 2048 chars). */
+  /** Private owner audit note (<= 2048 UTF-8 bytes). */
   note?: string;
 }

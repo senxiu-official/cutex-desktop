@@ -12,8 +12,10 @@ import { hostDelegations, useDelegations } from "./delegationStore";
 import type { HostLook, HostScope } from "./hostScope";
 import { useHostScope } from "./useHostScope";
 import { useOwnerNotify } from "./ownerNotifyStore";
-import { mergeHostSidebars, scopedSignals, type HostAttentionPart, type HostSidebarPart, type ScopedSidebarModel } from "./scopedSidebar";
+import { mergeHostSidebars, scopedSignals, scopedSlices, type HostAttentionPart, type HostSidebarPart, type ScopedSidebarModel } from "./scopedSidebar";
+import { useNameOrderKey } from "./rosterOrder";
 import { liveStatuses, needsInputIds, pendingByAgent } from "./sidebar";
+import { directorProjects } from "./approvalTier";
 import { turnMarksOn, useTurnMarks } from "./turnUnread";
 
 // Last snapshot seen per host this run (never persisted): a host that disconnects keeps its rows, greyed.
@@ -63,8 +65,9 @@ export function hostSidebarState(look: HostLook, snapshot: SidebarSnapshot | nul
 export function useScopedSidebar(options?: { reachableOnly?: boolean }): ScopedSidebar {
   const reachableOnly = options?.reachableOnly ?? false;
   const scope = useHostScope();
+  const order = useNameOrderKey();
   const sidebar = useApp((s) => s.sidebar);
-  const byHost = useApp((s) => s.byHost);
+  const byHost = useApp(useMemo(() => scopedSlices(scope.ids, false), [scope.ids]));
   const features = useApp((s) => s.features);
   const hostsState = useApp((s) => s.hosts);
   const pinned = useApp((s) => s.pinned);
@@ -89,8 +92,8 @@ export function useScopedSidebar(options?: { reachableOnly?: boolean }): ScopedS
       parts.push({ hostId: look.id, snapshot, pinned: focus ? pinned : pinnedOn(look.id), needsInput: focus ? new Set(Object.keys(pendingByAgent(views, hostWaiting))) : needsInputIds(views), chats: featuresOf(source, look.id).has("human-create-session"), statusUnknown: state === "loading", liveStatus: state === "loading" ? liveStatuses(views) : undefined });
       hosts.push({ look, state, hasRows: !!snapshot });
     }
-    return { scope, model: mergeHostSidebars(parts), hosts };
-  }, [scope, sidebar, byHost, features, hostsState, pinned, sessions, hostWaiting, reachableOnly]);
+    return { scope, model: mergeHostSidebars(parts, order), hosts };
+  }, [scope, sidebar, byHost, features, hostsState, pinned, sessions, hostWaiting, reachableOnly, order]);
   // The same function while every host's state reads the same: the sidebar hands it to all rows (SidebarHostsContext),
   // so a new one per snapshot re-rendered every visible row on each refresh (perf 2026-11-26).
   const statesKey = hostStatesKey(built.hosts);
@@ -122,7 +125,8 @@ export function useScopedAttention(model: ScopedSidebarModel, scope: HostScope):
   const hostsState = useApp((s) => s.hosts);
   const approvals = useApp((s) => s.approvals);
   const hostWaiting = useApp((s) => s.hostWaiting);
-  const byHost = useApp((s) => s.byHost);
+  const byHost = useApp(useMemo(() => scopedSlices(scope.ids, true), [scope.ids]));
+  const sidebar = useApp((s) => s.sidebar);
   const features = useApp((s) => s.features);
   const delegations = useDelegations((s) => s.byKey);
   const ownerNotify = useApp((s) => s.features.has(OWNER_NOTIFY_FEATURE));
@@ -146,10 +150,11 @@ export function useScopedAttention(model: ScopedSidebarModel, scope: HostScope):
         delegations: featuresOf({ hosts: hostsState, sidebar: null, byHost, features }, look.id).has(ASKS_FEATURE) ? Object.values(hostDelegations(delegations, look.id)) : null,
         ownerNotes: focus ? (ownerNotify ? Object.values(notes) : null) : Object.values(otherNotes[look.id] ?? {}),
         marks: focus ? marks : turnMarksOn(look.id),
+        directorProjects: directorProjects(sidebarOf({ hosts: hostsState, sidebar, byHost, features }, look.id)),
       };
     });
     return scopedSignals(rows, parts, scope.focus);
-  }, [rows, scope, hostsState, sessions, hostWaiting, approvals, byHost, features, delegations, ownerNotify, notes, otherNotes, marks]);
+  }, [rows, scope, hostsState, sessions, hostWaiting, approvals, byHost, sidebar, features, delegations, ownerNotify, notes, otherNotes, marks]);
   // One object per change: rows read it from AttentionContext (a new value would re-render every row).
   return useMemo(() => ({ rows, signals: result.signals, needs: result.needs, marks }), [rows, result, marks]);
 }
@@ -165,6 +170,16 @@ export interface SidebarHosts {
   stateOf(hostId: string | undefined): HostSidebarState;
 }
 export const SidebarHostsContext = createContext<SidebarHosts | null>(null);
+
+/**
+ * The host whose mark a group header already shows (a project or 独立智能体 group is one host's): its rows leave the
+ * dot out, so a list of one host names it once (owner 2026-12-16: a dot on every row was noise). A row of another
+ * host (a mixed list) keeps its dot. null = no header mark here.
+ */
+export const GroupHostMarkContext = createContext<string | null>(null);
+export function useGroupHostMark(): string | null {
+  return useContext(GroupHostMarkContext);
+}
 export function useSidebarHosts(): SidebarHosts | null {
   return useContext(SidebarHostsContext);
 }

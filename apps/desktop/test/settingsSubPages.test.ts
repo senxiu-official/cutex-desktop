@@ -26,7 +26,8 @@ describe("a detail page in the settings nav", () => {
   });
 
   it("old pages land on the host's page", () => {
-    for (const tab of ["access", "users", "peers", "remote"]) expect(settingsTab({ tab })).toBe("access");
+    for (const tab of ["access", "users", "remote"]) expect(settingsTab({ tab })).toBe("access");
+    expect(settingsTab({ tab: "peers" })).toBe("collab"); // 协作 › 跨主机 since 2026-12-16
     expect(settingsTab({ tab: "hosts" })).toBe("hosts");
   });
 });

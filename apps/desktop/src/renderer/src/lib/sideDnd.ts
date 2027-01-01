@@ -14,8 +14,8 @@ import { translate, type MessageKey } from "../i18n";
 import { sidebarOf, useApp } from "../store";
 import { cardName } from "./sideActions";
 import { sideRegistry, sideViewNow, specFrom } from "./sideComponents";
-import { applyToolDrop, applyWorkDrop, resolveDrop, zoneAt, type SideDrag, type SideDropTarget, type SideHit } from "./sideDrop";
-import { DEFAULT_ORDER, findCard, findPage, findShelf, mergePageInto, movePageTo, openLauncherPage, SHELF_PANE_GAP, shelfOfPage, shownCards, switchPage, visibleTabs, type SideLayout } from "./sideLayout";
+import { applyPageMove, applyToolDrop, applyWorkDrop, resolveDrop, zoneAt, type SideDrag, type SideDropTarget, type SideHit } from "./sideDrop";
+import { DEFAULT_ORDER, findCard, findPage, findShelf, mergePageInto, openLauncherPage, pageToZone, setPageShared, SHELF_PANE_GAP, shelfOfPage, shownCards, switchPage, visibleTabs, type SideLayout } from "./sideLayout";
 import { orderForecast, pageForecast, sameBox } from "./dropForecast";
 import { arrangementKey } from "./dropUndo";
 import { endMorph, inMorphed, morphHit, morphTo, reducedMotion, restRect } from "./dropMorph";
@@ -209,9 +209,17 @@ export function probe(x: number, y: number, external: ExternalDragSpec | null): 
   }
   const add = el?.closest<HTMLElement>("[data-shelf-add]");
   if (add?.dataset.shelfAdd) return { at: "newPage", shelfId: add.dataset.shelfAdd };
+  // 公共区 (owner 2026-12-05): the rail's divider — while dragging a 「公共区」 drop box.
+  // 私有区 (owner 2026-12-19): its drop box, shown only while a page is dragged.
+  const privateBox = el?.closest<HTMLElement>("[data-shelf-private]");
+  if (privateBox?.dataset.shelfPrivate) return { at: "private", shelfId: privateBox.dataset.shelfPrivate };
+  const zoneBox = el?.closest<HTMLElement>("[data-shelf-zone]");
+  if (zoneBox?.dataset.shelfZone) return { at: "zone", shelfId: zoneBox.dataset.shelfZone };
   // Owner 2026-10-23: the empty space at the bottom of a Shelf Rail, below its last capsule, is the ＋ too (same drop, same label).
   const rail = el?.closest<HTMLElement>("[data-shelf-rail]");
-  if (rail?.dataset.shelfRail && railEmptyBelow(y, [...rail.querySelectorAll("[data-shelf-page]")].map((b) => b.getBoundingClientRect().bottom), !!el?.closest("button"))) return { at: "newPage", shelfId: rail.dataset.shelfRail };
+  if (rail?.dataset.shelfRail && railEmptyBelow(y, [...rail.querySelectorAll("[data-shelf-page]")].map((b) => b.getBoundingClientRect().bottom), !!el?.closest("button")))
+    // Below the last page: the zone the rail ends with (its 公共区 when it has one, else the ＋).
+    return rail.querySelector("[data-shelf-page-public]") ? { at: "zone", shelfId: rail.dataset.shelfRail } : { at: "newPage", shelfId: rail.dataset.shelfRail };
   const work = workArea();
   if (work) {
     const b = rectOf(work);
@@ -354,7 +362,8 @@ function workForecast(drag: SideDrag, target: SideDropTarget): { zone: Box; ghos
   return { zone, ghosts };
 }
 
-function feedbackFor(target: SideDropTarget | null, drag: SideDrag, hit: SideHit, x: number, y: number, layout: SideLayout = useSide.getState().layout, peer: string | null = null): DropFeedback {
+/** Exported for tests (test/railWhatYouSee: which conversation's box the preview marks). */
+export function feedbackFor(target: SideDropTarget | null, drag: SideDrag, hit: SideHit, x: number, y: number, layout: SideLayout = useSide.getState().layout, peer: string | null = null): DropFeedback {
   if (!target) return NO_FEEDBACK;
   const card = (id: string) => pick(`[data-side-card="${CSS.escape(id)}"]`, peer);
   const zone = (box: Box | null, key: MessageKey, vars: Record<string, string> = {}, tone: "accent" | "tab" = "accent", round = 12): DropFeedback =>
@@ -378,8 +387,17 @@ function feedbackFor(target: SideDropTarget | null, drag: SideDrag, hit: SideHit
       const page = findPage(layout, target.pageId);
       return floatBeside(zone(el ? around(el) : null, "shelf.dnd.toPage", { name: page ? pageLabel(page) : "" }, "accent", 11), el);
     }
+    case "private": {
+      // Of this conversation's Shelf: Shelf ids repeat across conversations (review of 834636a70).
+      const el = pick(`[data-shelf-private="${CSS.escape(target.shelfId)}"]`, peer);
+      return floatBeside(zone(el ? around(el) : null, "shelf.zone.dropPrivate", {}, "accent", 11), el);
+    }
+    case "zone": {
+      const el = pick(`[data-shelf-zone="${CSS.escape(target.shelfId)}"]`, peer);
+      return floatBeside(zone(el ? around(el) : null, "shelf.zone.drop", {}, "accent", 11), el);
+    }
     case "newPage": {
-      const el = view().document.querySelector(`[data-shelf-add="${CSS.escape(target.shelfId)}"]`);
+      const el = pick(`[data-shelf-add="${CSS.escape(target.shelfId)}"]`, peer);
       if (el) return floatBeside(zone(around(el), "shelf.dnd.newPage", {}, "accent", 11), el);
       // The edge on a Shelf's side: the band along that edge.
       const work = workArea();
@@ -439,6 +457,11 @@ function feedbackFor(target: SideDropTarget | null, drag: SideDrag, hit: SideHit
       return floatBeside(zone(el ? around(el) : null, "shelf.dnd.mergePage", { name: page ? pageLabel(page) : "" }, "accent", 13), el);
     }
     case "movePage": {
+      // Onto a 「私有区」 box (another Shelf or the other conversation's): that box, saying which zone it goes to.
+      if (hit.at === "private") {
+        const box = pick(`[data-shelf-private="${CSS.escape(hit.shelfId)}"]`, peer);
+        if (box) return floatBeside(zone(around(box), "shelf.zone.dropPrivate", {}, "accent", 11), box);
+      }
       // A dragged page (owner 2026-10-22): an insertion line in the rail where it goes, its label beside it.
       const where = target.before ? pick(`[data-shelf-page="${CSS.escape(target.before)}"]`, peer) : pick(`[data-shelf-add="${CSS.escape(target.shelfId)}"]`, peer);
       if (!where) return NO_FEEDBACK;
@@ -610,7 +633,10 @@ function onUp(e: PointerEvent): void {
   const name = ghost?.title ?? "";
   if (r.drag.type === "page") {
     if (peer) movePageToPeer(peer, target);
-    else if (target.kind === "movePage") updateLayout((l) => movePageTo(l, target.pageId, target.shelfId, target.before));
+    else if (target.kind === "movePage") updateLayout((l) => applyPageMove(l, target));
+    else if (target.kind === "zone" && target.pageId) updateLayout((l) => pageToZone(l, target.pageId!, target.shelfId));
+    // The page menu's 移回私有区 (lib/shelfMenus togglePageZone): the same write.
+    else if (target.kind === "private") updateLayout((l) => setPageShared(l, target.pageId, false));
     else if (target.kind === "mergePage") updateLayout((l) => mergePageInto(l, target.pageId, target.into));
     offerDropUndo(before, translate(target.kind === "mergePage" ? "shelf.toast.dropMerged" : "shelf.toast.dropMoved", { name }));
     return;

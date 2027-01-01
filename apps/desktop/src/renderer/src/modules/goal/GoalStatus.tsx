@@ -2,7 +2,8 @@
 // done), a non-running state's word after the button so it never moves; body = the objective.
 // Editing and clearing live in the status row (GoalBar), which is mounted whatever the placement.
 import type { ThreadGoal } from "@cutex-desktop/protocol/codex/v2";
-import { CircleCheck, Pause, Play } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { knownOr } from "../../lib/unknownCode";
 import { GoalBar } from "../../components/GoalBar";
 import { GoalMark } from "../../components/GoalMark";
 import { Ring } from "../../components/Ring";
@@ -39,16 +40,16 @@ export function GoalMeta({ sessionId, data: goal }: { sessionId: string; data: T
       <span>{formatGoalSeconds(goal.timeUsedSeconds)}</span>
       {active ? (
         <button className={ICON_BUTTON} data-tip={t("goal.pause")} aria-label={t("goal.pause")} onClick={() => void setGoal({ status: "paused" }, sessionId, hostId)}>
-          <Pause size={13} />
+          <Icon name="pause" />
         </button>
       ) : goal.status === "complete" ? (
-        <CircleCheck size={14} className="shrink-0 text-ok" aria-label={t("goal.status.complete")} />
+        <Icon name="ok" className="shrink-0 text-ok" label={t("goal.status.complete")} />
       ) : (
         <button className={ICON_BUTTON} data-tip={t("goal.resume")} aria-label={t("goal.resume")} onClick={() => void setGoal({ status: "active" }, sessionId, hostId)}>
-          <Play size={13} />
+          <Icon name="play" />
         </button>
       )}
-      {!active && goal.status !== "complete" && <span className={goalTone(goal.status)}>{t(`goal.status.${goal.status}` as MessageKey)}</span>}
+      {!active && goal.status !== "complete" && <span className={goalTone(goal.status)}>{knownOr(t, "goal.status", goal.status, "goal.status.other")}</span>}
     </>
   );
 }

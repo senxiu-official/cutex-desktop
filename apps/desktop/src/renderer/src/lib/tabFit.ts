@@ -15,6 +15,12 @@ export const TAB_GAP = 2;
 /** The 「⌄ N」 button and the ＋ (px, gaps included). */
 export const TAB_MORE_W = 44;
 export const TAB_PLUS_W = 26;
+/** Room (px) beyond the need a compact header wants before it goes back to full size (headerCompact). */
+export const HEADER_COMPACT_HYSTERESIS = 24;
+/** The least a lone tab squeezes to when the row cannot hold it at its minimum beside 「⌄ N」 and ＋ (a narrow Shelf
+ *  with a page's own header controls before the tabs): the tab gives way, so 「⌄ N」 and ＋ are never pushed off;
+ *  with less room than this it goes into the 「⌄ N」 list too. */
+export const TAB_SQUEEZE_MIN = 36;
 
 export interface TabFitInput {
   count: number;
@@ -27,10 +33,12 @@ export interface TabFitInput {
 }
 
 export interface TabFit {
-  /** The indices shown in the row, in order (the active one always among them). */
+  /** The indices shown in the row, in order (the active one among them unless none fits: then all are in the list). */
   shown: number[];
   /** The indices in the 「⌄ N」 list, in order. */
   hidden: number[];
+  /** Set when a lone tab cannot have its minimum: the width it squeezes to (TAB_SQUEEZE_MIN at least). */
+  squeeze?: number;
 }
 
 /** The width `n` tabs need at their minimum (the active one among them at its own). */
@@ -47,20 +55,25 @@ export function fitTabs(i: TabFitInput): TabFit {
   const room = (n: number) => i.width - (i.plus ? TAB_PLUS_W : 0) - (n < i.count ? TAB_MORE_W : 0);
   let n = i.count;
   while (n > 1 && tabsNeed(n, hasActive) > room(n)) n--;
-  if (n >= i.count) return { shown: all, hidden: [] };
+  // Not even a squeezed tab beside 「⌄ N」 and ＋: every tab goes into the list (the controls stay in the row).
+  if (n === 1 && room(1) < TAB_SQUEEZE_MIN) return { shown: [], hidden: all };
+  const squeeze = n === 1 && tabsNeed(1, hasActive) > room(1) ? { squeeze: room(1) } : {};
+  if (n >= i.count) return { shown: all, hidden: [], ...squeeze };
   // The first n − 1 in order, then the active one if it is further on (else the first n).
   let shown = all.slice(0, n);
   if (hasActive && i.active >= n) shown = [...all.slice(0, n - 1), i.active];
   const set = new Set(shown);
-  return { shown, hidden: all.filter((k) => !set.has(k)) };
+  return { shown, hidden: all.filter((k) => !set.has(k)), ...squeeze };
 }
 
 /**
  * Whether the pane's buttons should go compact: with them at full width, the tab row would not hold the active tab
  * plus one more at their minimum (or the only tab at the active minimum). `full`: the buttons' width at full size.
  */
-export function headerCompact(i: { header: number; fixed: number; full: number; count: number; plus: boolean }): boolean {
+export function headerCompact(i: { header: number; fixed: number; full: number; count: number; plus: boolean; compact?: boolean }): boolean {
   if (i.header <= 0 || i.count <= 0) return false;
   const want = tabsNeed(Math.min(i.count, 2), true) + (i.plus ? TAB_PLUS_W : 0) + (i.count > 2 ? TAB_MORE_W : 0);
-  return i.header - i.fixed - i.full < want;
+  // Already compact: back to full size only with HEADER_COMPACT_HYSTERESIS to spare, so a header at the threshold
+  // (sub-pixel layout, a name of a few more pixels) never flips each frame (owner 2026-12-28: the browser bar flashing).
+  return i.header - i.fixed - i.full < want + (i.compact ? HEADER_COMPACT_HYSTERESIS : 0);
 }

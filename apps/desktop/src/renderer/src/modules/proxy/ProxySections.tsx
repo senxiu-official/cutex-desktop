@@ -1,12 +1,15 @@
 // Settings → 网络代理 (owner-approved proxy v1, docs/research/proxy-support-20261017.md Q8): this desktop's
-// update proxy (本机, desktop-prefs.json via main) and the picked host's cutex proxy (`/v2/settings.proxy`,
+// download proxy (desktop-prefs.json via main) and the picked host's cutex proxy (`/v2/settings.proxy`,
 // cutex `proxy-modes`) side by side — two separate settings, never synced (cutex may be another machine).
 // Neither touches the desktop's own connection to cutex, which always goes direct.
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { GlobalSettings, ShellState } from "../../../../shared/ipc";
 import type { HostProxyMode, HostProxyView, UpdateProxyMode } from "../../../../shared/proxy";
-import { bridge } from "../../bridge";
+import { bridge, cleanIpcMessage } from "../../bridge";
+import { keyringUnavailableKey } from "../../lib/credentialFailure";
 import { SettingsDevicePart, SettingsHostPart } from "../../components/SettingsHostFrame";
+import { ProxyLink, ProxyLinks } from "../../components/settings/ProxyLinks";
+import { useSettingsTarget } from "../../lib/settingsHost";
 import { ProxyEditor } from "../../components/settings/ProxyEditor";
 import { ErrorNote, Loading, Notice, Section } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
@@ -18,23 +21,73 @@ import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+// The two editors already load the saved values. Report only a mode and a
+// host id to the overview; never duplicate requests or display a draft URL.
+type HostReading = { hostId: string; mode: HostProxyMode } | null;
+const HostMode = createContext<(value: HostReading) => void>(() => {});
+const DesktopMode = createContext<(value: UpdateProxyMode | null) => void>(() => {});
+
+function ProxyRoutes({ host, desktop }: { host: HostReading; desktop: UpdateProxyMode | null }) {
+  const { t } = useI18n();
+  const target = useSettingsTarget();
+  const [system, setSystem] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    void bridge.browser?.systemProxy?.().then(value => { if (live) setSystem(value.enabled); }, () => {});
+    return () => { live = false; };
+  }, []);
+  const mode = host?.hostId === target.hostId && target.available ? host.mode : null;
+  const modeLabel = (value: HostProxyMode | UpdateProxyMode) =>
+    t(value === "system" ? "proxy.mode.system" : value === "manual" ? "proxy.mode.manual" : "proxy.mode.none");
+  const rows = [
+    ["account", t("proxy.routes.accountUse"), t("proxy.routes.byAccount"), t("proxy.routes.accountInfo")],
+    ["host", t("proxy.routes.hostUse"), mode && modeLabel(mode), t("proxy.routes.hostInfo")],
+    ["desktop", t("proxy.routes.desktopUse"), desktop && modeLabel(desktop), t("proxy.routes.desktopInfo")],
+    ["browser", t("proxy.routes.browserUse"), system == null ? null : t(system ? "proxy.routes.system" : "proxy.routes.direct"), t("proxy.routes.browserInfo")],
+  ] as const;
+  return <Section id={settingsAnchorId("proxy-routes")} title={t("proxy.routes.title")}>
+    <table className="w-full table-fixed text-left text-ui">
+      <tbody>
+        {rows.map(([key, use, current, description]) => <tr key={key} className="border-b border-border/60 last:border-0">
+          <th scope="row" className="w-1/3 py-2.5 pr-3 align-top font-medium">
+            {use}
+            {current && <span className="block text-xs font-normal text-muted">{current}</span>}
+          </th>
+          <td className="py-2.5 align-top">
+            <div className="text-muted">{description}</div>
+            <ProxyLink to={key} />
+          </td>
+        </tr>)}
+      </tbody>
+    </table>
+    <p className="py-2 text-xs text-subtle">{t("proxy.routes.exceptions")}</p>
+  </Section>;
+}
+
 /** 本设备 half, then the host half with the Settings host picker (like 浏览器 / 通知). */
 export function ProxyPage() {
   const { t } = useI18n();
   useScrollToSettingsAnchor();
+  const [host, setHost] = useState<HostReading>(null);
+  const [desktop, setDesktop] = useState<UpdateProxyMode | null>(null);
   return (
     <>
-      <SettingsDevicePart title={t("proxy.part.device")}>
-        <SettingsSections page="proxy" only={["proxy.update"]} />
-      </SettingsDevicePart>
-      <SettingsHostPart title={t("proxy.part.host")}>
-        <SettingsSections page="proxy" only={["proxy.host"]} />
-      </SettingsHostPart>
+      <ProxyRoutes host={host} desktop={desktop} />
+      <DesktopMode value={setDesktop}>
+        <SettingsDevicePart title={t("proxy.part.device")}>
+          <SettingsSections page="proxy" only={["proxy.update"]} />
+        </SettingsDevicePart>
+      </DesktopMode>
+      <HostMode value={setHost}>
+        <SettingsHostPart title={t("proxy.part.host")}>
+          <SettingsSections page="proxy" only={["proxy.host"]} />
+        </SettingsHostPart>
+      </HostMode>
     </>
   );
 }
 
-/** 本机更新代理: main keeps it (credentials with safeStorage) and applies it to the updater session only. */
+/** Desktop downloads share the transport that main configures for updates. */
 export function UpdateProxySection() {
   const { t } = useI18n();
   const shell = bridge.shell;
@@ -46,8 +99,13 @@ export function UpdateProxySection() {
   const pref = state?.prefs.updateProxy;
   const mode: UpdateProxyMode = pref?.mode ?? "system";
   const available = !!shell?.setUpdateProxy;
+  const report = useContext(DesktopMode);
+  useEffect(() => {
+    report(state ? mode : null);
+    return () => report(null);
+  }, [report, mode, state]);
   return (
-    <Section id={settingsAnchorId("updateProxy")}  title={t("proxy.update.title")} hint={t("proxy.update.hint")}>
+    <Section id={settingsAnchorId("updateProxy")} title={t("proxy.update.title")} hint={t("proxy.update.hint")}>
       {!state && !error && <Loading rows={1} />}
       {state && (
         <ProxyEditor<UpdateProxyMode>
@@ -69,12 +127,16 @@ export function UpdateProxySection() {
             try {
               setState(await shell!.setUpdateProxy!({ mode: value.mode, ...(value.url !== undefined ? { url: value.url } : {}) }));
             } catch (e) {
-              throw new Error(/noKeyring/.test(errorText(e)) ? t("proxy.update.noKeyring") : errorText(e));
+              const message = errorText(e);
+              throw new Error(/^noKeyring(?::|$)/.test(cleanIpcMessage(message))
+                ? `${t(keyringUnavailableKey(bridge?.platform))} ${t("proxy.update.noKeyring")}`
+                : message);
             }
           }}
         />
       )}
       {error && <ErrorNote>{error}</ErrorNote>}
+      <ProxyLinks from="desktop" />
     </Section>
   );
 }
@@ -97,8 +159,14 @@ export function HostProxySection() {
     load();
   }, [load]);
   const view = settings?.proxy && typeof settings.proxy === "object" && "mode" in settings.proxy ? (settings.proxy as HostProxyView) : null;
+  const report = useContext(HostMode);
+  const mode = view?.mode;
+  useEffect(() => {
+    report(mode ? { hostId, mode } : null);
+    return () => report(null);
+  }, [report, hostId, mode]);
   return (
-    <Section id={settingsAnchorId("hostProxy")}  title={t("proxy.host.title")} hint={t("proxy.host.hint")}>
+    <Section id={settingsAnchorId("hostProxy")} title={t("proxy.host.title")} hint={t("proxy.host.hint")}>
       {!settings && !error && <Loading rows={1} />}
       {view && (
         <>
@@ -144,6 +212,7 @@ export function HostProxySection() {
           <p className="px-1 pb-2 text-xs text-subtle">{t("proxy.loopback")}</p>
           {!view.editable && <Notice tone="info">{t("proxy.host.readOnly")}</Notice>}
           {view.warning && <Notice>{view.warning}</Notice>}
+          <ProxyLinks from="host" />
         </>
       )}
       {error && <ErrorNote>{error}</ErrorNote>}

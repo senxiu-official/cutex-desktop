@@ -8,6 +8,7 @@ import { initBrowser, parseBrowserParams, restoreBrowser, type BrowserState } fr
 import { useBrowserIdentities } from "../src/renderer/src/modules/browser/identities";
 import { browserTabMenu, newTabMenu } from "../src/renderer/src/modules/browser/identityMenus";
 import { browserCache } from "../src/renderer/src/modules/browser/browserCache";
+import { startLocaleReady } from "../src/renderer/src/i18n";
 import type { BrowserIdentityView } from "../src/shared/browserIdentity";
 
 const SPEC = placeSpec({ home: "browser", order: 100, fixedPage: { titleKey: "browser.myBrowser", icon: "globe" } });
@@ -64,7 +65,10 @@ const view = (id: string, name: string, color: BrowserIdentityView["color"]): Br
   ({ id, name, color, initial: name[0]!, isDefault: id === "default", createdAt: 0, updatedAt: 0, revision: 1, hosts: [], openTabs: 0, access: { assistants: "none", chosen: [], directors: false, confirmSends: true } });
 
 describe("identity menus", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    // Match renderer startup. Under load the lazy English catalog may still
+    // be pending when the first menu is created.
+    await startLocaleReady;
     useBrowserIdentities.setState({ supported: true, state: { identities: [view("default", "个人", null), view("1a2b3c4d", "工作", "teal"), view("5e6f7a8b", "学校", "violet")], current: "1a2b3c4d" } });
   });
 

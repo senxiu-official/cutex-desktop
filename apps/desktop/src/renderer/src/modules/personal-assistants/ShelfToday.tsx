@@ -7,8 +7,9 @@
 // right, each scrolling on its own; the open card shows its details. Sections follow the project view: px-3 rows, a
 // border between sections, text-meta headings with a CountBadge.
 import { useMemo, useState, type ReactNode } from "react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { EVENT_ICONS } from "../../lib/eventIcons";
-import { TriangleAlert, CalendarDays, CircleCheck, ChevronDown, ChevronRight, Repeat, Sparkles } from "lucide-react";
+import { TriangleAlert, CalendarDays, CircleCheck, ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { CountBadge } from "../../components/Tag";
 import type { PaAssistant, PaRequest } from "../../../../shared/personalAssistants";
@@ -23,8 +24,7 @@ import { useSetShelf, useShelf } from "./shelfModel";
 import { ProjectName } from "./PaMentions";
 import { AgendaCard } from "./AgendaCard";
 import { usePa } from "../../lib/personalAssistantStore";
-import { Avatar } from "../../components/Avatar";
-import { useAgentAvatar } from "../../lib/agentAvatar";
+import { PaFace } from "./PaMentions";
 import { QuickAdd } from "./QuickAdd";
 import { usePendingCreations } from "./projectCreations";
 import { CreationProgress } from "./CreationProgress";
@@ -33,8 +33,7 @@ import { RemoteOwnerSection } from "./RemoteOwnerCards";
 import { useRemoteOwnerCards } from "./remoteOwner";
 import { usePeerLabels } from "./remoteHosts";
 import { PA_CROSS_HOST_SCOPE_FEATURE } from "./phase1Contract";
-
-const whereOf = (r: PaRequest, host: PaHost | undefined, hosts: readonly PaHost[]) => (r.projectRef && r.projectRef.instanceId !== host?.instanceId ? hosts.find((h) => h.instanceId === r.projectRef!.instanceId) : host);
+import { requestHostOf } from "./requestHost";
 
 export function ShelfToday({ hostId, host, hosts, assistant, requests, readOnly, wide }: { hostId: string; host: PaHost | undefined; hosts: readonly PaHost[]; assistant: PaAssistant; requests: readonly PaRequest[]; readOnly: boolean; wide: boolean }) {
   const { t } = useI18n();
@@ -143,11 +142,9 @@ export interface PaItem {
 
 /** The assistant a row is from (全部): its avatar and name, small. */
 export function AssistantTag({ hostId, assistant, size = 14, strong = false }: { hostId: string; assistant: PaAssistant; size?: number; strong?: boolean }) {
-  // Its face from the one source (lib/agentAvatar): any host, archived too, live after 头像….
-  const avatar = useAgentAvatar(assistant.sessionId);
   return (
     <span className={`inline-flex min-w-0 shrink-0 items-center gap-1 text-caption/[inherit] ${strong ? "font-medium text-muted" : "text-subtle"}`} data-pa-row-assistant={assistant.id}>
-      <Avatar name={assistant.config.name} avatar={avatar} seed={assistant.sessionId ?? assistant.id} size={size} />
+      <PaFace hostId={hostId} name={assistant.config.name} sessionId={assistant.sessionId} size={size} />
       <span className="truncate">{assistant.config.name}</span>
     </span>
   );
@@ -171,13 +168,13 @@ export function DecideList({ items, hosts, readOnly, details = false, labelled =
     <ul className="pb-1.5" data-pa-decide-rows="">
       {items.map(({ hostId, assistant, request: r }) => {
         const host = hosts.find((h) => h.hostId === hostId);
-        const where = whereOf(r, host, hosts);
+        const where = requestHostOf(r, host, hosts);
         const edit = () => askAssistant(hostId, assistant, editText(t("personal-assistants.shelf.editPrompt"), r));
         if (r.id === selected) {
           return (
             <li key={`${hostId}\n${r.id}`}>
               {labelled && <div className="px-3 pb-0.5"><AssistantTag hostId={hostId} assistant={assistant} /></div>}
-              <RequestCard hostId={hostId} assistant={assistant} request={r} host={where ?? host} readOnly={readOnly(hostId)} compact details={details} onEdit={edit} onCollapse={() => setPicked(null)} />
+              <RequestCard hostId={hostId} assistant={assistant} request={r} host={where} readOnly={readOnly(hostId)} compact details={details} onEdit={edit} onCollapse={() => setPicked(null)} />
             </li>
           );
         }
@@ -191,7 +188,7 @@ export function DecideList({ items, hosts, readOnly, details = false, labelled =
               <span className="min-w-0 flex-1 truncate text-ui/[inherit]">{r.outcome}</span>
               {changed && (
                 <span className="inline-flex shrink-0 items-center gap-0.5 text-caption/[inherit] text-warn" data-tip={t("personal-assistants.shelf.seatChangedHint", { name: sessionName(where, now) ?? now })} data-pa-row-seat-changed="">
-                  <TriangleAlert size={11} aria-hidden />{t("personal-assistants.shelf.seatChanged")}
+                  <TriangleAlert size={12} aria-hidden />{t("personal-assistants.shelf.seatChanged")}
                 </span>
               )}
               <span className="max-w-[40%] shrink-0 truncate text-caption/[inherit] text-subtle"><ProjectName host={where} projectId={r.projectId} />{where && where.hostId !== hostId ? ` · ${where.label}` : ""}</span>
@@ -216,7 +213,7 @@ export function InFlightList({ items, hosts, readOnly, labelled = false }: { ite
     <ul className="pb-1.5">
       {items.map(({ hostId, assistant, request: r }) => {
         const host = hosts.find((h) => h.hostId === hostId);
-        const where = whereOf(r, host, hosts);
+        const where = requestHostOf(r, host, hosts);
         const at = Date.parse(r.updatedAt);
         const next = ["queued", "accepted", "clarification"].includes(r.state) ? t(`personal-assistants.shelf.nextActor.${r.state}` as MessageKey) : null;
         return (
@@ -235,7 +232,7 @@ export function InFlightList({ items, hosts, readOnly, labelled = false }: { ite
                 </span>
               </span>
             </button>
-            {opened === r.id && <div className="px-3"><RequestCard hostId={hostId} assistant={assistant} request={r} host={where ?? host} readOnly={readOnly(hostId)} /></div>}
+            {opened === r.id && <div className="px-3"><RequestCard hostId={hostId} assistant={assistant} request={r} host={where} readOnly={readOnly(hostId)} /></div>}
           </li>
         );
       })}
@@ -255,12 +252,12 @@ export function RequestSplit({ hostId, host, hosts, assistant, rows, readOnly }:
   const asked = useShelf((s) => s.focusRequest);
   const [picked, setPicked] = useState<string | null>(null);
   const sel = rows.find((r) => r.id === picked) ?? rows.find((r) => r.id === asked) ?? rows[0];
-  const where = sel ? whereOf(sel, host, hosts) : undefined;
+  const where = sel ? requestHostOf(sel, host, hosts) : undefined;
   return (
     <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] border-t border-border" data-pa-request-split="">
       <ul className="min-w-0 border-r border-border py-1">
         {rows.map((r) => {
-          const w = whereOf(r, host, hosts);
+          const w = requestHostOf(r, host, hosts);
           const on = r.id === sel?.id;
           return (
             <li key={r.id}>
@@ -278,8 +275,8 @@ export function RequestSplit({ hostId, host, hosts, assistant, rows, readOnly }:
       </ul>
       <div className="min-w-0 pt-2" data-pa-split-card={sel?.id ?? ""}>
         {sel && (requestGroup(sel.state) === "decide"
-          ? <RequestCard key={sel.id} hostId={hostId} assistant={assistant} request={sel} host={where ?? host} readOnly={readOnly} compact details onEdit={() => askAssistant(hostId, assistant, editText(t("personal-assistants.shelf.editPrompt"), sel))} />
-          : <div className="px-3"><RequestCard key={sel.id} hostId={hostId} assistant={assistant} request={sel} host={where ?? host} readOnly={readOnly} /></div>)}
+          ? <RequestCard key={sel.id} hostId={hostId} assistant={assistant} request={sel} host={where} readOnly={readOnly} compact details onEdit={() => askAssistant(hostId, assistant, editText(t("personal-assistants.shelf.editPrompt"), sel))} />
+          : <div className="px-3"><RequestCard key={sel.id} hostId={hostId} assistant={assistant} request={sel} host={where} readOnly={readOnly} /></div>)}
       </div>
     </div>
   );
@@ -312,7 +309,7 @@ function BriefSection({ hostId, host, assistant, first = false }: { hostId: stri
               {brief.pending?.queued && <div className="mb-1 text-caption/[inherit] text-subtle" data-pa-brief-writing={brief.pending.runId}>{t("personal-assistants.todayView.briefWriting", { time: hhmm(Date.parse(brief.pending.scheduledAt)) })}</div>}
               <div className={`text-ui/[inherit] whitespace-pre-wrap ${more ? "" : "line-clamp-3"}`} data-pa-brief="">{brief.latest.text}</div>
               <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1 text-caption/[inherit] text-subtle">
-                {brief.latest.sources.length > 0 && <Sparkles size={11} aria-hidden />}
+                {brief.latest.sources.length > 0 && <Sparkles size={12} aria-hidden />}
                 {brief.latest.sources.map((s) => <span key={s} className="rounded-full bg-surface-2 px-1.5 py-px">{t(`personal-assistants.shelf.source.${s}` as MessageKey, {}) || s}</span>)}
                 <span className="flex-1" />
                 <button type="button" className="press rounded-sm text-accent hover:underline" onClick={() => setMore(!more)} aria-expanded={more}>{more ? t("personal-assistants.shelf.less") : t("personal-assistants.shelf.more")}</button>
@@ -325,7 +322,7 @@ function BriefSection({ hostId, host, assistant, first = false }: { hostId: stri
 }
 
 // A reminder is an alarm: the conversation's alarm icon (lib/eventIcons), as in 历史 and the queue.
-const KIND_ICON = { reminder: EVENT_ICONS.alarm, event: CalendarDays, schedule: Repeat } as const;
+const KIND_ICON = { reminder: EVENT_ICONS.alarm, event: CalendarDays, schedule: ICONS.schedule } as const;
 
 /** 接下来: one time line; what already passed folds into one row. */
 function Timeline({ items, error, now }: { items: TimelineItem[] | null; error: string | null; now: number }) {

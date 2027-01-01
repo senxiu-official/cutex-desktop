@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_CLAUDE_ACCOUNT } from "../../../../shared/claudeAccounts";
 import type { ProfileCreateKind, ProfileDetail } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
+import { credentialFailureText } from "../../lib/credentialFailure";
 import { markGuideSeen } from "../../lib/guides";
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { cardChoice, choiceFor, choiceForPreset, choiceForStart, createKindOf, createPlanOf, defaultChoice, needsClaudeAccount, providerCards, resolveChoice, RUNTIME_LABEL, takesKey, type NewProfileChoice, type NewProfileStart } from "../../lib/newProfileModel";
@@ -81,12 +82,13 @@ export function NewProfileForm({ existing, haveKinds, onCreated, onCancel, initi
     setError(null);
     // The key is in the plan now; the field never keeps it past a submit.
     setApiKey("");
-    const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    const message = (e: unknown) => credentialFailureText(e, t) ?? (e instanceof Error ? e.message : String(e));
     try {
       if (plan.account) {
         const created = await api.createClaudeAccount(plan.account).catch((e: unknown) => ({ ok: false as const, error: { code: "", message: message(e) } }));
         if (!created.ok) {
-          const why = created.error.message ? (created.error.code ? `${created.error.message} (${created.error.code})` : created.error.message) : created.error.code;
+          const { code, message: detail } = created.error;
+          const why = credentialFailureText(created.error, t) ?? (detail && code ? `${detail} (${code})` : detail || code);
           return setError(t("newProfile.error.step", { step: t("newProfile.error.step.account"), message: why }));
         }
         plan.profile.claudeAccount = created.account.id;
@@ -163,13 +165,13 @@ export function NewProfileForm({ existing, haveKinds, onCreated, onCancel, initi
               <span className="font-mono text-xs">deepseek-v4-flash</span>
             </SettingRow>
           ) : (
-            <SettingRow agents="newAgents" source="host" label={t("newProfile.model.label", { runtime: RUNTIME_LABEL[runtime!] })} hint={t("newProfile.model.hint")}>
+            <SettingRow agents="newAgents" source="host" label={t("newProfile.model.label", { runtime: RUNTIME_LABEL[runtime!] })} hint={t(resolved.option.auth === "apiKey" && resolved.preset?.defaultModel ? "newProfile.model.hint" : "newProfile.model.hintNone")}>
               <TextInput
                 mono
                 label={t("newProfile.model.label", { runtime: RUNTIME_LABEL[runtime!] })}
                 value={model}
                 disabled={saving}
-                placeholder={resolved.option.auth === "apiKey" && resolved.preset?.defaultModel ? t("newProfile.model.placeholderDefault", { model: resolved.preset.defaultModel }) : t("newProfile.model.placeholder")}
+                placeholder={resolved.option.auth === "apiKey" && resolved.preset?.defaultModel ? t("newProfile.model.placeholderDefault", { model: resolved.preset.defaultModel }) : t("newProfile.model.placeholderNone")}
                 onChange={(v) => (setModel(v), setError(null))}
               />
             </SettingRow>

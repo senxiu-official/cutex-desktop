@@ -3,12 +3,13 @@
 // Chromium session with the OS proxy, Node once the plugin network containment is engaged —
 // updateNet.ts), so the renderer never fetches a URL itself. GET only, no redirects followed (anything
 // but 200 fails), at most KNOWN_ISSUES_MAX_BYTES, a timeout, then strict validation. The last good copy
-// is kept in userData (`known-issues.json`) and answered while offline; without one the renderer shows
+// is kept in userData per source and answered while offline; without one the renderer shows
 // its built-in list. Dev runs fetch too (nothing here depends on the install).
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { KNOWN_ISSUES_MAX_BYTES, KNOWN_ISSUES_PATH, parseKnownIssues, type KnownIssuesDoc, type KnownIssuesRequest, type KnownIssuesResult } from "../shared/knownIssues";
 import { releaseRawUrl } from "../shared/project";
+import { feedCacheKey } from "./feedCache";
 import type { Transport } from "./updateTransport";
 
 export const KNOWN_ISSUES_URL = releaseRawUrl(KNOWN_ISSUES_PATH);
@@ -26,7 +27,7 @@ interface Cached {
 
 export interface KnownIssuesOptions {
   transport: Transport;
-  /** userData/known-issues.json */
+  /** Base path in userData. Leave the unscoped 0.2.x file for old clients. */
   cacheFile: string;
   url?: string;
   now?: () => number;
@@ -41,7 +42,13 @@ export class KnownIssuesSource {
   private lastError: string | undefined;
   private pending: Promise<void> | null = null;
 
-  constructor(private readonly opts: KnownIssuesOptions) {}
+  private readonly url: string;
+  private readonly cacheFile: string;
+
+  constructor(private readonly opts: KnownIssuesOptions) {
+    this.url = opts.url ?? KNOWN_ISSUES_URL;
+    this.cacheFile = `${opts.cacheFile}.${feedCacheKey(this.url)}`;
+  }
 
   async get(refresh = false): Promise<KnownIssuesResult> {
     const now = this.now();
@@ -77,7 +84,7 @@ export class KnownIssuesSource {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("timed out")), this.opts.timeoutMs ?? KNOWN_ISSUES_TIMEOUT_MS);
     try {
-      const res = await this.opts.transport(this.opts.url ?? KNOWN_ISSUES_URL, { headers: { "User-Agent": USER_AGENT, Accept: "application/json, text/plain" }, signal: controller.signal });
+      const res = await this.opts.transport(this.url, { headers: { "User-Agent": USER_AGENT, Accept: "application/json, text/plain" }, signal: controller.signal });
       if (res.status !== 200) {
         res.cancel();
         throw new Error(`HTTP ${res.status}`);
@@ -107,7 +114,7 @@ export class KnownIssuesSource {
     if (this.cached !== undefined) return this.cached;
     this.cached = null;
     try {
-      const raw = JSON.parse(readFileSync(this.opts.cacheFile, "utf8")) as { fetchedAt?: unknown; doc?: unknown };
+      const raw = JSON.parse(readFileSync(this.cacheFile, "utf8")) as { fetchedAt?: unknown; doc?: unknown };
       const doc = parseKnownIssues(raw.doc);
       if (doc && typeof raw.fetchedAt === "string" && Number.isFinite(Date.parse(raw.fetchedAt))) this.cached = { doc, fetchedAt: raw.fetchedAt };
     } catch {
@@ -118,10 +125,10 @@ export class KnownIssuesSource {
 
   private save(cached: Cached): void {
     try {
-      mkdirSync(dirname(this.opts.cacheFile), { recursive: true });
-      const tmp = `${this.opts.cacheFile}.tmp`;
+      mkdirSync(dirname(this.cacheFile), { recursive: true });
+      const tmp = `${this.cacheFile}.tmp`;
       writeFileSync(tmp, JSON.stringify(cached));
-      renameSync(tmp, this.opts.cacheFile);
+      renameSync(tmp, this.cacheFile);
     } catch (error) {
       this.opts.log?.(`known issues: cache not written: ${error instanceof Error ? error.message : String(error)}`);
     }

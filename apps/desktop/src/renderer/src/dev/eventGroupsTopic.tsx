@@ -1,6 +1,7 @@
 // Variants topic 「事件分级：分组和控件」 (owner 2026-10-19): group the event → level rows by what the event
 // means for you instead of by cutex module, and pick a level with radio columns (like 状态 → 显示位置)
 // instead of 20 dropdowns. G0 now, G1 new groups + dropdowns, G2 new groups + radio table.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState } from "react";
 import { Section, Select, SettingRow } from "../components/settings/Form";
 
@@ -61,9 +62,9 @@ const EVENTS: Ev[] = [
   { id: "ownerNotify.attention", name: "智能体说「需要你」", lv: "告知", module: "智能体消息", group: "said" },
   { id: "ownerNotify.urgent", name: "智能体说「紧急」", lv: "紧急", module: "智能体消息", group: "said" },
   { id: "ownerNotify.needsReply", name: "智能体要你回复", lv: "需要你", module: "智能体消息", group: "said" },
-  { id: "system.quarantine", name: "智能体消息被隔离", lv: "记录", module: "Cutex 系统", group: "trouble" },
-  { id: "system.deliveryFailed", name: "委托或结果投递不了", lv: "记录", module: "Cutex 系统", group: "trouble" },
-  { id: "system.idleDelegation", name: "委托长期无变化", lv: "记录", module: "Cutex 系统", group: "trouble" },
+  { id: "system.quarantine", name: "智能体消息被隔离", lv: "记录", module: `${CORE_NAME} 系统`, group: "trouble" },
+  { id: "system.deliveryFailed", name: "委托或结果投递不了", lv: "记录", module: `${CORE_NAME} 系统`, group: "trouble" },
+  { id: "system.idleDelegation", name: "委托长期无变化", lv: "记录", module: `${CORE_NAME} 系统`, group: "trouble" },
   { id: "native.approval", name: "审批请求", lv: "需要你", module: "审批与提问", group: "ask" },
   { id: "native.question", name: "智能体提问", lv: "需要你", module: "审批与提问", group: "ask" },
   { id: "approvals.owner", name: "主人审批", lv: "需要你", module: "审批与提问", group: "ask" },
@@ -86,10 +87,10 @@ const GROUPS: { id: string; name: string; hint: string; mcp?: boolean }[] = [
   { id: "others", name: "其他活动", hint: "由其他智能体、委托或后台作业产生的结果" },
   { id: "trouble", name: "异常", hint: "消息被拦截、投递失败、运行时错误等" },
 ];
-const MODULES = ["智能体消息", "Cutex 系统", "审批与提问", "委托", "消息总线", "回合", "运行时", "作业"];
+const MODULES = ["智能体消息", `${CORE_NAME} 系统`, "审批与提问", "委托", "消息总线", "回合", "运行时", "作业"];
 
 const NOTES: Record<View, string> = {
-  G0: "G0 现在：按 cutex 的模块分组（「消息总线」「Cutex 系统」…），每行一个下拉框。",
+  G0: `G0 现在：按 ${CORE_NAME} 的模块分组（「消息总线」「${CORE_NAME} 系统」…），每行一个下拉框。`,
   G1: "G1 新分组 + 下拉框：组名说这件事对你意味着什么，组下一句说明；控件不变。",
   G2: "G2 新分组 + 圆点表格：四列等级，每行点一个；每个事件下面一句说明（界面这边按事件 ID 写）。",
   G4: "G4（owner 选 G2 后）：一张卡片，组之间用一条深色点阵分隔带（同「实时预览」的配色）；每行右边一个四段选择，选中项用蓝色（只在这张表里），不要表头。",

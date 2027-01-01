@@ -1,7 +1,7 @@
 // Creating a cutex project (DESIGN §4.18). cutex with `project-optional-director` creates a project
 // with an optional Director and its directory in one `create_project` mutation; older cutex needs a
 // Director (an agent outside every project) and a separate `set_workspace_root`.
-import type { ProjectsResponse } from "@cutex-desktop/protocol";
+import type { ProjectSummary, ProjectsResponse } from "@cutex-desktop/protocol";
 import { clipToWidth } from "./badgeWidth";
 import type { DesktopApi, SidebarSnapshot } from "../../../shared/ipc";
 
@@ -100,11 +100,58 @@ export async function createProject(api: Pick<DesktopApi, "projectMutation">, sp
 
 // ---------- 「新项目…」 in the new-agent form: reuse / refuse an existing id, single flight ----------
 
-/** cutex `create_project` refusal for an id that exists (also a removed project's tombstone):
- *  409 `conflict` with message "conflict: project_id_already_used". */
+/** cutex `create_project` refusal for an id that exists (also a removed project's tombstone): 409 `conflict` whose message
+ *  is already "conflict: project_id_already_used"; cutex-client's CutexApiError puts the code in front once more, hence
+ *  the raw `conflict: conflict: project_id_already_used` the owner saw (2026-12-09). Shown with projectCreateErrorText. */
 export function isProjectIdTakenError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return message.includes("project_id_already_used");
+}
+
+// ---------- the name a new project gets on this host (owner 2026-12-09: 「测试」 collided with an archived 「测试」) ----------
+
+/** How many suffixed ids (`<id>-2` …) are tried before giving up. */
+const MAX_ID_SUFFIX = 99;
+/** How many times a create refused with project_id_already_used (another create got there first) moves to the next id. */
+const CREATE_ATTEMPTS = 4;
+
+/** A project of the same display name on this host (as typed: trimmed, case-insensitive). */
+export type ProjectNameMatch =
+  | { kind: "none" }
+  /** Active: reusable when it is empty (no members, no Director) — 「新项目…」 then selects it instead. */
+  | { kind: "active"; project: ProjectSummary; reusable: boolean }
+  /** Archived: it can be restored, or a new project is made next to it under another internal id. */
+  | { kind: "archived"; project: ProjectSummary };
+
+export function projectNameMatch(collection: ProjectsResponse | null | undefined, name: string): ProjectNameMatch {
+  if (!name.trim()) return { kind: "none" };
+  const active = collection?.projects.filter((p) => sameName(p.presentation.display_name, name) && (p.lifecycle ?? "active") !== "archived") ?? [];
+  // The empty one first (the one 「新项目…」 would reuse), else any.
+  const hit = active.find(isEmptyProject) ?? active[0];
+  if (hit) return { kind: "active", project: hit, reusable: isEmptyProject(hit) };
+  const archived = [...(collection?.archived_projects ?? []), ...(collection?.projects.filter((p) => p.lifecycle === "archived") ?? [])].find((p) => sameName(p.presentation.display_name, name));
+  return archived ? { kind: "archived", project: archived } : { kind: "none" };
+}
+
+function isEmptyProject(p: ProjectSummary): boolean {
+  return p.active_member_count === 0 && !p.director_cutex_session_id && (p.lifecycle ?? "active") === "active";
+}
+
+/**
+ * The id a new project named `name` gets on this host: slugifyProjectId's, or, when a project on this host (active or
+ * archived) already uses that, the first free `<id>-2`, `<id>-3` …. Only the id changes, never the name. Other
+ * hosts still find the project by its name (sameProjectElsewhere matches the name or the unsuffixed id), and a suffixed
+ * id is never taken for another name's plain id there: sameProjectElsewhere only ever computes unsuffixed ids.
+ * `avoid`: ids cutex refused although the list did not show them (a removed project's tombstone, a race).
+ */
+export function freeProjectId(collection: ProjectsResponse | null | undefined, name: string, avoid: ReadonlySet<string> = new Set()): string {
+  const base = slugifyProjectId(name);
+  const used = new Set([...(collection?.projects ?? []), ...(collection?.archived_projects ?? [])].map((p) => p.project_id));
+  const free = (id: string) => !used.has(id) && !avoid.has(id);
+  if (free(base)) return base;
+  // Room for the suffix within cutex's id length (slug part ≤ 40 + hash).
+  for (let n = 2; n <= MAX_ID_SUFFIX; n++) if (free(`${base}-${n}`)) return `${base}-${n}`;
+  return `${base}-${Date.now().toString(36)}`;
 }
 
 /** What to do with a new project's id on this host (`collection` = its project list). */
@@ -163,23 +210,71 @@ export function ensureNewProject(deps: EnsureProjectDeps, hostId: string, spec: 
   if (running) return running;
   const run = (async (): Promise<EnsuredProject> => {
     const name = spec.presentation.display_name;
-    const before = existingProjectChoice(await deps.listProjects(), spec.id, name);
-    if (before.kind === "reuse") return { projectId: spec.id, outcome: "reused" };
-    if (before.kind === "taken") throw new ProjectNameTakenError(spec.id);
-    try {
-      await deps.create(spec);
-      return { projectId: spec.id, outcome: "created" };
-    } catch (error) {
-      const after = await deps.listProjects().then((c) => existingProjectChoice(c, spec.id, name), () => null);
-      // The create landed although the reply said otherwise (or another submit made it meanwhile).
-      if (after?.kind === "reuse") return { projectId: spec.id, outcome: isProjectIdTakenError(error) ? "reused" : "created" };
-      if (after?.kind === "taken" || isProjectIdTakenError(error)) throw new ProjectNameTakenError(spec.id);
-      throw error;
-    }
+    const before = projectNameMatch(await deps.listProjects(), name);
+    if (before.kind === "active" && before.reusable) return { projectId: before.project.project_id, outcome: "reused" };
+    if (before.kind === "active") throw new ProjectNameTakenError(before.project.project_id);
+    // An archived project of this name, or another name's project on the plain id: a new project under a free id.
+    const { projectId, outcome } = await createWithFreeId(deps, spec, (list) => {
+      const now = projectNameMatch(list, name);
+      if (now.kind === "active" && now.reusable) return { projectId: now.project.project_id, outcome: "reused" as const };
+      if (now.kind === "active") throw new ProjectNameTakenError(now.project.project_id);
+      return null;
+    });
+    return { projectId, outcome };
   })();
   inFlight.set(key, run);
   void run.then(() => inFlight.delete(key), () => inFlight.delete(key));
   return run;
+}
+
+/**
+ * Create `spec` (its id is only the starting point) under the first id this host does not use. A create refused with
+ * project_id_already_used (another submit, a removed project's tombstone) reads the list again and moves to the next id,
+ * at most CREATE_ATTEMPTS times. After a failed or ambiguous create, `landed` looks at the fresh list: a project of
+ * this name that is there now is used (it may be this create's), not created twice. Returns the id it ended up with.
+ */
+export async function createWithFreeId(
+  deps: EnsureProjectDeps,
+  spec: NewProjectSpec,
+  landed: (list: ProjectsResponse | null) => EnsuredProject | null = () => null,
+): Promise<EnsuredProject> {
+  const name = spec.presentation.display_name;
+  const refused = new Set<string>();
+  let list = await deps.listProjects().catch(() => null);
+  for (let attempt = 1; ; attempt++) {
+    const id = freeProjectId(list, name, refused);
+    try {
+      await deps.create({ ...spec, id });
+      return { projectId: id, outcome: "created" };
+    } catch (error) {
+      // The project exists; only its directory failed (older cutex's second write): the caller says so.
+      if (error instanceof ProjectDirectoryError) throw error;
+      list = await deps.listProjects().catch(() => null);
+      const there = list?.projects.find((p) => p.project_id === id && sameName(p.presentation.display_name, name));
+      const other = landed(list);
+      if (other) return other.projectId === id && !isProjectIdTakenError(error) ? { projectId: id, outcome: "created" } : other;
+      // The reply was lost but the project is there (a create that answered an error).
+      if (there && !isProjectIdTakenError(error)) return { projectId: id, outcome: "created" };
+      if (!isProjectIdTakenError(error) || attempt >= CREATE_ATTEMPTS) throw isProjectIdTakenError(error) ? new ProjectIdUnavailableError(id, error) : error;
+      refused.add(id);
+    }
+  }
+}
+
+/** cutex kept refusing the ids tried (project_id_already_used each time). */
+export class ProjectIdUnavailableError extends Error {
+  readonly code = "project_id_already_used";
+  constructor(readonly projectId: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "ProjectIdUnavailableError";
+  }
+}
+
+/** `<slug of its own name>-<n>`: an id freeProjectId suffixed because the plain one was taken on its host. */
+function suffixedOwnId(p: ProjectSummary): boolean {
+  const base = slugifyProjectId(p.presentation.display_name);
+  const m = /^(.*)-(\d+)$/.exec(p.project_id);
+  return !!base && !!m && m[1] === base && Number(m[2]) >= 2;
 }
 
 /** A project of the same name (or id) on another connected host: offer to switch there. */
@@ -188,8 +283,24 @@ export function sameProjectElsewhere(hosts: readonly { hostId: string; projects:
   const id = slugifyProjectId(name);
   for (const host of hosts) {
     if (host.hostId === targetHost) continue;
-    const hit = host.projects?.projects.find((p) => sameName(p.presentation.display_name, name) || p.project_id === id);
+    // By id only for an id the project did not get from a suffix of its own name (freeProjectId): `reader-2` of a
+    // 「Reader」 is not the 「Reader 2」 typed here.
+    const hit = host.projects?.projects.find((p) => sameName(p.presentation.display_name, name) || (p.project_id === id && !suffixedOwnId(p)));
     if (hit) return { hostId: host.hostId, projectId: hit.project_id, displayName: hit.presentation.display_name || hit.project_id };
   }
   return null;
+}
+
+/**
+ * A new project's suggested folder (owner 2026-12-09: the field was empty with a fake example path):
+ * `<host home>/cutex-projects/<name>`, with the host's own separator (a Windows home has `\`). Characters no file
+ * system takes become `-`; null while the home is unknown or the name gives no folder name.
+ */
+export function suggestedProjectDir(home: string | null | undefined, name: string): string | null {
+  const base = home?.trim().replace(/[\\/]+$/, "");
+  // eslint-disable-next-line no-control-regex -- control characters are not allowed in folder names
+  const folder = name.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/[. ]+$/, "").trim();
+  if (!base || !folder || /^\.+$/.test(folder)) return null;
+  const sep = base.includes("\\") && !base.includes("/") ? "\\" : "/";
+  return `${base}${sep}cutex-projects${sep}${folder}`;
 }

@@ -172,7 +172,7 @@ export function glyphOf(record: InteractionRecord): InteractionGlyph {
   if (record.settled.kind === "elsewhere") return "elsewhere";
   if (record.asked?.kind === "questions") return "question";
   const choice = choiceOf(record);
-  if (choice) return choice.label === "decline" || choice.label === "cancel" ? "reject" : "approve";
+  if (choice) return choice.label === "decline" || choice.label === "cancel" || choice.label === "denyNetworkHost" ? "reject" : "approve";
   const action = elicitationAction(record);
   if (action) return action === "accept" ? "approve" : "reject";
   // A saved answer whose request could not be rebuilt (trimmed params): named by its method and reply.

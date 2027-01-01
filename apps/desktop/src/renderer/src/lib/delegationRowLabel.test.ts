@@ -14,11 +14,15 @@ describe("delegation tool rows name the delegation (owner 2026-11-18)", () => {
     expect(out.title).toBe("profile-a 额度调查 → profile-a-quota-audit\ndelegation-536a74");
   });
 
+  it("the handler's current name wins over the record's (owner 2026-12-11: renamed agents)", () => {
+    expect(delegationRowLabel(ref(), { title: "Packaging", targetName: "model-packaging" }, "模型打包").text).toBe("Packaging → 模型打包");
+  });
+
   it("falls back to what the transcript said, a session name, then the id", () => {
     expect(delegationRowLabel(ref({ title: "Parser review", target: "Kimi" }), null, null).text).toBe("Parser review → Kimi");
     expect(delegationRowLabel(ref({ title: "Parser review", target: "cutex.…3f9a1c" }), null, "Kai").text).toBe("Parser review → Kai");
     expect(delegationRowLabel(ref({ title: "Parser review", target: "cutex.…3f9a1c" }), null, null).text).toBe("Parser review");
-    expect(delegationRowLabel(ref(), null, null)).toEqual({ text: "delegation-536a74", title: "delegation-536a74" });
+    expect(delegationRowLabel(ref(), null, null)).toEqual({ text: "delegation-536a74", title: "delegation-536a74", name: "delegation-536a74", handler: null });
   });
 
   it("covers every delegation tool, with the note as the row text", () => {
@@ -26,7 +30,7 @@ describe("delegation tool rows name the delegation (owner 2026-11-18)", () => {
     expect(taskToolRow(call("delegation_reopen", { delegation: "delegation-1a2b3c", note: "again" }))).toMatchObject({ verb: "delegationReopen", text: "again", delegation: { id: "delegation-1a2b3c" } });
     expect(taskToolRow(call("delegation_resume", { delegation: "delegation-1a2b3c" }))).toMatchObject({ verb: "delegationResume", delegation: { id: "delegation-1a2b3c" } });
     expect(taskToolRow(call("delegation_await", { delegation: "delegation-1a2b3c", note: "jobs run" }))).toMatchObject({ verb: "delegationAwait", text: "jobs run" });
-    expect(taskToolRow(call("agent_tell", { delegation: "delegation-1a2b3c", text: "revision" }))).toMatchObject({ verb: "tell", delegation: { id: "delegation-1a2b3c", label: true } });
+    expect(taskToolRow(call("agent_tell", { delegation: "delegation-1a2b3c", text: "revision" }))).toMatchObject({ verb: "tellRevision", delegation: { id: "delegation-1a2b3c", label: true, revision: true } });
     expect(taskToolRow(call("agent_tell", { to: "Kai", text: "note" }))?.delegation).toBeNull();
   });
 

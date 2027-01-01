@@ -112,6 +112,12 @@ function rowView(a: PaAssistant, list: PaList, prior: PaView | undefined, f: PaH
   return { assistant: a, overlaps: [], moreOverlaps: false, availability: status.availability, ...reason, activeProfile: status.activeProfile, capabilities: capabilitiesOf(f), fromList: true, ...details };
 }
 
+/** A read may finish after a write or another read for the same assistant. */
+function latestView(incoming: PaView, current: PaView | undefined): PaView {
+  return current && current.assistant.config.homeInstanceId === incoming.assistant.config.homeInstanceId &&
+    current.assistant.revision > incoming.assistant.revision ? current : incoming;
+}
+
 const inFlight = new Map<string, Promise<void>>();
 
 /** Reads one host's assistants, their state and requests (one read at a time per host). */
@@ -153,7 +159,14 @@ export function refreshHost(hostId: string): Promise<void> {
           requests[a.id] = await readAllRequests(hostId, a.id);
         }
       }
-      patchHost(hostId, () => ({ instanceId, assistants, views, requests, moreRequests, loadedAt: Date.now(), loading: false, error: null }));
+      patchHost(hostId, (h) => {
+        const currentAssistants = assistants.map(({ id }) => {
+          const view = latestView(views[id]!, h.views[id]);
+          views[id] = view;
+          return view.assistant;
+        });
+        return { instanceId, assistants: currentAssistants, views, requests, moreRequests, loadedAt: Date.now(), loading: false, error: null };
+      });
     } catch (e) {
       patchHost(hostId, () => ({ loading: false, error: errorText(e) }));
     } finally {
@@ -193,9 +206,12 @@ function takeView(hostId: string, view: PaView, requests?: { items: PaRequest[];
   patchHost(hostId, (h) => {
     const id = view.assistant.id;
     const has = h.assistants.some((a) => a.id === id);
+    const latest = latestView(view, h.views[id]);
     return {
-      assistants: has ? h.assistants.map((a) => (a.id === id ? view.assistant : a)) : [...h.assistants, view.assistant],
-      views: { ...h.views, [id]: view },
+      ...(latest === view ? {
+        assistants: has ? h.assistants.map((a) => (a.id === id ? view.assistant : a)) : [...h.assistants, view.assistant],
+        views: { ...h.views, [id]: view },
+      } : {}),
       ...(requests ? { requests: { ...h.requests, [id]: requests.items }, moreRequests: { ...h.moreRequests, [id]: requests.more } } : {}),
     };
   });
@@ -286,10 +302,11 @@ async function flush(hostId: string, id: string, areas: ReadonlySet<PaArea>): Pr
  * Creates an assistant. `actionId` is the caller's, kept until the outcome is known (a lost reply is retried with the
  * same id and the same config: cutex returns the same binding, never a second assistant).
  */
-export async function createAssistant(hostId: string, actionId: string, config: PaConfig, permissionMode?: PaPermissionMode, approvalRules?: PaCreateInput["approvalRules"]): Promise<PaView> {
+export async function createAssistant(hostId: string, actionId: string, config: PaConfig, permissionMode?: PaPermissionMode, approvalRules?: PaCreateInput["approvalRules"], projectCreation?: PaCreateInput["projectCreation"]): Promise<PaView> {
   // r299 `personal-assistants-agent-v1`: the permission mode the agent starts in (omitted: the host's default).
   // r303: the default rules the owner changed (omitted: the host's defaults).
-  const view = await hostApi(hostId).paCreate({ actionId, config, ...(permissionMode ? { permissionMode } : {}), ...(approvalRules && Object.keys(approvalRules).length ? { approvalRules } : {}) });
+  // project-workspace-root: the project creation policy, set in the same request (omitted: cutex's default policy).
+  const view = await hostApi(hostId).paCreate({ actionId, config, ...(permissionMode ? { permissionMode } : {}), ...(approvalRules && Object.keys(approvalRules).length ? { approvalRules } : {}), ...(projectCreation ? { projectCreation } : {}) });
   takeView(hostId, view, { items: [], more: false });
   return view;
 }

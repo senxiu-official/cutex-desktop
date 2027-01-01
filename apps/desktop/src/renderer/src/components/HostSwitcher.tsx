@@ -1,10 +1,13 @@
+import { CORE_NAME } from "../../../shared/brand";
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { menuRow } from "../lib/menuRow";
+import { MenuSection, MenuSeparator } from "./MenuParts";
 // Title bar host switcher (multi-host RFC §7, P1): the button shows the view scope (one host, a group,
 // or 所有主机); the menu picks the scope, connects a host without changing it, and › opens a host's page.
 // Ctrl+Shift+H opens it (★ Q19); ↑ / ↓ / Enter / Esc inside. Model: lib/hostScope, actions:
 // lib/useHostScope.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, Layers, MonitorSmartphone, Server, Settings as SettingsIcon } from "lucide-react";
 import type { ViewScope } from "../../../shared/hosts";
 import { useI18n, type MessageKey } from "../i18n";
 import { ALL_HOSTS, singleHostScope, scopeTitle, versionOutliers, hostVersionTitle, type HostLook } from "../lib/hostScope";
@@ -20,6 +23,8 @@ import { useApp } from "../store";
 import { HostDot, HostPlatformIcon } from "./HostMark";
 import { ScriptText } from "./ScriptText";
 import { Tag } from "./Tag";
+import { HostFace } from "./HostPicker";
+import { btn } from "./Button";
 import { FloatMore, useRowsBelow } from "./FloatMore";
 import { useOwnerWindow } from "../lib/ownerContext";
 
@@ -52,7 +57,7 @@ export function HostSwitcher() {
   const versionText = { dev: t("cutexBuild.dev"), legacy: t("cutexBuild.legacy") };
   const statusText = (h: HostLook) => (h.indicator.status === "online" ? null : t(`host.status.${h.indicator.status}` as MessageKey));
   const hostTip = (h: HostLook) =>
-    [`${h.label} · ${t(`host.status.${h.indicator.status}` as MessageKey)}`, h.connected && h.indicator.status === "online" ? `cutex ${hostVersionTitle(h.build, versionText)}` : null, h.view.kind === "ssh" ? `ssh ${(h.view.conn?.tunnel?.status === "up" ? routeLabel(t, h.view) : null) ?? displaySshTarget(h.view.conn?.tunnel?.target ?? h.view.target ?? "")}` : null, routesExhausted(h.view.conn?.tunnel) ? t("host.routesFailedHint") : h.indicator.problem ? t(`host.problem.${h.indicator.problem}` as MessageKey) : null, h.indicator.detail]
+    [`${h.label} · ${t(`host.status.${h.indicator.status}` as MessageKey)}`, h.connected && h.indicator.status === "online" ? `${CORE_NAME} ${hostVersionTitle(h.build, versionText)}` : null, h.view.kind === "ssh" ? `ssh ${(h.view.conn?.tunnel?.status === "up" ? routeLabel(t, h.view) : null) ?? displaySshTarget(h.view.conn?.tunnel?.target ?? h.view.target ?? "")}` : null, routesExhausted(h.view.conn?.tunnel) ? t("host.routesFailedHint") : h.indicator.problem ? t(`host.problem.${h.indicator.problem}` as MessageKey) : null, h.indicator.detail]
       .filter(Boolean)
       .join("\n");
   const outliers = useMemo(() => versionOutliers(scope.hosts), [scope.hosts]);
@@ -74,14 +79,14 @@ export function HostSwitcher() {
       ))}
     </span>
   );
-  const tick = (on: boolean) => <span className="w-3.5 shrink-0 text-accent">{on && <Check size={13} />}</span>;
+  const tick = (on: boolean) => <span className="w-3.5 shrink-0 text-accent">{on && <Icon name="checked" />}</span>;
   const rows: Row[] = [
     {
       key: "all",
       scope: ALL_HOSTS,
       node: (
         <>
-          <MonitorSmartphone size={14} className="shrink-0 text-muted" />
+          <Icon name="allHosts" className="shrink-0 text-muted" />
           <span className="min-w-0 flex-1 truncate">{t("hostSwitcher.all")}</span>
           {dots(scope.hosts.filter((h) => h.connected))}
           {tick(scope.scope.kind === "all")}
@@ -95,7 +100,7 @@ export function HostSwitcher() {
         scope: { kind: "group", id: g.id },
         node: (
           <>
-            <Layers size={14} className="shrink-0 text-muted" style={g.color ? { color: g.color } : undefined} />
+            <Icon name="hostGroup" className="shrink-0 text-muted" style={g.color ? { color: g.color } : undefined} />
             <span className="min-w-0 flex-1 truncate">
               <ScriptText text={g.name} />
             </span>
@@ -112,11 +117,7 @@ export function HostSwitcher() {
         scope: singleHostScope(h.id),
         node: (
           <>
-            <HostPlatformIcon platform={h.platform} className="text-muted" />
-            <HostDot color={h.color} status={h.indicator.status} />
-            <span className="min-w-0 flex-1 truncate" data-tip={hostTip(h)}>
-              <ScriptText text={h.label} />
-              {h.local && <span className="text-subtle"> · {t("titlebar.local")}</span>}
+            <HostFace host={h} grow tip={hostTip(h)}>
               {/* The cutex version, always (owner 2026-11-28: 「WORKSTATION · 本机 · r298」); a host whose version differs from the
                   others in view keeps the attention tag in the same place (RFC §7.2). Online hosts only, as the tooltip. */}
               {shownVersion(h) && (
@@ -124,15 +125,15 @@ export function HostSwitcher() {
                   {" · "}
                   {outliers.has(h.id) ? (
                     <Tag tone="attention" data-tip={`${t("hostSwitcher.versionDiffers")}
-cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
+${CORE_NAME} ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
                       {shownVersion(h)}
                     </Tag>
                   ) : (
-                    <span className="font-mono" data-tip={`cutex ${hostVersionTitle(h.build, versionText)}`}>{shownVersion(h)}</span>
+                    <span className="font-mono" data-tip={`${CORE_NAME} ${hostVersionTitle(h.build, versionText)}`}>{shownVersion(h)}</span>
                   )}
                 </span>
               )}
-            </span>
+            </HostFace>
             {statusText(h) && <span className={`shrink-0 text-xs ${h.indicator.status === "error" ? "text-danger" : h.indicator.status === "disconnected" || h.indicator.status === "offline" ? "text-subtle" : "text-warn"}`}>{statusText(h)}</span>}
             {tick(sameScope(scope.scope, singleHostScope(h.id)))}
             {!h.connected && (
@@ -141,7 +142,7 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
                   e.stopPropagation();
                   void setHostConnected(h.id, true);
                 }}
-                className="press shrink-0 rounded px-1.5 py-0.5 text-xs text-accent hover:bg-surface"
+                className={`${btn({ variant: "ghost", size: "sm" })} shrink-0`}
               >
                 {t("host.connect")}
               </button>
@@ -157,7 +158,7 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
               }}
               className="press-icon shrink-0 rounded p-1 text-subtle hover:bg-surface hover:text-foreground"
             >
-              <ChevronRight size={13} />
+              <Icon name="collapsed" />
             </button>
           </>
         ),
@@ -168,7 +169,7 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
       run: () => openSettings("hosts", { anchor: "addHost" }),
       node: (
         <>
-          <Server size={14} className="shrink-0 text-muted" />
+          <Icon name="service" className="shrink-0 text-muted" />
           <span className="flex-1">{t("titlebar.addSsh")}</span>
         </>
       ),
@@ -178,7 +179,7 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
       run: () => openSettings("hosts"),
       node: (
         <>
-          <SettingsIcon size={14} className="shrink-0 text-muted" />
+          <Icon name="settings" className="shrink-0 text-muted" />
           <span className="flex-1">{t("titlebar.connectionSettings")}</span>
         </>
       ),
@@ -248,7 +249,7 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
   if (noHost) {
     label = (
       <>
-        <Server size={13} className="shrink-0" />
+        <Icon name="service" className="shrink-0" />
         <span className="truncate">{t("firstRun.noHost.title")}</span>
       </>
     );
@@ -256,7 +257,7 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
     const status = statusText(single);
     label = (
       <>
-        <HostPlatformIcon platform={single.platform} size={13} />
+        <HostPlatformIcon platform={single.platform} />
         <HostDot color={single.color} status={single.indicator.status} />
         <span className="truncate">
           <ScriptText text={title} />
@@ -269,7 +270,7 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
     const named = scope.scope.kind === "group" && members.length <= 3;
     label = (
       <>
-        {scope.scope.kind === "all" ? <MonitorSmartphone size={13} className="shrink-0" /> : <Layers size={13} className="shrink-0" style={groupColor ? { color: groupColor } : undefined} />}
+        {scope.scope.kind === "all" ? <Icon name="allHosts" className="shrink-0" /> : <Icon name="hostGroup" className="shrink-0" style={groupColor ? { color: groupColor } : undefined} />}
         <span className="truncate">
           <ScriptText text={title} />
         </span>
@@ -285,8 +286,8 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
     );
   }
 
-  const sectionTitle = (text: string) => <div className="px-2.5 pt-1.5 pb-0.5 text-caption/[inherit] text-subtle">{text}</div>;
-  const rowClass = (i: number) => `press flex w-full cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${i === cursor ? "bg-surface-2" : "hover:bg-surface-2"}`;
+  const sectionTitle = (text: string) => <MenuSection>{text}</MenuSection>;
+  const rowClass = (i: number) => `${menuRow({ active: i === cursor, hover: true })} cursor-default`;
   const renderRow = (row: Row, i: number) => (
     <div key={row.key} role="menuitem" tabIndex={-1} onMouseEnter={() => setCursor(i)} onClick={() => activate(row)} className={rowClass(i)}>
       {row.node}
@@ -309,22 +310,22 @@ cutex ${hostVersionTitle(h.build, versionText)}`} className="font-mono">
         className={`press flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${open ? "bg-surface-2 text-foreground" : ""}`}
       >
         {label}
-        <ChevronDown size={12} className="shrink-0" />
+        <Icon name="expand" size="xs" className="shrink-0" />
       </button>
       {open && (
         <div ref={list} role="menu" className="float float-scroll absolute top-full left-0 z-[160] mt-1 max-h-[70vh] w-80 overflow-y-auto p-1">
           {renderRow(rows[0]!, 0)}
           {groups.length > 0 && (
             <>
-              <div className="my-1 border-t border-border" />
+              <MenuSeparator />
               {sectionTitle(t("hostSwitcher.groups"))}
               {rows.slice(groupStart, hostStart).map((r, i) => renderRow(r, groupStart + i))}
             </>
           )}
-          <div className="my-1 border-t border-border" />
+          <MenuSeparator />
           {sectionTitle(t("hostSwitcher.hosts"))}
           {rows.slice(hostStart, footStart).map((r, i) => renderRow(r, hostStart + i))}
-          <div className="my-1 border-t border-border" />
+          <MenuSeparator />
           {rows.slice(footStart).map((r, i) => renderRow(r, footStart + i))}
           <FloatMore n={below} list={list} />
         </div>

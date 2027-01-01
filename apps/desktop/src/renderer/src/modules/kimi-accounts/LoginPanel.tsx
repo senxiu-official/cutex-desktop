@@ -4,7 +4,7 @@
 // and polls `GET …/login/{loginId}` at cutex's interval until the login ends. Cancel = `DELETE …/login/{loginId}`.
 // No token ever reaches the desktop; on success the account item says `credentialsPresent`.
 import { useEffect, useRef, useState } from "react";
-import { Copy, ExternalLink, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { KimiAccount, KimiLogin } from "../../../../shared/kimiAccounts";
 import { Button, IconButton } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -142,7 +142,7 @@ export function LoginPanel({ account, initial, onDone, onClose }: {
       <div className="mb-2 flex min-h-6 items-center gap-2">
         <p className="min-w-0 flex-1 truncate text-xs font-medium">{t("kimi-accounts.login.title", { label: account.label })}</p>
         <IconButton label={t("kimi-accounts.login.close")} onClick={() => (waiting ? void cancel().then(onClose) : onClose())}>
-          <X size={13} />
+          <Icon name="close" />
         </IconButton>
       </div>
       {(!view || view.phase === "starting") && !problem && !lost && <p className="animate-pulse text-xs text-subtle">{t("kimi-accounts.login.starting")}</p>}
@@ -156,13 +156,13 @@ export function LoginPanel({ account, initial, onDone, onClose }: {
                 <div className="flex items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1.5">
                   <code className="min-w-0 flex-1 font-mono text-xs break-all select-all" data-kimi-login-url="">{view.url}</code>
                   <IconButton label={t("kimi-accounts.login.copy")} onClick={() => void navigator.clipboard.writeText(view.url!).catch(() => {})}>
-                    <Copy size={13} />
+                    <Icon name="copy" />
                   </IconButton>
                 </div>
               )}
               {view.url && (
                 <Button primary onClick={() => void api.openExternal(view.url!).catch((e) => setProblem(errorText(e)))}>
-                  <span className="inline-flex items-center gap-1"><ExternalLink size={12} />{t("kimi-accounts.login.open")}</span>
+                  <span className="inline-flex items-center gap-1"><Icon name="openExternal" size="xs" />{t("kimi-accounts.login.open")}</span>
                 </Button>
               )}
             </div>

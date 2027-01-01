@@ -4,7 +4,7 @@
 import { LOCAL_HOST_ID } from "../../../../shared/hosts";
 import { SERVICE_SLUG } from "../../../../shared/serviceNotificationQueries";
 import type { ServiceNotificationOpen } from "../../../../shared/serviceNotifications";
-import { openOnItsHost, openService } from "../../lib/services";
+import { openService } from "../../lib/services";
 import { serviceOpener } from "../../lib/serviceOpeners";
 import { sideShowsHost } from "../../lib/sideServices";
 import type { ModuleServices } from "../slots";
@@ -24,10 +24,8 @@ export async function openServiceNotification(target: ServiceNotificationOpen, s
   const path = safeServicePath(target.path);
   const opener = target.hostId === LOCAL_HOST_ID ? serviceOpener(target.slug) : null;
   if (opener && (await opener(side))) return "opener";
-  if (!sideShowsHost(target.hostId)) {
-    await openOnItsHost(target.slug, target.hostId, path);
-    return "other-host";
-  }
+  // Another host than the Shelf shows: the tab opens in this window's 公共区, the selected agent unchanged (owner 2026-12-05).
+  const other = !sideShowsHost(target.hostId);
   await openService({ slug: target.slug }, target.hostId, path);
-  return "service";
+  return other ? "other-host" : "service";
 }

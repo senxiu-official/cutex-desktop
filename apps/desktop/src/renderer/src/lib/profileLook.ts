@@ -9,6 +9,13 @@ export function profileColor(p: { name: string; appearance?: { color?: string | 
   return p.appearance?.color ?? p.appearance?.effectiveColor ?? hashColor(p.name);
 }
 
+/** The HostSession styles use `fg`. Older snapshots may carry `color`. */
+export function hostProfileColor(style: { fg?: unknown; color?: unknown } | null | undefined): string | null {
+  const hex = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+  if (typeof style?.fg === "string" && hex.test(style.fg)) return style.fg;
+  return typeof style?.color === "string" && hex.test(style.color) ? style.color : null;
+}
+
 /** Black or white, whichever reads better on `hex` (#rgb / #rrggbb; anything else → white). */
 export function inkOn(hex: string): "#fff" | "#111" {
   const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());

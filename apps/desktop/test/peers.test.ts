@@ -3,7 +3,7 @@
 // show a peer requester / mirror (lib/delegations) and a peer review card (lib/approvals).
 import { describe, expect, it } from "vitest";
 import type { AskSummary, ApprovalRecord } from "../src/shared/ipc";
-import { PEER_POLICY_DEFAULT, peerAddBody, peerInviteBody, peerPatchBody, peersSettingsBody, type PeerPolicy } from "../src/shared/peers";
+import { PEER_POLICY_DEFAULT, peerAddBody, peerInviteBody, peerPatchBody, peersSettingsBody, readPeerAgentPresentation, type PeerPolicy } from "../src/shared/peers";
 import { approvalFacts, approvalPeer } from "../src/renderer/src/lib/approvals";
 import { delegationActions, delegationBucket, delegationStatus, interruptReasonOf, lateAnswerOf, peerPartyText, peerSideOf, remoteSyncKey, requesterName, requesterPeer, requesterSession, summaryFromRecord } from "../src/renderer/src/lib/delegations";
 import { singleLine } from "../src/renderer/src/lib/peerText";
@@ -13,6 +13,23 @@ import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 
 const PEER_ID = "ci-7a3f01c2b4d5e6f708192a3b4c5d6e7f";
 const policy = (): PeerPolicy => structuredClone(PEER_POLICY_DEFAULT);
+
+describe("peer directory presentation", () => {
+  it("reads only the optional display fields and canonicalizes legacy provider and color values", () => {
+    expect(readPeerAgentPresentation({
+      accountDisplayName: "  Studio\nNorth  ", badgeColor: "#abcd00", providerCategory: "chatgpt",
+      email: "owner@example.invalid", model: "private-model", token: "synthetic-secret", id: "internal-id",
+    })).toEqual({ accountDisplayName: "Studio North", badgeColor: "#ABCD00", providerCategory: "codex" });
+  });
+
+  it("does not invent appearance or expose unsafe aliases from old or malformed rows", () => {
+    for (const accountDisplayName of ["operator@example.invalid", "workspace/name", "urn:uuid:00000000-0000-0000-0000-000000000001", "你".repeat(43)]) {
+      expect(readPeerAgentPresentation({ accountDisplayName, badgeColor: "red", providerCategory: "--custom" })).toBeNull();
+    }
+    expect(readPeerAgentPresentation(undefined)).toBeNull();
+    expect(readPeerAgentPresentation({ providerCategory: "kimi" })).toEqual({ providerCategory: "kimi" });
+  });
+});
 
 describe("peer state", () => {
   it("maps every state to a word and tone; disabled wins unless removed by peer", () => {
@@ -41,7 +58,8 @@ describe("peer state", () => {
     const t = (key: string) => `<${key}>`;
     expect(peerErrorText(null, t)).toBeNull();
     expect(peerErrorText({ code: "peer_unreachable", message: "connect refused" }, t)).toEqual({ text: "<peers.refusal.peer_unreachable>", title: "peer_unreachable · connect refused" });
-    expect(peerErrorText({ code: "some_new_code", message: "" }, t)).toEqual({ text: "<peers.lastErrorUnknown>", title: "some_new_code" });
+    // The code is on the line (owner 2026-12-06), the raw line in the tooltip.
+    expect(peerErrorText({ code: "some_new_code", message: "" }, t)).toEqual({ text: "<unknownCode.with>", title: "some_new_code" });
   });
 
   it("sanitizes remote text", () => {
@@ -223,9 +241,9 @@ describe("delegations with peers", () => {
   });
 
   it("finds the far end of incoming and outgoing delegations", () => {
-    expect(peerSideOf(base({ requester: peerRequester }))).toEqual({ side: "requester", peerId: PEER_ID, label: "workstation-lab", name: "proj-research @ workstation-lab", instanceId: null });
+    expect(peerSideOf(base({ requester: peerRequester }))).toEqual({ side: "requester", peerId: PEER_ID, sessionId: peerRequester.cutexSessionId, label: "workstation-lab", name: "proj-research @ workstation-lab", instanceId: null });
     const mirror = base({ requester: { kind: "agent", cutexSessionId: "lead" }, target: "cutex.4be81f", remote: { peerId: PEER_ID, label: "workstation-lab", targetName: "proj-worker", syncState: "synced" } });
-    expect(peerSideOf(mirror)?.name).toBe("proj-worker @ workstation-lab");
+    expect(peerSideOf(mirror)).toMatchObject({ side: "target", peerId: PEER_ID, sessionId: "cutex.4be81f", name: "proj-worker @ workstation-lab" });
     expect(peerSideOf(base({}))).toBeNull();
   });
 
@@ -270,7 +288,7 @@ describe("delegations with peers", () => {
 
   it("reads a peer review card and keeps claimed caps out of the raw facts", () => {
     const record = { requesterCutexSessionId: `peer:${PEER_ID}:cutex.9b2e4f`, requesterName: "proj-research@workstation-lab", details: { askId: "ask-1", claimedCaps: { sandbox: "workspace-write", networkAccess: true, unrestrictedServices: false }, claimedCapsLabel: "对端声称" } } as Pick<ApprovalRecord, "requesterCutexSessionId" | "requesterName" | "details">;
-    expect(approvalPeer(record)).toEqual({ name: "proj-research", label: "workstation-lab", peerId: PEER_ID, claimedCaps: { sandbox: "workspace-write", networkAccess: true, unrestrictedServices: false } });
+    expect(approvalPeer(record)).toEqual({ name: "proj-research", label: "workstation-lab", peerId: PEER_ID, sessionId: "cutex.9b2e4f", claimedCaps: { sandbox: "workspace-write", networkAccess: true, unrestrictedServices: false } });
     expect(approvalFacts(record.details).map((f) => f.key)).toEqual(["askId"]);
     expect(approvalPeer({ requesterCutexSessionId: "lead", requesterName: "Lead", details: null })).toBeNull();
   });

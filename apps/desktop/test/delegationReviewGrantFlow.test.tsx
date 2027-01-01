@@ -12,6 +12,7 @@ const fx = vi.hoisted(() => ({
   features: new Set<string>(), read: vi.fn(), snapshot: vi.fn(), write: vi.fn(), operation: vi.fn(),
   api: vi.fn(), events: new Map<string, Set<(event: unknown) => void>>(),
 }));
+vi.mock("../src/renderer/src/lib/hostSlotItems", () => ({ useHostSlotItems: () => [] })); // no module host here (RoutingDecision's routing fields)
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: { on: (name: string, listener: (event: unknown) => void) => {
   const listeners = fx.events.get(name) ?? new Set(); listeners.add(listener); fx.events.set(name, listeners);
   return () => listeners.delete(listener);

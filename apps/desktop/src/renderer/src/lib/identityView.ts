@@ -8,18 +8,16 @@ import { USERS_FEATURE, USERS_SELF_PROFILE_FEATURE } from "../../../shared/users
 import { api, bridge } from "../bridge";
 import { useI18n } from "../i18n";
 import { useHostAccess } from "./hostAccess";
-import { identityName, identityRole, roleWords, type IdentityRole, type RoleWordKey } from "./identity";
+import { identityName, identityRole, NEUTRAL_INITIALS, roleWords, type IdentityRole, type RoleWordKey } from "./identity";
 import { useAdoptedIdentity } from "./identityHosts";
 import { useIdentityPrefs } from "./identityPrefs";
 import { projectColor } from "./sidebar";
 import { useUserAvatar } from "./userAvatars";
 import { useApp } from "../store";
 
-/** Initials background when no cutex user color is known (white text reads on it in both themes). */
-const NEUTRAL = "#868e96";
 
 let shellInfo: Pick<ShellState, "osUserName" | "quickstart"> | null = null;
-/** OS account name + whether a local QUICKSTART exists (main; read once per run). */
+/** OS account name + whether a local README for 帮助与文档 exists (main; read once per run). */
 export function useShellInfo() {
   const [info, setInfo] = useState(shellInfo);
   useEffect(() => {
@@ -79,7 +77,7 @@ export function useIdentity(): Identity {
     role,
     words: roleWords(access),
     picture: prefs.picture ?? hostPicture,
-    color: color ? projectColor(color) : NEUTRAL,
+    color: color ? projectColor(color) : NEUTRAL_INITIALS,
   };
 }
 

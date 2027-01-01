@@ -1,6 +1,6 @@
 // CC Switch providers are independent of Claude accounts; only their card folds.
 import { useId, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { ProfileImport, type ProfileImportStatus } from "../../components/ProfileImport";
 import { Section, SettingsGroup } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
@@ -29,7 +29,7 @@ function ImportSection({ hostId }: { hostId: string }) {
   return <Section collapsed={!open} title={
     <button type="button" aria-expanded={open} aria-controls={panelId} onClick={toggle}
       className="inline-flex min-w-0 items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
-      <ChevronRight size={14} aria-hidden className={`shrink-0 text-subtle ${open ? "rotate-90" : ""}`} />
+      <Icon name="collapsed" className={`shrink-0 text-subtle ${open ? "rotate-90" : ""}`} />
       <span>{t("profile-import.section")}</span>
     </button>
   } hint={t("profile-import.sectionHint")}

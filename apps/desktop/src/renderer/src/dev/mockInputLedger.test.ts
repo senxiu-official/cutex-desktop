@@ -262,3 +262,16 @@ describe("Current R4 preview; explicit synthetic interactive mutations/absent-de
     expect(m.snapshot("eva").delivery).toMatchObject({ state: "idle", lease: null });
   });
 });
+
+describe("?skipWait preview (proposed input-skip-wait-v1)", async () => {
+  const { skipWaitRecords } = await import("./mockSkipWait");
+  it("offers the feature only with ?inputLedger&skipWait and lays one counting wake over a running turn", () => {
+    expect(mockScenarioFeatures("?inputLedger&skipWait")).toContain("input-skip-wait-v1");
+    expect(mockScenarioFeatures("?inputLedger")).not.toContain("input-skip-wait-v1");
+    const turn = { state: "turn", turn: { turnId: "t", kind: "owner", askId: null, startedAt: null, inputIds: [] }, runtimeGeneration: 1 } as never;
+    const [wake] = skipWaitRecords("eva", turn, T0, 3);
+    expect(wake).toMatchObject({ kind: "agentMessage", state: "waiting", reason: "afterTurn", wakeSchedule: { timing: "afterTurn", waitSecs: 120 } });
+    expect(Date.parse(wake!.wakeSchedule!.nextStepAt!) - T0).toBe(75_000);
+    expect(skipWaitRecords("eva", { state: "idle", turn: null } as never, T0, 3)).toEqual([]);
+  });
+});

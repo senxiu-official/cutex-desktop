@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The desktop background at startup (owner 2026-10-21; modules/home/backdrop, Parts DesktopBackdrop, hooks
 // useCoverRead): the last resolved background is remembered on this device and drawn at once; with nothing
-// remembered the neutral sky scene shows (never an unrelated launch-art portrait) until the home settings —
+// remembered the neutral sky scene shows until the home settings —
 // and the cover — are known; a different answer cross-fades in (instant with reduced motion); a cover too big
 // to remember is scaled down, else remembered without its image.
 import { act, createElement as h } from "react";
@@ -43,7 +43,7 @@ import { useCoverRead } from "../src/renderer/src/modules/home/hooks";
 const COVER = "data:image/jpeg;base64,COVER";
 const ready = { status: "ready" as const };
 const hostEntry = (coverEtag: string | null) => ({ status: "ready" as const, source: "host" as const, coverEtag });
-const base: BackdropInput = { hostId: "local", bootEntry: ready, entry: hostEntry("e1"), cover: COVER, artReady: true, artProvider: "codex" };
+const base: BackdropInput = { hostId: "local", bootEntry: ready, entry: hostEntry("e1"), cover: COVER };
 
 beforeEach(() => {
   localStorage.clear();
@@ -53,16 +53,15 @@ beforeEach(() => {
 });
 
 describe("resolveBackdrop: what the host's settings say (null = not known yet)", () => {
-  it("the cover once read; the art when the host has no cover (or it turned out empty); the sky when there is no art", () => {
+  it("the cover once read; the sky scene when the host has no cover (or it turned out empty) — no provider portrait (owner 2026-12-04)", () => {
     expect(resolveBackdrop(base)).toEqual({ kind: "cover", hostId: "local", etag: "e1", dataUrl: COVER, exact: true });
-    expect(resolveBackdrop({ ...base, entry: hostEntry(null), cover: undefined })).toEqual({ kind: "art", provider: "codex" });
-    expect(resolveBackdrop({ ...base, cover: false })).toEqual({ kind: "art", provider: "codex" });
-    expect(resolveBackdrop({ ...base, entry: hostEntry(null), artProvider: null })).toEqual({ kind: "scene" });
+    expect(resolveBackdrop({ ...base, entry: hostEntry(null), cover: undefined })).toEqual({ kind: "scene" });
+    expect(resolveBackdrop({ ...base, cover: false })).toEqual({ kind: "scene" });
     // This device keeps the document (a host without `user-home`): no cover.
-    expect(resolveBackdrop({ ...base, entry: { status: "ready", source: "local", coverEtag: "e1" } })).toEqual({ kind: "art", provider: "codex" });
+    expect(resolveBackdrop({ ...base, entry: { status: "ready", source: "local", coverEtag: "e1" } })).toEqual({ kind: "scene" });
   });
 
-  it("unknown while anything it depends on is still loading — never the art as a stand-in", () => {
+  it("unknown while anything it depends on is still loading", () => {
     expect(resolveBackdrop({ ...base, hostId: null })).toBeNull();
     expect(resolveBackdrop({ ...base, bootEntry: null })).toBeNull();
     expect(resolveBackdrop({ ...base, bootEntry: { status: "loading" } })).toBeNull();
@@ -72,19 +71,17 @@ describe("resolveBackdrop: what the host's settings say (null = not known yet)",
     // The cover is named but not read yet.
     expect(resolveBackdrop({ ...base, cover: null })).toBeNull();
     expect(resolveBackdrop({ ...base, cover: undefined })).toBeNull();
-    // No cover, but the imported art is not known yet (the portrait could still change).
-    expect(resolveBackdrop({ ...base, entry: hostEntry(null), artReady: false })).toBeNull();
   });
 
-  it("what is drawn: the known one, else the remembered one, else the neutral sky scene (not a portrait)", () => {
-    const art: DeskBackdrop = { kind: "art", provider: "claude" };
+  it("what is drawn: the known one, else the remembered one, else the neutral sky scene", () => {
+    const scene: DeskBackdrop = { kind: "scene" };
     const cover: DeskBackdrop = { kind: "cover", hostId: "local", etag: "e1", dataUrl: COVER };
     expect(shownBackdrop(null, null)).toEqual({ kind: "scene" });
     expect(shownBackdrop(null, cover)).toBe(cover);
-    expect(shownBackdrop(art, cover)).toBe(art);
+    expect(shownBackdrop(scene, cover)).toBe(scene);
     expect(sameBackdrop(cover, { ...cover, dataUrl: "data:image/jpeg;base64,SMALL" })).toBe(true);
     expect(sameBackdrop(cover, { ...cover, etag: "e2" })).toBe(false);
-    expect(sameBackdrop(art, { kind: "art", provider: "codex" })).toBe(false);
+    expect(sameBackdrop(scene, cover)).toBe(false);
     expect(backdropId(cover)).not.toBe(backdropId({ ...cover, dataUrl: null }));
   });
 });
@@ -97,10 +94,12 @@ describe("the remembered background (this device)", () => {
     expect(cachedBackdrop()).toEqual({ kind: "cover", hostId: "local", etag: "e1", dataUrl: COVER, exact: true });
     expect(cachedCoverFor("local", "e1")).toBe(COVER);
     expect(cachedCoverFor("local", "e2")).toBeNull();
-    await rememberBackdrop({ kind: "art", provider: "kimi" });
+    await rememberBackdrop({ kind: "scene" });
     resetBackdropCacheForTests();
-    expect(cachedBackdrop()).toEqual({ kind: "art", provider: "kimi" });
-    for (const raw of ["{", "null", '{"kind":"art","provider":"nope"}', '{"kind":"cover","hostId":"x"}', '{"kind":"cover","hostId":"x","etag":"e","dataUrl":"javascript:1"}'])
+    expect(cachedBackdrop()).toEqual({ kind: "scene" });
+    // A provider portrait remembered by an earlier version (桌面立绘, removed 2026-12-04): the sky scene.
+    expect(parseBackdrop('{"kind":"art","provider":"kimi"}')).toEqual({ kind: "scene" });
+    for (const raw of ["{", "null", '{"kind":"cover","hostId":"x"}', '{"kind":"cover","hostId":"x","etag":"e","dataUrl":"javascript:1"}'])
       expect(parseBackdrop(raw), raw).toEqual(raw.includes("javascript") ? { kind: "cover", hostId: "x", etag: "e", dataUrl: null } : null);
   });
 

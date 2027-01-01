@@ -1,3 +1,5 @@
+import { SettingsBackButton } from "./side/ShelfBack";
+import { useSettingsBack } from "../lib/shelfHistoryStore";
 import { isImeComposing } from "../lib/ime";
 // The Settings Shelf (owner 2026-10-21; docs/desktop-modules.md §24.14; lib/settingsShelf): one global Shelf
 // beside the real UI — on the left by default, between the sidebar card and the work area (a slot in
@@ -13,14 +15,14 @@ import { isImeComposing } from "../lib/ime";
 // remount). Never a drop target (`data-no-drop`). The page header's 在主界面调整 puts a region of the real
 // UI into edit state while this Shelf stays open (components/CustomizeHost). Ctrl+, toggles it; Esc closes
 // it after the inner layers (lib/escChain, `close-settings`).
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { observeSync } from "../lib/syncResize";
 import { useSettingsEditWatch } from "../lib/settingsDrafts";
 import { ArrowLeftRight, ChevronRight, Maximize2, Minimize2, PanelLeftClose, PanelLeftOpen, Search, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { resetDragonSize } from "../lib/aboutDragon";
-import { SETTINGS_NAV_UNTITLED, settingsNavGroups, settingsNavPage, settingsTab } from "../lib/settingsNav";
+import { SETTINGS_NAV_UNTITLED, settingsNavGroups, settingsNavPage, settingsNavRows, settingsTab, type NavTabSet, type SettingsNavRow } from "../lib/settingsNav";
 import { useSettingsHostFollowsFocus } from "../lib/settingsHost";
 import { useSettingsAffectsHover } from "../lib/panelSettings";
 import {
@@ -63,24 +65,31 @@ const RAIL_BTN = "press relative flex size-[30px] shrink-0 items-center justify-
 const HEAD_BTN = "press flex size-7 shrink-0 items-center justify-center rounded-md text-muted outline-none hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60";
 
 /** One category of the nav: its icon (folded) or icon + name (named, maximised), the badge, the page in view marked. */
-function Category({ entry, current, wide }: { entry: AppSlotEntry<"settings.page">; current: boolean; wide: boolean }) {
+/** A tab set's row drawn as a category (SetCategory): its id, name, pages (the tooltip), badge and first page. */
+type SetFace = { id: string; name: string; pages: string; badge: PageBadge; open: string | null };
+
+function Category({ entry, current, wide, set }: { entry: AppSlotEntry<"settings.page">; current: boolean; wide: boolean; set?: SetFace }) {
   const { t } = useI18n();
   const openSettings = useApp((s) => s.openSettings);
   const { item } = entry;
-  const badge = item.useBadge?.() ?? null;
+  const own = item.useBadge?.() ?? null;
+  const badge = set ? set.badge : own;
   const Icon = item.icon;
-  const disabled = entry.mode !== "show";
-  const name = t(item.titleKey);
-  const why = disabled && !entry.waiting ? t("modules.needsCapability", { list: entry.missing.join(", ") }) : null;
+  const disabled = set ? !set.open : entry.mode !== "show";
+  const name = set ? set.name : t(item.titleKey);
+  const why = set ? set.pages : disabled && !entry.waiting ? t("modules.needsCapability", { list: entry.missing.join(", ") }) : null;
   const go = () => {
+    const page = set ? set.open : item.page;
+    if (!page) return;
     // Hold the current page until the next one is ready (no building up card by card).
     if (!current) holdPageBody();
-    openSettings(item.page);
+    openSettings(page as never);
   };
   if (wide) {
     return (
       <button
-        data-settings-category={item.page}
+        data-settings-category={set?.id ?? item.page}
+        data-settings-nav-set={set?.id}
         aria-current={current ? "page" : undefined}
         disabled={disabled}
         title={why ?? undefined}
@@ -97,7 +106,8 @@ function Category({ entry, current, wide }: { entry: AppSlotEntry<"settings.page
   const tip = [name, why, badge?.text].filter(Boolean).join("\n");
   return (
     <button
-      data-settings-category={item.page}
+      data-settings-category={set?.id ?? item.page}
+      data-settings-nav-set={set?.id}
       aria-current={current ? "page" : undefined}
       aria-label={name}
       disabled={disabled}
@@ -110,6 +120,63 @@ function Category({ entry, current, wide }: { entry: AppSlotEntry<"settings.page
     </button>
   );
 }
+
+type PageEntry = AppSlotEntry<"settings.page">;
+type PageBadge = { dot?: boolean; text?: string } | null;
+
+/** Reads one page's badge for a set row (a component each: the set's pages may come and go). */
+function BadgeProbe({ entry, report }: { entry: PageEntry; report(page: string, badge: PageBadge): void }) {
+  const badge = entry.item.useBadge?.() ?? null;
+  const dot = !!badge?.dot;
+  const text = badge?.text;
+  useEffect(() => report(entry.item.page, dot || text ? { dot, text } : null), [entry.item.page, dot, text, report]);
+  return null;
+}
+
+/** The set's badges: a dot when any page has one (each tab shows its own). */
+function useSetBadge(entries: readonly PageEntry[]): { badge: PageBadge; probes: ReactNode } {
+  const [badges, setBadges] = useState<Record<string, PageBadge>>({});
+  const report = useCallback((page: string, badge: PageBadge) => setBadges((old) => (old[page]?.dot === badge?.dot && old[page]?.text === badge?.text ? old : { ...old, [page]: badge })), []);
+  const shown = entries.map((e) => badges[e.item.page]).filter((b): b is NonNullable<PageBadge> => !!b);
+  const badge = shown.length ? { dot: true, text: undefined } : null;
+  return { badge, probes: entries.map((e) => <ItemBoundary key={e.item.id} moduleId={e.moduleId}><BadgeProbe entry={e} report={report} /></ItemBoundary>) };
+}
+
+/**
+ * A nav row holding several pages as tabs (owner 2026-12-26, lib/settingsNav NAV_TAB_SETS): its name, the icon of one
+ * of its pages, a dot when any page has one; it opens the first page that can show. Marked while any of its pages
+ * (or their detail pages) is in view.
+ */
+function SetCategory({ set, entries, current, wide }: { set: NavTabSet; entries: PageEntry[]; current: boolean; wide: boolean }) {
+  const { t } = useI18n();
+  const { badge, probes } = useSetBadge(entries);
+  const first = entries.find((e) => e.mode === "show");
+  const face = entries.find((e) => e.item.page === set.icon) ?? entries[0]!;
+  const pages = entries.map((e) => t(set.tabKeys?.[e.item.page] ?? e.item.titleKey)).join(" · ");
+  return (
+    <>
+      {probes}
+      <ItemBoundary moduleId={face.moduleId}>
+        <Category entry={face} current={current} wide={wide} set={{ id: set.id, name: t(set.titleKey), pages, badge, open: first?.item.page ?? null }} />
+      </ItemBoundary>
+    </>
+  );
+}
+
+/** One nav row: a page or a set (lib/settingsNav settingsNavRows); `marked`: the page the nav marks (settingsNavPage). */
+function NavRowOf({ row, marked, shown, wide }: { row: SettingsNavRow<PageEntry>; marked: string; shown: string; wide: boolean }) {
+  if (row.kind === "set") {
+    const current = row.entries.some((e) => e.item.page === marked || e.item.page === shown);
+    return <SetCategory set={row.set} entries={row.entries} current={current} wide={wide} />;
+  }
+  return (
+    <ItemBoundary moduleId={row.entry.moduleId}>
+      <Category entry={row.entry} current={marked === row.entry.item.page} wide={wide} />
+    </ItemBoundary>
+  );
+}
+
+const rowKey = (row: SettingsNavRow<PageEntry>) => (row.kind === "set" ? `set:${row.set.id}` : row.entry.item.id);
 
 /** The nav's 显示分类名称 / 只显示图标 toggle (folded by the owner, or too narrow for the names: then off). */
 function NamesToggle({ named, labels }: { named: boolean; labels: boolean }) {
@@ -148,11 +215,7 @@ function WideNav({ tab: shown }: { tab: string }) {
       {groups.map(({ group, entries }) => (
         <div key={group} className="mb-3">
           {!SETTINGS_NAV_UNTITLED.includes(group) && <div className="px-2 pt-1 pb-1 text-sm text-subtle">{t(`settings.group.${group}` as MessageKey)}</div>}
-          {entries.map((e) => (
-            <ItemBoundary key={e.item.id} moduleId={e.moduleId}>
-              <Category entry={e} current={tab === e.item.page} wide />
-            </ItemBoundary>
-          ))}
+          {settingsNavRows(entries).map((row) => <NavRowOf key={rowKey(row)} row={row} marked={tab} shown={shown} wide />)}
         </div>
       ))}
     </nav>
@@ -177,18 +240,19 @@ function CategoryNav({ tab: shown, named, labels, width, onSearch }: { tab: stri
           <Search size={named ? 15 : 16} strokeWidth={named ? 1.75 : 2} className="shrink-0" />
           {named && <span className="truncate">{search}</span>}
         </button>
-        {groups.map(({ group, entries }) => (
+        {groups.map(({ group, entries }) => { const groupName = t(`settings.group.${group}` as MessageKey); return (
           <Fragment key={group}>
-            <span aria-hidden data-settings-rail-sep="" className={`my-1 h-px shrink-0 bg-border/70 ${named ? "mx-2" : "w-5"}`} />
-            <div role="group" aria-label={t(`settings.group.${group}` as MessageKey)} className={`flex flex-col gap-[2px] ${named ? "" : "items-center"}`}>
-              {entries.map((e) => (
-                <ItemBoundary key={e.item.id} moduleId={e.moduleId}>
-                  <Category entry={e} current={tab === e.item.page} wide={named} />
-                </ItemBoundary>
-              ))}
+            {/* Named: the group's name (owner 2026-12-26: the groups read at a glance, as in the maximised nav); icons only: a line. */}
+            {named && !SETTINGS_NAV_UNTITLED.includes(group) ? (
+              <span aria-hidden data-settings-rail-title={group} className="shrink-0 truncate px-2 pt-2 pb-0.5 text-caption text-subtle">{groupName}</span>
+            ) : (
+              <span aria-hidden data-settings-rail-sep="" className={`my-1 h-px shrink-0 bg-border/70 ${named ? "mx-2" : "w-5"}`} />
+            )}
+            <div role="group" aria-label={groupName} className={`flex flex-col gap-[2px] ${named ? "" : "items-center"}`}>
+              {settingsNavRows(entries).map((row) => <NavRowOf key={rowKey(row)} row={row} marked={tab} shown={shown} wide={named} />)}
             </div>
           </Fragment>
-        ))}
+        ); })}
       </div>
       <div className={`flex shrink-0 flex-col border-t border-border/60 py-1 ${named ? "px-2" : "items-center"}`}>
         <NamesToggle named={named} labels={labels} />
@@ -400,12 +464,21 @@ function OpenShelf({ row, inSlot }: { row: HTMLElement; inSlot: boolean }) {
     input.current?.select();
   };
   const right = side === "right";
-  const page = query.trim() ? <SettingsSearchResults query={query} input={input} current={tab} onNavigate={() => setQuery("")} /> : <Settings params={params} />;
+  const back = useSettingsBack() !== null;
+  const searching = !!query.trim();
+  // Typing a search query must not unmount a profile and destroy its draft.
+  const page = <>
+    {(!searching || (tab === "profiles" && params.profile)) && (
+      <div className={searching ? "hidden" : "contents"}><Settings params={params} /></div>
+    )}
+    {searching && <SettingsSearchResults query={query} input={input} current={tab} onNavigate={() => setQuery("")} />}
+  </>;
   // The card is `overflow-clip`, not `hidden`: a clipped box that is not a scroll container can never be scrolled by a focus /
   // scrollIntoView of something inside it (that slid the whole page up, nav and content stopping half way).
   const card = (
     <div data-settings-card="" className="shell-card relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-clip">
-      <div data-settings-head="" className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-3">
+      <div data-settings-head="" className={`flex h-10 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 ${back ? "pl-1.5" : "pl-3"}`}>
+        <SettingsBackButton className={HEAD_BTN} />
         <span className="min-w-0 flex-1">
           {title ? (
             <ItemBoundary moduleId={title.moduleId} resetKey={SETTINGS_PAGE}>

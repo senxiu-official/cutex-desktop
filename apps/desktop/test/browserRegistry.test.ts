@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import type { BrowserWindow } from "electron";
 import { describe, expect, it } from "vitest";
 import { BrowserRegistry, type BrowserRegistryEvent } from "../src/main/browser/registry";
 
@@ -18,6 +19,32 @@ function setup() {
   return { registry, events, revoked };
 }
 describe("browser guest registry", () => {
+  it("keeps different browser identities isolated within one host and hands the native placement back on retirement", () => {
+    const { registry } = setup();
+    const a = registry.ensure("local", "native", "owner", undefined, undefined, "native");
+    const identity = "12345678";
+    const b = registry.ensure("local", "traditional", "owner", identity);
+    expect(a.partition).toBe("persist:browser-local");
+    expect(b.partition).toBe(`persist:browser-id-${identity}-local`);
+    expect(() => registry.ensure("local", a.tabKey, "owner", b.identityId, undefined, "native")).toThrow("partition");
+    expect(() => registry.ensure("local", b.tabKey, "owner", b.identityId, undefined, "native")).toThrow("engine");
+    const guest = new Guest(1);
+    let removed = 0;
+    const placement = { window: {} as BrowserWindow, remove() {
+      expect(registry.getByWebContentsId(guest.id)).toBeUndefined();
+      expect(registry.nativePlacement(a.guestId)).toBeUndefined();
+      removed++;
+    } };
+    expect(() => registry.attach(a.guestId, guest)).toThrow("placement");
+    expect(() => registry.attach(b.guestId, guest, { placement })).toThrow("placement");
+    registry.attach(a.guestId, guest, { placement });
+    expect(registry.nativePlacement(a.guestId)).toBe(placement);
+    registry.registerHost("local", "epoch-b");
+    registry.close(a.guestId);
+    expect(removed).toBe(1);
+    expect(guest.closes).toBe(1);
+    expect(() => registry.attach(a.guestId, new Guest(2), { placement })).toThrow("host changed");
+  });
   it("opaque identity is host+tabKey scoped, retaining pool and epoch", () => {
     const { registry } = setup();
     const a = registry.ensure("local", "side-1"), b = registry.ensure("ssh-one", "side-1");

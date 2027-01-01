@@ -20,10 +20,12 @@ export const AGENT_AVATAR_DEFAULTS: readonly AgentAvatarDefault[] = ["emoji", "l
 export const DEFAULT_AGENT_AVATAR: AgentAvatarDefault = "important";
 export const AGENT_AVATAR_DEFAULT_REV = 1;
 
-/** Stored value → setting: a pre-rev-1 "emoji" (the old default) becomes "important" once; any other choice is kept. */
-export function migrateAgentAvatarDefault(v: unknown, rev: unknown): AgentAvatarDefault {
+/**
+ * Stored value → setting: missing or unknown is the default; a stored value is kept. A pre-rev-1 "emoji" cannot tell
+ * the old default from a choice, so it stays (public-release defaults audit, 2026-12-21; until then it moved once).
+ */
+export function migrateAgentAvatarDefault(v: unknown, _rev: unknown): AgentAvatarDefault {
   if (!(AGENT_AVATAR_DEFAULTS as readonly unknown[]).includes(v)) return DEFAULT_AGENT_AVATAR;
-  if (v === "emoji" && (typeof rev !== "number" || rev < AGENT_AVATAR_DEFAULT_REV)) return DEFAULT_AGENT_AVATAR;
   return v as AgentAvatarDefault;
 }
 

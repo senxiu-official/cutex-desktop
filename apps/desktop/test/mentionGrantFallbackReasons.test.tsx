@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}:${Object.values(vars).join(",")}` : key) }) }));
 const logError = vi.fn(async () => {});
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => ({ mentionGrantResolve: vi.fn(), mentionGrantPrepare: vi.fn() }) }));
-vi.mock("../src/renderer/src/lib/artifactOrigins", () => ({ useArtifactWhere: () => null }));
+vi.mock("../src/renderer/src/lib/artifactOrigins", () => ({ useArtifactWhere: () => null, useChipPeerHost: () => null }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const { grantFallbackReason, downgradeRecord, logDowngrade, noteSubmitRefusal } = await import("../src/renderer/src/lib/mentionGrantReasons");

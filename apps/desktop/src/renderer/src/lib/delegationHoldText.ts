@@ -1,5 +1,5 @@
 import type { AskSummary } from "../../../shared/ipc";
-import { QUOTA_CONTINUE_FEATURE } from "../../../shared/quotaContinue";
+import { QUOTA_CONTINUE_RUNTIMES } from "../../../shared/quotaContinue";
 import { featuresOf, sidebarOf, useApp } from "../store";
 import { runtimeOf } from "./agentList";
 import { useQuotaContinue } from "./quotaContinue";
@@ -7,12 +7,16 @@ import { useQuotaContinue } from "./quotaContinue";
 /** A peer target belongs to the peer's cache, never this record host's cache. */
 export function useDelegationQuota(host: string, d: Pick<AskSummary, "target" | "remote">) {
   const applies = useApp((s) => {
-    if (d.remote || !d.target || !featuresOf(s, host).has(QUOTA_CONTINUE_FEATURE)) return false;
+    if (d.remote || !d.target) return false;
+    const features = featuresOf(s, host);
     const sidebar = sidebarOf(s, host);
     const row = sidebar?.active.find((r) => r.cutexSessionId === d.target)
       ?? sidebar?.retired.find((r) => r.cutexSessionId === d.target);
     const known = row && (row.launchBinding?.runtime || row.runtime?.backend || row.effectiveNextLaunch?.source || row.native?.schema?.protocol);
-    return !known || runtimeOf(row!) === "claude";
+    // The target's runtime decides which capability (Claude or Codex); unknown yet: any of them.
+    if (!known) return Object.values(QUOTA_CONTINUE_RUNTIMES).some((feature) => features.has(feature));
+    const feature = QUOTA_CONTINUE_RUNTIMES[runtimeOf(row!)];
+    return !!feature && features.has(feature);
   });
   const view = useQuotaContinue(host, d.target, applies);
   return applies && view?.cutexSessionId === d.target ? view : null;

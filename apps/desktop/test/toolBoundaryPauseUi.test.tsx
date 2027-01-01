@@ -13,7 +13,7 @@ import { TurnTail } from "../src/renderer/src/components/Timeline";
 import { TimelineViewContext } from "../src/renderer/src/modules/timelineItemsView";
 import { timelineFromThreadRead } from "../src/renderer/src/lib/timeline";
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
-it("a held open turn has a static busy ring, pause reason and working row; resume preserves the turn", async () => {
+it("a held open turn shows its pause reason and working row (no sidebar ring when the host does not say the owner started it); resume preserves the turn", async () => {
  localStorage.setItem("cutex-desktop.locale","zh-CN");
  const pause={cutexSessionId:"s",phase:"paused" as const,by:"owner" as const,requestedAt:"2026-11-04T00:00:00Z",at:"toolBoundary" as const,toolGate:true,held:[{callId:"c",tool:"Bash",turnId:"t",since:"2026-11-04T00:00:00Z"}]};
  const session={cutexSessionId:"s",displayName:"Paused agent",lifecycle:"active",revision:1,runtime:{status:"online",activeTurnId:"t",runtimeGeneration:1},agentPause:pause};
@@ -26,7 +26,8 @@ it("a held open turn has a static busy ring, pause reason and working row; resum
   expect(host.querySelector('[data-agent-tool-held]')?.textContent).toContain("已暂停 · 等待继续");
   expect(host.querySelector('[data-testid="agent-paused"]')?.textContent).toContain("已暂停 · 停在 Bash 之前");
   expect(host.querySelector('[data-agent-pause]')?.getAttribute("title")).toContain("停在 Bash 之前");
-  expect(host.querySelector<HTMLElement>('[data-running-paused]')?.style.animationPlayState).toBe("paused");
+  // The sidebar ring is only for a running turn the owner started (owner 2026-12-21); this host does not say who started it.
+  expect(host.querySelector('[data-avatar-running]')).toBeNull();
   await act(async()=>{(host.querySelector('[data-testid="agent-resume"]') as HTMLButtonElement).click();});
   expect(host.querySelector('[data-agent-tool-held]')).toBeNull();
   expect(host.querySelector('[data-running-paused]')).toBeNull();

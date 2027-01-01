@@ -1,7 +1,13 @@
+import { BoundIcon } from "./PackBitmap";
+import { groupBinding } from "../lib/iconPacks";
+import { sessionCwd } from "../lib/sessionCwd";
 import { UserLayoutOfflineItems, UserLayoutStatus } from "./UserLayoutMemory";
+import { Tag } from "./Tag";
+import { btn } from "./Button";
+import { agentIdMatches } from "../lib/idSearch";
 import { openPaSurface } from "../lib/paOpen";
 import { createContext, memo, type ComponentType, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
-import { BellOff, ChevronRight, CircleCheck, LayoutDashboard, MessageSquare, Power, Settings2, Star, TriangleAlert, type LucideIcon, type LucideProps } from "lucide-react";
+import { BellOff, ChevronRight, CircleCheck, LayoutDashboard, MessageSquare, Power, Star, TriangleAlert, type LucideIcon, type LucideProps } from "lucide-react";
 import { SidebarLoadProgress } from "./SidebarLoadProgress";
 import { useI18n } from "../i18n";
 import { compareRows, groupKey, moveProject, orderGroups, rowKey, shownName, type AgentRow, type SidebarGroup } from "../lib/sidebar";
@@ -12,14 +18,19 @@ import { StandaloneFilterRow } from "./StandaloneFilterRow";
 import { DROP_TINT, dropTint } from "../lib/dropTint";
 import { useSidebarCollapsed, useSidebarEdge } from "../lib/windowSidebar";
 import { useWindowKey } from "../lib/windowScope";
-import { hostListKeys, setHostListKeys, toggleOfflineFoldOpen, toggleRestOpen, toggleProjectFolded, updateSections, useUiPrefs, type RunningAgents as RunningAgentsMode } from "../lib/prefs";
+import { getUiPrefs, hostListKeys, setHostListKeys, toggleOfflineFoldOpen, toggleSidebarView, toggleRestOpen, toggleProjectFolded, updateSections, useUiPrefs, type RunningAgents as RunningAgentsMode } from "../lib/prefs";
 import { groupRemark, searchGroups } from "../lib/projectRemarks";
 import { groupIcon } from "../lib/projectIcons";
 import { useProjectIcons } from "../lib/projectIconSync";
+import { activeView, assistantRowsInView, filterByView } from "../lib/sidebarViews";
+import { editSidebarView, publishViewProjects } from "../lib/sidebarViewActions";
+import { matchesCommand } from "../lib/keybindings";
+import { useOwnerWindow } from "../lib/ownerContext";
+import { SidebarViewAdd, SidebarViewBar } from "./SidebarViewBar";
 import { assignSection, memberKey, sectionOf, setSectionCollapsed, splitBySection, summarizeSection, visibleInSection, type SidebarSection } from "../lib/sidebarSections";
 import { assistantsGroupMenu, sectionMenu } from "../lib/sectionMenus";
 import { hostKey } from "../lib/hostKeys";
-import { SidebarHostsContext, sidebarHostsKey, useScopedAttention, useScopedSidebar, useSidebarHosts, type HostSidebarState, type SidebarHosts } from "../lib/scopedSidebarView";
+import { GroupHostMarkContext, SidebarHostsContext, sidebarHostsKey, useScopedAttention, useScopedSidebar, useSidebarHosts, type HostSidebarState, type SidebarHosts } from "../lib/scopedSidebarView";
 import { sidebarMark, type HostLook } from "../lib/hostScope";
 import { setHostConnected } from "../lib/useHostScope";
 import { api } from "../bridge";
@@ -32,8 +43,9 @@ import { sidebarMenuTail } from "../lib/customizeMenu";
 import { hostStopIdleEntries } from "../lib/stopIdle";
 import { agentMenu } from "../lib/menus";
 import { projectMenu } from "../lib/projectMenus";
-import { rootFor } from "../lib/workspace";
+import { projectRootFor } from "../lib/workspace";
 import { AttentionContext, useAttentionSource } from "../lib/attentionView";
+import { idleCandidatesOf, useIdlePrefetch } from "../lib/conversationPrefetch";
 import { activityTimesFor, activityTimesOf } from "../lib/sessionsMeta";
 import { useNameOrderKey } from "../lib/rosterOrder";
 import { foldRows, layoutSidebar, nextRosterChange, pinnedRows, type GroupLayout, type LayoutContext } from "../lib/sidebarLayout";
@@ -49,6 +61,8 @@ import { LocalBadge } from "../modules/LocalBadge";
 import { useSlot } from "../modules/react";
 import type { AppSlotEntry, NavArea, NavItem } from "../modules/slots";
 import { StatusAvatar } from "./AgentStatus";
+import { SidebarPauseTag } from "./SidebarPauseTag";
+import { useOwnerRunRing } from "../lib/ownerRunRing";
 import { ProjectIcon } from "./ProjectIcon";
 import { RestoreBanner } from "./RestoreBanner";
 import { AgentRowButton, OfflineRow, PinnedRows } from "./AgentRows";
@@ -56,8 +70,13 @@ import { toggleOpenedProject, useOpenedProject } from "../lib/openedProjects";
 import { relativeTime } from "../lib/sidebarView";
 import { folderLook, folderStyle, OLDER_FOLDER_LOOK, UNGROUPED_FOLDER_LOOK, type FolderLook } from "../lib/folderLook";
 import { RosterStick } from "./RosterStick";
+import { useOwnerDocument } from "../lib/ownerContext";
+import { bottomPlan, compactItemOf, independentTotals, opensOnSelect, type BottomItem } from "../lib/sidebarBottom";
 import { rosterHostRows } from "../lib/hostReach";
 import { UpdateButton } from "./UpdateButton";
+import { TrayNeedsYou } from "./NeedsYou";
+import { BackgroundOperations } from "./BackgroundOperations";
+import { useShownTrayMode } from "../lib/trayMode";
 import { IdentityButton } from "./IdentityMenu";
 import { middleOpen } from "./SidebarNav";
 import { SidebarPeek } from "./SidebarPeek";
@@ -71,16 +90,16 @@ import { useHostAccess } from "../lib/hostAccess";
 import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { dataFlags, useSizeFlags, widthBelow } from "../lib/sizeFlags";
 import { share } from "../lib/structuralShare";
-import { OldTaskSearch } from "./SidebarSessionSearch";
-import { FilterToggle, NamesHeading, SearchFilterChips, SearchFilterPanel } from "./SidebarSearchFilters";
+import { FilterToggle, MessageSearchButton, SearchFilterChips, SearchFilterPanel } from "./SidebarSearchFilters";
+import { openMessageSearch, useMessageSearchAvailable } from "../lib/messageSearch";
 import { IdLookupResults } from "./SidebarIdLookup";
 import { useIdLookup } from "../lib/useIdLookup";
-import { dropStaleTaskSearch, refreshDirFilter, setSearchHosts, useSessionSearch } from "../lib/sessionSearchStore";
+import { refreshDirFilter, setSearchHosts, useSessionSearch } from "../lib/sessionSearchStore";
 import { useSessionSearchHosts } from "../lib/useSessionSearchHosts";
 import { hostEpoch } from "../../../shared/hosts";
 import { StandaloneAgentsIcon } from "./AgentIcons";
 import { ProjectPausedMark } from "./ProjectPauseParts";
-import { Icon } from "@cutex-desktop/ui-icons";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 
 /** Footer narrower than 12rem (content box): the identity button shows only its avatar. */
 const FOOTER_SIZES = { tight: widthBelow(12) } as const;
@@ -96,10 +115,28 @@ function SidebarFooter() {
     <footer ref={ref} {...dataFlags(flags)} className="group/footer flex items-center gap-1 border-t border-border px-2 py-1.5 text-xs text-muted">
       <IdentityButton />
       <UpdateButton />
+      <SidebarFootTray />
       <PrimaryNav area="footer" />
     </footer>
   );
 }
+
+/**
+ * The tray is not fixed (owner 2026-12-14, 托盘方式 auto / off): 需要你 and 后台操作 sit here, before ⚙ 设置 — one entry
+ * each (the fixed tray has them otherwise). The bell is always there (dim at 0); 后台操作 only while something runs or
+ * failed.
+ */
+export function SidebarFootTray() {
+  const mode = useShownTrayMode();
+  if (mode === "fixed") return null;
+  return (
+    <span data-sidebar-foot="" className="flex shrink-0 items-center gap-1">
+      <BackgroundOperations foot />
+      <TrayNeedsYou foot onUsed={noop} />
+    </span>
+  );
+}
+const noop = () => {};
 
 /** Offline agents the Projects page lists before 还有 N 个 › (the rest in its 智能体 tab). */
 const OFFLINE_LIST = 5;
@@ -140,7 +177,7 @@ export function OfflineSection({ rows, searching, onAll }: { rows: AgentRow[]; s
       {hidden > 0 && onAll && (
         // The same 「+N」 fold as 「最近 +N」 / 「其余 +N」 (owner 2026-11-05); it opens the full list.
         <button onClick={onAll} data-offline-fold="" className="press flex w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-[3px] text-left text-meta/[inherit] text-subtle hover:bg-surface-2/60 hover:text-foreground">
-          <ChevronRight size={11} className="shrink-0" />
+          <ChevronRight size={12} className="shrink-0" />
           <span className="shrink-0">{t("sidebar.moreOffline", { count: hidden })}</span>
         </button>
       )}
@@ -176,12 +213,19 @@ function RunningAgents({ rows, mode }: { rows: AgentRow[]; mode: RunningAgentsMo
             className={`press-avatar rounded-full ${row.id === selectedId ? "ring-2 ring-accent ring-offset-1 ring-offset-surface" : ""}`}
             aria-current={row.id === selectedId ? "true" : undefined}
           >
-            <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="running" />
+            <StripAvatar row={row} />
           </button>
         ))}
       </div>
     </div>
   );
+}
+
+/** A 运行中 strip avatar: every one here is running, so the ring marks only the owner's own turns (方案一, same as the rows). */
+function StripAvatar({ row }: { row: AgentRow }) {
+  const focus = useApp((s) => s.hosts?.active ?? "local");
+  const ring = useOwnerRunRing(row.hostId ?? focus, row.session.cutexSessionId);
+  return <span className="relative flex"><StatusAvatar hostId={row.hostId ?? focus} name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="running" running={ring} /><SidebarPauseTag hostId={row.hostId ?? focus} session={row.session} corner /></span>;
 }
 
 /** A compact roster row: offline agents dimmed (grey avatar), the others the compact agent row. */
@@ -237,7 +281,7 @@ function AgentFold({ kind, groupId, hostId, rows }: { kind: "idle" | "offline"; 
         aria-expanded={open}
         className="press flex w-full min-w-0 items-center gap-1 rounded-md px-1.5 py-[3px] text-left text-meta/[inherit] text-subtle hover:bg-surface-2/60 hover:text-foreground"
       >
-        <ChevronRight size={11} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+        <ChevronRight size={12} className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
         <span className="shrink-0">{t(kind === "idle" ? "sidebar.idleFold" : "sidebar.offlineFold", { count: rows.length })}</span>
       </button>
       {open && rows.length >= REST_FILTER_FROM && (
@@ -285,6 +329,8 @@ interface ProjectDrag {
 }
 
 const ProjectDragContext = createContext<ProjectDrag | null>(null);
+/** 侧栏视图: the group keys shown although they are not in the view (the open agent's project), tagged 「不在此视图」. */
+const OutsideViewContext = createContext<ReadonlySet<string>>(new Set());
 
 function createDropStore() {
   let target: DropTarget | null = null;
@@ -339,7 +385,25 @@ function useGroupOpen(groupId: string, hostId?: string): [boolean, () => void] {
  */
 const endsTitle = (only: boolean) => (only ? "" : undefined);
 
-const Group = memo(function Group({ layout, dragKey, dragging: dragged, searching, collapse }: { layout: GroupLayout; dragKey: string | null; dragging: boolean; searching: boolean; collapse?: () => void }) {
+/** `nested`: a host's 独立智能体 under the merged 独立智能体 row (侧栏底部 合并, owner 2026-12-05): a light host sub-header. */
+type GroupProps = { layout: GroupLayout; dragKey: string | null; dragging: boolean; searching: boolean; collapse?: () => void; nested?: boolean };
+
+/** The header's host mark, named once for the group's rows (GroupHostMarkContext). */
+function GroupHostMark({ group, children }: { group: GroupLayout["group"]; children: ReactNode }) {
+  const hosts = useSidebarHosts();
+  const look = groupMark(hosts, group);
+  return <GroupHostMarkContext value={look ? look.id : null}>{children}</GroupHostMarkContext>;
+}
+
+const Group = memo(function Group(props: GroupProps) {
+  return (
+    <GroupHostMark group={props.layout.group}>
+      <GroupBody {...props} />
+    </GroupHostMark>
+  );
+});
+
+function GroupBody({ layout, dragKey, dragging: dragged, searching, collapse, nested = false }: GroupProps) {
   const { t } = useI18n();
   const { group } = layout;
   const hosts = useSidebarHosts();
@@ -348,10 +412,10 @@ const Group = memo(function Group({ layout, dragKey, dragging: dragged, searchin
   const open = collapse ? true : userOpen;
   const toggleOpen = collapse ?? toggleUserOpen;
   const title = group.kind === "project" ? group.name : t("sidebar.independent");
-  const sidebar = useApp((s) => sidebarOf(s, group.hostId));
+  // The project directory only (a string): a header no longer re-renders on every change of its host's rows (audit FS-03).
+  const root = useApp((s) => (group.kind === "project" ? projectRootFor(sidebarOf(s, group.hostId), group.id) : null));
   // Project mutes are the focus host's notification levels (other hosts: not shown yet).
   const muted = useProjectMuted(group.id) && own;
-  const root = group.kind === "project" ? rootFor(sidebar, { kind: "project", id: group.id }) : null;
   const look = groupMark(hosts, group);
   const state = hosts?.stateOf(group.hostId) ?? "live";
   const prefs = useUiPrefs();
@@ -360,7 +424,8 @@ const Group = memo(function Group({ layout, dragKey, dragging: dragged, searchin
   const drag = useContext(ProjectDragContext);
   const dropLine = useDropAt(drag, dragKey);
   const dropAt = dragKey && !dragged ? dropLine : null;
-  const block = projectBlockLook(prefs.projectSeparation, group.kind === "project" ? group.color : NEUTRAL_GROUP);
+  // A host sub-header draws no band or tint (owner 2026-12-05: lighter than a project folder).
+  const block = projectBlockLook(nested ? "none" : prefs.projectSeparation, group.kind === "project" ? group.color : NEUTRAL_GROUP);
   const projectView = useProjectViewAvailable();
   const standalone = group.kind === "independent";
   // 独立智能体: the filter by who created them (lib/standaloneFilter); the header's counts stay the whole group's.
@@ -370,14 +435,15 @@ const Group = memo(function Group({ layout, dragKey, dragging: dragged, searchin
   const kept = (rows: AgentRow[]) => (byCreator.filter === "all" ? rows : rows.filter(byCreator.keep));
   const keptRows = { big: kept(layout.big), running: kept(layout.running), recent: kept(layout.recent), idle: kept(layout.idle), offline: kept(layout.offline) };
   const nothingKept = byCreator.filter !== "all" && Object.values(keptRows).every((r) => r.length === 0);
+  const outsideView = useContext(OutsideViewContext);
   return (
-    <section {...(standalone ? { "data-stick-group": `independent:${groupKey(group)}`, "data-stick-system": "", "data-stick-label": look ? `${title} · ${look.label}` : title } : {})} data-roster-kind={standalone ? "system" : "project"} className={`relative ${block.className} ${dragged ? "opacity-40" : ""} ${state === "offline" ? "opacity-50 grayscale" : ""}`} style={block.style} data-project-block={block.style ? prefs.projectSeparation : undefined} data-folded={open ? undefined : ""} data-ends-title={endsTitle(!open && pinnedRows(layout.big).length === 0)} data-group-key={groupKey(group)}>
+    <section {...(standalone && !nested ? { "data-stick-group": `independent:${groupKey(group)}`, "data-stick-system": "", "data-stick-label": look ? `${title} · ${look.label}` : title } : {})} data-roster-kind={nested ? "host" : standalone ? "system" : "project"} data-independent-host={nested ? groupHost : undefined} className={`relative ${block.className} ${dragged ? "opacity-40" : ""} ${state === "offline" ? "opacity-50" : ""}`} style={block.style} data-project-block={block.style ? prefs.projectSeparation : undefined} data-folded={open ? undefined : ""} data-ends-title={endsTitle(!open && pinnedRows(layout.big).length === 0)} data-group-key={groupKey(group)}>
       {dropAt && <div className={`pointer-events-none absolute right-1 left-1 h-0.5 rounded bg-accent ${dropAt === "before" ? "-top-1" : "-bottom-1"}`} />}
       <div
         // Folded with the open agent inside: highlighted like a collapsed row.
         className={`group/header flex items-center rounded-md ${!open && layout.hasSelected ? "bg-surface-2" : ""} ${block.headerClassName}`}
         data-highlight={!open && layout.hasSelected ? "" : undefined}
-        data-stick={standalone ? "edge" : "project"}
+        data-stick={nested ? "project" : standalone ? "edge" : "project"}
         draggable={!!dragKey}
         onDragStart={(e) => {
           if (!drag || !dragKey) return;
@@ -402,14 +468,19 @@ const Group = memo(function Group({ layout, dragKey, dragging: dragged, searchin
         <button
           onClick={() => { if (state === "offline") useApp.getState().notify(t("sidebar.hostRowOffline", { host: look?.label ?? group.hostId ?? "" })); toggleOpen(); }}
           aria-expanded={open}
-          data-tip={[t(open ? "fold.collapse" : "fold.unfold"), root].filter(Boolean).join("\n")}
+          data-tip={[t(open ? "fold.collapse" : "fold.unfold"), root, group.kind === "project" ? t("projects.idLine", { id: group.id }) : null].filter(Boolean).join("\n")}
           data-standalone-header={standalone ? "" : undefined}
           data-system-row={standalone ? "" : undefined}
           data-highlight={standalone && !open && layout.hasSelected ? "" : undefined}
-          className={standalone ? STANDALONE_HEADER : "press group/fold flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left"}
+          className={nested ? HOST_SUBHEADER : standalone ? STANDALONE_HEADER : "press group/fold flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 text-left"}
         >
           {/* The group icon is its fold toggle (chevron on hover / focus). */}
-          {standalone ? (
+          {nested ? (
+            <>
+              <ChevronRight size={12} strokeWidth={2.4} aria-hidden className={`shrink-0 text-subtle transition-transform ${open ? "rotate-90" : ""}`} />
+              {look ? <HostMark host={look} className="min-w-6 shrink" /> : <span className="truncate">{group.hostId ?? hosts?.focus}</span>}
+            </>
+          ) : standalone ? (
             <StandaloneTitle icon={StandaloneAgentsIcon} title={title} open={open} />
           ) : (
             <>
@@ -417,11 +488,12 @@ const Group = memo(function Group({ layout, dragKey, dragging: dragged, searchin
               <span className="truncate text-xs font-semibold text-muted"><ScriptText text={title} /></span>
             </>
           )}
-          {look && <HostMark host={look} className={standalone ? "min-w-6 shrink" : "shrink-0"} />}
+          {look && !nested && <HostMark host={look} className={standalone ? "min-w-6 shrink" : "shrink-0"} />}
           {layout.starred && <Star size={10} className="shrink-0 fill-warn text-warn" aria-label={t("sidebar.starred")} />}
           {muted && <BellOff size={10} className="shrink-0 text-subtle" />}
           {group.kind === "project" && <ProjectPausedMark hostId={group.hostId ?? hosts?.focus ?? "local"} projectId={group.id} />}
-          {standalone && <SystemLine />}
+          {group.kind === "project" && group.lifecycleCode && <Tag fit className="max-w-max" data-project-lifecycle={group.lifecycleCode}>{t("sidebar.projectLifecycleOther", { code: group.lifecycleCode })}</Tag>}
+          {standalone && !nested && <SystemLine />}
           {state === "live" ? (
             // Always shown (design 060 §10.6: who runs and who is online is what the roster is asked most).
             <GroupCounts running={layout.runningCount} online={layout.onlineCount} needs={layout.needsYouCount} />
@@ -438,15 +510,17 @@ const Group = memo(function Group({ layout, dragKey, dragging: dragged, searchin
             data-open-project-view=""
             className="press-icon hidden rounded p-0.5 text-subtle group-focus-within/header:block group-hover/header:block hover:bg-surface-2 hover:text-foreground"
           >
-            <LayoutDashboard size={13} />
+            <LayoutDashboard size={14} />
           </button>
         )}
         {group.kind === "project" && (
           <button onClick={() => services.ui.openPage("projects.page", { project: group.id, tab: "settings", ...(own ? {} : { host: group.hostId! }) })} data-tip={t("nav.projectSettings")} aria-label={t("nav.projectSettings")} className="press-icon mr-1 hidden rounded p-0.5 text-subtle group-focus-within/header:block group-hover/header:block hover:bg-surface-2 hover:text-foreground">
-            <Settings2 size={13} />
+            <ICONS.settings size={14} />
           </button>
         )}
       </div>
+      {/* 侧栏视图: the open agent's project, listed although the shown view does not hold it. */}
+      {outsideView.has(groupKey(group)) && <div className={`flex items-center gap-1 truncate pr-1.5 pb-0.5 pl-6 text-caption/[inherit] text-subtle ${block.metaClassName}`} data-outside-view=""><Icon name="hide" size="xs" className="shrink-0" aria-hidden />{t("sidebarViews.outside")}</div>}
       {/* Folded by its header: pins stay listed (never folded away). */}
       {!open && <PinnedRows rows={layout.big} className={block.bodyClassName} />}
       {open && remark && (
@@ -473,7 +547,7 @@ const Group = memo(function Group({ layout, dragKey, dragging: dragged, searchin
       )}
     </section>
   );
-});
+}
 
 /** 星标展开: every unstarred project one row under 其他项目 (running / needs-you totals on the header). */
 function OtherProjects({ layouts }: { layouts: GroupLayout[] }) {
@@ -567,7 +641,7 @@ function FolderTotals({ needsYou, updates = 0, running }: { needsYou: number; up
  * 2026-11-18: in place it looks exactly as when stuck at an edge; it is the same element). A 系统行 has a gap there
  * that 系统行样式 can draw as a dashed line. Owner folders, 未分组 and the automatic 「更早的项目」 share it.
  */
-function FolderHeader({ look, name, count, open, onToggle, title, totals, system = false }: { look: FolderLook; name: string; count: number; open: boolean; onToggle(): void; title: string; totals?: ReactNode; system?: boolean }) {
+function FolderHeader({ privateId, look, name, count, open, onToggle, title, totals, system = false }: { privateId?: string; look: FolderLook; name: string; count: number; open: boolean; onToggle(): void; title: string; totals?: ReactNode; system?: boolean }) {
   return (
     <button
       onClick={onToggle}
@@ -578,9 +652,11 @@ function FolderHeader({ look, name, count, open, onToggle, title, totals, system
       className="press group/fold -ml-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md py-1 pr-1.5 pl-0.5 text-left text-caption/[inherit] whitespace-nowrap text-subtle hover:bg-surface-2/60"
     >
       <span className="folder-ink relative flex h-5 w-[18px] shrink-0 items-center justify-center">
-        <look.icon size={14} strokeWidth={2.2} aria-hidden className="group-hover/fold:invisible group-focus-visible/fold:invisible" />
+        {privateId ? <BoundIcon target={groupBinding(privateId)} size={14} className="group-hover/fold:invisible group-focus-visible/fold:invisible">
+          <look.icon size={14} strokeWidth={2.2} aria-hidden className="group-hover/fold:invisible group-focus-visible/fold:invisible" />
+        </BoundIcon> : <look.icon size={14} strokeWidth={2.2} aria-hidden className="group-hover/fold:invisible group-focus-visible/fold:invisible" />}
         <span aria-hidden className="invisible absolute inset-0 flex items-center justify-center group-hover/fold:visible group-focus-visible/fold:visible">
-          <ChevronRight size={13} strokeWidth={2.4} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+          <ChevronRight size={14} strokeWidth={2.4} className={`transition-transform ${open ? "rotate-90" : ""}`} />
         </span>
       </span>
       <span className="folder-ink min-w-[2.5em] truncate text-ui/[inherit] font-semibold" data-folder-name="">
@@ -599,6 +675,8 @@ function FolderHeader({ look, name, count, open, onToggle, title, totals, system
  * reads as the child of the folder above it; what only a folder has is left out: its colour, the count beside
  * the name and the thick line. Neutral colours; the meta (host chip, counts, time) stays right-aligned.
  */
+/** A host's sub-header under the merged 独立智能体 row: lighter than a project folder, no band (owner 2026-12-05). */
+const HOST_SUBHEADER = "press group/fold flex h-6 min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md pr-1.5 pl-1 text-left text-caption/[inherit] whitespace-nowrap text-subtle hover:bg-surface-2/60";
 const STANDALONE_HEADER = "press group/fold -ml-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-md py-1 pr-1.5 pl-0.5 text-left text-caption/[inherit] whitespace-nowrap text-subtle hover:bg-surface-2/60";
 /**
  * A system row's trailing line (styles.css `.system-line`): 虚线 draws it thin, grey and dashed where a folder has its thick
@@ -623,7 +701,7 @@ function StandaloneTitle({ icon: Icon, title, open }: { icon: ComponentType<Luci
       <span className="relative flex h-5 w-[18px] shrink-0 items-center justify-center text-muted">
         <Icon size={14} strokeWidth={2.2} aria-hidden className="group-hover/fold:invisible group-focus-visible/fold:invisible" />
         <span aria-hidden className="invisible absolute inset-0 flex items-center justify-center group-hover/fold:visible group-focus-visible/fold:visible">
-          <ChevronRight size={13} strokeWidth={2.4} className={`transition-transform ${open ? "rotate-90" : ""}`} />
+          <ChevronRight size={14} strokeWidth={2.4} className={`transition-transform ${open ? "rotate-90" : ""}`} />
         </span>
       </span>
       <span className="min-w-[2.5em] shrink-[0.2] truncate text-ui/[inherit] font-semibold text-muted" data-standalone-name="">
@@ -641,10 +719,10 @@ function StandaloneTitle({ icon: Icon, title, open }: { icon: ComponentType<Luci
  * back up. Totals of what runs or wants the owner stay on the header (nothing under it should, by the rule,
  * but a held layout may lag).
  */
-function OlderProjects({ layouts, foldId, nested = false }: { layouts: GroupLayout[]; foldId: string; nested?: boolean }) {
+function OlderProjects({ layouts, foldId, nested = false, forceOpen = false }: { layouts: GroupLayout[]; foldId: string; nested?: boolean; forceOpen?: boolean }) {
   const { t } = useI18n();
   const prefs = useUiPrefs();
-  const open = prefs.restOpen.includes(foldId);
+  const open = forceOpen || prefs.restOpen.includes(foldId);
   if (layouts.length === 0) return null;
   const needs = layouts.reduce((n, l) => n + l.needsYouCount, 0);
   const running = layouts.reduce((n, l) => n + l.runningCount, 0);
@@ -675,18 +753,26 @@ const olderFoldId = (section?: string) => (section ? `__older__:${section}` : "_
  * project (lib/openedProjects, this run only); its header click folds it back. Nothing opens on hover
  * (owner 2026-11-05: the old flyout is gone). Pins stay listed under the row.
  */
-function OneRowProject({ layout, dragKey = null, dragging = false }: { layout: GroupLayout; dragKey?: string | null; dragging?: boolean }) {
+function OneRowProject(props: { layout: GroupLayout; dragKey?: string | null; dragging?: boolean }) {
+  return (
+    <GroupHostMark group={props.layout.group}>
+      <OneRowBody {...props} />
+    </GroupHostMark>
+  );
+}
+
+function OneRowBody({ layout, dragKey = null, dragging = false }: { layout: GroupLayout; dragKey?: string | null; dragging?: boolean }) {
   const { t } = useI18n();
   const { group } = layout;
   const key = groupKey(group);
   const opened = useOpenedProject(key);
   const title = group.kind === "project" ? group.name : t("sidebar.independent");
-  const sidebar = useApp((s) => sidebarOf(s, group.hostId));
+  // The project directory only (a string): a header no longer re-renders on every change of its host's rows (audit FS-03).
+  const root = useApp((s) => (group.kind === "project" ? projectRootFor(sidebarOf(s, group.hostId), group.id) : null));
   const hosts = useSidebarHosts();
   // Project mutes are the focus host's notification levels (other hosts: not shown yet).
   const muted = useProjectMuted(group.id) && (!group.hostId || group.hostId === hosts?.focus);
   const look = groupMark(hosts, group);
-  const root = group.kind === "project" ? rootFor(sidebar, { kind: "project", id: group.id }) : null;
   const prefs = useUiPrefs();
   const projectIcons = useProjectIcons();
   const remark = groupRemark(prefs.projectRemarks, group, hosts?.focus ?? "local");
@@ -698,7 +784,7 @@ function OneRowProject({ layout, dragKey = null, dragging = false }: { layout: G
       <div className={block.rowClassName || undefined} style={block.style} data-group-key={key} data-one-row="" onContextMenu={contextMenu(() => projectMenu(group, root, true, null, t))}>
         <button
           onClick={() => toggleOpenedProject(key)}
-          data-tip={[remark && t("remark.withText", { text: remark }), root, t("fold.unfold")].filter(Boolean).join("\n")}
+          data-tip={[remark && t("remark.withText", { text: remark }), root, group.kind === "project" ? t("projects.idLine", { id: group.id }) : null, t("fold.unfold")].filter(Boolean).join("\n")}
           aria-expanded={false}
           data-highlight={layout.hasSelected ? "" : undefined}
           data-standalone-header={standalone ? "" : undefined}
@@ -717,6 +803,7 @@ function OneRowProject({ layout, dragKey = null, dragging = false }: { layout: G
           {look && <HostMark host={look} className={standalone ? "min-w-6 shrink" : "shrink-0"} />}
           {muted && <BellOff size={10} className="shrink-0 text-subtle" />}
           {group.kind === "project" && <ProjectPausedMark hostId={group.hostId ?? hosts?.focus ?? "local"} projectId={group.id} />}
+          {group.kind === "project" && group.lifecycleCode && <Tag fit className="max-w-max" data-project-lifecycle={group.lifecycleCode}>{t("sidebar.projectLifecycleOther", { code: group.lifecycleCode })}</Tag>}
           {standalone && <SystemLine />}
           <span className="ml-auto flex shrink-0 items-center gap-1.5 text-caption/[inherit]">
             {layout.needsYouCount > 0 && <span className="font-semibold text-warn">{t("sidebar.needsYouCount", { count: layout.needsYouCount })}</span>}
@@ -777,6 +864,7 @@ function ProjectSection({ section, layouts, older, visible, searching, dragged, 
         }}
       >
         <FolderHeader
+          privateId={section.id}
           look={look}
           name={section.name}
           count={sum.projects}
@@ -804,7 +892,7 @@ function ProjectSection({ section, layouts, older, visible, searching, dragged, 
  * level) under one folder-style header locked at the very top. Folds like a folder; its menu renames it (empty =
  * follow the 个人助理 term), sets its colour / icon and restores the default. Not draggable, deletable or movable.
  */
-function AssistantsGroup({ online, offline, searching }: { online: AgentRow[]; offline: AgentRow[]; searching: boolean }) {
+function AssistantsGroup({ online, offline, searching, outside = false }: { online: AgentRow[]; offline: AgentRow[]; searching: boolean; outside?: boolean }) {
   const { t } = useI18n();
   const { sidebarAssistantsGroup: own } = useUiPrefs();
   const [open, toggleOpen] = useGroupOpen(ASSISTANTS_GROUP_ID);
@@ -816,13 +904,15 @@ function AssistantsGroup({ online, offline, searching }: { online: AgentRow[]; o
   return (
     <section data-stick-group="assistants" data-stick-label={name} data-folded={folded ? "" : undefined} data-ends-title={endsTitle(folded && pinned.length === 0)} data-roster-kind="folder" data-sidebar-assistants="" style={folderStyle(look)}>
       <div data-stick="edge" className="group/pahead flex items-center rounded-md" onContextMenu={contextMenu(() => assistantsGroupMenu(own, name, t))}>
-        <FolderHeader look={look} name={name} count={rows.length} open={!folded} onToggle={toggleOpen} title={t("sidebar.assistantsGroupHint", { count: rows.length })} />
+        <FolderHeader privateId={ASSISTANTS_GROUP_ID} look={look} name={name} count={rows.length} open={!folded} onToggle={toggleOpen} title={t("sidebar.assistantsGroupHint", { count: rows.length })} />
         {/* 管理个人助理 on the group (shown on hover / focus): the page with every assistant. */}
         <button type="button" data-pa-group-manage="" aria-label={t("personal-assistants.shelf.groupManage")} data-tip={t("personal-assistants.shelf.groupManage")} onClick={() => openPaSurface("shelf", { scope: "all" })}
           className="press mr-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-subtle opacity-0 group-hover/pahead:opacity-100 hover:bg-hover hover:text-foreground focus-visible:opacity-100">
-          <Settings2 size={12} />
+          <ICONS.settings size={12} />
         </button>
       </div>
+      {/* 侧栏视图 without 个人助理: the group is listed only for the open assistant (as a kept project is). */}
+      {outside && <div className="flex items-center gap-1 truncate pr-1.5 pb-0.5 pl-6 text-caption text-subtle" data-outside-view=""><Icon name="hide" size="xs" className="shrink-0" aria-hidden />{t("sidebarViews.outside")}</div>}
       {folded ? (
         <PinnedRows rows={rows} />
       ) : (
@@ -848,17 +938,26 @@ const UNGROUPED_FOLD = "__ungrouped__";
  * stack otherwise, one click away, instead of the projects scrolling away with nothing to bring them back. Folds like a folder (kept, foldedProjects); dropping a project
  * from a folder on it takes the project out of that folder. Not renameable or deletable; not in 现在·全部.
  */
-function UngroupedProjects({ layouts, extra, searching, drop, children }: { layouts: GroupLayout[]; extra: GroupLayout[]; searching: boolean; drop: SectionDrop; children(shown: GroupLayout[]): ReactNode }) {
+/**
+ * `older` (侧栏底部 合并 / 紧凑一行, owner 2026-12-05): 更早的项目 as the last sub-row inside (its own fold, the same
+ * key as the old separate row); the count stays the active projects, what wants the owner includes the older ones.
+ * `forceOpen`: drawn open (紧凑一行's panel). `autoOpen`: opens when the selection moves into it.
+ */
+function UngroupedProjects({ layouts, extra, older = [], searching, drop, forceOpen = false, autoOpen = false, children }: { layouts: GroupLayout[]; extra: GroupLayout[]; older?: GroupLayout[]; searching: boolean; drop: SectionDrop; forceOpen?: boolean; autoOpen?: boolean; children(shown: GroupLayout[]): ReactNode }) {
   const { t } = useI18n();
   const { sectionCollapsedShows } = useUiPrefs();
-  const [open, toggleOpen] = useGroupOpen(UNGROUPED_FOLD);
+  const [userOpen, toggleOpen] = useGroupOpen(UNGROUPED_FOLD);
+  useOpenOnSelect([...layouts, ...extra].some((l) => l.hasSelected), userOpen, toggleOpen, autoOpen);
+  const open = forceOpen || userOpen;
   const folded = !open && !searching;
   const sum = summarizeSection([...layouts, ...extra]);
+  const olderNeeds = older.reduce((n, l) => n + l.needsYouCount, 0);
+  const olderRunning = older.reduce((n, l) => n + l.runningCount, 0);
   const shown = visibleInSection(layouts, folded, searching, sectionCollapsedShows);
   const look = UNGROUPED_FOLDER_LOOK;
   const name = t("sidebar.ungrouped");
   return (
-    <section data-stick-group="ungrouped" data-stick-system="" data-stick-label={name} data-folded={folded ? "" : undefined} data-ends-title={endsTitle(!(shown.length > 0 || (!folded && extra.length > 0)))} data-roster-kind="system" data-ungrouped="" style={folderStyle(look)}>
+    <section data-stick-group="ungrouped" data-stick-system="" data-stick-label={name} data-folded={folded ? "" : undefined} data-ends-title={endsTitle(!(shown.length > 0 || (!folded && extra.length + older.length > 0)))} data-roster-kind="system" data-ungrouped="" style={folderStyle(look)}>
       <div
         data-stick="edge"
         data-section-drop-over={drop.over || undefined}
@@ -875,22 +974,182 @@ function UngroupedProjects({ layouts, extra, searching, drop, children }: { layo
           drop.onDrop();
         }}
       >
-        <FolderHeader system look={look} name={name} count={sum.projects} open={!folded} onToggle={toggleOpen} title={t("sidebar.ungroupedHint", { count: sum.projects })} totals={<FolderTotals needsYou={sum.needsYou} updates={sum.attention - sum.needsYou} running={sum.running} />} />
+        <FolderHeader system look={look} name={name} count={sum.projects} open={!folded} onToggle={toggleOpen} title={t("sidebar.ungroupedHint", { count: sum.projects })} totals={<FolderTotals needsYou={sum.needsYou + olderNeeds} updates={sum.attention - sum.needsYou} running={sum.running + olderRunning} />} />
       </div>
-      {(shown.length > 0 || (!folded && extra.length > 0)) && (
+      {(shown.length > 0 || (!folded && extra.length + older.length > 0)) && (
         <div className={folded ? "" : "pl-2"} data-roster-body="">
           {children(shown)}
           {!folded && <OtherProjects layouts={extra} />}
+          {!folded && older.length > 0 && <OlderProjects layouts={older} foldId={olderFoldId()} nested />}
         </div>
       )}
     </section>
   );
 }
 
-/** Quick chats (human-create-session): one flat, foldable list, newest first. */
-function ChatsGroup({ rows }: { rows: AgentRow[] }) {
+/** The merged 独立智能体 row's fold key (foldedProjects; open by default). */
+const INDEPENDENT_FOLD = "__independent__";
+
+/**
+ * A group holding the conversation being viewed opens when the selection moves into it (侧栏底部 合并 / 紧凑一行,
+ * owner 2026-12-05); folded again by hand it stays folded until the selection leaves and comes back.
+ */
+function useOpenOnSelect(has: boolean, open: boolean, toggle: () => void, enabled = true) {
+  const was = useRef(false);
+  useEffect(() => {
+    if (enabled && opensOnSelect(was.current, has, open)) toggle();
+    was.current = has;
+  }, [has]); // eslint-disable-line react-hooks/exhaustive-deps -- only the selection moving in opens it
+}
+
+/**
+ * 侧栏底部 合并 (owner 2026-12-05): every host's 独立智能体 under one row 「独立智能体 · N 在线」; open, a light
+ * sub-header per host (its colour dot and name, its counts, folded on its own — the host groups' own fold keys, so
+ * earlier folds carry over) over that host's agents, with what each host row had: the creator filter, the host menu,
+ * 离线 · 重连 / 未连接 · 连接. One host only: no host layer, its group as before.
+ */
+function IndependentRows({ layouts, searching, forceOpen = false }: { layouts: GroupLayout[]; searching: boolean; forceOpen?: boolean }) {
   const { t } = useI18n();
-  const [open, toggleOpen] = useGroupOpen("__chats__");
+  const [userOpen, toggle] = useGroupOpen(INDEPENDENT_FOLD);
+  const hasSelected = layouts.some((l) => l.hasSelected);
+  useOpenOnSelect(hasSelected, userOpen, toggle, layouts.length > 1);
+  if (layouts.length === 0) return null;
+  if (layouts.length === 1) return <LaidOutProject layout={layouts[0]!} dragKey={null} dragging={false} searching={searching} />;
+  const open = forceOpen || searching || userOpen;
+  const totals = independentTotals(layouts);
+  const title = t("sidebar.independent");
+  return (
+    <section data-stick-group="independent:all" data-stick-system="" data-stick-label={title} data-roster-kind="system" data-independent-merged="" data-folded={open ? undefined : ""} data-ends-title={endsTitle(!open)}>
+      <div className={`flex items-center rounded-md ${!open && hasSelected ? "bg-surface-2" : ""}`} data-stick="edge">
+        <button onClick={toggle} aria-expanded={open} data-tip={t(open ? "fold.collapse" : "fold.unfold")} data-standalone-header="" data-system-row="" data-highlight={!open && hasSelected ? "" : undefined} className={`${STANDALONE_HEADER} w-full`}>
+          <StandaloneTitle icon={StandaloneAgentsIcon} title={title} open={open} />
+          <SystemLine />
+          <GroupCounts running={totals.running} online={totals.online} needs={totals.needs} />
+        </button>
+      </div>
+      {open && (
+        <div className="pl-1" data-roster-body="">
+          {layouts.map((l) => (
+            <Group key={groupKey(l.group)} layout={l} dragKey={null} dragging={false} searching={searching} nested />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Open panel of 紧凑一行, kept for this run (back from 设置 it is still open). */
+let compactOpenNow: BottomItem | null = null;
+
+/**
+ * 侧栏底部 紧凑一行 (owner 2026-12-05): 未分组 (with 更早的项目), 独立智能体 and 快速对话 as one row of icon + number at the
+ * bottom; a click opens that group right above the row with the merged content, a second click or Esc closes it. What
+ * wants the owner shows on the icon as in the rows (⚠ N). The group holding the conversation being viewed opens.
+ */
+function CompactBottom({ items, ungrouped, older, independents, chats, searching, ungroupedDrop, renderProject }: {
+  items: BottomItem[];
+  ungrouped: { layouts: GroupLayout[]; extra: GroupLayout[] } | null;
+  older: GroupLayout[];
+  independents: GroupLayout[];
+  chats: AgentRow[];
+  searching: boolean;
+  ungroupedDrop: SectionDrop;
+  renderProject(l: GroupLayout): ReactNode;
+}) {
+  const { t } = useI18n();
+  const [active, setActiveState] = useState<BottomItem | null>(compactOpenNow && items.includes(compactOpenNow) ? compactOpenNow : null);
+  const setActive = (next: BottomItem | null) => {
+    compactOpenNow = next;
+    setActiveState(next);
+  };
+  const { selected } = useSelectedKey();
+  const doc = useOwnerDocument();
+  const holder = compactItemOf(
+    {
+      ungrouped: !!ungrouped && [...ungrouped.layouts, ...ungrouped.extra, ...older].some((l) => l.hasSelected),
+      older: older.some((l) => l.hasSelected),
+      independent: independents.some((l) => l.hasSelected),
+      chats: !!selected && chats.some((r) => rowKey(r) === selected),
+    },
+    items,
+  );
+  const was = useRef<BottomItem | null>(null);
+  useEffect(() => {
+    if (holder && holder !== was.current && active !== holder) setActive(holder);
+    was.current = holder;
+  }, [holder]); // eslint-disable-line react-hooks/exhaustive-deps -- only the selection moving in opens it
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setActive(null);
+    };
+    doc.addEventListener("keydown", onKey);
+    return () => doc.removeEventListener("keydown", onKey);
+  }, [active, doc]);
+  if (items.length === 0) return null;
+  const sumOf = (ls: GroupLayout[]) => ({ count: ls.length, needs: ls.reduce((n, l) => n + l.needsYouCount, 0) });
+  const facts = (item: BottomItem): { icon: ReactNode; label: string; count: number; needs: number } => {
+    if (item === "ungrouped") {
+      const s = summarizeSection([...(ungrouped?.layouts ?? []), ...(ungrouped?.extra ?? [])]);
+      return { icon: <FolderGlyph look={UNGROUPED_FOLDER_LOOK} />, label: t("sidebar.ungrouped"), count: s.projects, needs: s.needsYou + sumOf(older).needs };
+    }
+    if (item === "older") return { icon: <FolderGlyph look={OLDER_FOLDER_LOOK} />, label: t("sidebar.olderProjects"), ...sumOf(older) };
+    if (item === "independent") {
+      const x = independentTotals(independents);
+      return { icon: <StandaloneAgentsIcon size={14} strokeWidth={2.2} aria-hidden />, label: t("sidebar.independent"), count: x.online, needs: x.needs };
+    }
+    return { icon: <MessageSquare size={14} strokeWidth={2.2} aria-hidden />, label: t("sidebar.chats"), count: chats.length, needs: 0 };
+  };
+  return (
+    <section data-roster-kind="system" data-sidebar-bottom="compact" data-compact-open={active ?? undefined}>
+      {active === "ungrouped" && ungrouped && (
+        <UngroupedProjects layouts={ungrouped.layouts} extra={ungrouped.extra} older={older} searching={searching} drop={ungroupedDrop} forceOpen>
+          {(shown) => shown.map(renderProject)}
+        </UngroupedProjects>
+      )}
+      {active === "older" && <OlderProjects layouts={older} foldId={olderFoldId()} forceOpen />}
+      {active === "independent" && <IndependentRows layouts={independents} searching={searching} forceOpen />}
+      {active === "chats" && <ChatsGroup rows={chats} forceOpen />}
+      <div className="mt-0.5 flex flex-wrap items-center gap-0.5 px-0.5 py-0.5" role="toolbar" aria-label={t("appearance.sidebarBottom")} data-compact-bar="">
+        {items.map((item) => {
+          const f = facts(item);
+          const on = active === item;
+          return (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={on}
+              aria-label={`${f.label} ${f.count}`}
+              data-tip={`${f.label} · ${f.count}`}
+              data-compact-item={item}
+              onClick={() => setActive(on ? null : item)}
+              className={`press flex h-6 items-center gap-1 rounded-md px-1.5 text-caption/[inherit] tabular-nums ${on ? "bg-surface-2 text-foreground" : "text-subtle hover:bg-surface-2/60 hover:text-foreground"}`}
+            >
+              <span className="flex h-4 w-4 items-center justify-center text-muted">{f.icon}</span>
+              <span>{f.count}</span>
+              <FolderTotals needsYou={f.needs} running={0} />
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** A folder look's icon in its colour (紧凑一行's buttons). */
+function FolderGlyph({ look }: { look: FolderLook }) {
+  return (
+    <span className="folder-ink flex" style={folderStyle(look)}>
+      <look.icon size={14} strokeWidth={2.2} aria-hidden />
+    </span>
+  );
+}
+
+/** Quick chats (human-create-session): one flat, foldable list, newest first. */
+function ChatsGroup({ rows, forceOpen = false }: { rows: AgentRow[]; forceOpen?: boolean }) {
+  const { t } = useI18n();
+  const [userOpen, toggleOpen] = useGroupOpen("__chats__");
+  const open = forceOpen || userOpen;
   const prefs = useUiPrefs();
   // A section header like 独立智能体: the project header treatment in the neutral colour.
   const block = projectBlockLook(prefs.projectSeparation, NEUTRAL_GROUP);
@@ -998,10 +1257,28 @@ function PrimaryNav({ area }: { area: NavArea }) {
   );
 }
 
+/** `sidebar.banner` blocks (renderer-internal, §28.1: 开始使用's bubble) above the roster, each in its own error boundary. */
+function SidebarBanners() {
+  const entries = useSlot("sidebar.banner");
+  if (!entries.length) return null;
+  return (
+    <>
+      {entries.map(({ item: { id, Banner }, moduleId }) => (
+        <ItemBoundary key={id} moduleId={moduleId}>
+          <Banner />
+        </ItemBoundary>
+      ))}
+    </>
+  );
+}
+
 /** What a right-click / press in the sidebar can return the focus to (lib/customize opener). */
 const FOCUSABLE = "button, a[href], input, [tabindex]:not([tabindex='-1'])";
 const EMPTY_IDS: ReadonlySet<string> = new Set();
 const NO_CWDS: string[] = [];
+
+const NO_OUTSIDE: ReadonlySet<string> = new Set();
+const NO_SECTIONS: SidebarSection[] = [];
 
 export function Sidebar() {
   const { t } = useI18n();
@@ -1014,6 +1291,8 @@ export function Sidebar() {
   const { model, scope } = scoped;
   const attention = useScopedAttention(model, scope);
   const attentionSource = useAttentionSource(attention);
+  // Idle time reads the likely next opens into memory (Directors first, then 需要你 and unread; lib/conversationPrefetch).
+  useIdlePrefetch(() => idleCandidatesOf(attention), [attention]);
   const selectedKey = useApp((s) => (s.view.kind === "conversation" && s.selectedId ? hostKey(s.selectedHost ?? s.hosts?.active ?? "local", s.selectedId) : null));
   const [query, setQuery] = useState("");
   const hostIds = scope.ids;
@@ -1022,15 +1301,10 @@ export function Sidebar() {
   const { hosts: searchHosts, epochs: epochsKey } = useSessionSearchHosts(scoped, scope.multi);
   const dir = useSessionSearch((s) => s.dir);
   const dirResult = useSessionSearch((s) => s.dirResult);
-  const archived = useSessionSearch((s) => s.archived);
   // 筛选 (design A, owner 2026-11-27; components/SidebarSearchFilters): the panel under the field.
   const [filtersOpen, setFiltersOpen] = useState(false);
   // Only these hosts are asked (in scope, online, capable); a queued request for another is dropped before it is sent.
   useEffect(() => setSearchHosts(searchHosts.capable.map((h) => h.id)), [searchHosts]);
-  // Old-task results belong to the scope, each connection, the directory filter, the text and 已归档: a change drops
-  // them (late replies and 继续查找 too).
-  const searchScopeKey = JSON.stringify([hostIds, epochsKey, dir, query.trim(), archived]);
-  useEffect(() => dropStaleTaskSearch(searchScopeKey), [searchScopeKey]);
   // The filter's connection changed (reconnected, or its host came back into scope): its ids are read again. While its
   // host is out of scope / offline the filter is suspended (not applied, the old-task search ignores it).
   useEffect(() => {
@@ -1071,22 +1345,61 @@ export function Sidebar() {
   const paVersion = usePaAgentsVersion((s) => s.version);
   const paKeys = useMemo(() => paHostKeys(), [paVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const paSplit = useMemo(() => splitAssistantRows(model.groups, paKeys.agents, paKeys.projects, scope.focus, compareRows), [model.groups, paKeys, scope.focus]);
+  // 侧栏视图 (lib/sidebarViews): only the view's projects, not while searching (the field searches every project). The open
+  // agent's project stays listed (tagged 「不在此视图」), so the conversation in front keeps its row.
+  const view = searching ? null : activeView(prefs.sidebarViews, prefs.sidebarView);
+  const keepKey = useMemo(() => {
+    if (!view || !selectedKey) return null;
+    const g = paSplit.groups.find((x) => x.kind === "project" && [...x.online, ...x.offline].some((r) => hostKey(r.hostId ?? scope.focus, r.id) === selectedKey));
+    return g ? memberKey(g, scope.focus) : null;
+  }, [view, selectedKey, paSplit.groups, scope.focus]);
+  const viewed = useMemo(() => {
+    if (!view) return { groups: paSplit.groups, outside: NO_OUTSIDE };
+    const open = (r: AgentRow) => hostKey(r.hostId ?? scope.focus, r.id) === selectedKey;
+    const { groups: kept, outside } = filterByView(paSplit.groups, view, (g) => memberKey(g, scope.focus), keepKey, open);
+    if (!outside.size) return { groups: kept, outside: NO_OUTSIDE };
+    // The kept project first (as a group key: the header reads it); the view's own projects after it. Every kept group
+    // is tagged 「不在此视图」 and moved up with it (`groups` below); an independent group kept for the open agent
+    // still ends at the bottom, because the layout draws independent groups last (`trailing`), not because of this order.
+    const first = kept.filter((g) => g.kind === "project" && outside.has(memberKey(g, scope.focus)));
+    const tagged = kept.filter((g) => outside.has(memberKey(g, scope.focus))).map(groupKey);
+    return { groups: [...first, ...kept.filter((g) => !first.includes(g))], outside: new Set(tagged) };
+  }, [view, paSplit.groups, scope.focus, keepKey, selectedKey]);
+  // What the editor offers: every project of the view scope (PA projects included).
+  useEffect(() => publishViewProjects(model.groups.flatMap((g) => g.kind === "project" ? [{ key: memberKey(g, scope.focus), name: g.name, host: scope.multi ? (scope.host(g.hostId ?? scope.focus)?.label ?? g.hostId ?? null) : null }] : [])), [model.groups, scope]);
+  const ownerWin = useOwnerWindow();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Without a view the key does nothing here and goes on to whatever else uses it.
+      if (!matchesCommand("sidebarViewToggle", e) || getUiPrefs().sidebarViews.length === 0) return;
+      e.preventDefault();
+      toggleSidebarView();
+    };
+    ownerWin.addEventListener("keydown", onKey);
+    return () => ownerWin.removeEventListener("keydown", onKey);
+  }, [ownerWin]);
   const paRows = useMemo(() => {
+    // A view without 个人助理 still lists the open assistant (as 快速对话 and projects do).
+    if (view && !view.assistants) return assistantRowsInView(paSplit, view, (r: AgentRow) => hostKey(r.hostId ?? scope.focus, r.id) === selectedKey);
     const q = query.trim().toLowerCase();
-    const keep = (r: AgentRow) => inDir(r) && (!q || r.name.toLowerCase().includes(q) || realAgentName(r.session).toLowerCase().includes(q) || (previewOf(r)?.text.toLowerCase().includes(q) ?? false));
+    const keep = (r: AgentRow) => inDir(r) && (!q || r.name.toLowerCase().includes(q) || realAgentName(r.session).toLowerCase().includes(q) || agentIdMatches(r.session.cutexSessionId, q) || (previewOf(r)?.text.toLowerCase().includes(q) ?? false));
     return { online: paSplit.online.filter(keep), offline: paSplit.offline.filter(keep) };
-  }, [paSplit, query, activity, dirIds, dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [paSplit, query, activity, dirIds, dir, view, selectedKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A view without 个人助理 lists the group only for the open assistant: tagged like a kept project.
+  const paOutside = !!view && !view.assistants && paRows.online.length + paRows.offline.length > 0;
   const groups = useMemo(() => {
-    const all = orderGroups([...paSplit.groups], projectOrder);
+    const ordered0 = orderGroups([...viewed.groups], projectOrder);
+    // The kept project (not in the view) stays on top.
+    const all = viewed.outside.size ? [...ordered0.filter((g) => viewed.outside.has(groupKey(g))), ...ordered0.filter((g) => !viewed.outside.has(groupKey(g)))] : ordered0;
     // The 工作目录 filter first (that host's agents under the directory), then the text.
     const ordered = dirIds ? all.flatMap((g) => { const online = g.online.filter(inDir), offline = g.offline.filter(inDir); return online.length + offline.length > 0 ? [{ ...g, online, offline }] : []; }) : all;
     const q = query.trim().toLowerCase();
     if (!q) return ordered;
     const match = (r: AgentRow) =>
-      r.name.toLowerCase().includes(q) || realAgentName(r.session).toLowerCase().includes(q) || (previewOf(r)?.text.toLowerCase().includes(q) ?? false);
+      r.name.toLowerCase().includes(q) || realAgentName(r.session).toLowerCase().includes(q) || agentIdMatches(r.session.cutexSessionId, q) || (previewOf(r)?.text.toLowerCase().includes(q) ?? false);
     // A project whose 本机备注 matches is listed whole.
     return searchGroups(ordered, q, match, (g) => groupRemark(prefs.projectRemarks, g, scope.focus));
-  }, [paSplit.groups, projectOrder, query, activity, prefs.projectRemarks, scope.focus, dirIds, dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [viewed, projectOrder, query, activity, prefs.projectRemarks, scope.focus, dirIds, dir]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Freshly created agents not opened yet (lib/freshAgents): full rows with a 「新」 marker.
   // Opening clears it (the marker goes), but the row keeps its place while it stays open: the list
@@ -1136,7 +1449,7 @@ export function Sidebar() {
   );
   // Sections (pure UI prefs, lib/sidebarSections): their projects leave the main list and render
   // under the section's header, laid out by the same rules.
-  const sections = prefs.sidebarSections;
+  const sections = view && !view.sections ? NO_SECTIONS : prefs.sidebarSections;
   const split = useMemo(() => splitBySection(groups, sections, scope.focus), [groups, sections, scope.focus]);
   // The same layout objects while a group's layout reads the same (lib/structuralShare; perf §9): an agent's
   // status change re-renders its own group, not every project of the sidebar.
@@ -1234,10 +1547,12 @@ export function Sidebar() {
   }, [dropStore]);
   const chats = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const base = dirIds ? model.chats.filter(inDir) : model.chats;
+    // A view without 快速对话 still lists the open one.
+    const inView = view && !view.chats ? model.chats.filter((r) => hostKey(r.hostId ?? scope.focus, r.id) === selectedKey) : model.chats;
+    const base = dirIds ? inView.filter(inDir) : inView;
     if (!q) return base;
     return base.filter((r) => r.name.toLowerCase().includes(q) || realAgentName(r.session).toLowerCase().includes(q) || (previewOf(r)?.text.toLowerCase().includes(q) ?? false));
-  }, [model.chats, query, activity, dirIds, dir]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [model.chats, query, activity, dirIds, dir, view, selectedKey]); // eslint-disable-line react-hooks/exhaustive-deps
   // No project flyout pops up (and an open one closes) while a project is dragged.
   // users: a pending device sees nothing on its focus host until the host owner assigns it.
   const focusAccess = useHostAccess(useApp((s) => s.hosts?.active ?? "local"));
@@ -1262,6 +1577,21 @@ export function Sidebar() {
   // The 「现在」 height while its divider is dragged (stored on release).
   const [liveNow, setLiveNow] = useState<number | null>(null);
   const nowHeight = liveNow ?? prefs.sidebarNowHeight;
+  // 侧栏底部 (owner 2026-12-05): which bottom rows merge (lib/sidebarBottom).
+  const independents = layout.main.filter(trailing);
+  const bottom = bottomPlan({ mode: prefs.sidebarBottom, ungrouped: !!ungrouped, older: layout.older.length, independentHosts: independents.length, chats: chats.length, searching });
+  const ungroupedDrop: SectionDrop = {
+    active: dragged !== null && !!sectionOf(sections, memberOf(dragged) ?? ""),
+    over: sectionOver === UNGROUPED_FOLD,
+    onDragOver: () => setSectionOver(UNGROUPED_FOLD),
+    onDragLeave: () => setSectionOver((o) => (o === UNGROUPED_FOLD ? null : o)),
+    onDrop: () => {
+      const from = dragged ? memberOf(dragged) : null;
+      if (from) updateSections((list) => assignSection(list, from, null));
+      setSectionOver(null);
+      projectDrag.end();
+    },
+  };
   const searchField = (placeholder: string, className: string) => (
     <input ref={searchRef} data-sidebar-search="" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={placeholder} aria-label={placeholder} className={className} />
   );
@@ -1274,18 +1604,46 @@ export function Sidebar() {
     if (!showDirRow) return byHost;
     const sets = new Map<string, Set<string>>();
     for (const r of [...model.groups.flatMap((g) => [...g.online, ...g.offline]), ...model.chats]) {
-      if (!r.session.cwd) continue;
+      // The folder the agent works in (cutex search filters on the same one).
+      const cwd = sessionCwd(r.session);
+      if (!cwd) continue;
       const h = r.hostId ?? scope.focus;
       let set = sets.get(h);
       if (!set) sets.set(h, (set = new Set()));
-      set.add(r.session.cwd);
+      set.add(cwd);
     }
     for (const [h, set] of sets) byHost.set(h, [...set].sort());
     return byHost;
   }, [showDirRow, model, scope.focus]);
   const cwdsOf = useCallback((hostId: string) => cwdsByHost.get(hostId) ?? NO_CWDS, [cwdsByHost]);
-  const filterButton = searchable ? <FilterToggle open={filtersOpen} onToggle={() => setFiltersOpen((v) => !v)} /> : null;
-  const filterRow = !searchable ? null : filtersOpen ? <SearchFilterPanel hosts={searchHosts} cwdsOf={cwdsOf} focus={scope.focus} onClose={() => setFiltersOpen(false)} /> : <SearchFilterChips />;
+  // 消息搜索 (owner 2026-12-14, search entries design A): the button beside the field opens the page with or without text;
+  // while the field has text one line right under the field offers the same search (above the matches, not at the
+  // list's foot: with few or no matches the foot is a window's height away from the text). The text goes along unless it is an id
+  // (「#47c47e」, looked up above), and the directory filter's host when one is set.
+  const messageSearch = useMessageSearchAvailable() && searchable;
+  const messageSearchOpen = () => ({ ...(idLookup?.explicit ? {} : { q: query }), ...(dirOn ? { host: dir!.hostId } : {}) });
+  const hasViews = prefs.sidebarViews.length > 0;
+  const filterButton = (
+    <>
+      {searchable && <FilterToggle open={filtersOpen} onToggle={() => setFiltersOpen((v) => !v)} />}
+      {searchable && messageSearch && <MessageSearchButton search={messageSearchOpen} />}
+      {!hasViews && <SidebarViewAdd />}
+    </>
+  );
+  // 筛选 is a popover over the list (owner 2026-12-14): the field's row is its anchor; the set condition stays as a chip.
+  const filterPopover = searchable && filtersOpen ? (
+    <SearchFilterPanel hosts={searchHosts} cwdsOf={cwdsOf} focus={scope.focus} onClose={() => setFiltersOpen(false)}
+      onMore={(e) => { setFiltersOpen(false); openMessageSearch(messageSearchOpen(), openModifiers(e), e.currentTarget); }} />
+  ) : null;
+  const filterRow = searchable ? <SearchFilterChips /> : null;
+  const findInMessages = messageSearch && query.trim() !== "" && !idLookup?.explicit ? (
+    <button type="button" data-sidebar-find-messages="" onClick={(e) => openMessageSearch(messageSearchOpen(), openModifiers(e), e.currentTarget)}
+      className="mx-1.5 flex min-w-0 shrink-0 items-center gap-1.5 rounded-ctl px-2 py-1 text-left text-ui text-accent hover:bg-hover">
+      <Icon name="messageSearch" size="sm" />
+      <span className="min-w-0 flex-1 truncate">{t("searchX.findIn", { q: query.trim() })}</span>
+      <Icon name="go" size="sm" />
+    </button>
+  ) : null;
   // Ctrl / middle click on a row opens it beside: no ⓘ by the field any more (owner 2026-11-27, it read as a search
   // shortcut); the agent menu's 并排打开 carries the ⓘ, and the rows' hover foretell says it.
   // 「上次异常关机…」 (dismissable; the entries are in the window bar, sidebar v5, design 040 §4.1) folds while the search
@@ -1299,26 +1657,34 @@ export function Sidebar() {
             {/* 「现在」 (the abnormal-shutdown notice under its header), the divider, then 「全部」's header with the filter. */}
             <NowSection attention={attention} focus={scope.focus} height={nowHeight} notice={restoreNotice} />
             <NowSplitter height={nowHeight} onLive={setLiveNow} />
-            <div data-sidebar-all="" className="flex shrink-0 items-center gap-1.5 px-2.5 pt-1 pb-1">
+            {hasViews && <SidebarViewBar />}
+            <div data-sidebar-all="" className="relative flex shrink-0 items-center gap-1.5 px-2.5 pt-1 pb-1">
               <span className="text-meta font-semibold text-muted">{t("sidebar.all")}</span>
               <span className="text-caption text-subtle tabular-nums">{attention.rows.length}</span>
               {searchField(t("sidebar.all.filter"), "ml-1 h-6 min-w-0 flex-1 rounded-ctl border border-border bg-background px-2 text-meta outline-none placeholder:text-subtle focus:border-accent")}
               {filterButton}
+              {filterPopover}
             </div>
             {filterRow}
+            {findInMessages}
           </>
         ) : (
           <>
-            <div className="flex items-center gap-1 p-2">
-              {searchField(t("sidebar.search"), "min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1 text-ui/[inherit] outline-none placeholder:text-subtle focus:border-accent")}
+            {hasViews && <SidebarViewBar />}
+            <div className="relative flex items-center gap-1 p-2">
+              {searchField(t("searchX.field"), "min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1 text-ui/[inherit] outline-none placeholder:text-subtle focus:border-accent")}
               {filterButton}
+              {filterPopover}
             </div>
             {filterRow}
+            {findInMessages}
             {restoreNotice}
           </>
         )}
+        {!query.trim() && <SidebarBanners />}
         <AllRowsCompact.Provider value={nowAll}>
         <ProjectDragContext.Provider value={projectDrag}>
+        <OutsideViewContext.Provider value={viewed.outside}>
         {/* The list's empty area: a menu with only 调整左侧栏… (rows and headers have their own menus). */}
         {/* IM-style rows (消息预览 on): a wider avatar column, shared by every row variant so names line up. */}
         {/* The list and its sticky headers' bottom edge (components/RosterStick; the top edge is CSS sticky).
@@ -1334,7 +1700,7 @@ export function Sidebar() {
             inside past that (KEPT_GROUP_CAP). Not while searching: the matches read top to bottom as one list. */}
         {keepAssistants && (
           <div data-sidebar-roster="kept" data-pa-group-kept="" data-system-rows={prefs.systemRows} data-separation={prefs.projectSeparation} className={`isolate shrink-0 overflow-y-auto overflow-x-hidden px-1.5 pb-1.5 ${KEPT_GROUP_CAP}`} style={listStyle}>
-            <AssistantsGroup online={paRows.online} offline={paRows.offline} searching={searching} />
+            <AssistantsGroup online={paRows.online} offline={paRows.offline} searching={searching} outside={paOutside} />
           </div>
         )}
         {/* Under the kept group: a hairline only while the list has scrolled under it (owner 2026-12-02: no band or line
@@ -1343,14 +1709,16 @@ export function Sidebar() {
         <nav data-sidebar-roster={nowAll ? "all" : "roster"} data-stick-off={searching ? "" : undefined} data-system-rows={prefs.systemRows} data-separation={prefs.projectSeparation} data-roster-held={hold ? "" : undefined} className="min-h-0 flex-1 overflow-y-auto px-1.5" style={listStyle} onContextMenu={contextMenu(() => [...hostStopIdleEntries(t, <Power size={14} />), ...sidebarMenuTail(t)])}>
           <SidebarLoadProgress />
           {idLookup && <IdLookupResults lookOf={(id) => scope.host(id) ?? undefined} multi={scope.multi} />}
-          {/* An id written as one (#…, ask-…) is not text to look for in old turns. */}
-          {searchable && !idLookup?.explicit && <OldTaskSearch query={query} hosts={searchHosts} lookOf={(id) => scope.host(id) ?? undefined} scopeKey={searchScopeKey} />}
-          {searchable && query.trim() !== "" && <NamesHeading />}
-          {groups.length === 0 && chats.length === 0 && hostOnly.length === 0 && paRows.online.length + paRows.offline.length === 0 ? (
+          {view && groups.length === 0 && chats.length === 0 && paRows.online.length + paRows.offline.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center" data-roster-empty="view">
+              <p className="text-sm text-subtle">{view.projects.length ? t("sidebarViews.emptyQuiet", { name: view.name }) : t("sidebarViews.empty", { name: view.name })}</p>
+              <button type="button" onClick={() => editSidebarView(view)} className={btn({ variant: "secondary", size: "sm" })}>{t("sidebarViews.edit")}</button>
+            </div>
+          ) : groups.length === 0 && chats.length === 0 && hostOnly.length === 0 && paRows.online.length + paRows.offline.length === 0 ? (
             <p className="px-2 py-6 text-center text-sm text-subtle" data-roster-empty={unreachableOnly ? "unreachable" : searching ? "noMatch" : ""}>{focusAccess.pending ? t("users.access.pendingEmpty") : unreachableOnly ? t("sidebar.unreachableOnly") : searching ? t("sidebar.noMatch") : t("sidebar.empty")}</p>
           ) : (
             <>
-              {paRows.online.length + paRows.offline.length > 0 && !keepAssistants && <AssistantsGroup online={paRows.online} offline={paRows.offline} searching={searching} />}
+              {paRows.online.length + paRows.offline.length > 0 && !keepAssistants && <AssistantsGroup online={paRows.online} offline={paRows.offline} searching={searching} outside={paOutside} />}
               {ungrouped ? (
                 // The projects go under 未分组 (below the folders); a starred 独立智能体 stays at the top as before.
                 layout.main.filter((l) => !trailing(l) && l.group.kind !== "project").map(laidOut)
@@ -1383,35 +1751,23 @@ export function Sidebar() {
                   }}
                 />
               ))}
-              {/* 未分组: a system row directly above 独立智能体 (owner 2026-11-18), so it is in the bottom stack. */}
-              {ungrouped && (
-                <UngroupedProjects
-                  layouts={ungrouped}
-                  extra={layout.others}
-                  searching={searching}
-                  drop={{
-                    active: dragged !== null && !!sectionOf(sections, memberOf(dragged) ?? ""),
-                    over: sectionOver === UNGROUPED_FOLD,
-                    onDragOver: () => setSectionOver(UNGROUPED_FOLD),
-                    onDragLeave: () => setSectionOver((o) => (o === UNGROUPED_FOLD ? null : o)),
-                    onDrop: () => {
-                      const from = dragged ? memberOf(dragged) : null;
-                      if (from) updateSections((list) => assignSection(list, from, null));
-                      setSectionOver(null);
-                      projectDrag.end();
-                    },
-                  }}
-                >
+              {/* 侧栏底部 (owner 2026-12-05, lib/sidebarBottom): 未分组, 独立智能体, 更早的项目 and 快速对话 as separate rows, merged,
+                  or one compact row. 未分组 sits directly above 独立智能体 (owner 2026-11-18), in the bottom stack. */}
+              {bottom.mode !== "compact" && ungrouped && (
+                <UngroupedProjects layouts={ungrouped} extra={layout.others} older={bottom.olderInUngrouped ? layout.older : []} searching={searching} drop={ungroupedDrop} autoOpen={bottom.mode === "merged"}>
                   {(shown) => shown.map(laidOut)}
                 </UngroupedProjects>
               )}
               {/* 独立智能体 (unless starred) stays below the projects, sections included. */}
-              {layout.main.filter(trailing).map((l) => (
-                <LaidOutProject key={groupKey(l.group)} layout={l} dragKey={null} dragging={false} searching={searching} />
-              ))}
-              {/* Projects quiet for the 更早的项目 setting, at the bottom (design 060 §4). */}
-              <OlderProjects layouts={layout.older} foldId={olderFoldId()} />
-              {chats.length > 0 && <ChatsGroup rows={chats} />}
+              {bottom.mode === "separate" &&
+                independents.map((l) => <LaidOutProject key={groupKey(l.group)} layout={l} dragKey={null} dragging={false} searching={searching} />)}
+              {bottom.mode === "merged" && <IndependentRows layouts={independents} searching={searching} />}
+              {/* Projects quiet for the 更早的项目 setting, at the bottom (design 060 §4) — inside 未分组 when merged. */}
+              {bottom.mode !== "compact" && !bottom.olderInUngrouped && <OlderProjects layouts={layout.older} foldId={olderFoldId()} />}
+              {bottom.mode !== "compact" && chats.length > 0 && <ChatsGroup rows={chats} />}
+              {bottom.mode === "compact" && (
+                <CompactBottom items={bottom.compact} ungrouped={ungrouped ? { layouts: ungrouped, extra: layout.others } : null} older={layout.older} independents={independents} chats={chats} searching={searching} ungroupedDrop={ungroupedDrop} renderProject={laidOut} />
+              )}
               {!searching && hostOnly.map((h) => <HostOnlyHeader key={h.look.id} look={h.look} state={h.state} />)}
             </>
           )}
@@ -1419,6 +1775,7 @@ export function Sidebar() {
         </div>
         {!nowAll && !searching && <RosterStick />}
         </div>
+        </OutsideViewContext.Provider>
         </ProjectDragContext.Provider>
         </AllRowsCompact.Provider>
         <UserLayoutOfflineItems />

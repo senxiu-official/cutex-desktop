@@ -1,13 +1,15 @@
 // Settings → 模块, signed module packs (docs/desktop-modules.md §23.9): the index status line, each
 // module's tags (ModuleTags, modules/moduleTags.ts), Download / Update / Remove / other versions, and the
 // install progress + error in the same shape as 主机后端更新 (step rows, red error + 重试).
-import { useEffect } from "react";
-import { Check, CircleDashed, LoaderCircle, MoreHorizontal } from "lucide-react";
+import { useEffect, useSyncExternalStore } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { bridge } from "../../bridge";
 import { confirmDialog, openMenuFrom } from "../../lib/contextMenu";
 import { Button, ListRow, ScopeChip, SettingsGroup } from "../../components/settings/Form";
-import { applyPackView, usePackRuntime, type PackRow } from "../packs";
+import { applyPackView, packRuntime, usePackRuntime, type PackRow } from "../packs";
+import { installSize } from "../desktopInstall";
+import { deferWithUndo } from "../../lib/undoToast";
 import type { ModuleFacts } from "../moduleTags";
 import { useSlot } from "../react";
 import { moduleSettingsRoute } from "../moduleSettingsRoute";
@@ -34,6 +36,27 @@ async function run(call: () => Promise<ModulePacksView> | undefined): Promise<vo
   }
 }
 
+// Downloaded modules whose 移除 waits for its toast to go (ids): the row says 正在移除… and offers nothing meanwhile.
+let removing: ReadonlySet<string> = new Set();
+const removingListeners = new Set<() => void>();
+function setRemoving(id: string, on: boolean): void {
+  if (removing.has(id) === on) return;
+  const next = new Set(removing);
+  if (on) next.add(id);
+  else next.delete(id);
+  removing = next;
+  for (const l of removingListeners) l();
+}
+function useRemoving(id: string): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      removingListeners.add(l);
+      return () => removingListeners.delete(l);
+    },
+    () => removing.has(id),
+  );
+}
+
 /** The index status line at the top of Settings → 模块 (checks once when the page opens). */
 export function PackIndexHeader() {
   const { t } = useI18n();
@@ -46,15 +69,17 @@ export function PackIndexHeader() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, !!view]);
   if (!api || !view) return null;
-  const status = view.checking
-    ? t("modules.pack.checking")
-    : view.check?.kind === "noRelease"
-      ? t("modules.pack.noRelease")
-      : view.check
-        ? t("modules.pack.checkFailed", { error: view.check.error })
-        : view.index
-          ? t("modules.pack.checkedAt", { time: new Date(view.index.checkedAt).toLocaleString() })
-          : t("modules.pack.neverChecked");
+  const olderIndex = !view.checking && view.check?.olderIndex;
+  const status = (() => {
+    if (view.checking) return t("modules.pack.checking");
+    if (olderIndex) return t("modules.setup.olderIndex", olderIndex);
+    if (view.check?.kind === "noRelease") return t("modules.pack.noRelease");
+    if (view.check?.error === "offline_index_invalid") return t("modules.setup.badOffline");
+    if (view.check) return t("modules.pack.checkFailed", { error: view.check.error });
+    if (view.index?.offline) return t("modules.setup.offlineReady", { count: view.index.packs.length });
+    if (view.index) return t("modules.pack.checkedAt", { time: new Date(view.index.checkedAt).toLocaleString() });
+    return t("modules.pack.neverChecked");
+  })();
   return (
     <SettingsGroup agents="none" source="local"><ListRow
       title={
@@ -67,11 +92,17 @@ export function PackIndexHeader() {
           )}
         </span>
       }
-      detail={<span className={view.check && view.check.kind !== "noRelease" ? "text-danger" : undefined} title={status}>{status}</span>}
+      detail={!olderIndex && <span className={view.check && view.check.kind !== "noRelease" ? "text-danger" : undefined} title={status}>{status}</span>}
+      below={olderIndex && <p role="status" className="pb-1 text-xs text-warn-text">{status}</p>}
       actions={
-        <Button onClick={() => void run(() => api.check())} disabled={view.checking}>
-          {view.checking ? <LoaderCircle size={13} className="animate-spin" /> : t("modules.pack.check")}
+        <div className="flex flex-wrap justify-end gap-2">
+        {api.checkOffline && <Button onClick={() => void run(() => api.checkOffline?.())} reason={view.checking || view.operation ? t("modules.setup.wait") : null}>
+          {t("modules.setup.offline")}
+        </Button>}
+        <Button onClick={() => void run(() => api.check())} reason={view.checking || view.operation ? t("modules.setup.wait") : null}>
+          {view.checking ? <Icon name="loading" className="animate-spin" /> : t("modules.pack.check")}
         </Button>
+        </div>
       }
     /></SettingsGroup>
   );
@@ -140,16 +171,33 @@ export function LocalPacksGroup() {
 export function PackActions({ row, name }: { row: PackRow; name: string }) {
   const { t } = useI18n();
   const api = bridge.modulePacks;
-  const busy = !!usePackRuntime().view?.operation;
-  if (!api) return null;
+  const view = usePackRuntime().view;
+  const busy = !!view?.operation || !!view?.checking;
+  const offered = row.available.find(pack => pack.version === row.offer?.version);
+  const pendingRemoval = useRemoving(row.id);
+  if (!api || pendingRemoval) return null;
   const install = async (version: string, older: boolean) => {
     if (older && row.installed && !(await confirmDialog(t("modules.pack.downgradeConfirm", { name, version, current: row.installed.version }), true))) return;
     await run(() => api.install({ id: row.id, version, ...(older && row.installed ? { allowOlder: true } : {}) }));
   };
   const remove = async () => {
-    // A local module: main asks in its own dialog, together with what to do about its data (§30.6).
-    if (!row.bundled && !row.installed?.local && !(await confirmDialog(t("modules.pack.removeConfirm", { name }), true))) return;
-    await run(() => api.remove({ id: row.id }));
+    // A local module: main asks in its own dialog, together with what to do about its data (§30.6). A bundled one falls
+    // back to its bundled copy: removed at once, as before.
+    if (row.bundled || row.installed?.local) return run(() => api.remove({ id: row.id }));
+    // owner 2026-12-05 (「二次确认太过分」): a downloaded module goes on one click with 撤销 in the toast. Removing deletes
+    // its files (getting it back means downloading it again, maybe no longer offered), so it is removed only when the
+    // toast goes; the row says 正在移除… meanwhile. Not installed any more by then, or made a local one → nothing to do.
+    const id = row.id;
+    setRemoving(id, true);
+    deferWithUndo(t("undoToast.removed", { name }), async () => {
+      const view = packRuntime().view;
+      const installed = view?.installed.find((p) => p.id === id);
+      try {
+        if ((installed && !installed.local) || (!installed && view?.broken.some((b) => b.id === id))) await run(() => api.remove({ id }));
+      } finally {
+        setRemoving(id, false);
+      }
+    }, () => setRemoving(id, false));
   };
   const canRemove = !!row.installed || !!row.broken;
   const menu = [
@@ -159,8 +207,9 @@ export function PackActions({ row, name }: { row: PackRow; name: string }) {
   return (
     <>
       {row.offer && !row.error && (
-        <Button primary onClick={() => void install(row.offer!.version, false)} disabled={busy}>
-          {row.offer.kind === "download" ? t("modules.pack.download") : t("modules.pack.update", { version: row.offer.version })}
+        <Button primary onClick={() => void install(row.offer!.version, false)} reason={busy ? t("modules.setup.wait") : null}>
+          {view?.index?.offline ? t("modules.setup.import") : row.offer.kind === "download" ? t("modules.pack.download") : t("modules.pack.update", { version: row.offer.version })}
+          {offered && ` · ${installSize(offered.size)}`}
         </Button>
       )}
       {menu.length > 0 && (
@@ -172,7 +221,7 @@ export function PackActions({ row, name }: { row: PackRow; name: string }) {
           disabled={busy}
           onClick={(e) => openMenuFrom(e.currentTarget, menu)}
         >
-          <MoreHorizontal size={15} />
+          <Icon name="more" size="md" />
         </button>
       )}
     </>
@@ -185,6 +234,8 @@ const stepKey = (step: PackStep) => `modules.pack.step.${step}` as MessageKey;
 export function PackBelow({ row }: { row: PackRow }) {
   const { t } = useI18n();
   const api = bridge.modulePacks;
+  const pendingRemoval = useRemoving(row.id);
+  if (pendingRemoval) return <p className="pb-1 pl-[18px] text-xs text-subtle">{t("modules.pack.removing")}</p>;
   if (row.operation) {
     if (row.operation.action === "remove") return <p className="pb-1 pl-[18px] text-xs text-subtle">{t("modules.pack.removing")}</p>;
     const current = row.operation.step ? STEPS.indexOf(row.operation.step) : -1;
@@ -193,7 +244,7 @@ export function PackBelow({ row }: { row: PackRow }) {
         {STEPS.map((step, i) => (
           <li key={step} className="flex items-center gap-2 text-xs">
             <span className="flex w-4 shrink-0 justify-center">
-              {i < current ? <Check size={13} className="text-ok" /> : i === current ? <LoaderCircle size={13} className="animate-spin text-accent" /> : <CircleDashed size={13} className="text-subtle/60" />}
+              {i < current ? <Icon name="checked" className="text-ok" /> : i === current ? <Icon name="loading" className="animate-spin text-accent" /> : <Icon name="stopped" className="text-subtle/60" />}
             </span>
             <span className={i > current ? "text-subtle" : undefined}>{t(stepKey(step))}</span>
           </li>
@@ -206,7 +257,7 @@ export function PackBelow({ row }: { row: PackRow }) {
     const retry = () => void run(() => (row.error!.action === "remove" ? api.remove({ id: row.id }) : api.install({ id: row.id, ...row.error!.retry })));
     return (
       <div className="flex items-start gap-2 pb-1 pl-[18px]">
-        <p className="min-w-0 flex-1 text-xs break-words text-danger">{t("modules.pack.error", { action: t(`modules.pack.action.${row.error.action}`), message: row.error.message })}</p>
+        <p className="min-w-0 flex-1 text-xs break-words text-danger">{row.error.message === "offline_archive_invalid" ? t("modules.setup.badArchive") : t("modules.pack.error", { action: t(`modules.pack.action.${row.error.action}`), message: row.error.message })}</p>
         <Button onClick={retry}>{t("modules.pack.retry")}</Button>
       </div>
     );
@@ -217,7 +268,7 @@ export function PackBelow({ row }: { row: PackRow }) {
 }
 
 /**
- * Claude Science moving from the bundled copy to its signed pack (main, at start-up; docs/desktop-optional-collections.md):
+ * A bundled module moving to its signed pack (main, at start-up; docs/desktop-optional-collections.md):
  * done once a signed copy is in use; the bundled copy still serving when no payload was usable; busy = try at next start.
  * A signed copy the owner removed afterwards is not brought back, so then nothing is said; nor for a kept copy the owner
  * installed from a file (kept covers both): its 本地安装 chip says what runs.

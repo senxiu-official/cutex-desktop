@@ -11,10 +11,9 @@ import { ArmedButton } from "../../components/ArmedButton";
 import { btnFace, btnShape } from "../../components/Button";
 import { Button, RadioList, Section, SettingRow } from "../../components/settings/Form";
 import type { PaPermissionMode, PaRuntimePolicy, PaView } from "../../../../shared/personalAssistants";
-import { paErrorCode, STALE_CODES } from "../../lib/personalAssistants";
-import { refreshAssistant, updateAssistant } from "../../lib/personalAssistantStore";
+import { updateAssistant } from "../../lib/personalAssistantStore";
+import { useAssistantSave } from "./useAssistantSave";
 import { useApp } from "../../store";
-import { paErrorText } from "./paHooks";
 
 const MODES: readonly PaPermissionMode[] = ["auto", "fullAccess"];
 
@@ -44,29 +43,16 @@ export function RuntimeCard({ hostId, view, readOnly, session }: { hostId: strin
   const runtime = view.runtime ?? null;
   const saved = runtime?.policy?.initialPermissionMode ?? "auto";
   const [mode, setMode] = useState<PaPermissionMode>(saved);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+  const { busy, run, note } = useAssistantSave(hostId, a.id);
   useEffect(() => setMode(saved), [saved, a.revision]);
   if (!runtime) return null;
   const running = !!session && (session.runtime.status === "online" || session.runtime.status === "starting");
   const turning = running && !!session?.runtime.activeTurnId;
   /** Takes the agent offline when it runs (cutex's generation fence), then writes `policy`. */
-  const write = async (policy: PaRuntimePolicy, done: string) => {
-    setBusy(true);
-    setNote(null);
-    try {
-      if (running && session) await useApp.getState().sessionAction(session.cutexSessionId, "cutex/runtime/offline", { expectedRuntimeGeneration: session.runtime.runtimeGeneration }, hostId);
-      await updateAssistant(hostId, a, { kind: "runtime", policy });
-      setNote({ tone: "ok", text: done });
-    } catch (e) {
-      if (STALE_CODES.has(paErrorCode(e) ?? "")) {
-        await refreshAssistant(hostId, a.id).catch(() => {});
-        setNote({ tone: "warn", text: t("personal-assistants.form.stale") });
-      } else setNote({ tone: "error", text: paErrorText(e, t) });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const write = (policy: PaRuntimePolicy, done: string) => run(async () => {
+    if (running && session) await useApp.getState().sessionAction(session.cutexSessionId, "cutex/runtime/offline", { expectedRuntimeGeneration: session.runtime.runtimeGeneration }, hostId);
+    await updateAssistant(hostId, a, { kind: "runtime", policy });
+  }, done);
   const offlineHint = t(turning ? "personal-assistants.runtime.offlineConfirmBusy" : "personal-assistants.runtime.offlineConfirm");
   const noteLine = note && <div className={`mb-2 text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status">{note.text}</div>;
   if (runtime.behavior !== "agent" || !runtime.policy) {
@@ -97,7 +83,7 @@ export function RuntimeCard({ hostId, view, readOnly, session }: { hostId: strin
   );
   return (
     <div data-pa-runtime="agent">
-      <Section title={t("personal-assistants.runtime.title")} actions={action}>
+      <Section pin title={t("personal-assistants.runtime.title")} actions={action}>
         {noteLine}
         <SettingRow agents="none" source="host" label={t("personal-assistants.runtime.mode")} hint={t("personal-assistants.runtime.modeHint")}>
           <PermissionModeChoice name={`pa-mode-${a.id}`} value={mode} offered={MODES} disabled={readOnly || busy} onChange={setMode} />

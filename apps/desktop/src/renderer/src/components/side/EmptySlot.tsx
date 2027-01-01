@@ -61,13 +61,14 @@ export function EmptySlot({ page, card, entry, ctx, height, folded = false, onRe
         <span className="min-w-0 flex-1 truncate px-1.5 text-xs font-medium">{title}</span>
         {folded && onRestore && (
           <button data-side-fold={card.id} onClick={onRestore} aria-expanded={false} title={t("side.expand")} aria-label={t("side.expand")} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground">
-            <ChevronDown size={13} className="-rotate-90" />
+            <ChevronDown size={14} className="-rotate-90" />
           </button>
         )}
       </div>
       {!folded && (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-hidden p-4 text-center text-xs text-subtle">
-        <div data-side-empty-note="">{t("shelf.slot.none", { kind: title })}</div>
+        {/* 公共区 (owner 2026-12-05): another agent's pane placed there says whose it is. */}
+        <div data-side-empty-note="">{page.shared && info.owners.length > 0 ? t("shelf.zone.slotOwner", { kind: title, name: info.owners.map((o, i) => names[i] ?? o.sessionId).join(" · ") }) : t("shelf.slot.none", { kind: title })}</div>
         {item && (
           <button data-side-empty-open={card.kind} onClick={open} className={btn({ variant: "secondary", size: "sm" })}>
             {item.icon}

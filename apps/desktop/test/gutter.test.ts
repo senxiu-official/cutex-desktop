@@ -122,6 +122,13 @@ describe("top gutter entries", () => {
   it("keeps composer entries opening above their trigger", () => {
     expect(popover({ direction: "up", anchorTop: 700, anchorBottom: 730 })).toEqual({ width: 360, left: 24, bottom: 106, maxHeight: 470 });
   });
+
+  it("a resized height is fixed and may pass the default cap, within the room to the viewport's edge", () => {
+    expect(popover({ height: 600 })).toEqual({ width: 360, left: 24, top: 68, height: 600, maxHeight: 724 });
+    expect(popover({ height: 2000 })).toMatchObject({ height: 724, maxHeight: 724 });
+    expect(popover({ direction: "up", anchorTop: 700, anchorBottom: 730, height: 300 })).toMatchObject({ bottom: 106, height: 300, maxHeight: 662 });
+    expect(popover({ height: null }).height).toBeUndefined();
+  });
 });
 
 describe("peekTarget", () => {
@@ -412,5 +419,41 @@ describe("keeping clear of overlay boxes (the capsule as drawn)", () => {
     // Short and wide enough to leave little beside: below.
     const short = { left: 260, top: 8, right: 440, bottom: 40 };
     expect(peekPlacement({ x0: 8, width: 420, top: 8, bottom: 600, obstacles: [short] })).toEqual({ top: 48, bottom: 600, width: 420 });
+  });
+});
+
+// 快捷栏 · 历史区左下 (owner 2026-12-17; review 2026-12-17 P2): above the history's bottom and the status capsule there; at
+// the top instead while the history leaves no room for a popover above it.
+describe("bottomStripTop", () => {
+  it("8 px above the history's bottom; above a capsule it would meet; never into the history's top", async () => {
+    const { bottomStripTop, placeAbove, BOTTOM_STRIP_MIN_ROOM } = await import("../src/renderer/src/lib/gutterLayout");
+    expect(bottomStripTop({ x0: 8, x1: 360, scrollerBottom: 600, topInset: 0, height: 30, overlays: [] })).toBe(562);
+    const capsule = { left: 4, top: 560, right: 250, bottom: 595 };
+    expect(placeAbove(8, 360, 592, 30, [capsule])).toBe(560 - OVERLAY_GAP - 30);
+    expect(bottomStripTop({ x0: 8, x1: 360, scrollerBottom: 600, topInset: 0, height: 30, overlays: [capsule] })).toBe(560 - OVERLAY_GAP - 30);
+    // A capsule beside it (not over its span) changes nothing.
+    expect(bottomStripTop({ x0: 8, x1: 360, scrollerBottom: 600, topInset: 0, height: 30, overlays: [{ left: 400, top: 560, right: 600, bottom: 595 }] })).toBe(562);
+    // An approval card filling the conversation / a short window: no room for a popover above → null (the strip stays at the top).
+    expect(bottomStripTop({ x0: 8, x1: 360, scrollerBottom: 62, topInset: 0, height: 30, overlays: [] })).toBeNull();
+    expect(bottomStripTop({ x0: 8, x1: 360, scrollerBottom: BOTTOM_STRIP_MIN_ROOM + 8 + 30 + 8 - 1, topInset: 0, height: 30, overlays: [] })).toBeNull();
+    expect(bottomStripTop({ x0: 8, x1: 360, scrollerBottom: BOTTOM_STRIP_MIN_ROOM + 8 + 30 + 8, topInset: 0, height: 30, overlays: [] })).not.toBeNull();
+  });
+});
+
+// Review 2026-12-17 (63e1e4e39): shrinking the window 1024×1100 → 1024×700 under an open 变量 editor moved the bottom
+// strip to the top, which unmounted the editor and dropped its draft. The place is kept while a popover is open.
+describe("stripAtBottom", () => {
+  it("follows the room while closed; keeps its place while a popover is open; decides again once it closes", async () => {
+    const { stripAtBottom } = await import("../src/renderer/src/lib/gutterLayout");
+    expect(stripAtBottom({ want: true, fits: true, popoverOpen: false, previous: false })).toBe(true);
+    expect(stripAtBottom({ want: true, fits: false, popoverOpen: false, previous: true })).toBe(false);
+    // Open at the bottom, the window shrinks (no room any more): it stays, the editor (and its draft) stays mounted.
+    expect(stripAtBottom({ want: true, fits: false, popoverOpen: true, previous: true })).toBe(true);
+    // Open at the top (fallback), room comes back: it stays at the top too.
+    expect(stripAtBottom({ want: true, fits: true, popoverOpen: true, previous: false })).toBe(false);
+    // Closed: decided again.
+    expect(stripAtBottom({ want: true, fits: false, popoverOpen: false, previous: true })).toBe(false);
+    // Not chosen: never at the bottom.
+    expect(stripAtBottom({ want: false, fits: true, popoverOpen: true, previous: true })).toBe(false);
   });
 });

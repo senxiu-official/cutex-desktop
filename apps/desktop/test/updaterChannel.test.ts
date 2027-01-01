@@ -7,10 +7,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { UpdateStatus } from "../src/shared/ipc";
+import { MISSING_UPDATE_TOOLS } from "../src/shared/update";
 
 const env = vi.hoisted(() => ({ appPath: "", userData: "" }));
 vi.mock("electron", () => ({
-  app: { isPackaged: true, getAppPath: () => env.appPath, getPath: () => env.userData, relaunch: () => {}, exit: () => {} },
+  session: { fromPartition: () => ({ setProxy: async () => {}, resolveProxy: async () => "DIRECT" }) },
+  app: { whenReady: async () => {}, isPackaged: true, getAppPath: () => env.appPath, getPath: () => env.userData, relaunch: () => {}, exit: () => {} },
 }));
 
 let Updater!: typeof import("../src/main/updater")["Updater"];
@@ -19,7 +21,7 @@ let Updater!: typeof import("../src/main/updater")["Updater"];
  * A PATH with git and no node / corepack, so the build step cannot start. POSIX: /usr/bin:/bin. Windows: Git for
  * Windows' own folders only (cmd, mingw64\bin, usr\bin — its fetch needs the msys runtime in usr\bin) —
  * "/usr/bin:/bin" means nothing there and hid git too (the apply then failed at "pull", not "install");
- * main/updater finds corepack only beside a node.exe or a corepack.cmd on PATH.
+ * The test also supplies an empty registry PATH so a real toolchain cannot run.
  */
 function gitOnlyPath(): string {
   if (process.platform !== "win32") return "/usr/bin:/bin";
@@ -48,6 +50,8 @@ let olderRelease: string;
 const checkoutTemplates = new Map<string, Map<string, string>>();
 const commits: Record<string, string> = {};
 const realExecPath = process.execPath;
+/** The portable launcher's file name on this platform (shared/update.ts installLayout checks it; Windows: cutex.exe). */
+const LAUNCHER = process.platform === "win32" ? "cutex.exe" : "cutex";
 
 beforeAll(async () => {
   ({ Updater } = await import("../src/main/updater"));
@@ -113,7 +117,7 @@ function install(name: string, opts: { build: string; channelFile?: string; pack
   const rel = join(base, "releases", "abc1234");
   const appDir = join(rel, "resources", "app");
   mkdirSync(appDir, { recursive: true });
-  writeFileSync(join(rel, "cutex"), "");
+  writeFileSync(join(rel, LAUNCHER), "");
   writeFileSync(join(appDir, "package.json"), JSON.stringify({ commit: opts.build, committedAt: null, sourceDir: null, nodeDir: null, ...(opts.packagedChannel ? { channel: opts.packagedChannel } : {}) }));
   if (opts.channelFile !== undefined) writeFileSync(join(base, "channel"), opts.channelFile);
   if (opts.origin !== null) {
@@ -125,7 +129,7 @@ function install(name: string, opts: { build: string; channelFile?: string; pack
   mkdirSync(userData, { recursive: true });
   env.appPath = appDir;
   env.userData = userData;
-  let exe = join(rel, "cutex");
+  let exe = join(rel, LAUNCHER);
   if (opts.mac) {
     mkdirSync(join(rel, "Cutex.app", "Contents", "MacOS"), { recursive: true });
     exe = join(rel, "Cutex.app", "Contents", "MacOS", "Cutex");
@@ -320,13 +324,14 @@ describe("switching channels (Settings → 更新与诊断)", () => {
   it("apply after a switch puts the source checkout on the channel branch (build then fails here: no corepack)", async () => {
     const base = install("apply-switch", { build: commits.m2!, from: olderRelease, onMain: true });
     const src = join(base, "src");
-    const updater = new Updater(() => {});
+    const updater = new Updater(() => {}, null, { registryPath: async () => "" });
     await updater.setChannel("release");
     const path = process.env.PATH;
     process.env.PATH = gitOnlyPath();
     try {
       const s = await updater.apply();
       expect(s).toMatchObject({ state: "error", step: "install" });
+      if (process.platform === "win32") expect(s.error).toBe(MISSING_UPDATE_TOOLS);
     } finally {
       process.env.PATH = path;
     }
@@ -334,7 +339,46 @@ describe("switching channels (Settings → 更新与诊断)", () => {
     expect(git(src, "rev-parse", "HEAD")).toBe(commits.m1);
   });
 
-  it("macOS layout: <base>/releases/<hash>/Cutex.app is a portable install", async () => {
+  it.runIf(process.platform === "win32")("uses the refreshed node and PATH through install, build and package", async () => {
+    const base = install("moved-node", { build: commits.m1!, onMain: true });
+    const old = join(base, "nodejs");
+    const fresh = join(old, "Node 24");
+    const dist = join(fresh, "node_modules", "corepack", "dist");
+    mkdirSync(dist, { recursive: true });
+    cpSync(realExecPath, join(fresh, "node.exe"));
+    const pkg = join(env.appPath, "package.json");
+    writeFileSync(pkg, JSON.stringify({ ...JSON.parse(readFileSync(pkg, "utf8")), nodeDir: old }));
+    const trace = join(base, "spawn.jsonl");
+    // The fake install prepares the remaining two steps. Stop before switching releases.
+    writeFileSync(join(dist, "corepack.js"), `
+      const fs = require("node:fs");
+      fs.appendFileSync(${JSON.stringify(trace)}, JSON.stringify([process.argv[3], process.execPath, process.env.PATH]) + "\\n");
+      if (process.argv[3] === "install") {
+        fs.mkdirSync("apps/desktop", { recursive: true });
+        fs.mkdirSync("scripts");
+        fs.writeFileSync("scripts/package-portable.mjs", 'console.error("package reached", process.execPath); process.exit(7)');
+      }
+    `);
+    const read = vi.fn(async () => fresh + ";" + join(base, "user-tools"));
+    const updater = new Updater(() => {}, null, { registryPath: read });
+    const path = process.env.PATH;
+    const inherited = old + ";" + gitOnlyPath();
+    process.env.PATH = inherited;
+    try {
+      const s = await updater.apply();
+      expect(s).toMatchObject({ state: "error", step: "package" });
+      expect(s.error).toContain("package reached " + join(fresh, "node.exe"));
+    } finally {
+      process.env.PATH = path;
+    }
+    expect(read).toHaveBeenCalledOnce();
+    const rows = readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    expect(rows).toEqual(["install", "build"].map((step) =>
+      [step, join(fresh, "node.exe"), [fresh, inherited, join(base, "user-tools")].join(";")]));
+  });
+
+  // A Windows process reads its path with Windows separators and launcher names (main/updater.ts WIN), never a bundle.
+  it.skipIf(process.platform === "win32")("macOS layout: <base>/releases/<hash>/Cutex.app is a portable install", async () => {
     install("mac", { build: commits.m1!, mac: true });
     const updater = new Updater(() => {});
     expect(updater.state()).toMatchObject({ state: "idle", channel: "main", canSwitchChannel: true });

@@ -189,6 +189,8 @@ describe("file pages", () => {
     const cases: [FileWindow | Error, boolean, string][] = [
       [file(), false, "host-offline"],
       [new Error("path_not_found"), true, "not-found"],
+      [new Error("permission_denied: the file cannot be read"), true, "permission-denied"],
+      [new Error("not_a_file: directory"), true, "directory"],
       [file({ encoding: "base64" }), true, "not-text"],
       [file({ truncated: true, size: 7 * 1024 * 1024 }), true, "too-large"],
     ];

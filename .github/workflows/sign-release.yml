@@ -1,5 +1,5 @@
 # Signs the binaries of one "build binaries" run of this repository with the release minisign key and
-# attaches them to the run's GitHub release (cutex-desktop and cute-codex; cutex has its own
+# attaches them to the run's GitHub release (tethys-une, the desktop, and cute-codex; tethys-une-core has its own
 # sign-release.yml with the backend-update options). It runs sign-and-upload.sh, the same script and
 # checks as an interactive signing run: every file checked against the run's SHA256SUMS, every signature
 # verified with the committed public key (cutex-release.pub next to the script) before anything is
@@ -73,10 +73,12 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
+          # Desktop releases are signed only in tethys-une (0.3.0 rename); the archived cutex-desktop
+          # stub repo only mirrors signed bytes and never signs.
           case "${GITHUB_REPOSITORY#*/}" in
-            cutex-desktop) script=.github/ci/sign-and-upload.sh ;;
+            tethys-une) script=.github/ci/sign-and-upload.sh ;;
             cute-codex) script=.github/cute-codex/sign-and-upload.sh ;;
-            *) echo "::error::this workflow signs cutex-desktop or cute-codex, not $GITHUB_REPOSITORY"; exit 1 ;;
+            *) echo "::error::this workflow signs tethys-une or cute-codex, not $GITHUB_REPOSITORY"; exit 1 ;;
           esac
           [ -f "$script" ] && [ -f "$(dirname "$script")/cutex-release.pub" ] || { echo "::error::missing $script or its cutex-release.pub"; exit 1; }
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::run_id must be a number"; exit 1; }
@@ -102,11 +104,10 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          project="${GITHUB_REPOSITORY#*/}"
-          script=.github/ci/sign-and-upload.sh
-          [ "$project" != cute-codex ] || script=.github/cute-codex/sign-and-upload.sh
+          project=cutex-desktop script=.github/ci/sign-and-upload.sh
+          [ "${GITHUB_REPOSITORY#*/}" != cute-codex ] || { project=cute-codex; script=.github/cute-codex/sign-and-upload.sh; }
           args=("$project" --run "$RUN_ID" --tag "$TAG" --key "$RUNNER_TEMP/minisign-release.key"
-            --password-env MINISIGN_PASSWORD --owner "${GITHUB_REPOSITORY%%/*}" --dir "$RUNNER_TEMP/sign")
+            --password-env MINISIGN_PASSWORD --owner "${GITHUB_REPOSITORY%%/*}" --repo "${GITHUB_REPOSITORY#*/}" --dir "$RUNNER_TEMP/sign")
           [ "$DRY_RUN" = true ] || args+=(--upload)
           bash "$script" "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/sign.log"
           {

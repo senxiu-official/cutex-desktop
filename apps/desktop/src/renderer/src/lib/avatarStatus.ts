@@ -4,6 +4,7 @@
 // grey when offline. Pure, so it is unit-tested; sites map their own data (sidebar signals, tray badges)
 // through here instead of drawing their own rings and badges.
 import type { AgentSignal, NeedsYou, NeedsYouReason } from "./agentAttention";
+import type { MessageKey } from "../i18n";
 
 /** attention = 需要你 (amber), danger = 出错 (red), accent = unread / done (blue). */
 export type AvatarBadgeTone = "attention" | "danger" | "accent";
@@ -12,6 +13,8 @@ export interface AvatarBadge {
   tone: AvatarBadgeTone;
   /** What the badge says; null = a plain dot (no number to show, or the avatar is too small for text). */
   text: string | null;
+  /** What a screen reader hears (the badge is then an image with this name); absent = decorative, the site says it in words. */
+  label?: string;
 }
 
 export type AvatarPresence = "online" | "offline" | "unknown";
@@ -45,6 +48,23 @@ export function avatarBadge(signal: AgentSignal | undefined, needs?: Pick<NeedsY
   if (signal === "error") return { tone: "danger", text: "!" };
   if (signal === "done") return { tone: "accent", text: unread == null ? null : count(Math.max(1, unread)) };
   return null;
+}
+
+/**
+ * A sidebar row's corner badge for unseen finished turns (owner 2026-12-21, 方案一): the turns the owner started as the
+ * numbered accent bubble; only turns someone else started (a delegation, an agent's message, an alarm, a job) as a plain
+ * accent dot. `owner`: lib/turnUnread ownerUnreadCount (0 on hosts that do not say who started a turn).
+ */
+export function rowUnreadBadge(owner: number, label?: string): AvatarBadge {
+  return { tone: "accent", text: owner > 0 ? count(owner) : null, ...(label ? { label } : {}) };
+}
+
+/**
+ * The unread corner in words (review c6f9917b7 P2-1: the rows no longer write 「完成」): 「N 条新回复」, and how many of them
+ * answer the owner's own turns when the host says so (`owner` > 0). Also a folded strip's label.
+ */
+export function unreadLabel(t: (key: MessageKey, vars?: Record<string, string | number>) => string, total: number, owner: number): string {
+  return owner > 0 ? t("sidebar.unreadOwnerCount", { n: total, owner: Math.min(owner, total) }) : t("sidebar.unreadCount", { n: total });
 }
 
 /** Presence from a signal: offline grey, unknown hollow dot; online only when the site asks for it (`online`). */

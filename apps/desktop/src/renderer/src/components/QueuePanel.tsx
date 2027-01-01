@@ -1,3 +1,6 @@
+import { rowPreview } from "../lib/rowPreview";
+import { RowMentionText } from "./RowMentionText";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 import { predictedOwnerSurface, type LedgerOwnerOutbox } from "../lib/inputLedger/owner";
 // Docked above the composer (pattern from ZCode's ConversationQueuePanel): first the steers sent
 // into the running turn that the native has not read yet (lib/pendingSteers; read-only, in send
@@ -23,20 +26,24 @@ import { predictedOwnerSurface, type LedgerOwnerOutbox } from "../lib/inputLedge
 // folds to its header line and its list opens as an overlay above that line (over the history; Esc, a click elsewhere
 // or focus leaving closes it; a drag keeps it open until it ends). The owner's own collapse / expand wins (see there).
 import type { AgentRuntime } from "../lib/agentFeatures";
-import { agentState, featuresOf, useApp } from "../store";
+import { agentState, featuresOf, useApp, viewOf } from "../store";
+import { blockingStall, stuckCount } from "../lib/deliveryStall";
+import { StalledHeaderBadge } from "./DeliveryStallNote";
 import { useConvHost } from "../lib/conversationScope";
 import { usesInputLedger } from "../lib/deliveryMode";
-import { planQueueMerge } from "../../../shared/queueMerge";
+import { carrierHasImages, planQueueMerge } from "../../../shared/queueMerge";
 import { queueActionNotice } from "../lib/queueSteer";
 import { clearableUncertain, ledgerQueue } from "../lib/inputLedger/nextUp";
 import { useNow } from "../lib/time";
 import { LedgerTurnQueue } from "./TurnQueue";
 import { LedgerPendingMessagesSection } from "./PendingMessagesSection";
 import { DeliveryStatus } from "./DeliveryStatus";
+import { deliveryPaused, ResumeWithAgent } from "../lib/queueResume";
+import { HostBusyHoldRow } from "./HostBusyHoldRow";
+import { useSettled, useSettledFlag } from "../lib/steadyTray";
+import { useAgentMessagesOn } from "../lib/agentMessageStore";
 import { showStandaloneDelivery } from "../lib/inputLedger/deliveryPresentation";
-import { mentionPlainText } from "../lib/mentionWire";
 import { Fragment, useCallback, useEffect, useMemo, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ArrowDownToLine, ChevronDown, ChevronRight, ChevronUp, CircleHelp, CornerDownRight, Info, Pencil, Trash2, UserRound, X } from "lucide-react";
 import { useShortPaneFold } from "../lib/shortPane";
 import type { QueueItem } from "@cutex-desktop/protocol";
 import { RailStripContext, useStripInside } from "../lib/railStrip";
@@ -44,8 +51,11 @@ import { useI18n, type MessageKey } from "../i18n";
 import { useRowTime } from "../lib/queueRowTime";
 import { RowFullText } from "./RowFullText";
 import type { InputActionResult } from "../lib/inputLedger/actionResult";
-import { type NextUpPanelControlId, isLedgerPanelControl, NEXT_UP_PANEL_CONTROLS, fill, NEXT_UP_EFFECTS, NEXT_UP_STATES, langOf, stateLabelKey, type Lang, type NextUpEffectId, type NextUpStateId } from "../lib/inputLedger/nextUpRegistry";
-import { LEGACY_FAILED_SEND_EFFECTS, legacyItemState, legacyOutboxState, legacySteerState } from "../lib/inputLedger/legacyNextUp";
+import { type NextUpPanelControlId, isLedgerPanelControl, NEXT_UP_PANEL_CONTROLS, fill, NEXT_UP_EFFECTS, NEXT_UP_STATES, stateLabelKey, type Text, type NextUpEffectId, type NextUpStateId } from "../lib/inputLedger/nextUpRegistry";
+import { useNextUpText } from "../lib/inputLedger/nextUpText";
+import { queueKeys } from "../lib/runtimeConnection";
+import { useRuntimeProblem } from "../lib/runtimeConnectionContext";
+import { LEGACY_FAILED_SEND_EFFECTS, legacyFailedEffects, legacyItemState, legacyOutboxState, legacySteerState } from "../lib/inputLedger/legacyNextUp";
 import { useModelOverloadRetry } from "../lib/modelOverloadRetryView";
 import { openMenuAt } from "../lib/contextMenu";
 import { panelGuideItem } from "../lib/panelGuideMenu";
@@ -56,7 +66,7 @@ import type { ImageSteering } from "../lib/imageSteer";
 import { queuedRowText, type PausedSection } from "../lib/queuePause";
 import { queueViewOf, setQueueView } from "../lib/queueView";
 import { autoCompact as startsCompact, mergeChips, openedThisRun, queueChips, setOpenedThisRun, turnCounts, type QueueChip } from "../lib/queueChips";
-import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT, rowText } from "../lib/queueRow";
+import { META_YIELDS, QUEUE_ROW, ROW_ACTIONS, ROW_META, ROW_TEXT } from "../lib/queueRow";
 import { LocalSendStatus } from "./LocalSendStatus";
 import { KindIcon, SteerDeliveryNote } from "./AdmissionRows";
 import { QueuedImages } from "./ImageThumbs";
@@ -122,15 +132,16 @@ const LEGACY_PAUSED = NEXT_UP_PANEL_CONTROLS.legacyPausedQueue;
 
 /** A registry state's short label with its plain explanation on hover (legacy rows; lib/inputLedger/legacyNextUp). */
 function StateWord({ state, className = "" }: { state: NextUpStateId; className?: string }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const def = NEXT_UP_STATES[state];
   const tone = def.tone === "danger" ? "text-danger-text" : def.tone === "warn" ? "text-warn-text" : "text-subtle";
-  return <span className={`${ROW_META} ${tone} ${className}`} data-tip={def.meaning[langOf(locale)]} data-next-up-state={state}>{t(stateLabelKey(state) as MessageKey)}</span>;
+  return <span className={`${ROW_META} ${tone} ${className}`} data-tip={tx(def.meaning)} data-next-up-state={state}>{t(stateLabelKey(state) as MessageKey)}</span>;
 }
 /** A registry effect's word and its tooltip (the tip, else the word). */
-const effectWord = (effect: NextUpEffectId, lang: Lang) => {
+const effectWord = (effect: NextUpEffectId, tx: (text: Text) => string) => {
   const e = NEXT_UP_EFFECTS[effect];
-  return { label: e.label[lang], tip: "tip" in e ? e.tip[lang] : e.label[lang] };
+  return { label: tx(e.label), tip: "tip" in e ? tx(e.tip) : tx(e.label) };
 };
 
 export interface OutboxActions {
@@ -144,32 +155,32 @@ export interface OutboxActions {
  * error with 重试 / 放回输入框 / 丢弃. Keyed by clientUserMessageId like the row that replaces it; the
  * same anatomy (kind icon · text · meta) as that row.
  */
-function OutboxRow({ entry, kind, actions, hostId }: { entry: OutboxEntry; kind: "steer" | "queue"; actions: OutboxActions; hostId?: string }) {
-  const { t, locale } = useI18n();
-  const lang = langOf(locale);
+function OutboxRow({ entry, kind, actions, hostId, sessionId }: { entry: OutboxEntry; kind: "steer" | "queue"; actions: OutboxActions; hostId?: string; /** The agent: @-mentions read as chips. */ sessionId?: string }) {
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const failed = entry.state === "failed";
   const state = legacyOutboxState(entry);
   const run: Record<(typeof LEGACY_FAILED_SEND_EFFECTS)[number], () => void> = { retry: () => actions.onRetry(entry.id), moveToComposer: () => actions.onEdit(entry.id), dismiss: () => actions.onDiscard(entry.id) };
   return (
     <div className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 ${failed ? "bg-danger/5" : ""}`} data-testid={failed ? "outbox-failed" : "outbox-sending"}>
-      <KindIcon icon={kind === "steer" ? CornerDownRight : UserRound} label={t(kind === "steer" ? "queue.turn.inserting" : "queue.delivery.owner")} />
-      <span className={`${ROW_TEXT} ${failed ? "text-foreground" : "text-muted"}`}>{rowText(mentionPlainText(entry.text))}</span>
+      <KindIcon icon={kind === "steer" ? ICONS.steer : ICONS.member} label={t(kind === "steer" ? "queue.turn.inserting" : "queue.delivery.owner")} />
+      <span className={`${ROW_TEXT} ${failed ? "text-foreground" : "text-muted"}`}>{sessionId ? <RowMentionText text={entry.text} hostId={hostId} sessionId={sessionId} /> : rowPreview(entry.text)}</span>
       <QueuedImages images={messageImages(entry.extra as { type: string }[])} hostId={hostId} />
       {failed ? (
         <>
           {/* Plain words only; a raw transport / backend error is the 详情 tooltip. */}
-          <span className="max-w-[40%] shrink truncate text-caption/[inherit] text-danger-text" title={entry.error ? (entry.errorRaw ? `${t("queue.insert.details")}: ${entry.error}` : entry.error) : NEXT_UP_STATES.failed.meaning[lang]} data-next-up-state="failed" data-testid="outbox-failed-text">
-            {t(stateLabelKey("failed") as MessageKey)}
+          <span className={`max-w-[40%] shrink truncate text-caption/[inherit] ${state === "unconfirmed" ? "text-warn-text" : "text-danger-text"}`} title={entry.error ? (entry.errorRaw ? `${t("queue.insert.details")}: ${entry.error}` : entry.error) : tx(NEXT_UP_STATES[state === "unconfirmed" ? "unconfirmed" : "failed"].meaning)} data-next-up-state={state} data-testid="outbox-failed-text">
+            {t(stateLabelKey(state === "unconfirmed" ? "unconfirmed" : "failed") as MessageKey)}
             {entry.error && !entry.errorRaw ? ` · ${entry.error}` : ""}
           </span>
           {entry.error && entry.errorRaw && (
             <span className="shrink-0 cursor-help rounded p-0.5 text-subtle" title={`${t("queue.insert.details")}: ${entry.error}`} aria-label={t("queue.insert.details")} data-testid="outbox-failed-detail">
-              <Info size={11} aria-hidden />
+              <Icon name="info" size="xs" />
             </span>
           )}
-          {LEGACY_FAILED_SEND_EFFECTS.map(effect => { const w = effectWord(effect, lang); return effect === "retry"
+          {legacyFailedEffects(state).map(effect => { const w = effectWord(effect, tx); return effect === "retry"
             ? <button key={effect} onClick={run[effect]} title={w.tip} data-effect={effect} className="press shrink-0 rounded-md bg-surface-2 px-2 py-0.5 text-xs hover:text-accent">{w.label}</button>
-            : <button key={effect} onClick={run[effect]} title={w.tip} aria-label={w.label} data-effect={effect} className={effect === "dismiss" ? ICON_BUTTON_DANGER : ICON_BUTTON}>{effect === "dismiss" ? <X size={12} aria-hidden /> : <Pencil size={12} aria-hidden />}</button>; })}
+            : <button key={effect} onClick={run[effect]} title={w.tip} aria-label={w.label} data-effect={effect} className={effect === "dismiss" ? ICON_BUTTON_DANGER : ICON_BUTTON}>{effect === "dismiss" ? <Icon name="close" size="xs" /> : <Icon name="edit" size="xs" />}</button>; })}
         </>
       ) : (
         <StateWord state={state} />
@@ -190,6 +201,7 @@ function LegacyQueuePanel({
   paused,
   pausedHint,
   onResumePaused,
+  resumeWithAgent = false,
   resumeBlocked = null,
   onRestorePaused,
   onClearPaused,
@@ -225,6 +237,7 @@ function LegacyQueuePanel({
   /** Replaces the paused title while the user types (what Enter will do with the paused queue). */
   pausedHint?: string | null;
   onResumePaused(): void;
+  resumeWithAgent?: boolean;
   /** The project holds the member (lib/projectPause): 继续发送 is disabled with this reason. */
   resumeBlocked?: string | null;
   onRestorePaused(): void;
@@ -268,8 +281,9 @@ function LegacyQueuePanel({
   /** Start compact by the rule of lib/queueChips; `short` = the window is short. Omitted = never by itself. */
   autoCompact?: { short: boolean };
 }) {
-  const { t, locale } = useI18n();
-  const lang = langOf(locale);
+  const { t } = useI18n();
+  const tx = useNextUpText();
+  const problem = useRuntimeProblem();
   const userToggle = useUserLayoutToggle();
   // Ride-alongs still settling (lib/settledRideAlongs) are left out of everything at once — rows,
   // count, chips and whether the card shows — so the card never flashes empty.
@@ -418,7 +432,16 @@ function LegacyQueuePanel({
       doc.removeEventListener("drop", end, true);
     };
   }, [drag]);
-  if (!(ordered && retry) && rest.length === 0 && orderedCount === 0 && waiting.length === 0 && paused.count === 0 && sendingSteers.length === 0 && sendingQueue.length === 0 && receipts.length === 0 && !sections.some(filled)) return null;
+  // A row that leaves takes its space at once, and an emptied tray goes at once (lib/steadyTray; quick 待读留言 notes are
+  // held back from the section by the composer).
+  const present = !!(ordered && retry) || rest.length > 0 || orderedCount > 0 || waiting.length > 0 || paused.count > 0 || sendingSteers.length > 0 || sendingQueue.length > 0 || receipts.length > 0 || sections.some(filled);
+  // Opening a conversation in a short pane: measure the fold as the tray mounts, before the first paint, with whatever
+  // the same commit put around it (a docked approval card) — not a frame later from the pane's observer (owner 2026-12-10:
+  // 「接下来」 showed expanded, then folded).
+  useLayoutEffect(() => {
+    if (present) shortPaneStore?.recheck();
+  }, [present, shortPaneStore]);
+  if (!present) return null;
   // The header count: what reaches the agent next (the extra sections are not counted).
   const count = (ordered ? orderedCount : rest.length + (paused.count - paused.steers.length)) + waiting.length + paused.steers.length + sendingSteers.length + sendingQueue.length;
   const extras = sections.filter(filled);
@@ -444,7 +467,7 @@ function LegacyQueuePanel({
   const folded = collapsed || autoFold;
   // 继续 in the header when the paused section (which has its own) is not shown, nor the stop's
   // 委托已随停止暂停 section (a stop hold: it carries 继续发送 for everything the stop held).
-  const headerResume = !!ordered && paused.count > 0 && paused.steers.length === 0 && !stopHold;
+  const headerResume = !!ordered && paused.count > 0 && paused.steers.length === 0 && !stopHold && !resumeWithAgent;
   // Keyed by clientUserMessageId: an optimistic row and the cutex item that replaces it share the key.
   const itemRow = (item: QueueItem, extra: OwnerRowExtra = {}) => {
     const feedback = feedbackFor(item.clientUserMessageId);
@@ -459,15 +482,15 @@ function LegacyQueuePanel({
       data-testid="queue-item"
     >
       {extra.grip}
-      <KindIcon icon={UserRound} label={t("queue.delivery.owner")} />
-      <LegacyQueuedText item={item} hostId={hostId} />
+      <KindIcon icon={ICONS.member} label={t("queue.delivery.owner")} />
+      <LegacyQueuedText item={item} hostId={hostId} sessionId={agent} />
       {feedback && !feedback.hidden ? insertStatus(item.clientUserMessageId) : extra.paused ? (
         // The ❚❚ glyph is the section's (rail / divider); the row just says it.
         <span data-testid="queue-item-paused" className="contents"><StateWord state={legacyItemState({ paused: true })} className={META_YIELDS} /></span>
       ) : (
-        extra.note && (
+        (problem || extra.note) && (
           <span className={`${ROW_META} ${META_YIELDS} text-subtle`} data-testid="queue-delivery-note">
-            {extra.note}
+            {problem ? t(queueKeys[problem]) : extra.note}
           </span>
         )
       )}
@@ -477,24 +500,24 @@ function LegacyQueuePanel({
           <button
             onClick={() => onSendNow(item)}
             disabled={locked}
-            title={feedback?.hidden && feedback.state === "unknown" ? t("queue.insert.unknown") : effectWord(sendNowStartsTurn ? "sendNow" : "insertNow", lang).tip}
+            title={feedback?.hidden && feedback.state === "unknown" ? t("queue.insert.unknown") : effectWord(sendNowStartsTurn ? "sendNow" : "insertNow", tx).tip}
             className="press rounded-md bg-surface-2 px-2 py-0.5 text-xs hover:text-accent focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
             data-testid="queue-send-now"
           >
-            {effectWord(sendNowStartsTurn ? "sendNow" : "insertNow", lang).label}
+            {effectWord(sendNowStartsTurn ? "sendNow" : "insertNow", tx).label}
           </button>
         )}
         <button
           onClick={() => onEdit(item)}
           disabled={!canEdit || held}
-          title={canEdit ? effectWord("edit", lang).tip : t("queue.editDraftConflict")}
-          aria-label={canEdit ? effectWord("edit", lang).label : t("queue.editDraftConflict")}
+          title={canEdit ? effectWord("edit", tx).tip : t("queue.editDraftConflict")}
+          aria-label={canEdit ? effectWord("edit", tx).label : t("queue.editDraftConflict")}
           className={ICON_BUTTON}
         >
-          <Pencil size={12} aria-hidden />
+          <Icon name="edit" size="xs" />
         </button>
-        <button onClick={() => onDelete(item)} disabled={held} title={effectWord("remove", lang).tip} aria-label={effectWord("remove", lang).label} className={ICON_BUTTON_DANGER} data-testid="queue-delete">
-          <Trash2 size={12} aria-hidden />
+        <button onClick={() => onDelete(item)} disabled={held} title={effectWord("remove", tx).tip} aria-label={effectWord("remove", tx).label} className={ICON_BUTTON_DANGER} data-testid="queue-delete">
+          <Icon name="delete" size="xs" />
         </button>
       </span>
     </div>
@@ -506,8 +529,8 @@ function LegacyQueuePanel({
   const steerRow = (p: PendingSteer, meta: React.ReactNode, action?: React.ReactNode, testId?: string) => {
     const row = (
       <div key={p.id} className={QUEUE_ROW} data-testid={ordered ? undefined : testId}>
-        {steerDelivery(p, runtime, imageSteering) === "nextTurn" ? <KindIcon icon={ArrowDownToLine} label={t("queue.meta.nextTurn")} /> : <KindIcon icon={CornerDownRight} label={t("queue.turn.inserting")} />}
-        <span className={`${ROW_TEXT} text-muted`}>{rowText(mentionPlainText(p.text))}</span>
+        {steerDelivery(p, runtime, imageSteering) === "nextTurn" ? <KindIcon icon={ICONS.moveNextTurn} label={t("queue.meta.nextTurn")} /> : <KindIcon icon={ICONS.steer} label={t("queue.turn.inserting")} />}
+        <span className={`${ROW_TEXT} text-muted`}>{rowPreview(p.text)}</span>
         <QueuedImages images={messageImages((p.extra ?? []) as { type: string }[])} total={p.imageCount} hostId={hostId} />
         {p.state === "checking" ? meta : insertStatus(p.id) ?? meta}
         {action && <span className={`${ROW_ACTIONS} h-5 max-h-5`}>{action}</span>}
@@ -616,7 +639,7 @@ function LegacyQueuePanel({
             data-testid="queue-collapse"
             data-short-fold-toggle=""
           >
-            {overlayOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronUp size={14} aria-hidden />}
+            {overlayOpen ? <Icon name="expand" /> : <Icon name="up" />}
           </button>
         ) : (
         <button
@@ -627,7 +650,7 @@ function LegacyQueuePanel({
           className="press rounded-md p-0.5 text-subtle hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none"
           data-testid="queue-collapse"
         >
-          {collapsed ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
+          {collapsed ? <Icon name="collapsed" /> : <Icon name="expand" />}
         </button>
         )}
       </div>
@@ -653,7 +676,7 @@ function LegacyQueuePanel({
             </span>
             {waiting.some(p => (p.state ?? "waiting") === "waiting") && (
               <button onClick={onInterruptSendSteers} title={t("interruptSend.oneTip")} className="press rounded-md px-1.5 py-0.5 text-xs text-danger hover:bg-danger/10">
-                {effectWord("interruptSend", lang).label}
+                {effectWord("interruptSend", tx).label}
               </button>
             )}
           </div>
@@ -664,7 +687,7 @@ function LegacyQueuePanel({
             ),
           )}
           {sendingSteers.map((e) => (
-            <OutboxRow key={e.id} entry={e} kind="steer" actions={outbox} hostId={hostId} />
+            <OutboxRow key={e.id} entry={e} kind="steer" actions={outbox} hostId={hostId} sessionId={agent} />
           ))}
         </div>
       )}
@@ -675,31 +698,31 @@ function LegacyQueuePanel({
               ❚❚
             </span>
             <span className="min-w-0 flex-1 truncate" title={clearArmed ? undefined : (pausedHint ?? t("paused.titleHint"))} data-testid={pausedHint && !clearArmed ? "paused-hint" : undefined}>
-              {clearArmed ? fill(LEGACY_PAUSED.armed[lang], { n: paused.count }) : (pausedHint ?? LEGACY_PAUSED.label[lang])}
+              {clearArmed ? fill(tx(LEGACY_PAUSED.armed), { n: paused.count }) : (pausedHint ?? tx(LEGACY_PAUSED.label))}
             </span>
             {!clearArmed && (<>
-            <button onClick={onResumePaused} disabled={!!resumeBlocked} data-tip={resumeBlocked ?? undefined} title={resumeBlocked ? undefined : t(stopHold ? "paused.resumeHintStop" : "paused.resumeHint")} className={btn({ size: "sm" })}>
-              {LEGACY_PAUSED.buttons[0][lang]}
-            </button>
+            {!resumeWithAgent && <button onClick={onResumePaused} disabled={!!resumeBlocked} data-tip={resumeBlocked ?? undefined} title={resumeBlocked ? undefined : t(stopHold ? "paused.resumeHintStop" : "paused.resumeHint")} className={btn({ size: "sm" })}>
+              {tx(LEGACY_PAUSED.buttons[0])}
+            </button>}
             <button onClick={onRestorePaused} title={t("paused.restoreHint")} className="press rounded-md px-1.5 py-0.5 text-xs text-muted hover:text-foreground" data-testid="paused-restore">
-              {LEGACY_PAUSED.buttons[1][lang]}
+              {tx(LEGACY_PAUSED.buttons[1])}
             </button>
             </>)}
             <button
               onClick={() => (clearArmed ? (setClearArmed(false), onClearPaused()) : setClearArmed(true))}
-              title={LEGACY_PAUSED.buttons[2][lang]}
+              title={tx(LEGACY_PAUSED.buttons[2])}
               className={clearArmed ? ARMED_BUTTON : "press rounded-md px-1.5 py-0.5 text-xs text-muted hover:text-danger"}
               data-testid="paused-clear"
             >
-              {LEGACY_PAUSED.buttons[2][lang]}
+              {tx(LEGACY_PAUSED.buttons[2])}
             </button>
           </div>
           {paused.steers.map((p) =>
             steerRow(
               p,
               <StateWord state={legacySteerState(true)} className={META_YIELDS} />,
-              <button onClick={() => onDismissSteer(p.id)} title={effectWord("dismiss", lang).tip} aria-label={effectWord("dismiss", lang).label} className={ICON_BUTTON_DANGER} data-effect="dismiss">
-                <X size={12} aria-hidden />
+              <button onClick={() => onDismissSteer(p.id)} title={effectWord("dismiss", tx).tip} aria-label={effectWord("dismiss", tx).label} className={ICON_BUTTON_DANGER} data-effect="dismiss">
+                <Icon name="close" size="xs" />
               </button>,
               "undelivered-steer",
             ),
@@ -715,10 +738,10 @@ function LegacyQueuePanel({
           onRecheckSteer={onRecheckSteer}
           sendingSteers={sendingSteers}
           sendingQueue={sendingQueue}
-          renderOutbox={(e, kind) => <OutboxRow key={e.id} entry={e} kind={kind} actions={outbox} hostId={hostId} />}
+          renderOutbox={(e, kind) => <OutboxRow key={e.id} entry={e} kind={kind} actions={outbox} hostId={hostId} sessionId={agent} />}
           onInterruptSendSteers={onInterruptSendSteers}
           heldIds={heldIds}
-          paused={{ controls: paused.steers.length === 0, stopHold, onResume: onResumePaused, onRestore: onRestorePaused, blocked: resumeBlocked }}
+          paused={{ controls: paused.steers.length === 0, stopHold, resumeWithAgent, onResume: onResumePaused, onRestore: onRestorePaused, blocked: resumeBlocked }}
           itemRow={itemRow}
           hostId={hostId}
           runtime={runtime}
@@ -730,15 +753,15 @@ function LegacyQueuePanel({
         <div className={SECTION} data-queue-section="">
           {rest.map((item, i) => itemRow(item, running && i === 0 ? { note: t(stateLabelKey(legacyItemState({ afterTurn: true })) as MessageKey) } : {}))}
           {sendingQueue.map((e) => (
-            <OutboxRow key={e.id} entry={e} kind="queue" actions={outbox} hostId={hostId} />
+            <OutboxRow key={e.id} entry={e} kind="queue" actions={outbox} hostId={hostId} sessionId={agent} />
           ))}
         </div>
       )}
       {receipts.length > 0 && <div className={SECTION} data-queue-section="" data-testid="queue-insert-receipts">
         {receipts.map((feedback) => <Fragment key={feedback.item.clientUserMessageId}>
           <div className={QUEUE_ROW} data-testid="queue-insert-receipt">
-            <KindIcon icon={CornerDownRight} label={t("queue.sendNow")} />
-            <span className={`${ROW_TEXT} text-muted`}>{rowText(mentionPlainText(queuedRowText(feedback.item)))}</span>
+            <KindIcon icon={ICONS.steer} label={t("queue.sendNow")} />
+            <span className={`${ROW_TEXT} text-muted`}>{rowPreview(queuedRowText(feedback.item))}</span>
             {insertStatus(feedback.item.clientUserMessageId)}
           </div>
           {insertUnsure(feedback) && <QueueInsertUnsureHint feedback={feedback} />}
@@ -772,11 +795,25 @@ export function QueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>)
   const convHost = useConvHost();
   const host = props.hostId ?? convHost;
   const ledger = useApp(s => usesInputLedger([...featuresOf(s, host)]));
-  return ledger ? <LedgerQueuePanel key={`${host}\n${props.sessionId ?? props.ordered?.sessionId}`} {...props} hostId={host} /> : <LegacyQueuePanel {...props} />;
+  return <ResumeWithAgent.Provider value={!!props.resumeWithAgent}>
+    {ledger ? <LedgerQueuePanel key={`${host}\n${props.sessionId ?? props.ordered?.sessionId}`} {...props} hostId={host} /> : <LegacyQueuePanel {...props} />}
+  </ResumeWithAgent.Provider>;
+}
+
+/**
+ * When a 待读留言 note arrived: its Agent Bus send time, else the record's creation, whichever is earlier (a record can be
+ * backfilled later than the message). lib/steadyTray: a note older than SETTLE_MS shows at once.
+ */
+function noteBornAt(record: { createdAt?: string | null } | undefined, sentAt: number | null | undefined): number | null {
+  const created = record?.createdAt ? Date.parse(record.createdAt) : NaN;
+  const sent = typeof sentAt === "number" ? sentAt * 1000 : NaN;
+  const at = Math.min(Number.isFinite(created) ? created : Infinity, Number.isFinite(sent) ? sent : Infinity);
+  return Number.isFinite(at) ? at : null;
 }
 
 function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const sessionId = props.sessionId ?? props.ordered?.sessionId ?? "";
   const hostId = props.hostId ?? "local";
   const ledger = useApp(s => agentState(s.inputs, hostId, sessionId));
@@ -792,6 +829,8 @@ function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) 
       return record.kind === "owner" && record.state === "waiting" && record.reason === "explicitQueue"
         && record.actions?.includes("sendNow") && record.actions.includes("cancel") && item?.state === "queued" ? [item] : [];
     });
+    // An image in the first message: the merged message could never be sent on r327 (shared/queueMerge carrierHasImages).
+    if (carrierHasImages(eligible)) return null;
     return planQueueMerge(eligible.slice(0, 20));
   }, [rows.nextUp, props.items]);
   const [merging, setMerging] = useState(false);
@@ -801,6 +840,20 @@ function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) 
   const [overlay, setOverlay] = useState(false);
   const shortPane = useShortPaneFold();
   const frame = useRef<HTMLDivElement>(null);
+  // cutex r359 idle-priority-stall: a stalled ride-along that still goes first is marked on the folded header; its click
+  // opens the tray at that row.
+  const stuck = useApp(s => stuckCount(viewOf(s, hostId, sessionId)?.admission?.nextStep));
+  const firstStuck = useApp(s => blockingStall(viewOf(s, hostId, sessionId)?.admission?.nextStep)?.id ?? null);
+  const [locate, setLocate] = useState<string | null>(null);
+  useEffect(() => {
+    if (!locate) return;
+    const win = ownerWindowOf(frame.current);
+    const raf = win.requestAnimationFrame(() => {
+      frame.current?.querySelector<HTMLElement>(`[data-input-id="${CSS.escape(locate)}"]`)?.scrollIntoView({ block: "nearest" });
+      setLocate(null);
+    });
+    return () => win.cancelAnimationFrame(raf);
+  }, [locate, collapsed, overlay]);
   useEffect(() => {
     if (!overlay) return;
     const doc = frame.current?.ownerDocument;
@@ -824,28 +877,49 @@ function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) 
   };
   // Registry §三: only registered panel controls (no free sections).
   const sections = props.sections?.filter(filled).filter(section => isLedgerPanelControl(section.control)) ?? [];
-  const count = rows.nextUp.length + rows.notes.length + preResponse.length;
-  const showDelivery = showStandaloneDelivery(ledger?.delivery) && (ledger?.delivery?.state === "held" || !!ledger?.delivery?.lease);
-  if (!count && !uncertain.length && !showDelivery && !sections.length) return null;
+  const showDelivery = showStandaloneDelivery(ledger?.delivery) && (ledger?.delivery?.state === "held" || !!ledger?.delivery?.lease)
+    && !(props.resumeWithAgent && deliveryPaused(ledger?.delivery) && !ledger?.delivery?.lease);
+  // The host-busy hold is one row of the list (components/HostBusyHoldRow), counted like the rest.
+  const hostBusy = showDelivery && ledger?.delivery?.state === "held" && ledger.delivery.reason === "hostBusy";
+  // A note the agent reads at its next step and a hold that flips while the host is busy usually go within a moment:
+  // they show once they have stayed (lib/steadyTray), so a quick one never moves the conversation.
+  const hostBusyRow = useSettledFlag(hostBusy);
+  const busById = useAgentMessagesOn(hostId, s => s.byId);
+  const settledNotes = useSettled(rows.notes.map(record => record.inputId), undefined, id => noteBornAt(rows.notes.find(record => record.inputId === id), busById[id]?.sentAt));
+  const notes = rows.notes.filter(record => settledNotes.has(record.inputId));
+  const count = rows.nextUp.length + notes.length + preResponse.length + (hostBusyRow ? 1 : 0);
   const folded = collapsed || shortPane.fold;
+  // A row that leaves takes its space at once, and an emptied tray goes at once (lib/steadyTray).
+  const lines = count + uncertain.length + sections.length + (showDelivery && !hostBusy ? 1 : 0);
+  // The fold measured as the tray mounts, before the first paint (see LegacyQueuePanel).
+  const mounted = lines > 0;
+  useLayoutEffect(() => {
+    if (mounted) shortPane.store?.recheck();
+  }, [mounted, shortPane.store]);
+  if (lines === 0) return null;
   return <div ref={frame} className="relative flex min-h-0 flex-col rounded-t-inner border border-b-0 border-border bg-surface px-1 pt-0.5 pb-1" data-queue-tray="" data-testid="queue-tray" data-collapsed={folded || undefined} data-short-fold={shortPane.fold || undefined} onKeyDown={e => { if (e.key === "Escape") { setOverlay(false); setArmed(false); } }} onBlur={e => { if (isNode(e.relatedTarget) && !withinOwned(e.currentTarget, e.relatedTarget)) setOverlay(false); }}>
     <div className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-meta text-subtle" data-testid="queue-header">
       <span className="font-semibold text-foreground">{t("queue.header.title")}</span>
       {count > 0 && <CountBadge tone="neutral" count={count} data-testid="queue-count" />}
-      <button type="button" className="press flex h-5 w-5 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-foreground" aria-label={t("nextUp.help.open")} data-tip={t("nextUp.help.open")} data-testid="next-up-help" onClick={() => useApp.getState().openSettings("next-up-states")}><CircleHelp size={12} aria-hidden /></button>
+      {folded && !(shortPane.fold && overlay) && stuck > 0 && <StalledHeaderBadge count={stuck} onOpen={() => {
+        if (shortPane.fold) setOverlay(true); else { setCollapsed(false); setQueueView(sessionId, { collapsed: false }); }
+        setLocate(firstStuck);
+      }} />}
+      <button type="button" className="press flex h-5 w-5 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-foreground" aria-label={t("nextUp.help.open")} data-tip={t("nextUp.help.open")} data-testid="next-up-help" onClick={() => useApp.getState().openSettings("next-up-states")}><Icon name="help" size="xs" /></button>
       <span className="flex-1" />
       {mergePlan && props.onMergeInsert && props.onSendNow && <button type="button" disabled={merging} className="press h-5 rounded px-1 text-caption hover:bg-surface-2 disabled:opacity-50" data-testid="queue-merge-insert" title={t("queue.merge.hint", { n: mergePlan.items.length })} onClick={() => {
         setMerging(true);
         void props.onMergeInsert!(mergePlan.items).catch(error => { const text = queueActionNotice(error, t); if (text) useApp.getState().notify(text, "error", { hostId, sessionId }); }).finally(() => setMerging(false));
       }}>{t("queue.merge.action")}</button>}
-      {uncertain.length > 0 && <button type="button" disabled={clearing} onBlur={() => setArmed(false)} onClick={() => void clean()} className={`press h-5 rounded px-1 text-caption ${armed ? "bg-danger/10 text-danger-text" : "hover:bg-surface-2"}`} data-testid="input-cleanup-all" title={NEXT_UP_PANEL_CONTROLS.cleanupUnconfirmed.tip[langOf(locale)]}>{fill(NEXT_UP_PANEL_CONTROLS.cleanupUnconfirmed[armed ? "armed" : "label"][langOf(locale)], { n: uncertain.length })}</button>}
-      <button type="button" className="press h-5 rounded px-1 hover:bg-surface-2" aria-label={t(folded ? "queue.header.expand" : "queue.header.collapse")} aria-expanded={!folded || overlay} data-testid="queue-collapse" onClick={() => { if (shortPane.fold) setOverlay(!overlay); else { setCollapsed(!collapsed); setQueueView(sessionId, { collapsed: !collapsed }); } }}>{folded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}</button>
+      {uncertain.length > 0 && <button type="button" disabled={clearing} onBlur={() => setArmed(false)} onClick={() => void clean()} className={`press h-5 rounded px-1 text-caption ${armed ? "bg-danger/10 text-danger-text" : "hover:bg-surface-2"}`} data-testid="input-cleanup-all" title={tx(NEXT_UP_PANEL_CONTROLS.cleanupUnconfirmed.tip)}>{fill(tx(NEXT_UP_PANEL_CONTROLS.cleanupUnconfirmed[armed ? "armed" : "label"]), { n: uncertain.length })}</button>}
+      <button type="button" className="press h-5 rounded px-1 hover:bg-surface-2" aria-label={t(folded ? "queue.header.expand" : "queue.header.collapse")} aria-expanded={!folded || overlay} data-testid="queue-collapse" onClick={() => { if (shortPane.fold) setOverlay(!overlay); else { setCollapsed(!collapsed); setQueueView(sessionId, { collapsed: !collapsed }); } }}>{folded ? <Icon name="up" /> : <Icon name="expand" />}</button>
     </div>
     {(!collapsed || shortPane.fold) && <div className={`flex min-h-0 flex-col overflow-y-auto overscroll-contain ${SECTION_RULES} ${shortPane.fold ? `absolute bottom-full left-[-1px] right-[-1px] z-20 max-h-[var(--short-pane-overlay-max,240px)] rounded-t-inner border border-border bg-surface p-1 shadow-lg ${overlay ? "" : "pointer-events-none invisible"}` : ""}`} {...(shortPane.fold ? { role: "dialog", "aria-label": t("queue.header.title"), "aria-hidden": !overlay || undefined } : {})} data-queue-body="" data-testid={shortPane.fold ? "queue-overlay" : undefined}>
-      {showDelivery && ledger?.delivery && <div className={HEADING}><DeliveryStatus delivery={ledger.delivery} sessionId={sessionId} hostId={hostId} /></div>}
+      {hostBusyRow && <HostBusyHoldRow heldUntil={ledger?.delivery?.heldUntil ?? null} />}
+      {showDelivery && !hostBusy && ledger?.delivery && <div className={HEADING}><DeliveryStatus delivery={ledger.delivery} sessionId={sessionId} hostId={hostId} /></div>}
       <LedgerTurnQueue records={rows.nextUp} items={props.items} sessionId={sessionId} hostId={hostId} canEdit={props.canEdit} onSendNow={props.onSendNow} sendNowStartsTurn={props.sendNowStartsTurn} onEdit={props.onEdit} onDelete={props.onDelete} />
       {preResponse.map(entry => <LedgerOutboxRow key={entry.inputId} entry={entry} sessionId={sessionId} hostId={hostId} />)}
-      {rows.notes.length > 0 && <LedgerPendingMessagesSection records={rows.notes} sessionId={sessionId} hostId={hostId} />}
+      {notes.length > 0 && <LedgerPendingMessagesSection records={notes} sessionId={sessionId} hostId={hostId} />}
       {sections.map((section, i) => <div key={i} className={SECTION} data-queue-section="">{section.node}</div>)}
     </div>}
   </div>;
@@ -855,15 +929,15 @@ function LedgerQueuePanel(props: React.ComponentProps<typeof LegacyQueuePanel>) 
 function LedgerOutboxRow({ entry, sessionId, hostId }: { entry: LedgerOwnerOutbox; sessionId: string; hostId: string }) {
   const { t } = useI18n();
   return <div className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 overflow-hidden`} data-testid="ledger-nextup-outbox" data-input-id={entry.inputId}>
-    <KindIcon icon={UserRound} label={t("queue.delivery.owner")} />
-    <span className={`${ROW_TEXT} text-muted`}>{rowText(mentionPlainText(entry.text))}</span>
+    <KindIcon icon={ICONS.member} label={t("queue.delivery.owner")} />
+    <span className={`${ROW_TEXT} text-muted`}><RowMentionText text={entry.text} hostId={hostId} sessionId={sessionId} /></span>
     <QueuedImages images={messageImages(entry.extra)} hostId={hostId} />
     <LocalSendStatus entry={entry} sessionId={sessionId} hostId={hostId} />
   </div>;
 }
 
 /** An older host's queued owner message: a focusable trigger (tip + the whole text on click), its queue time in both. */
-function LegacyQueuedText({ item, hostId }: { item: QueueItem; hostId?: string }) {
+function LegacyQueuedText({ item, hostId, sessionId }: { item: QueueItem; hostId?: string; sessionId?: string }) {
   const time = useRowTime(item.createdAt, "queued");
-  return <QueuedMessageInline input={item.input as InputPart[]} hostId={hostId} className="text-foreground" textWrap={(text) => <RowFullText full={queuedRowText(item)} exact={time.exact} className="flex shrink items-center gap-1 overflow-hidden">{text}</RowFullText>} />;
+  return <QueuedMessageInline input={item.input as InputPart[]} hostId={hostId} sessionId={sessionId} className="text-foreground" textWrap={(text) => <RowFullText full={queuedRowText(item)} exact={time.exact} className="flex shrink items-center gap-1 overflow-hidden">{text}</RowFullText>} />;
 }

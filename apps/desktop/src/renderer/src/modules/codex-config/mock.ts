@@ -324,6 +324,13 @@ const archivedSkills: { record: SkillArchiveRecord; skill: MockSkill }[] = [
     const id = "20261012T081500Z-docx";
     return { skill, record: { id, name: "docx", dirName: "docx", description: skill.description, scope: "user", root: "codexHome", originalPath: `${SKILLS_DIR}\\docx`, skillMdPath: `${SKILLS_DIR}\\docx\\SKILL.md`, entryKind: "directory", archivedAt: "2026-10-12T08:15:00.000Z", by: "owner", archivePath: `${ARCHIVE_DIR}\\${id}\\skill` } };
   })(),
+  // An overwrite import kept the older Claude version (root claudeHome, cutex 2B).
+  (() => {
+    const skill: MockSkill = { name: "pdf", description: "PDF forms (older version)", scope: "user", pluginId: null, body: "# PDF\n\nFill PDF forms.\n" };
+    const id = "20261223T104000Z-pdf";
+    const dir = "C:\\Users\\sam\\.claude\\skills\\pdf";
+    return { skill, record: { id, name: "pdf", dirName: "pdf", description: skill.description, scope: "user", root: "claudeHome", originalPath: dir, skillMdPath: `${dir}\\SKILL.md`, entryKind: "directory", archivedAt: "2026-12-23T10:40:00.000Z", by: "owner", archivePath: `${ARCHIVE_DIR}\\${id}\\skill` } };
+  })(),
 ];
 const refused = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
 export const mock: ModuleMock = {

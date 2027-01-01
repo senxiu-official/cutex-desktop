@@ -8,6 +8,8 @@ import { viewKey } from "../src/renderer/src/lib/viewKey";
 // it up to 3 s alone and timed it out (5 s) under the full suite's load. Same single instances as before.
 import { useApp } from "../src/renderer/src/store";
 import { agentMenu } from "../src/renderer/src/lib/menus";
+import { zhCN } from "../src/renderer/src/i18n/zh-CN";
+import { en } from "../src/renderer/src/i18n/en";
 
 const PAUSE = { since: "2026-10-08T12:00:00Z", by: "owner", origin: "ownerPause" as const };
 const api = vi.hoisted(() => ({
@@ -47,6 +49,16 @@ describe("asks pause (asks-pause-v2)", () => {
     await useApp.getState().resumeAsks("a");
     expect(api.asksPause).not.toHaveBeenCalled();
     expect(api.asksResume).not.toHaveBeenCalled();
+  });
+
+  it("explains held results and questions before pausing, then explains release", async () => {
+    for (const key of ["menu.asksPauseHint", "asksPause.pauseHint", "asksPause.pauseHintStop", "asksPause.titleHint", "asksPause.resumeHint"] as const) {
+      expect(zhCN[key]).toMatch(/结果.*提问/);
+      expect(en[key]).toMatch(/results.*questions/i);
+    }
+    await seed(["asks-pause-v2"], PAUSE);
+    const rows = normalizeEntries(agentMenu(session, t as never));
+    expect(rows).toContainEqual(expect.objectContaining({ label: "menu.asksResume", info: "asksPause.resumeHint" }));
   });
 
   it("agent menu offers 暂停委托 / 继续委托 only with the capability", async () => {

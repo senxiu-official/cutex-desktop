@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applicableIssues, cutexRangeVersion, inRange, KNOWN_ISSUES_MAX_BYTES, localizedText, parseKnownIssues, parseRange, type KnownIssuesDoc } from "../src/shared/knownIssues";
 import { handleKnownIssuesRequest, KNOWN_ISSUES_MAX_AGE_MS, KNOWN_ISSUES_MIN_INTERVAL_MS, KNOWN_ISSUES_URL, KnownIssuesSource } from "../src/main/knownIssues";
+import { feedCacheKey } from "../src/main/feedCache";
 import type { Transport, TransportResponse } from "../src/main/updateTransport";
 
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: {} }));
@@ -148,6 +149,7 @@ describe("KnownIssuesSource", () => {
     calls.push({ url, headers: init.headers });
     return reply();
   };
+  const cache = () => join(dir, `known-issues.json.${feedCacheKey(KNOWN_ISSUES_URL)}`);
   const remote = doc([issue("remote")]);
   const make = (opts: Partial<ConstructorParameters<typeof KnownIssuesSource>[0]> = {}) => new KnownIssuesSource({ transport, cacheFile: join(dir, "known-issues.json"), now: () => now, ...opts });
 
@@ -160,12 +162,12 @@ describe("KnownIssuesSource", () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   it("fetches the release branch's raw file, validates it and caches it in userData", async () => {
-    expect(KNOWN_ISSUES_URL).toBe("https://raw.githubusercontent.com/senxiu-official/cutex-desktop/release/docs/known-issues.json");
+    expect(KNOWN_ISSUES_URL).toBe("https://raw.githubusercontent.com/senxiu-official/tethys-une/release/docs/known-issues.json");
     const result = await make().get();
     expect(calls.map((c) => c.url)).toEqual([KNOWN_ISSUES_URL]);
     expect(calls[0]!.headers["User-Agent"]).toBeTruthy();
     expect(result).toEqual({ source: "github", doc: parseKnownIssues(remote), fetchedAt: "2026-10-16T10:00:00.000Z" });
-    const cached = JSON.parse(readFileSync(join(dir, "known-issues.json"), "utf8"));
+    const cached = JSON.parse(readFileSync(cache(), "utf8"));
     expect(cached).toEqual({ doc: parseKnownIssues(remote), fetchedAt: "2026-10-16T10:00:00.000Z" });
   });
 
@@ -242,8 +244,20 @@ describe("KnownIssuesSource", () => {
     expect(await source.get()).toEqual({ source: "none", error: "timed out" });
   });
 
+  it("never reuses a legacy or pinned feed for a cold official request, even on redirect", async () => {
+    const url = "https://raw.githubusercontent.com/senxiu-official/cutex-desktop/release/docs/known-issues.json";
+    writeFileSync(join(dir, "known-issues.json"), JSON.stringify({ doc: remote, fetchedAt: new Date(now).toISOString() }));
+    await make({ url }).get();
+    reply = async () => response(301, "", { location: url });
+    expect(await make().get()).toEqual({ source: "none", error: "HTTP 301" });
+    reply = async () => response(200, JSON.stringify(doc([issue("new")])));
+    expect(await make().get()).toMatchObject({ doc: { issues: [{ id: "new" }] } });
+    expect(await make({ url }).get()).toMatchObject({ doc: { issues: [{ id: "remote" }] } });
+    expect(calls.map(c => c.url)).toEqual([url, KNOWN_ISSUES_URL, KNOWN_ISSUES_URL]);
+  });
+
   it("ignores an invalid cache file", async () => {
-    writeFileSync(join(dir, "known-issues.json"), JSON.stringify({ doc: { schema: 1, issues: "x" }, fetchedAt: "2026-10-16T09:00:00Z" }));
+    writeFileSync(cache(), JSON.stringify({ doc: { schema: 1, issues: "x" }, fetchedAt: "2026-10-16T09:00:00Z" }));
     reply = async () => {
       throw new Error("offline");
     };

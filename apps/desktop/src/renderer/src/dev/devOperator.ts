@@ -1,5 +1,5 @@
 // Deterministic Operator preview; imported by the projects mock only.
-// ?operator[=overview|agents|menu|sidebar|idle]&perf=quiet
+// ?operator[=overview|agents|menu|sidebar|idle][&operatorTab=<page>&operatorProject=<id>]&perf=quiet
 import { services } from "../modules/app";
 import { useApp } from "../store";
 import { setUiPref } from "../lib/prefs";
@@ -25,7 +25,8 @@ export function installDevOperator(q: URLSearchParams, core: MockCore): void {
     skipGuides();
     setUiPref("runningAgents", "compact");
     if (view === "sidebar") await useApp.getState().select(id, host);
-    else services.ui.openPage("projects.page", { project: "desktop", tab: view === "agents" || view === "menu" ? "agents" : "overview" });
+    // `&operatorTab=<page>&operatorProject=<id>`: another page / project (screenshots of module pages, e.g. 议程).
+    else services.ui.openPage("projects.page", { project: q.get("operatorProject") || "desktop", tab: q.get("operatorTab") || (view === "agents" || view === "menu" ? "agents" : "overview") });
     await wait(300);
     skipGuides();
     if (view === "menu") {

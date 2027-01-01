@@ -11,6 +11,8 @@ import type { DraftImage } from "../../../shared/input";
 import { composerAttachments } from "./queuePause";
 
 export interface ComposerDraft {
+  /** This unsent draft contains owner messages restored by a revert. Follows edits and undo. */
+  reverted?: true;
   text: string;
   images: DraftImage[];
   pickedSkills: { name: string; path: string }[];
@@ -27,7 +29,13 @@ export const UNDO_LIMITS = { steps: 100, bytes: 32 * 1024 * 1024 };
 export const UNDO_IDLE_MS = 1000;
 
 /** How a change enters the undo history: coalesced typing, a step of its own, or not at all (undo / redo itself). */
-export interface DraftChange { history?: "typing" | "step" | "none"; /** An IME composition is in progress (typing). */ composing?: boolean }
+export interface DraftChange {
+  history?: "typing" | "step" | "none";
+  /** An IME composition is in progress (typing). */
+  composing?: boolean;
+  /** Replacing all the text in the Revert editor can cross an empty draft. */
+  fromRevert?: boolean;
+}
 
 /** Rough in-memory size of a draft: text plus image previews / inline data URLs (UTF-16). */
 export function draftBytes(draft: ComposerDraft): number {
@@ -68,7 +76,12 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
   let total = 0;
   // Draft generation per key, only while an async acquisition holds it: clear (send) drops it, so a
   // late continuation sees a different (or no) generation. Never a counter that grows per send.
-  const generations = new Map<string, object>();
+  const generations = new Map<string, AbortController>();
+  const invalidate = (key: string) => {
+    const pending = generations.get(key);
+    generations.delete(key);
+    pending?.abort();
+  };
   const listeners = new Map<string, Set<() => void>>();
   const histories = new Map<string, History>();
   let historyBytes = 0;
@@ -163,13 +176,18 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
       if (drafts.size <= limits.entries && total <= limits.bytes) break;
       if (key === keep || listeners.has(key)) continue;
       drop(key);
-      generations.delete(key);
+      invalidate(key);
       forgetHistory(key);
       emit(key);
     }
   };
   const write = (key: string, draft: ComposerDraft) => {
     drop(key);
+    // Whitespace and stale skill picks can survive deleting all sendable content.
+    // Preserve those fields for editing and undo, but don't mark the next message as restored.
+    if (draft.reverted && !draft.images.length && !draft.text.trim()) {
+      draft = { text: draft.text, images: draft.images, pickedSkills: draft.pickedSkills };
+    }
     if (draft.text || draft.images.length || draft.pickedSkills.length) {
       const size = draftBytes(draft);
       drafts.set(key, draft);
@@ -184,12 +202,13 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
     const next = typeof value === "function" ? (value as (current: ComposerDraft[K]) => ComposerDraft[K])(previous[field]) : value;
     if (Object.is(next, previous[field])) return;
     const after = { ...previous, [field]: next };
+    if (change.fromRevert) after.reverted = true;
     record(key, field, previous, after, change);
     write(key, after);
   }
   /** Send boundary: the draft and its undo history end. */
   const clear = (key: string) => {
-    generations.delete(key);
+    invalidate(key);
     forgetHistory(key);
     drop(key);
     emit(key);
@@ -240,16 +259,17 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
   const capture = (key: string) => {
     let generation = generations.get(key);
     if (!generation) {
-      generation = {};
+      generation = new AbortController();
       generations.set(key, generation);
       // Bounded like the drafts: dropping an old generation only fences its late continuation.
-      if (generations.size > limits.entries * 4) generations.delete(generations.keys().next().value!);
+      if (generations.size > limits.entries * 4) invalidate(generations.keys().next().value!);
     }
     const mine = generation;
     const guarded = <K extends keyof ComposerDraft>(field: K, value: SetStateAction<ComposerDraft[K]>) => {
       if (generations.get(key) === mine) update(key, field, value);
     };
     return {
+      signal: mine.signal,
       setText: (value: SetStateAction<string>) => guarded("text", value),
       setImages: (value: SetStateAction<DraftImage[]>) => guarded("images", value),
       setPickedSkills: (value: SetStateAction<ComposerDraft["pickedSkills"]>) => guarded("pickedSkills", value),
@@ -262,7 +282,7 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
     for (const key of new Set([...drafts.keys(), ...generations.keys(), ...histories.keys()])) {
       const host = hostOfKey(key);
       if (host === null || keep.has(host)) continue;
-      generations.delete(key);
+      invalidate(key);
       forgetHistory(key);
       if (drafts.has(key)) {
         drop(key);
@@ -280,7 +300,7 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
     canRedo: (key: string) => !!histories.get(key)?.future.length,
     /** Entry count / approximate bytes held (tests, diagnostics). */
     stats: () => ({ entries: drafts.size, bytes: total, generations: generations.size, histories: histories.size, historyBytes }),
-    insert(key: string, text: string, mode: "replace" | "append", extra: unknown[] = []) {
+    insert(key: string, text: string, mode: "replace" | "append" | "revert", extra: unknown[] = []) {
       const previous = read(key);
       const restored = composerAttachments(extra);
       const h = historyOf(key);
@@ -288,7 +308,8 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
       h.burst = null;
       pushPast(key, previous);
       write(key, {
-        text: mode === "append" && previous.text.trim()
+        ...(mode === "revert" || (mode === "append" && previous.reverted) ? { reverted: true } : {}),
+        text: mode !== "replace" && previous.text.trim()
           ? (text ? `${previous.text.replace(/\s+$/, "")}\n\n${text}` : previous.text) : text,
         images: [...previous.images, ...restored.images.map((image) => ({ ...image, id: `restore-${crypto.randomUUID()}` }))],
         pickedSkills: [...previous.pickedSkills, ...restored.skills],
@@ -309,7 +330,7 @@ export function createComposerDraftStore(limits: { entries: number; bytes: numbe
 export const composerDrafts = createComposerDraftStore();
 
 export function insertComposerDraft(host: string | null | undefined, session: string, text: string,
-  mode: "replace" | "append" = "replace", extra?: unknown[]) {
+  mode: "replace" | "append" | "revert" = "replace", extra?: unknown[]) {
   composerDrafts.insert(composerDraftKey(host, session), text, mode, extra);
 }
 

@@ -28,16 +28,16 @@ const status = (state: UpdateStatus["state"], latest: UpdateStatus["latest"] = n
 
 describe("packageLabel", () => {
   it("prints the runtime with its cutex facade, falling back to the version or one side", () => {
-    expect(packageLabel(pkg())).toBe("运行时 r50（cutex r209）");
-    expect(packageLabel(pkg({ nativeRelease: null }))).toBe("运行时 0.160.0-r50（cutex r209）");
+    expect(packageLabel(pkg())).toBe("运行时 r50（TethysUNE Core r209）");
+    expect(packageLabel(pkg({ nativeRelease: null }))).toBe("运行时 0.160.0-r50（TethysUNE Core r209）");
     expect(packageLabel(pkg({ facadeRelease: null }))).toBe("运行时 r50");
-    expect(packageLabel(pkg({ nativeRelease: null, nativeVersion: null }))).toBe("cutex r209");
+    expect(packageLabel(pkg({ nativeRelease: null, nativeVersion: null }))).toBe("TethysUNE Core r209");
     expect(packageLabel(pkg({ nativeRelease: null, nativeVersion: null, facadeRelease: null }))).toBeNull();
     expect(packageLabel(null)).toBeNull();
   });
 
   it("labels an agent's pinned → selected pair, unreadable pins as null", () => {
-    expect(agentPackages(agent("a"), pkg())).toEqual({ current: "运行时 r49（cutex r205）", target: "运行时 r50（cutex r209）" });
+    expect(agentPackages(agent("a"), pkg())).toEqual({ current: "运行时 r49（TethysUNE Core r205）", target: "运行时 r50（TethysUNE Core r209）" });
     expect(agentPackages(agent("a", { current: pkg({ readable: false }) }), null)).toEqual({ current: null, target: null });
   });
 });

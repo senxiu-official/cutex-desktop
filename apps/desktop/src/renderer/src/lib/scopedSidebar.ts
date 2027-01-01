@@ -12,6 +12,7 @@ import type { AgentSignal, NeedsYou } from "./agentAttention";
 import { agentSignal, needsYouByAgent, type NeedsYouInput } from "./agentAttention";
 import { buildSidebar, compareChats, compareProjects, rowKey, type AgentRow, type AgentStatus, type SidebarGroup } from "./sidebar";
 import type { TurnMarks } from "./turnUnread";
+import type { HostReadSource } from "../store/types";
 
 /** One host's sidebar input. */
 export interface HostSidebarPart {
@@ -36,13 +37,43 @@ export interface ScopedSidebarModel {
   chats: AgentRow[];
 }
 
-export function mergeHostSidebars(parts: readonly HostSidebarPart[]): ScopedSidebarModel {
+// The roster and the attention tray can have different scopes. Share the
+// expensive build for each common host, not the filtering or the final merge.
+type CachedHost = { input: HostSidebarPart; order: string; model: ScopedSidebarModel };
+const hostModels = new WeakMap<SidebarSnapshot, CachedHost>();
+function sameIds(a?: ReadonlySet<string>, b?: ReadonlySet<string>): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
+}
+
+function sameLive(a?: ReadonlyMap<string, AgentStatus>, b?: ReadonlyMap<string, AgentStatus>): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const [id, status] of a) if (b.get(id) !== status) return false;
+  return true;
+}
+
+function hostModel(snapshot: SidebarSnapshot, part: HostSidebarPart, order: string | undefined): ScopedSidebarModel {
+  const cached = order === undefined ? undefined : hostModels.get(snapshot);
+  const prior = cached?.input;
+  if (cached && prior && cached.order === order && prior.hostId === part.hostId && prior.chats === part.chats &&
+    prior.statusUnknown === part.statusUnknown && sameIds(prior.pinned, part.pinned) &&
+    sameIds(prior.needsInput, part.needsInput) && sameLive(prior.liveStatus, part.liveStatus)) return cached.model;
+  const { groups, chats } = buildSidebar(snapshot, part);
+  const model = { groups, chats };
+  if (order !== undefined) hostModels.set(snapshot, { input: part, order, model });
+  return model;
+}
+
+export function mergeHostSidebars(parts: readonly HostSidebarPart[], order?: string): ScopedSidebarModel {
   const projects: SidebarGroup[] = [];
   const independents: SidebarGroup[] = [];
   const chats: AgentRow[] = [];
   for (const part of parts) {
     if (!part.snapshot) continue;
-    const model = buildSidebar(part.snapshot, { hostId: part.hostId, pinned: part.pinned, needsInput: part.needsInput, chats: part.chats, statusUnknown: part.statusUnknown, liveStatus: part.liveStatus });
+    const model = hostModel(part.snapshot, part, order);
     for (const group of model.groups) (group.kind === "project" ? projects : independents).push(group);
     chats.push(...model.chats);
   }
@@ -50,6 +81,27 @@ export function mergeHostSidebars(parts: readonly HostSidebarPart[]): ScopedSide
   projects.sort(compareProjects);
   chats.sort(compareChats);
   return { groups: [...projects, ...independents], chats };
+}
+
+/** Followed hosts outside the displayed scope and service-only updates do
+ *  not change the roster. Only attention additionally reads approvals/waiting. */
+export function scopedSlices(ids: readonly string[], attention: boolean) {
+  type Slices = HostReadSource["byHost"];
+  let last: Slices | undefined;
+  let selected: Slices = {};
+  return ({ byHost }: Pick<HostReadSource, "byHost">): Slices => {
+    if (byHost === last) return selected;
+    last = byHost;
+    for (const id of ids) {
+      const a = selected[id], b = byHost[id];
+      if (a?.sidebar !== b?.sidebar || a?.features !== b?.features || a?.epoch !== b?.epoch ||
+          (attention && (a?.waiting !== b?.waiting || a?.approvals !== b?.approvals))) {
+        selected = Object.fromEntries(ids.filter(key => byHost[key]).map(key => [key, byHost[key]!] as const));
+        break;
+      }
+    }
+    return selected;
+  };
 }
 
 /** One host's attention inputs (needs-you sources and done / failed marks). */

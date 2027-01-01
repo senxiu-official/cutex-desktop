@@ -1,0 +1,27 @@
+{
+ "format": "cutex-bubble",
+ "formatVersion": 1,
+ "id": "test.bubble",
+ "name": "Test bubble",
+ "version": "1.0.0",
+ "private": false,
+ "density": 2,
+ "side": "right",
+ "mirror": "flip",
+ "light": {
+  "body": {
+   "image": "body.png",
+   "nine": {
+    "top": 56,
+    "right": 62,
+    "bottom": 54,
+    "left": 64
+   }
+  },
+  "text": {
+   "color": "#000000",
+   "link": "#1A5FB4"
+  },
+  "surface": "#FFFFFFFF"
+ }
+}

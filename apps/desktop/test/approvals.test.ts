@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EventEnvelope } from "@cutex-desktop/protocol";
 import type { ApprovalRecord } from "../src/shared/ipc";
-import { agentPendingApprovals, formatHold, holdEnded, holdLeftMs, knownApprovalState, noteApprovalState, applyApprovalChange, approvalChangeOf, approvalFacts, approvalOfTool, approvalOfToolEvent, grantKind, livePending, sortApprovals, withoutApproval } from "../src/renderer/src/lib/approvals";
+import { approvalQueue, agentPendingApprovals, formatHold, holdEnded, holdLeftMs, knownApprovalState, noteApprovalState, applyApprovalChange, approvalChangeOf, approvalFacts, approvalOfTool, approvalOfToolEvent, grantKind, livePending, sortApprovals, withoutApproval } from "../src/renderer/src/lib/approvals";
 
 const record = (id: string, over: Partial<ApprovalRecord> = {}): ApprovalRecord => ({
   approvalId: id,
@@ -25,6 +25,23 @@ describe("approvals reducer", () => {
     expect(approvalChangeOf(hostEvent({ reason: "requested", approval: a }))).toEqual({ reason: "requested", approval: a });
     expect(approvalChangeOf(hostEvent({ reason: "x" }))).toBeNull();
     expect(approvalChangeOf(hostEvent({ approval: a }, "cutex/services/changed"))).toBeNull();
+  });
+
+  it("accepts live PA deletion approvals with a top-level project, including older cards without preview fields", () => {
+    const older = record("apr-pa-legacy", {
+      kind: "personal_assistant_permanent_delete", projectId: "desktop",
+      details: { operation: "schedule", targetId: "sch-1", targetSessionId: "alden" },
+    });
+    const current = { ...older, approvalId: "apr-pa-current", details: { ...older.details, projectId: "other-project", targetSummary: "Weekly review" } };
+    for (const item of [older, current]) {
+      const change = approvalChangeOf(hostEvent({ reason: "requested", approval: item }));
+      expect(change).not.toBeNull();
+      expect(applyApprovalChange([], change!)).toEqual([item]);
+      expect(approvalFacts(item.details, item.kind, item.projectId)).toEqual([
+        { key: "targetSessionId", value: "alden", mono: false },
+        { key: "projectId", value: "desktop", mono: false },
+      ]);
+    }
   });
 
   it("adds new pending requests newest first and drops decided ones", () => {
@@ -144,17 +161,36 @@ describe("approval-wait holds", () => {
     expect(holdEnded(record("apr-n"), now)).toBe(false);
   });
 
-  it("puts a holding request first and lets an ended hold leave the conversation", () => {
-    const list = [
-      record("apr-new"),
-      record("apr-hold", { wait: wait("2026-10-07T10:02:00Z") }),
-      record("apr-gave-up", { wait: wait("2026-10-07T10:00:30Z", "timeout") }),
-    ];
-    expect(agentPendingApprovals(list, "cutex.a", now, true).map((a) => a.approvalId)).toEqual(["apr-hold", "apr-new"]);
-    // Without approval-wait the list is unchanged (every pending request keeps its card).
-    expect(agentPendingApprovals(list, "cutex.a", now).map((a) => a.approvalId)).toEqual(["apr-new", "apr-hold", "apr-gave-up"]);
-    // The hold runs out: its card goes too.
-    expect(agentPendingApprovals(list, "cutex.a", Date.parse("2026-10-07T10:02:01Z"), true).map((a) => a.approvalId)).toEqual(["apr-new"]);
+  const open = record("open", { kind: "browser_open" });
+  const held = record("held", { wait: wait("2026-10-07T10:02:00Z") });
+  const stopped = record("stopped", { wait: wait("2026-10-07T10:03:00Z", "timeout") });
+  const host = { hostId: "local", approvals: [
+    record("new"), held, stopped, record("older"), open, record("claim", { kind: "browser_claim" }),
+    record("other", { requesterCutexSessionId: "cutex.b" }), record("done", { state: "approved" }),
+    record("expired", { createdAt: "2026-10-06T10:01:00Z" }),
+  ] };
+  const queue = (at = now, hidden: string[] = [], identities = false) =>
+    approvalQueue([host], "local", "cutex.a", at, new Set(hidden), true, identities);
+
+  it("keeps no-wait cards, folds stopped and timed-out calls and preserves browser handling", () => {
+    expect(queue().active.map(a => a.approvalId)).toEqual(["held", "open", "older", "new"]);
+    expect(queue().folded).toEqual([stopped]);
+    const after = queue(Date.parse(held.wait!.until), [], true);
+    expect(after.active.map(a => a.approvalId)).toEqual(["older", "new"]);
+    expect(after.folded).toEqual([stopped, held]);
+  });
+
+  it("removes only dismissed cards before choosing the next one", () => {
+    expect(queue(now, ["held"]).active[0]).toEqual(open);
+    expect(queue(now, ["held", "open", "stopped"])).toEqual({ active: [record("older"), record("new")], folded: [] });
+  });
+
+  it("scopes by connected host and recalculates after reconnect with a fresh snapshot", () => {
+    const remote = { hostId: "remote", approvals: [record("remote")] };
+    const read = (hosts: typeof host[]) => approvalQueue(hosts, "local", "cutex.a", now, new Set(), true, true);
+    expect(read([host, remote]).active[0]).toEqual(held);
+    expect(read([remote])).toEqual({ active: [], folded: [] });
+    expect(read([remote, { ...host, approvals: [stopped] }])).toEqual({ active: [], folded: [stopped] });
   });
 
   it("keeps a hold change in the pending list", () => {

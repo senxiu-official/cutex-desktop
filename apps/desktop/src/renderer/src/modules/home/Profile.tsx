@@ -2,8 +2,8 @@
 // cover (editable in 编辑主页), avatar, display name, bio, statistics (累计 Token over the past year, the
 // longest and the current run of days) and the one-year activity heatmap over every host. No @handle
 // (owner 2026-10-19).
-import { Pencil } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useIdentity } from "../../lib/identityView";
 import type { SideBodyProps, SideTabProps } from "../slots";
 import { EditPanel } from "./EditPanel";
@@ -44,7 +44,7 @@ export function ProfileBody(_props: SideBodyProps<ProfileState>) {
             <h2 className="truncate text-[22px] font-semibold">{identity.name}</h2>
           </div>
           <button onClick={() => setHomeEditing(!editing)} aria-pressed={editing} className="mb-2 inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-raised px-2.5 py-1 text-xs hover:bg-hover aria-pressed:border-accent aria-pressed:text-accent">
-            <Pencil size={12} />
+            <Icon name="edit" size="xs" />
             {editing ? t("home.done") : t("home.edit")}
           </button>
         </div>

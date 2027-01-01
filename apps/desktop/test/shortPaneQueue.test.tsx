@@ -114,7 +114,15 @@ afterEach(() => {
 });
 
 describe("short pane: the auto-fold", () => {
+  it("mounts already folded in a short pane: never expanded first (owner 2026-12-10)", () => {
+    paneShort = true;
+    mount();
+    expect(tray().hasAttribute("data-short-fold")).toBe(true);
+    expect(store.get()).toBe(true);
+  });
+
   it("folds to the header line at short heights: the list is a closed overlay (hidden, out of the Tab order)", () => {
+    paneShort = false;
     mount();
     expect(tray().hasAttribute("data-short-fold")).toBe(false);
     setFold(true);
@@ -198,6 +206,7 @@ describe("short pane: the overlay", () => {
 
 describe("short pane: a drag in place", () => {
   it("a drag started with the list in place keeps it in place when the pane turns short mid-drag; folds after", () => {
+    paneShort = false;
     mount();
     const grip = q('[data-testid="queue-drag-grip"]')!;
     fireDrag(grip, "dragstart");

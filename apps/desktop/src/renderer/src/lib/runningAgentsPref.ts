@@ -8,9 +8,11 @@ export const RUNNING_AGENTS: readonly RunningAgents[] = ["compact", "full", "ava
 export const DEFAULT_RUNNING_AGENTS: RunningAgents = "compact";
 export const RUNNING_AGENTS_REV = 1;
 
-/** Stored value → setting: a pre-rev-1 "avatars" (the old default) becomes "compact" once; any other choice is kept. */
-export function migrateRunningAgents(v: unknown, rev: unknown): RunningAgents {
+/**
+ * Stored value → setting: missing or unknown is the default; a stored value is kept. A pre-rev-1 "avatars" cannot tell
+ * the old default from a choice, so it stays (public-release defaults audit, 2026-12-21; until then it moved once).
+ */
+export function migrateRunningAgents(v: unknown, _rev: unknown): RunningAgents {
   if (!(RUNNING_AGENTS as readonly unknown[]).includes(v)) return DEFAULT_RUNNING_AGENTS;
-  if (v === "avatars" && (typeof rev !== "number" || rev < RUNNING_AGENTS_REV)) return DEFAULT_RUNNING_AGENTS;
   return v as RunningAgents;
 }

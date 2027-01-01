@@ -6,24 +6,16 @@
 // host id (the same id the timeline outlet and Settings → Profiles target carry), so an opening saved
 // for a remote host's profile shows on that host's sessions too. One-time import: when a syncing
 // host's list arrives, the local portrait / greeting of a profile the host has none for is uploaded and
-// the local part removed. A custom portrait wins over the provider's launcher artwork (lib/launchArt),
-// a custom greeting over the provider greeting pool (lib/providerGreetings).
+// the local part removed. A custom greeting wins over the provider greeting pool (lib/providerGreetings). The
+// opening shows text only (owner 2026-12-04): a stored portrait is kept and synced as before, but no longer drawn.
 import { useMemo, useSyncExternalStore } from "react";
-import type { LaunchArt } from "./launchArt";
-import { portraitProvider, type PortraitProvider } from "./launchPortraits";
 import { providerGreetings } from "./providerGreetings";
 import type { Provider } from "./provider";
 import type { TermLocale } from "./terms";
 import { profileImageNow, useProfileImage, writeProfileImage } from "./profileImages";
 import { onProfileLooksNoted, patchProfileLook, profileLookOf, profileLooksApi, profileLooksSynced, useProfileLooksSynced, useProfileLooksVersion } from "./profileLooks";
-import { blobToDataUrl, dataUrlCapBytes, fitImage, IMAGE_SOURCE_MAX_BYTES, ImageFitError } from "./imageFit";
 
 const KEY = "cutex-desktop.introAppearance";
-/** Source files the picker accepts (contract: PNG / JPEG / WebP only). */
-const INTRO_PORTRAIT_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
-/** Largest source file the picker opens (decoded whole before scaling). */
-/** The stored edge: longer sides are scaled down to this before saving. */
-const INTRO_PORTRAIT_PX = 1024;
 /** One stored portrait's encoded cap (~1 MB); the encoder steps its quality down to stay under it. */
 const INTRO_PORTRAIT_STORED_MAX = 1_048_576;
 /** All stored portraits together (~3 MB): localStorage is small and shared, so this stays bounded. */
@@ -46,41 +38,16 @@ export interface IntroDraft {
 
 type Store = Record<string, Record<string, IntroAppearance>>; // host id (hosts list) → profile id → appearance
 
-/** Why an uploaded file cannot become the opening portrait; null = the picker may open it (a large one is shrunk). */
-export function introPortraitProblem(file: { type: string; size: number }): "type" | "tooLarge" | null {
-  if (!INTRO_PORTRAIT_TYPES.has(file.type)) return "type";
-  return file.size > IMAGE_SOURCE_MAX_BYTES ? "tooLarge" : null;
-}
-
 /** Well-formed and within the stored cap; a bad entry is dropped, never rendered. */
 export function validIntroPortrait(dataUrl: string): boolean {
   return dataUrl.length <= INTRO_PORTRAIT_STORED_MAX && PORTRAIT.test(dataUrl);
 }
 
-/** A host-stored portrait (cutex accepts up to 2 MiB, more than this device's encoder writes). */
-const INTRO_PORTRAIT_HOST_MAX = Math.ceil((2 * 1024 * 1024) / 3) * 4 + 32;
-const shownPortrait = (dataUrl: string): boolean => dataUrl.length <= INTRO_PORTRAIT_HOST_MAX && PORTRAIT.test(dataUrl);
 
 /** Trimmed, capped greeting; null when empty. */
 export function cleanIntroGreeting(value: string): string | null {
   const text = [...value.trim()].slice(0, INTRO_GREETING_MAX).join("");
   return text || null;
-}
-
-/** Thrown by prepareIntroPortrait when no encoding step fits the stored cap — the editor reports
- *  it as "too large" instead of silently dropping the picture. */
-export const INTRO_PORTRAIT_TOO_LARGE = "intro-portrait-too-large";
-
-/** The picked file as WebP (alpha survives) within the stored cap, via the shared fitter (lib/imageFit.ts): longest
- *  edge ≤ INTRO_PORTRAIT_PX, quality stepping down, then smaller if it still does not fit. Rejects with
- *  INTRO_PORTRAIT_TOO_LARGE only for a source over IMAGE_SOURCE_MAX_BYTES. */
-export async function prepareIntroPortrait(file: Blob): Promise<string> {
-  try {
-    const fitted = await fitImage(file, { maxEdge: INTRO_PORTRAIT_PX, maxBytes: dataUrlCapBytes(INTRO_PORTRAIT_STORED_MAX), types: ["image/webp"], keepOriginal: false });
-    return await blobToDataUrl(fitted.blob);
-  } catch (e) {
-    throw e instanceof ImageFitError && e.code === "tooLarge" ? new Error(INTRO_PORTRAIT_TOO_LARGE) : e;
-  }
 }
 
 function cleanEntry(raw: unknown): IntroAppearance {
@@ -239,13 +206,6 @@ onProfileLooksNoted((host, looks) => {
 });
 
 // ── pure resolution (the intro item and the settings preview share it) ─────────────────────────
-
-/** The portrait actually shown: the profile's custom one, else the provider's launcher artwork (lib/launchArt `useLaunchArt`). */
-export function resolveIntroPortrait(custom: string | null, provider: Provider | null, art: LaunchArt): string | null {
-  if (custom && shownPortrait(custom)) return custom;
-  const key: PortraitProvider | null = portraitProvider(provider);
-  return key ? art[key]?.portrait ?? null : null;
-}
 
 export interface IntroGreetingInput {
   /** The profile's custom greeting (already cleaned); null = use the provider pool. */

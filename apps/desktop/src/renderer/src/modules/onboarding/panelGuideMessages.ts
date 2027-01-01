@@ -1,13 +1,13 @@
 // The panel guides' text (lib/panelGuides, components/PanelGuideHost; design .claude/previews/panel-guides-design.md),
 // spread into the onboarding catalogs. zh-CN is the source; the names of controls quote the app's own labels
-// (「固定到所有工作区」, 「插话到当前回合」, 「启动运行时」…) so a guide never names a button that is not there.
+// (「移到公共区」, 「插话到当前回合」, 「启动运行时」…) so a guide never names a button that is not there.
 
 export const panelGuidesZhCN = {
   "onboarding.panel.menu": "使用小指南",
   "onboarding.panel.count": "{n}/{total}",
   "onboarding.panel.live": "第 {n} 步，共 {total} 步：{title}",
   "onboarding.panel.close": "关闭{title}",
-  "onboarding.panel.done": "知道了",
+  "onboarding.panel.done": "完成指南",
   "onboarding.panel.try": "试一试：{label}",
   "onboarding.panel.watching": "正在看：{label}",
   "onboarding.panel.resume": "继续指南",
@@ -21,7 +21,7 @@ export const panelGuidesZhCN = {
   "onboarding.panel.help.seen": "已看过",
 
   "onboarding.panel.shelf.title": "{{shelf}}小指南",
-  "onboarding.panel.shelf.text": "{{shelf}}放什么、怎么拖动、调整大小、整理页面和固定到所有工作区。",
+  "onboarding.panel.shelf.text": "{{shelf}}放什么、怎么拖动、调整大小、整理页面和公共区。",
   "onboarding.panel.shelf.home.title": "工具放在这里",
   "onboarding.panel.shelf.home.body": "{{shelf}}放文件、改动、网页等工具。左键点击最上面的头像或图标收起，再左键点击展开。收起后，左键点击一个页面也能直接打开它。",
   "onboarding.panel.shelf.drag.title": "拖动标题或标签",
@@ -32,8 +32,8 @@ export const panelGuidesZhCN = {
   "onboarding.panel.shelf.size.body": "拖动{{shelf}}与对话之间的边缘，调整宽度；同一页有多个窗格时，拖动它们之间的缝调整高度。双击横向分隔线，可以均分高度。",
   "onboarding.panel.shelf.pages.title": "页面也能整理",
   "onboarding.panel.shelf.pages.body": "左键点击 ＋ 新建页面。拖动侧边的页面按钮可以换顺序；把工具放到页面按钮或 ＋ 上，可以移进那一页或新的一页。",
-  "onboarding.panel.shelf.pin.title": "固定到所有工作区",
-  "onboarding.panel.shelf.pin.body": "没固定的页面只跟着当前对话。左键点击页面旁的图钉，或在页面按钮的右键菜单选「固定到所有工作区」，其他对话的{{shelf}}里也能看到它；取消固定后回到当前对话。固定的是整页。",
+  "onboarding.panel.shelf.pin.title": "公共区",
+  "onboarding.panel.shelf.pin.body": "新打开的页默认在私有区，只跟着当前对话。把页拖过 Rail 上的「公共」分隔线，或在页面按钮的右键菜单选「移到公共区」，它就在每个对话、每台主机都显示；选「移回私有区」放回当前对话。移动的是整页。",
 
   "onboarding.panel.tray.title": "托盘小指南",
   "onboarding.panel.tray.text": "托盘放什么、收起和回来、钉到托盘、换位置，以及放不下时去哪找。",
@@ -45,7 +45,7 @@ export const panelGuidesZhCN = {
   "onboarding.panel.tray.pin.title": "钉到托盘",
   "onboarding.panel.tray.pin.body": "右键点击{{agent}}、服务或成果，选「钉到托盘」；托盘空着时也有「＋ 固定」。钉住的入口会一直留着，即使从托盘关掉这个已打开的对话。",
   "onboarding.panel.tray.place.title": "换个位置，或自动收起",
-  "onboarding.panel.tray.place.body": "拖动托盘把手，可以停靠到工作区四边；也可以左键点击把手，选「停靠在…」。关掉「托盘常驻」后，窗格盖住桌面时它会收起，左键点击边缘的小把手就能叫出来。",
+  "onboarding.panel.tray.place.body": "拖动托盘把手，可以停靠到工作区四边；也可以左键点击把手，选「停靠在…」。「托盘显示」有三档：固定时托盘一直在窗口边上；自动隐藏时，打开窗格后它收成一个小把手，鼠标停在把手上或左键点击它就会出来；关闭时不显示托盘，「需要你」和后台操作放在侧栏底部。",
   "onboarding.panel.tray.more.title": "太多了，从这里找",
   "onboarding.panel.tray.more.body": "底部托盘放不下时，一部分入口收进「… N」，左键点击它还能找到；在 设置 → 托盘 打开「托盘两排」可以多放一些。",
 
@@ -63,9 +63,12 @@ export const panelGuidesZhCN = {
   "onboarding.panel.sidebar.pause.bodyNoPause": "这台主机还不支持暂停整个{{agent}}。对话里的「中断」会中断当前回合；暂停新委托后，已开始的委托继续运行，新委托等待放行。",
   "onboarding.panel.sidebar.pause.detail": "「暂停{{agent}}」：不中断当前回合，忙的时候先显示「正在暂停」；之后的输入都排队，「继续{{agent}}」解除。它不会顺便取消「暂停新委托」。\n「暂停新委托」：已开始的委托继续运行，新委托和结果等待放行（用对应的继续入口）。\n对话里的「中断」：中断当前回合。主机支持时，排着的内容「已随中断暂停」，左键点击「继续发送」才放行；旧主机可能只中断。",
   "onboarding.panel.sidebar.runtime.title": "上线、下线和唤醒",
-  "onboarding.panel.sidebar.runtime.body": "「启动运行时」让离线的{{agent}}上线；「停止运行时」让它下线，正在做的回合也会被中断。你手动停止后，其他{{agents}}的委托不会让它自己回来。",
-  "onboarding.panel.sidebar.runtime.note": "标着「只有你能再启动」的{{agent}}，下线后不能靠委托或留言自动上线。",
-  "onboarding.panel.sidebar.runtime.detail": "「停止运行时」：忙的时候会中断；委托不会自动把它拉起来，等你再启动。\n「下线空闲的{{agent}}」→「下线（可唤醒）」：只关掉空闲的运行时；之后有委托时按平常的规则唤醒，但仍受暂停、预算和启动资格限制，不保证一收到任务就上线。\n「下线空闲的{{agent}}」→「停止（不自动唤醒）」：和单独停止一样，等你让它上线；结果里的「撤销」会让它们重新上线。\n留言默认只留下消息，不会开始新回合。",
+  "onboarding.panel.sidebar.runtime.body": "「启动运行时」让{{agent}}上线。「停止运行时」会中断当前回合并下线。手动停止后，新委托不会自动启动该{{agent}}。",
+  "onboarding.panel.sidebar.runtime.note": "如需继续处理委托，请由你或有启动权限的管理者启动运行时。",
+  "onboarding.panel.sidebar.runtime.detail": "在「下线空闲的{{agent}}」中选择「下线（可唤醒）」后，后续委托仍可按当前设置唤醒它们。\n「停止（不自动唤醒）」与手动停止相同。选择「撤销」可重新上线。\n留言默认不会开始新回合。",
+  "onboarding.panel.sidebar.runtime.bodyLock": "「停止运行时」会中断当前回合并下线。未开启启动锁时，新委托、请求唤醒的消息或定时任务仍可能让{{agent}}上线。",
+  "onboarding.panel.sidebar.runtime.noteLock": "在「编辑信息」中开启启动锁后，已在线的{{agent}}会继续运行。下线后只有你能手动启动它。",
+  "onboarding.panel.sidebar.runtime.detailLock": "「下线空闲的{{agent}}」有两种方式。选择「下线并记为主动停止」时，被中断的委托不会自动重试。两种方式下，后续能否唤醒都取决于当前设置。\n暂停会阻止新回合开始。启动锁还会阻止开机自动上线。需要启动离线{{agent}}的定时任务会跳过当次执行，不会重试。",
 
   "onboarding.panel.conversation.title": "对话区小指南",
   "onboarding.panel.conversation.text": "换位置、「接下来」、排队和插话、中断后的暂停，以及运行时权限和规则。",
@@ -88,8 +91,8 @@ export const panelGuidesZhCN = {
   "onboarding.panel.conversation.mode.body": "「完全访问」等选项决定运行时怎样执行命令、修改文件。Codex 的「完全访问」会关掉它的沙箱和运行前的询问。指南不会替你切换。",
   "onboarding.panel.conversation.mode.bodyClaude": "「完全访问」等选项决定运行时怎样执行命令、修改文件。Claude 的「完全访问」跳过普通的权限询问，但关掉的工具和安全检查仍可能拦下操作。指南不会替你切换。",
   "onboarding.panel.conversation.rules.title": "它旁边：规则",
-  "onboarding.panel.conversation.rules.body": "「规则」里可以看 Cutex 的自动审批。数字是当前{{agent}}生效的 Cutex 规则条数。左边选了「完全访问」，也不会跳过 Cutex 的审批。",
-  "onboarding.panel.conversation.rules.bodyClaude": "「规则」里可以看 Cutex 的自动审批，Claude {{agent}}还会看到 Claude 的工作目录规则。数字合计当前{{agent}}生效的 Cutex 规则和 Claude 的长期允许条目。左边选了「完全访问」，也不会跳过 Cutex 的审批。",
-  "onboarding.panel.conversation.rules.detail": "先看这次要做什么，再看管它的那一层；一处放行，不会替另一处授权。\n例：看到「规则 3」，就是 3 条当前生效的 Cutex 规则；{{director}}身份带来的规则也算在内。没有数字不代表确认没有规则：还没读取到时也不显示数字。",
-  "onboarding.panel.conversation.rules.detailClaude": "先看这次要做什么，再看管它的那一层；一处放行，不会替另一处授权。\n例：看到「规则 5」，可能是 3 条 Cutex 规则加 2 条 Claude 长期允许；左键点击打开看分区。{{director}}身份带来的规则也算在内。Claude 部分在这里能加减的是长期允许列表。没有数字不代表确认没有规则：还没读取到时也不显示数字。",
+  "onboarding.panel.conversation.rules.body": "「规则」里可以看{{core}}的自动审批。数字是当前{{agent}}生效的{{core}}规则条数。左边选了「完全访问」，也不会跳过{{core}}的审批。",
+  "onboarding.panel.conversation.rules.bodyClaude": "「规则」里可以看{{core}}的自动审批，Claude {{agent}}还会看到 Claude 的工作目录规则。数字合计当前{{agent}}生效的{{core}}规则和 Claude 的长期允许条目。左边选了「完全访问」，也不会跳过{{core}}的审批。",
+  "onboarding.panel.conversation.rules.detail": "先看这次要做什么，再看管它的那一层；一处放行，不会替另一处授权。\n例：看到「规则 3」，就是 3 条当前生效的{{core}}规则；{{director}}身份带来的规则也算在内。没有数字不代表确认没有规则：还没读取到时也不显示数字。",
+  "onboarding.panel.conversation.rules.detailClaude": "先看这次要做什么，再看管它的那一层；一处放行，不会替另一处授权。\n例：看到「规则 5」，可能是 3 条{{core}}规则加 2 条 Claude 长期允许；左键点击打开看分区。{{director}}身份带来的规则也算在内。Claude 部分在这里能加减的是长期允许列表。没有数字不代表确认没有规则：还没读取到时也不显示数字。",
 };

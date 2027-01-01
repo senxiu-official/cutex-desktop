@@ -8,9 +8,10 @@ import { translate } from "../i18n";
 import type { Json } from "../modules/types";
 import { pageLabel } from "./sideActions";
 import { sideRegistry, sideViewNow } from "./sideComponents";
+import { runCloseCleanups, type CloseCleanup } from "./closeCleanups";
 import {
-  addShelfPage,
   collapseShelf,
+  dropEmptyPage,
   expandShelf,
   findPage,
   findShelf,
@@ -18,14 +19,19 @@ import {
   canMergePage,
   findCard,
   mergePageInto,
+  isEmptyLauncher,
+  keepLauncherPage,
   moveShelfToOtherSide,
   movePage,
+  openLauncherPage,
   pagesOfShelf,
   removePage,
   removeShelf,
   renamePage,
   restoreRemoved,
+  setPageColor,
   setPageIcon,
+  setCardIcon,
   setShelfOptions,
   setShelfWidth,
   setSingleShelf,
@@ -41,8 +47,8 @@ import {
   type ShelfSide,
   type SideViewContext,
 } from "./sideLayout";
-import { flashCard, setFocusedCard, setMode, updateLayout, useSide } from "./sideLayoutStore";
-import { currentWindow, inWindow, type WindowKey } from "./windowScope";
+import { flashCard, restoreAt, setFocusedCard, setMode, shelfPlaceNow, updateLayout, useSide } from "./sideLayoutStore";
+import { currentWindow, inWindow, windowStore, type WindowKey } from "./windowScope";
 
 // ── Read API (for the ⌘K quick switcher and other readers) ───────────────────────────────────────
 
@@ -55,7 +61,7 @@ export interface ShelfPageInfo {
   index: number;
   /** The page's name: the owner's, else made from its panes (the rail tooltip). */
   name: string;
-  /** Its rail icon id (lib/sideLayout PAGE_ICONS), null = its first pane's kind icon. */
+  /** Its rail icon id (lib/shelfIcons pageIconById), null = 自动 (its first pane's kind icon). */
   icon: PageIcon | null;
   /** The kind of its first pane (for an icon when `icon` is null), null for an empty page. */
   firstKind: string | null;
@@ -137,21 +143,24 @@ export function openShelfPage(pageId: string): boolean {
 export { switchShelfPage } from "./sideActions";
 
 /** The rename / icon popover of a page button (components/side/ShelfRail). */
-export const usePagePopover = create<{ pageId: string | null; fresh: boolean }>(() => ({ pageId: null, fresh: false }));
+/** `cardId`: the capsule pane whose icon the popover opens on (right-clicked on that pane). */
+export const usePagePopover = windowStore(() => create<{ pageId: string | null; cardId: string | null; scope: string | null; conv: string | null }>(() => ({
+  pageId: null, cardId: null, scope: null, conv: null,
+})));
 
-export function editPage(pageId: string, fresh = false): void {
-  usePagePopover.setState({ pageId, fresh });
+export function editPage(pageId: string, cardId: string | null = null): void {
+  usePagePopover.setState({ pageId, cardId, ...shelfPlaceNow() });
 }
 
 export function closePagePopover(): void {
-  usePagePopover.setState({ pageId: null, fresh: false });
+  usePagePopover.setState({ pageId: null, cardId: null, scope: null, conv: null });
 }
 
-/** The rail's ＋: a new empty page at the end, in view, with its rename popover. Refused (a toast) at 50 pages. */
-export function addPage(shelfId: string): string | null {
+/** The Rail's ＋ opens a launcher in its own zone. The popover can explicitly keep it. */
+export function addPage(shelfId: string, opts: { shared?: boolean } = {}): string | null {
   let made: string | null = null;
   updateLayout((l) => {
-    const r = addShelfPage(l, shelfId);
+    const r = openLauncherPage(l, shelfId, opts.shared);
     made = r.pageId;
     return r.layout;
   });
@@ -159,8 +168,19 @@ export function addPage(shelfId: string): string | null {
     showShelfToast(translate("shelf.toast.pagesFull"));
     return null;
   }
-  editPage(made, true);
+  editPage(made);
   return made;
+}
+
+export function savePageLauncher(pageId: string, name: string, icon: PageIcon | null, color: string | null = null): void {
+  updateLayout((l) => keepLauncherPage(l, pageId, name, icon, color));
+}
+
+export function cancelPageLauncher(pageId: string): void {
+  updateLayout((l) => {
+    const page = findPage(l, pageId);
+    return page && isEmptyLauncher(page) ? dropEmptyPage(l, pageId) : l;
+  });
 }
 
 export function renamePageTo(pageId: string, name: string): void {
@@ -169,6 +189,16 @@ export function renamePageTo(pageId: string, name: string): void {
 
 export function setPageIconTo(pageId: string, icon: PageIcon | null): void {
   updateLayout((l) => setPageIcon(l, pageId, icon));
+}
+
+/** A capsule pane's own Rail icon (null: 自动). */
+export function setPaneIconTo(cardId: string, icon: PageIcon | null): void {
+  updateLayout((l) => setCardIcon(l, cardId, icon));
+}
+
+/** The page's Rail icon colour (null: not tinted). */
+export function setPageColorTo(pageId: string, color: string | null): void {
+  updateLayout((l) => setPageColor(l, pageId, color));
 }
 
 /** 上移 / 下移 in the rail. */
@@ -320,6 +350,8 @@ export interface ShelfToast {
   undo?: () => void;
   /** A notice's one action (「去看看」), instead of 撤销. */
   action?: { label: string; run: () => void };
+  /** Kept for callers (lib/gpuStatus); every toast now wraps up to four lines. */
+  wrap?: boolean;
   /** The window it shows in (multi-window P3.5): the one the Shelf change happened in; its undo acts there. */
   win?: WindowKey;
 }
@@ -344,6 +376,14 @@ function settle(): void {
 
 /** A toast at the bottom of the window (one at a time: a new one settles the old one first). */
 export function showShelfToast(text: string, undo?: () => void, expire?: () => void): void {
+  // A plain notice never pushes out a toast that still offers 撤销 (owner 2026-12-10): it joins that toast's text, and
+  // the undo keeps its button and the rest of its time.
+  const showing = useShelfToast.getState().toast;
+  if (!undo && !expire && showing?.undo && (showing.win ?? null) === (currentWindow() ?? null)) {
+    useShelfToast.setState({ toast: { ...showing, text: `${showing.text}
+${text}` } });
+    return;
+  }
   settle();
   const id = ++toastSeq;
   onExpire = expire ?? null;
@@ -351,12 +391,12 @@ export function showShelfToast(text: string, undo?: () => void, expire?: () => v
   toastTimer = setTimeout(() => dismissShelfToast(id), SHELF_TOAST_MS);
 }
 
-/** A notice with one action (no undo): the action closes the toast. */
-export function showShelfNotice(text: string, action: { label: string; run: () => void }): void {
+/** A notice with one action (no undo): the action closes the toast. `ms`: how long it stays; `wrap`: see ShelfToast. */
+export function showShelfNotice(text: string, action: { label: string; run: () => void }, opts: { ms?: number; wrap?: boolean } = {}): void {
   settle();
   const id = ++toastSeq;
-  useShelfToast.setState({ toast: { id, text, action, win: currentWindow() } });
-  toastTimer = setTimeout(() => dismissShelfToast(id), SHELF_TOAST_MS);
+  useShelfToast.setState({ toast: { id, text, action, ...(opts.wrap ? { wrap: true } : {}), win: currentWindow() } });
+  toastTimer = setTimeout(() => dismissShelfToast(id), opts.ms ?? SHELF_TOAST_MS);
 }
 
 /** The toast goes (its time is up, or its ×): what it offered to undo is final. */
@@ -379,37 +419,66 @@ export function undoShelfToast(): void {
   else t.undo();
 }
 
+/**
+ * The removed part's 撤销 puts it back where it was taken from (owner 2026-12-05): the conversation live at removal and
+ * its host's scope — not whichever is live when 撤销 is pressed. Shared pages go back to the window's live layout. Its
+ * conversation gone (agent deleted, Shelf no longer kept): nothing comes back and a toast says so.
+ */
 function offerUndo(part: RemovedShelfPart, text: string): void {
+  const place = shelfPlaceNow();
+  const cleanups = removedCleanups(part);
   showShelfToast(
     text,
-    () => updateLayout((l) => restoreRemoved(l, part)),
-    () => void finalizeRemoved(part),
+    () => {
+      let back = true;
+      for (const [shared, sub] of splitByScope(part)) back = restoreAt(place, shared, (l) => restoreRemoved(l, sub)) && back;
+      if (!back) showShelfToast(translate("shelf.toast.undoGone"));
+    },
+    () => void runCloseCleanups(cleanups.filter(({ id }) => !useSide.getState().layout.instances[id])),
   );
 }
 
+/** A removed part as its shared pages and its own pages (each with the instances its pages hold); empty halves left out. */
+function splitByScope(part: RemovedShelfPart): [boolean, RemovedShelfPart][] {
+  const out: [boolean, RemovedShelfPart][] = [];
+  for (const shared of [false, true]) {
+    const pages = part.pages.filter((p) => !!p.page.shared === shared);
+    if (!pages.length) continue;
+    const ids = new Set(pages.flatMap((p) => p.page.cards.flatMap((c) => c.tabs)));
+    const instances = Object.fromEntries(Object.entries(part.instances).filter(([id]) => ids.has(id)));
+    out.push([shared, { ...part, pages, instances }]);
+  }
+  // A part of no page (never made by removePage / removeShelf, kept for safety): back as it was.
+  return out.length ? out : [[false, part]];
+}
+
 /** The removed instances' components close them for good (their `onClose`: a terminal's process ends). */
-async function finalizeRemoved(part: RemovedShelfPart): Promise<void> {
+function removedCleanups(part: RemovedShelfPart): (CloseCleanup & { id: string })[] {
+  const cleanups: (CloseCleanup & { id: string })[] = [];
   let registry: ReturnType<typeof sideRegistry>;
   try {
     registry = sideRegistry();
   } catch {
-    return;
+    return [];
   }
   for (const [id, inst] of Object.entries(part.instances)) {
-    // Back in the layout (an undo raced the timer): nothing to close.
-    if (useSide.getState().layout.instances[id]) continue;
     const item = registry.get(inst.kind)?.item;
-    if (!item?.onClose) continue;
-    try {
-      await item.onClose({ id, kind: inst.kind, binding: inst.binding, state: inst.state as Json, pinned: inst.pinned });
-    } catch {
-      // a failing onClose does not bring the page back
-    }
+    const onClose = item?.onClose;
+    if (!onClose) continue;
+    const info = { id, kind: inst.kind, binding: inst.binding, state: inst.state as Json, pinned: inst.pinned };
+    const name = useSide.getState().tabInfo[id]?.title || translate(item.titleKey);
+    cleanups.push({ id, name, kind: inst.kind, run: () => onClose(info) });
   }
+  return cleanups;
 }
+
+let unloading = false;
+/** True only while settleShelfToast runs (the window is going): an expire callback that must not act then checks it. */
+export const shelfToastUnloading = (): boolean => unloading;
 
 /** Before the window goes: a pending undo is final (its onClose runs now). */
 export function settleShelfToast(): void {
   if (useShelfToast.getState().toast) useShelfToast.setState({ toast: null });
-  settle();
+  unloading = true;
+  try { settle(); } finally { unloading = false; }
 }

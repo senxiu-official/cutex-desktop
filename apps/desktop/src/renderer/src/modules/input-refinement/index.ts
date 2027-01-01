@@ -6,8 +6,8 @@
 // Settings (owner 2026-11-26, docs/desktop-modules.md §5.1): a card 「输入优化」 in 面板 → 会话 → 输入 (the button, the
 // two keys, a row to the templates / Profiles), and a detail page under 会话 without a nav row (lib/inputRefinementNav);
 // the old page id `input-refinement` lands on the card. 错题本 is a placeholder (the corrections array is its record shape; nothing is stored).
-import { WandSparkles } from "lucide-react";
 import { defineModule } from "../slots";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { lazyPage } from "../../lib/lazyPage";
 import { RewriteAction } from "./RewriteAction";
 import { INPUT_REFINEMENT_SECTION } from "../../lib/inputRefinementNav";
@@ -38,7 +38,7 @@ export default defineModule({
         group: "tools",
         order: 450,
         navParent: "conversation",
-        icon: WandSparkles,
+        icon: ICONS.rewrite,
         titleKey: "input-refinement.page",
         hintKey: "input-refinement.pageHint",
         source: "host",

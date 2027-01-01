@@ -1,7 +1,11 @@
 // Pure self-update logic (no Electron / child_process): what a portable release recorded about its
 // build, where its install lives, and the commands each update step runs. The main-process updater
 // (src/main/updater.ts) executes them.
+import { launcherSegments } from "./binaryUpdate";
+import { APP_NAME } from "./brand";
 import type { UpdateStatus } from "./ipc";
+
+export const MISSING_UPDATE_TOOLS = `Node or corepack was not found. Make sure Node (with corepack) is installed and on PATH, then retry. If you just changed PATH, quit ${APP_NAME} completely and reopen it.`;
 
 /** Fields scripts/package-portable.mjs writes into resources/app/package.json. */
 export interface ReleaseInfo {
@@ -86,7 +90,7 @@ export interface InstallLayout {
 
 /**
  * The install layout around the running executable, or a reason it is not a portable install:
- * `<base>/releases/<release>/cutex[.exe]`, or on macOS `<base>/releases/<release>/<Name>.app/Contents/MacOS/<exe>`.
+ * Recognise either portable launcher name below `<base>/releases/<release>`.
  */
 export function installLayout(execPath: string, sep: "/" | "\\"): InstallLayout | { reason: string } {
   const parts = execPath.split(/[\\/]/);
@@ -97,13 +101,18 @@ export function installLayout(execPath: string, sep: "/" | "\\"): InstallLayout 
   if (n < depth + 3 || parts[n - depth - 2]!.toLowerCase() !== "releases") {
     return { reason: `not under <base>${sep}releases${sep}<release> (${execPath})` };
   }
+  const launcher = parts.slice(n - depth);
+  const platform = sep === "\\" ? "win32" : inBundle ? "darwin" : "linux";
+  if (![false, true].some((renamed) => launcherSegments(platform, renamed).every((part, i) => (
+    sep === "\\" ? part === launcher[i]?.toLowerCase() : part === launcher[i]
+  )))) return { reason: `unknown portable launcher (${execPath})` };
   const base = parts.slice(0, n - depth - 2).join(sep);
   return {
     baseDir: base,
     releaseDir: parts.slice(0, n - depth).join(sep),
     releasesDir: parts.slice(0, n - depth - 1).join(sep),
     currentLink: `${base}${sep}current`,
-    launcher: parts.slice(n - depth),
+    launcher,
   };
 }
 
@@ -293,7 +302,9 @@ export function tail(output: string, max = 12): string {
 /** The button shows only while there is something to act on (or an update is running). */
 export function updateButtonVisible(status: UpdateStatus | null): boolean {
   if (!status) return false;
-  return status.state === "available" || status.state === "updating" || status.state === "ready" || (status.state === "error" && status.latest !== null);
+  // A blocked recovery offers its own action (退出并重开 / 需要手动处理) even with nothing newer known.
+  return status.state === "available" || status.state === "updating" || status.state === "ready" ||
+    (status.state === "error" && (status.latest !== null || !!status.restartToRecover || !!status.manualRecovery));
 }
 
 /**

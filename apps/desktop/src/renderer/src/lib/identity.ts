@@ -115,6 +115,9 @@ export function adoptedIdentity(
 const SEPARATOR = /[\s._\-@]+/u;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
+/** The initials background of a person with no colour of their own (white text reads on it in both themes). One value for every person avatar, never a literal at the call site (UI audit P1-14). */
+export const NEUTRAL_INITIALS = "#868e96";
+
 /**
  * Up to two initials: the first letter of the first and last word ("Mia Katharina Ross" → MR,
  * "alex-kim" → AK, "sam" → S); a CJK name gives its first character ("李" for 李明). "?" when

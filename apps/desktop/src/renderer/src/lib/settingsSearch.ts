@@ -18,6 +18,8 @@ export interface SettingsSearchDoc {
   /** Nav position of the page (ties and grouping order). */
   pageOrder: number;
   pageTitle: SearchText;
+  /** Current or former nav labels that open this page, even when a module has the same name. */
+  navAliases?: readonly SearchText[];
   /** null = the page itself. */
   anchor: string | null;
   sectionTitle: SearchText | null;
@@ -154,6 +156,12 @@ export function matchDoc(doc: SettingsSearchDoc, q: string): SettingsSearchHit |
     if (!best || score > best.score) best = { doc, score, field, text: m.text, ranges: m.ranges, viaOther: m.viaOther };
   };
   consider(matchSearchText(title, q), "title", 1);
+  // An exact navigation command beats a same-named module card. Partial searches retain normal ranking.
+  for (const alias of doc.navAliases ?? []) {
+    if (normalizeQuery(alias.current) === q || normalizeQuery(alias.other) === q) {
+      consider(matchSearchText(alias, q), "keyword", 1.02);
+    }
+  }
   for (const k of doc.keywords) consider(matchSearchText(k, q), "keyword", KEYWORD_WEIGHT);
   if (best) return best;
   // Several words spread over the page title, the section title and keywords ("外观 字体", "sidebar width").

@@ -12,7 +12,7 @@ vi.mock("../src/renderer/src/modules/react", () => ({
     ...(env.imports ? [{ moduleId: "imports", mode: "show", missing: [], waiting: false, item: { id: "imports.ccSwitch", page: "profiles", Section: Imports } }] : []),
   ],
 }));
-vi.mock("../src/renderer/src/modules/app", () => ({ appModules: () => ({ reportError: vi.fn() }), services: {} }));
+vi.mock("../src/renderer/src/modules/app", () => ({ appModules: () => ({ reportError: vi.fn(), modules: [] }), services: {} }));
 import { SettingsSections } from "../src/renderer/src/modules/Outlet";
 function Imports() { return h("section", { "data-import": "" }, "Import"); }
 function Accounts() { return h("section", { "data-accounts": "" }, "Accounts"); }

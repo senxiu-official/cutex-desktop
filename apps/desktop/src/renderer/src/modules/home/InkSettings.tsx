@@ -3,12 +3,13 @@
 // browser identity's custom colour) and the accent of big numbers and titles; each widget may override them in its own
 // settings (WidgetInkSettings). The explanations are in the (i).
 import { useEffect, useState, type ReactNode } from "react";
-import { Palette, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { InfoTip, Segmented } from "../../components/settings/Form";
 import { inkHex, INK_MODES, WIDGET_LOOKS, type DeskInk, type InkMode, type WidgetInkPref, type WidgetLook } from "./ink";
 import { currentInkColor } from "./deskInk";
 import { ColorChoices } from "../../components/ColorChoices";
+import { ColorPopover, NO_COLOR } from "../../components/ColorPopover";
 import { useColorScheme } from "./deskEnv";
 
 function HexField({ value, onChange, testId }: { value: string | null; onChange(hex: string): void; testId: string }) {
@@ -26,7 +27,7 @@ function HexField({ value, onChange, testId }: { value: string | null; onChange(
       <input value={draft} maxLength={7} spellCheck={false} aria-label={t("home.ink.hex")} aria-invalid={!!draft && !inkHex(draft)} onChange={(e) => type(e.target.value)}
         className="w-[90px] rounded-md border border-border bg-background px-2 py-1 font-mono text-xs text-foreground outline-none focus:border-accent" />
       <span className="relative h-7 w-9 shrink-0 overflow-hidden rounded-md border border-border" style={{ background: value ?? "conic-gradient(from 0deg, #ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444)" }}>
-        {!value && <Palette size={11} className="absolute inset-0 m-auto text-white drop-shadow" />}
+        {!value && <Icon name="color" size="xs" className="absolute inset-0 m-auto text-white drop-shadow" />}
         <input type="color" value={value ?? "#3b82f6"} aria-label={t("home.ink.pick")} title={t("home.ink.pick")} onChange={(e) => type(e.target.value)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
       </span>
     </span>
@@ -50,14 +51,15 @@ function Row({ label, info, children, data }: { label: string; info?: string; ch
  * colour (components/ColorChoices, as every other colour picker; owner 2026-12-03).
  */
 function AccentField({ value, onChange, clearLabel }: { value: string | null; onChange(next: string | null): void; clearLabel: string }) {
+  const { t } = useI18n();
   return (
-    <span data-home-ink-hex="accent">
+    <ColorPopover color={value ?? NO_COLOR} label={t("home.ink.accent")} state={value ? undefined : clearLabel} data-home-ink-hex="accent">
       <ColorChoices value={value} fallback="#3b82f6" onChange={(hex) => onChange(hex)}
         leading={<button type="button" onClick={() => onChange(null)} aria-pressed={!value} title={clearLabel}
           className={`press flex h-6 items-center gap-1 rounded-full border border-border px-2 text-xs ${!value ? "ring-2 ring-foreground ring-offset-2 ring-offset-surface text-foreground" : "text-muted hover:text-foreground"}`}>
-          <X size={11} />{clearLabel}
+          <Icon name="close" size="xs" />{clearLabel}
         </button>} />
-    </span>
+    </ColorPopover>
   );
 }
 

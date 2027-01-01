@@ -41,5 +41,7 @@ export function showWorker(slug: string): void {
  */
 export function serviceHealthKey(s: Pick<ServiceView, "runtime" | "health">): MessageKey {
   if (isWorker(s) && s.health === "unreachable") return "services.worker.health.restarting";
+  // A static page has no process: cutex serves its files, so it is 可访问, not 运行中 (owner 2026-12-06).
+  if (s.runtime === "static" && s.health === "reachable") return "services.state.available";
   return `services.health.${s.health}` as MessageKey;
 }

@@ -124,7 +124,7 @@ describe("TrayFrame: the band beside the row reaches the sidebar's decision", ()
   beforeEach(() => {
     hideTray();
     localStorage.clear();
-    useTrayPrefs.setState({ ...DEFAULT_TRAY_PREFS });
+    useTrayPrefs.setState({ ...DEFAULT_TRAY_PREFS, mode: "fixed", persistent: true });
     setTrayBandWidth(0);
     host = document.createElement("div");
     document.body.appendChild(host);

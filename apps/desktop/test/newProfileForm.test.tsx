@@ -126,7 +126,8 @@ it("Anthropic API key inline: Claude API account first (with the key), then the 
   expect(q('[data-component="claude-runtime"]')).not.toBeNull();
   type(input("newProfile.key.label"), "sk-ant-1");
   type(input("newProfile.name.label"), "claude-api");
-  act(() => q<HTMLButtonElement>('[data-new-profile-colors] button[title="#ef4444"], [data-new-profile-colors] button:nth-of-type(3)')!.click());
+  act(() => q<HTMLButtonElement>("[data-new-profile-color] [data-color-popover-trigger]")!.click());
+  act(() => document.querySelector<HTMLButtonElement>("[data-color-popover] [data-color-swatch]:nth-of-type(3)")!.click());
   fx.createClaudeAccount.mockResolvedValue({ ok: true, account: { id: "ca-new0000001" } });
   fx.createProfile.mockResolvedValue({ name: "claude-api" });
   fx.patchProfile.mockResolvedValue({ name: "claude-api", color: "x" });
@@ -280,7 +281,10 @@ describe("a window-bar entry over a new Profile being typed", async () => {
     type(input("newProfile.key.label"), "");
     type(input("newProfile.name.label"), "review-draft-name");
     expect(hasSettingsDrafts()).toBe(true);
-    if (mode === "colour") act(() => host.querySelector<HTMLButtonElement>("[data-new-profile-colors] button:nth-of-type(2)")!.click());
+    if (mode === "colour") {
+      act(() => host.querySelector<HTMLButtonElement>("[data-new-profile-color] [data-color-popover-trigger]")!.click());
+      act(() => document.querySelector<HTMLButtonElement>("[data-color-popover] [data-color-swatch]:nth-of-type(2)")!.click());
+    }
     if (mode === "Enter") act(() => void input("newProfile.name.label").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     if (mode === "refused create") {
       fx.createProfile.mockRejectedValueOnce(new Error("review refused"));
@@ -299,7 +303,10 @@ describe("a window-bar entry over a new Profile being typed", async () => {
     await setup();
     type(input("newProfile.key.label"), "");
     expect(hasSettingsDrafts()).toBe(false);
-    act(() => host.querySelector<HTMLButtonElement>("[data-new-profile-colors] button:nth-of-type(2)")!.click());
+    {
+      act(() => host.querySelector<HTMLButtonElement>("[data-new-profile-color] [data-color-popover-trigger]")!.click());
+      act(() => document.querySelector<HTMLButtonElement>("[data-color-popover] [data-color-swatch]:nth-of-type(2)")!.click());
+    }
     expect(hasSettingsDrafts()).toBe(true);
     type(input("newProfile.key.label"), "sk-review");
     type(input("newProfile.name.label"), "review-created");

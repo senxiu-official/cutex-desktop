@@ -20,6 +20,8 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from "react";
 import { translate } from "../i18n";
 import { activeAppDocument } from "./appWindowSet";
+import { guardProfileDraft } from "./settingsShelf";
+import { currentWindow, inWindow } from "./windowScope";
 import { openMenuAt, openMenuFrom, type MenuEntry } from "./contextMenu";
 import { isDom, ownerWindowOf } from "./ownerWindow";
 
@@ -39,15 +41,24 @@ const drafts = new Set<{ current: SettingsDraft }>();
  * A Settings page reports its draft while mounted: pass it each render, or (a page that returns early while loading)
  * call this first with nothing and set `.current` once its draft is known; each render starts from "no draft".
  */
-export function useSettingsDraft(draft?: SettingsDraft): MutableRefObject<SettingsDraft> {
+export function useSettingsDraft(draft?: SettingsDraft, scope?: "profile"): MutableRefObject<SettingsDraft> {
   const ref = useRef<SettingsDraft>(NO_DRAFT);
   ref.current = draft ?? NO_DRAFT;
   useEffect(() => {
     drafts.add(ref);
+    const unguard = scope === "profile" && guardProfileDraft((proceed) => {
+      if (confirmed || !hasSettingsDrafts()) return proceed();
+      const origin = currentWindow();
+      const el = activeAppDocument().activeElement;
+      confirmLeaveWithDrafts(el?.tagName === "BUTTON" ? el as HTMLElement : null, () => {
+        if (drafts.has(ref)) inWindow(origin, proceed);
+      });
+    });
     return () => {
+      if (unguard) unguard();
       drafts.delete(ref);
     };
-  }, []);
+  }, [scope]);
   return ref;
 }
 
@@ -147,14 +158,28 @@ const emitChange = (el: Element, autosave: boolean) => {
 };
 const thenable = (v: unknown): v is PromiseLike<unknown> => !!v && typeof (v as { then?: unknown }).then === "function";
 
+/** Controls drawn away from the row they belong to (a popover's own layer): the element of the row they act for. */
+const originOf = new WeakMap<Element, Element>();
+export function actsFor(panel: Element, origin: Element): void {
+  originOf.set(panel, origin);
+}
+const rowControl = (el: Element): Element => {
+  for (let at: Element | null = el; at; at = at.parentElement) {
+    const origin = originOf.get(at);
+    if (origin) return origin;
+  }
+  return el;
+};
+
 /**
  * A Settings control changed by the owner (Form's switches and choices; custom pickers), with what its handler returned.
  * In a card or page draft it is part of that draft. Elsewhere it saved itself: with a promise, unsaved while that runs.
  * Its success settles the control only when nothing changed since (else the submitted value becomes the saved one to
  * compare with); a rejected / `false` save leaves it unsaved, never touching a newer change.
  */
-export function settingsControlChanged(el: Element | null | undefined, result?: unknown): void {
-  if (!el) return;
+export function settingsControlChanged(control: Element | null | undefined, result?: unknown): void {
+  if (!control) return;
+  const el = rowControl(control);
   const inDraft = !!scopeOf(el);
   if (inDraft || !watched(el)) unsaved.delete(el);
   else if (!thenable(result)) {
@@ -260,6 +285,15 @@ export function discardSettingsDrafts(): void {
 
 export const SETTINGS_DRAFTS_MENU = "settings-drafts";
 
+// During a confirmed transition the editor can still be mounted until React
+// commits the discard/save. Nested close/open operations are part of that move.
+let confirmed = false;
+function commitLeave(leave: () => void) {
+  const previous = confirmed;
+  confirmed = true;
+  try { leave(); } finally { confirmed = previous; }
+}
+
 /**
  * The in-place confirm before leaving Settings with a draft: next to `anchor` (the clicked button; else the window
  * bar's entry group). 保存并前往 runs `leave` only when every draft saved; 取消 / Esc / a click elsewhere keeps all.
@@ -280,13 +314,13 @@ export function confirmLeaveWithDrafts(anchor: HTMLElement | null | undefined, l
         const kinds = ["input", "change", SETTINGS_CHANGE];
         for (const k of kinds) doc.addEventListener(k, note, true);
         try {
-          if ((await saveSettingsDrafts()) && !changedMeanwhile) leave();
+          if ((await saveSettingsDrafts()) && !changedMeanwhile) commitLeave(leave);
         } finally {
           for (const k of kinds) doc.removeEventListener(k, note, true);
         }
       },
     },
-    { label: translate("settings.drafts.discardGo"), danger: true, onSelect: () => { discardSettingsDrafts(); leave(); } },
+    { label: translate("settings.drafts.discardGo"), danger: true, onSelect: () => { discardSettingsDrafts(); commitLeave(leave); } },
     { label: translate("settings.drafts.cancel"), onSelect() {} },
   ];
   const at = anchor?.isConnected ? anchor : activeAppDocument().querySelector<HTMLElement>('[data-window-bar="entries"]');

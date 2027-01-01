@@ -6,9 +6,10 @@ import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ agentMcp: vi.fn(), setAgentMcpDisabled: vi.fn(), session: null as unknown }));
+const fx = vi.hoisted(() => ({ agentMcp: vi.fn(), setAgentMcpDisabled: vi.fn(), session: null as unknown, projectId: null as string | null, openSettings: vi.fn(), openPage: vi.fn() }));
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: { on: () => () => {} }, apiFor: () => ({ agentMcp: fx.agentMcp, setAgentMcpDisabled: fx.setAgentMcpDisabled }) }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (s: unknown) => unknown) => select({}), sidebarOf: () => ({ active: fx.session ? [fx.session] : [] }), featuresOf: () => new Set<string>() }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (s: unknown) => unknown) => select({}), { getState: () => ({ openSettings: fx.openSettings, openPage: fx.openPage }) }), sidebarOf: () => ({ active: fx.session ? [fx.session] : [], hostRows: fx.projectId ? { a: { projectId: fx.projectId } } : {} }), featuresOf: () => new Set<string>() }));
+vi.mock("../src/renderer/src/lib/targetHost", () => ({ hostPageParam: (hostId: string) => (hostId === "local" ? {} : { host: hostId }) }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars && "name" in vars ? `${key}:${vars.name}` : key) }) }));
 vi.mock("../src/renderer/src/lib/hostSwitch", () => ({ captureHostAction: () => () => true, onHostReset: () => () => {}, onHostSwitch: () => () => {} }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ closeDialog: vi.fn() }));
@@ -100,6 +101,9 @@ describe("agent MCP dialog", () => {
     useAgentMcpLive.setState({ byKey: {} });
     fx.agentMcp.mockReset();
     fx.setAgentMcpDisabled.mockReset();
+    fx.projectId = null;
+    fx.openSettings.mockReset();
+    fx.openPage.mockReset();
     fx.session = { cutexSessionId: "a", displayName: "Eva", runtime: { status: "online", runtimeGeneration: 2 } };
     div = document.createElement("div");
     document.body.append(div);
@@ -125,6 +129,18 @@ describe("agent MCP dialog", () => {
     expect(row("notes").textContent).toContain("agent-config.mcp.live.failed");
     expect(row("notes").textContent).toContain("spawn ENOENT");
     expect(div.querySelector("[data-mcp-pending]")).toBeNull();
+  });
+
+  it("links to the layers above: the host layer always, its project's layer for a project member", async () => {
+    fx.agentMcp.mockResolvedValue({ ok: true, view: view() });
+    await render();
+    expect(div.querySelector('[data-mcp-link="project"]')).toBeNull();
+    await act(async () => (div.querySelector('[data-mcp-link="host"]') as HTMLButtonElement).click());
+    expect(fx.openSettings).toHaveBeenCalledWith("mcp", { anchor: "configured" });
+    fx.projectId = "desktop";
+    await render();
+    await act(async () => (div.querySelector('[data-mcp-link="project"]') as HTMLButtonElement).click());
+    expect(fx.openPage).toHaveBeenCalledWith("projects.page", { project: "desktop", tab: "settings", focus: "mcp", host: "h" });
   });
 
   it("a switch writes the agent's disabled list with the read revision; the running server waits for the next start", async () => {

@@ -1,6 +1,6 @@
 import { Hand } from "lucide-react";
-import { defineModule, pageTitle, services, useI18n, useModulePref } from "@cutex-desktop/module-api";
-import { Button, Page, Section, SettingRow, TrayButton } from "@cutex-desktop/module-api/ui";
+import { defineModule, pageTitle, services, useI18n, useModulePref } from "@tethysune/module-api";
+import { Button, Page, Section, SettingRow, TrayButton } from "@tethysune/module-api/ui";
 
 const MODULE = "my-module";
 

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { changelogJson, changelogText, parseChangelog, readChangelogDoc, splitBilingual, withHantChangelog } from "../src/shared/changelog";
+import { changelogJson, changelogText, parseChangelog, readChangelogDoc, releaseVersion, splitBilingual, withHantChangelog } from "../src/shared/changelog";
 // @ts-expect-error -- a plain .mjs helper shared with the bundle script
 import { changelogHantConverters } from "../scripts/changelogHant.mjs";
 import { BUNDLED_CHANGELOG, initialOpen, inlineTokens, installedRelease, newSince } from "../src/renderer/src/modules/about/changelog";
@@ -122,6 +122,17 @@ describe("splitBilingual", () => {
   });
 });
 
+// Release gate (owner 2026-12-18): the version this desktop is built as has its public version's 新功能 section,
+// so the upgrade summary opens after an update and 设置 › 新功能 marks it current.
+describe("release gate", () => {
+  it("CHANGELOG.md has a section for the package version's public version (0.2.13-r338 → ## 0.2.13)", () => {
+    const pkg = JSON.parse(readFileSync(join(root, "apps/desktop/package.json"), "utf8")) as { version: string };
+    const versions = parseChangelog(readFileSync(join(root, "CHANGELOG.md"), "utf8")).releases.map((r) => r.version);
+    expect(versions, `add a "## ${releaseVersion(pkg.version)}" section to CHANGELOG.md`).toContain(releaseVersion(pkg.version));
+    expect(versions.every((v) => releaseVersion(v) === v), "one section per public version: no -rNNN headings").toBe(true);
+  });
+});
+
 describe("changelog view helpers", () => {
   const releases = [{ version: "0.1.3", blocks: [] }, { version: "0.1.2", blocks: [] }, { version: "0.1.1", blocks: [] }];
   it("marks versions newer than the last seen one (none without a baseline)", () => {
@@ -145,11 +156,14 @@ describe("changelog view helpers", () => {
     expect(installedRelease(dual, "0.2.4")).toBeNull();
     expect(initialOpen(dual, "0.2.4")).toBe("0.2.12-r309");
     expect(installedRelease(releases, "0.1.2")).toBeNull();
+    // Another internal build of the same public version is that version's section (owner 2026-12-18).
+    expect(installedRelease(dual, "0.2.12-r310")).toBe("0.2.12-r309");
+    expect(installedRelease([{ version: "0.2.13", blocks: [] }, ...dual], "0.2.13-r338")).toBe("0.2.13");
     // Not listed, or unknown: none.
-    expect(installedRelease(dual, "0.2.12-r310")).toBeNull();
+    expect(installedRelease(dual, "0.2.14-r340")).toBeNull();
     expect(installedRelease(dual, null)).toBeNull();
-    // r-tags order as numbers would within the same width (r308 < r309).
-    expect(installedRelease([{ version: "0.2.11-r309", blocks: [] }, { version: "0.2.11-r308", blocks: [] }], "0.2.11-r308")).toBeNull();
+    // Old -rNNN sections of one public version are that version: the newest of them is marked.
+    expect(installedRelease([{ version: "0.2.11-r309", blocks: [] }, { version: "0.2.11-r308", blocks: [] }], "0.2.11-r308")).toBe("0.2.11-r309");
   });
   it("tokenises inline code, bold and links (label only)", () => {
     expect(inlineTokens("Use `x` and **y** via [the doc](https://e.invalid).")).toEqual([

@@ -4,12 +4,12 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { INVOKE_CHANNEL, SHELL_CHANNEL, UPDATE_CHANNEL, WINDOW_CHANNEL } from "../src/shared/ipc";
 import { FRAMES_CHANNEL } from "../src/shared/frames";
 import { MODULE_DATA_CHANNEL } from "../src/shared/moduleData";
 import { KNOWN_ISSUES_CHANNEL } from "../src/shared/knownIssues";
-import { LAUNCH_ART_CHANNEL } from "../src/shared/launchArt";
 import type { DaemonService } from "../src/main/daemon";
 import type { PreloadBridge } from "../src/shared/ipc";
 import type { HostsState } from "../src/shared/hosts";
@@ -30,14 +30,24 @@ function shownHost(host: string, epoch: string): HostsState {
 }
 type ResourceRequest = { url: string; webContentsId: number; resourceType: string };
 const fake = vi.hoisted(() => ({
+  ApiError: class extends Error {},
+  recoverLaunch: vi.fn(() => true),
+  migrateLoginItem: vi.fn(),
+  credentialRequest: null as null | ((method: string, path: string) => unknown),
+  logError: vi.fn(),
+  clearPickedImageReads: vi.fn(),
   userData: "",
   contents: null as TestContents | null,
   windowActions: [] as string[],
+  openExternal: vi.fn(),
+  openWindow: null as null | ((details: { url: string; frameName: string }) => { action: string }),
+  menuAutoHide: true,
+  menuVisible: true,
   windowEvents: new Map<string, (...args: unknown[]) => void>(),
   respond: null as null | ((request: Request) => Response),
   beforeRequest: null as null | ((request: ResourceRequest, callback: (result: { cancel: boolean }) => void) => void),
   handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(),
-  event: null as null | ((event: unknown, name: string, payload: unknown) => void),
+  event: null as null | ((event: unknown, name: string, payload: unknown, sentAt?: unknown) => void),
   daemon: null as DaemonService | null,
   create: null as null | ((hostId: string, epoch: string) => DaemonService),
   conn: null as TestConn | null,
@@ -58,16 +68,16 @@ const fake = vi.hoisted(() => ({
   resolvers: [] as unknown[],
   proxyFailures: 0,
   hostsEmit: null as null | ((event: "hostsState", payload: HostsState) => void),
-  /** fake.sent.length at each main → browser host sync (proves it runs before publication). */
-  browserSyncs: [] as number[]
+  browserSyncs: [] as { sent: number; snapshot: HostsState | undefined }[]
 }));
 vi.mock("../src/main/browser/install", async original => ({
   ...(await original<typeof import("../src/main/browser/install")>()),
-  syncBrowserHosts: () => void fake.browserSyncs.push(fake.sent.length)
+  syncBrowserHosts: (snapshot?: HostsState) => void fake.browserSyncs.push({ sent: fake.sent.length, snapshot })
 }));
 vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: () => true,
+    commandLine: { appendSwitch() {} },
     on: (name: string, callback: (...args: unknown[]) => void) => {
       const listeners = fake.appEvents.get(name) ?? [];
       listeners.push(callback);
@@ -105,20 +115,23 @@ vi.mock("electron", () => ({
   BrowserWindow: class {
     webContents = {
       id: 42,
-      mainFrame: { url: "file:///isolated/index.html" },
-      setWindowOpenHandler() {},
+      mainFrame: { url: "about:blank" },
+      setWindowOpenHandler(handler: typeof fake.openWindow) { fake.openWindow = handler; },
       on: (name: string, callback: (...args: unknown[]) => void) => fake.windowEvents.set(name, callback),
       send: (...args: unknown[]) => void fake.sent.push(args)
     };
     constructor() { fake.contents = this.webContents; }
+    setAutoHideMenuBar(on: boolean) { fake.menuAutoHide = on; }
+    setMenuBarVisibility(shown: boolean) { fake.menuVisible = shown; }
     static fromWebContents() {
       return { minimize: () => fake.windowActions.push("minimize") };
     }
     once() {}
     on() {}
-    loadFile() {}
+    loadFile(path: string) { this.webContents.mainFrame.url = pathToFileURL(path).href; }
   },
   nativeTheme: {},
+  powerMonitor: { on: () => undefined },
   screen: { on() {} },
   protocol: {
     registerSchemesAsPrivileged() {},
@@ -139,7 +152,7 @@ vi.mock("electron", () => ({
   },
   Menu: {},
   dialog: {},
-  shell: {}
+  shell: { openExternal: fake.openExternal }
 }));
 vi.mock("@cutex-desktop/cutex-client", async () => ({
   messageSettlementCloseBody: (await import("../../../packages/cutex-client/src/messageSettlement")).messageSettlementCloseBody,
@@ -159,6 +172,26 @@ vi.mock("@cutex-desktop/cutex-client", async () => ({
       fake.calls.push({ endpoint: this.endpoint.baseUrl, session: "evidence", input });
       return Promise.resolve({ messageId: "m1", settlement: null });
     }
+    updateClaudeAccount(id: string, body: unknown) {
+      return this.request("PATCH", `/v2/claude/accounts/${id}`, { body });
+    }
+    request(method: string, path: string, options?: {body: unknown}) {
+      if (fake.credentialRequest) return Promise.resolve(fake.credentialRequest(method, path));
+      if (path === "/v2/profile-login-hints") return Promise.resolve({codexAuthPresent:true, extra:"private"});
+      if (path === "/v2/profile-presets/check-key") {
+        fake.calls.push({endpoint:this.endpoint.baseUrl, session:method + " " + path, input:options?.body});
+        const body = options?.body as {preset?: string; baseUrl?: string};
+        if (body?.preset === "custom") {
+          const legacy = body.baseUrl === "https://old.example/v1";
+          const code = legacy || body.baseUrl === "https://invalid-gateway.example/v1" ? "invalid_request" : "gateway_destination_restricted";
+          const message = legacy ? "invalid_request: invalid key check request or missing confirmation" : "private";
+          throw Object.assign(new fake.ApiError(message), {status:400, code});
+        }
+        return Promise.resolve({status:"failed",failureKind:"key_invalid", extra:"private"});
+      }
+      if (path === "/v2/profiles") throw new Error("echoed private credential");
+      throw new Error("network prohibited");
+    }
     submitInput(session: string, input: unknown) {
       fake.calls.push({
         endpoint: this.endpoint.baseUrl,
@@ -171,7 +204,7 @@ vi.mock("@cutex-desktop/cutex-client", async () => ({
       });
     }
   },
-  CutexApiError: class extends Error {},
+  CutexApiError: fake.ApiError,
   CutexUnreachableError: class extends Error {},
   EventFeed: class {},
   openStream() {
@@ -192,6 +225,7 @@ vi.mock("../src/main/daemon", async original => {
 });
 vi.mock("../src/main/hosts", () => ({
   HostManager: class {
+    clearPickedImageReads = fake.clearPickedImageReads;
     constructor(emit: (event: "hostsState", payload: HostsState) => void, create: (hostId: string, epoch: string) => DaemonService) {
       fake.hostsEmit = emit;
       fake.create = create;
@@ -226,8 +260,22 @@ vi.mock("../src/main/shell", () => ({
     }
   }
 }));
+// Each test boots a new main. Avoid process-wide listeners and background writes after teardown.
+vi.mock("../src/main/mainExitDiagnostics", () => ({ installMainExitDiagnostics() {} }));
+vi.mock("../src/main/portraitCollections", async original => {
+  const mod = await original<typeof import("../src/main/portraitCollections")>();
+  return { ...mod, PortraitCollectionStore: class extends mod.PortraitCollectionStore {
+    override async ready() {}
+  } };
+});
+vi.mock("../src/main/loginItem", async original => ({
+  ...await original<object>(),
+  migrateLoginItem: fake.migrateLoginItem,
+}));
 vi.mock("../src/main/updater", () => ({
+  realExecPath: () => process.execPath,
   Updater: class {
+    recoverLaunch() { return fake.recoverLaunch(); }
     schedule() {}
     watchLaunch() {}
     sourceDir() { return null; }
@@ -238,9 +286,11 @@ vi.mock("../src/main/updater", () => ({
   }
 }));
 vi.mock("../src/main/errorLog", () => ({
+  // appendErrorSync: main/mainExitDiagnostics (quit phases), installed by main/index.
+  appendErrorSync() {},
   errorFields: () => ({}),
   logDir: () => "",
-  logError() {}
+  logError: fake.logError
 }));
 vi.mock("../src/main/winShortcuts", () => ({
   setWindowsAppId() {},
@@ -288,9 +338,12 @@ async function boot() {
   fake.daemon?.stop();
   vi.resetModules();
   fake.handlers.clear();
+  fake.recoverLaunch.mockClear();
+  fake.migrateLoginItem.mockClear();
   fake.userData = mkdtempSync(join(tmpdir(), "cutex-ipc-boundary-"));
   fake.contents = null;
   fake.windowEvents.clear();
+  fake.clearPickedImageReads.mockClear();
   fake.windowActions.length = 0;
   fake.respond = null;
   fake.beforeRequest = null;
@@ -327,11 +380,42 @@ beforeAll(async () => {
 }, 60_000);
 beforeEach(boot);
 afterEach(teardown);
+it("recovers the launcher before migrating the login item once", () => {
+  expect(fake.recoverLaunch).toHaveBeenCalledOnce();
+  expect(fake.migrateLoginItem).toHaveBeenCalledOnce();
+  expect(fake.recoverLaunch).toHaveBeenCalledBefore(fake.migrateLoginItem);
+});
+
 describe("main admission checks renderer-observed host binding", () => {
+  it("rejects a batch over the drop limit without misclassifying the overflow as pathless", async () => {
+    await expect(fake.bridge!.shell!.addFiles!("local", "s1", Array(65).fill({}))).rejects.toThrow("file_selection_too_many");
+  });
+
+  it.skipIf(process.platform === "darwin")("keeps the native menu hidden on bare Alt", () => {
+    expect(fake.menuAutoHide).toBe(false);
+    expect(fake.menuVisible).toBe(false);
+  });
   it("rejects daemon requests before explicit startup handshake", async () => {
     await expect(submit()).rejects.toThrow("host binding");
     expect(fake.calls).toEqual([]);
   });
+  it("delivers tagged events past throwing listeners and still ignores stale epochs", () => {
+    fake.bridge!.on("hostsState", () => {});
+    deliver();
+    const seen = vi.fn();
+    const failure = Error("listener error");
+    fake.bridge!.on("hostEvent", () => { throw failure; });
+    fake.bridge!.on("hostEvent", seen);
+    const emit = (epoch: string) => fake.event!({}, "hostEvent", { hostId: "local", epoch, envelope: {} });
+    emit("old");
+    expect(seen).not.toHaveBeenCalled();
+    expect(() => emit("epoch-a")).toThrow(failure);
+    expect(seen).toHaveBeenCalledOnce();
+    fake.bridge!.on("hostEvent", () => { throw Error("second"); });
+    expect(() => emit("epoch-a")).toThrow("hostEvent listeners failed");
+    expect(seen).toHaveBeenCalledTimes(2);
+  });
+
   it("startup handshake first delivers host state to renderer, then authorizes current binding", async () => {
     let observed = "";
     fake.bridge!.on("hostsState", state => {
@@ -455,6 +539,119 @@ describe("multi-host P0: every connected host has its own binding", () => {
     await expect(fake.bridge!.apiFor!("ssh-unknown").submit("same-session", "x", "auto")).rejects.toThrow("host binding");
   });
 
+  it("routes first-chat checks to the bound host with a closed request and result shape", async () => {
+    fake.bridge!.on("hostsState", () => {});
+    connectBackground("ssh-t", "epoch-t");
+    await fake.bridge!.api.hosts();
+    const host = fake.bridge!.apiFor!("ssh-t");
+    const input = {preset:"deepseek", apiKey:"dummy", confirmSend:true} as const;
+    expect(await host.profileLoginHints()).toEqual({codexAuthPresent:true, claudeCredentialsPresent:false,
+      openaiApiKeyPresent:false, anthropicApiKeyPresent:false});
+    const result = await host.checkProfileKey({...input, extra:"unsafe"} as typeof input);
+    expect(result).toMatchObject({status:"failed",failureKind:"key_invalid"});
+    expect(result).not.toHaveProperty("extra");
+    expect(fake.calls).toEqual([{endpoint:"fake://ssh-t", session:"POST /v2/profile-presets/check-key",input}]);
+    await expect(host.checkProfileKey({...input, baseUrl:"https://invalid.example"})).rejects.toThrow("credential request failed");
+    expect(fake.calls).toHaveLength(1);
+    await expect(host.createProfile({kind:"apiKey",name:"trial",apiKey:"dummy"})).rejects.toThrow("credential request failed");
+    await expect(fake.bridge!.apiFor!("unknown").profileLoginHints()).rejects.toThrow("host binding");
+  });
+
+  it("keeps reflected credential write failures out of IPC and both diagnostic paths", async () => {
+    fake.bridge!.on("hostsState", () => {});
+    connectBackground("ssh-t", "epoch-t");
+    await fake.bridge!.api.hosts();
+    const api = fake.bridge!.apiFor!("ssh-t");
+    const { DebugMode } = await import("../src/main/debugMode");
+    const debugError = vi.spyOn(DebugMode.prototype, "recordError");
+    fake.logError.mockClear();
+    const key = "fixture-credential-marker";
+    const gateway = { protocol: "openaiResponses", baseUrl: "https://relay.invalid/v1", model: "fixture", apiKey: key } as const;
+    const feature = { ...gateway, name: "fixture", quotaType: "balance" } as const;
+    fake.credentialRequest = (_method, path) => {
+      const code = path.endsWith("/test") ? "feature_profile_control_port" : key;
+      throw Object.assign(new fake.ApiError(`reflected ${key}`), { code, status: 502, details: { apiKey: key } });
+    };
+    try {
+      for (const call of [
+        () => api.patchProfile("fixture", { apiKey: key }),
+        () => api.profileLogin("fixture", { type: "apiKey", apiKey: key }),
+        () => api.setClaudeAccountKey("default", key),
+        () => api.createFeatureProfile(feature),
+        () => api.patchFeatureProfile("fp-fixture", { apiKey: key }),
+      ]) {
+        await expect(call()).rejects.toThrow(/^credential request failed$/);
+      }
+      await expect(api.testFeatureProfile({ draft: gateway }))
+        .rejects.toThrow(/^feature_profile_control_port: credential request failed$/);
+      expect(fake.logError).not.toHaveBeenCalled();
+      expect(debugError).not.toHaveBeenCalled();
+
+      await expect(api.patchProfile("fixture", { model: "other" })).rejects.toThrow(key);
+      expect(fake.logError).toHaveBeenCalledWith(expect.objectContaining({ method: "patchProfile" }));
+      expect(debugError).toHaveBeenCalledWith(expect.any(Error), "invoke.patchProfile");
+    } finally {
+      fake.credentialRequest = null;
+      debugError.mockRestore();
+    }
+  });
+
+  it("projects structured credential failures including API-key login reads", async () => {
+    fake.bridge!.on("hostsState", () => {});
+    connectBackground("ssh-t", "epoch-t");
+    await fake.bridge!.api.hosts();
+    const api = fake.bridge!.apiFor!("ssh-t");
+    const key = "fixture-credential-marker";
+    const login = {
+      loginId: "login-fixture", profileId: "fixture", type: "apiKey", status: "failed", startedAt: "2026-12-30",
+      error: key, warning: key, authUrl: key, apiKey: key,
+    };
+    fake.credentialRequest = (_method, path) => {
+      if (path.includes("/claude/accounts/")) {
+        throw Object.assign(new fake.ApiError(key), { code: "claude_account_is_default", status: 409, details: { apiKey: key } });
+      }
+      if (path.endsWith("/account")) return { activeLogin: login };
+      if (path.endsWith("/test")) return { ok: false, error: { class: "auth", message: key } };
+      return { login };
+    };
+    try {
+      const refusal = await api.setClaudeAccountKey("default", key);
+      expect(refusal).toEqual({ ok: false, error: { code: "claude_account_is_default", message: "credential request failed" } });
+      const views = [
+        await api.profileLogin("fixture", { type: "apiKey", apiKey: key }),
+        await api.profileLoginStatus("fixture", login.loginId),
+        await api.profileLoginCancel("fixture", login.loginId),
+        (await api.profileAccount("fixture"))?.activeLogin,
+      ];
+      for (const view of views) {
+        expect(view).toMatchObject({ status: "failed", error: null, warning: null, authUrl: null });
+        expect(JSON.stringify(view)).not.toContain(key);
+      }
+      const test = await api.testFeatureProfile({ profileId: "fp-fixture" });
+      expect(test).toMatchObject({ ok: false, error: { class: "auth", message: "" } });
+      const chatgpt = { ...login, type: "chatgpt", status: "pending", authUrl: "https://login.invalid/authorize", error: null, warning: null, apiKey: undefined };
+      fake.credentialRequest = () => ({ login: chatgpt });
+      expect(await api.profileLogin("fixture", { type: "chatgpt" })).toEqual(chatgpt);
+    } finally {
+      fake.credentialRequest = null;
+    }
+  });
+
+  it("keeps the public gateway guard on the wire and never retries old or restricted hosts", async () => {
+    fake.bridge!.on("hostsState", () => {});
+    connectBackground("ssh-t", "epoch-t");
+    await fake.bridge!.api.hosts();
+    const host = fake.bridge!.apiFor!("ssh-t");
+    for (const baseUrl of ["https://old.example/v1", "https://restricted.example/v1", "https://invalid-gateway.example/v1"]) {
+      const input = {preset:"custom", apiKey:"dummy", confirmSend:true, baseUrl} as const;
+      const result = await host.checkProfileKey(input);
+      expect(result).toMatchObject({[baseUrl.includes("old.example") ? "gatewayUpgradeRequired" : "gatewayRestricted"]:true, status:"unknown"});
+      expect(JSON.stringify(result)).not.toContain("private");
+      expect(fake.calls.splice(0)).toEqual([{endpoint:"fake://ssh-t", session:"POST /v2/profile-presets/check-key",
+        input:{...input, publicGatewayOnly:true}}]);
+    }
+  });
+
   it("routes settlement through narrow preload/main IPC to the bound host and rebuilds its strict body", async () => {
     fake.bridge!.on("hostsState", () => {});
     connectBackground("ssh-t", "epoch-t");
@@ -512,8 +709,9 @@ describe("multi-host P0: every connected host has its own binding", () => {
     const envelope = { cutexSessionId: "w1", source: "cutex", correlation: {} };
     (background as unknown as { emit: (event: string, payload: unknown) => void }).emit("hostEvent", envelope);
     const tagged = fake.sent.filter(args => args[1] === "hostEvent");
-    expect(tagged).toEqual([["cutex-desktop:event", "hostEvent", { hostId: "ssh-t", epoch: "epoch-t", envelope }]]);
-    fake.event!({}, "hostEvent", tagged[0]![2]);
+    // Stamped with main's send time (shared/eventTiming: the preload measures each event's wait for freeze records).
+    expect(tagged).toEqual([["cutex-desktop:event", "hostEvent", { hostId: "ssh-t", epoch: "epoch-t", envelope }, expect.any(Number)]]);
+    fake.event!({}, "hostEvent", tagged[0]![2], tagged[0]![3]);
     expect(seen).toEqual([{ hostId: "ssh-t", epoch: "epoch-t", envelope }]);
     // An event of an older connection of that host, or of a host the renderer has not seen: dropped.
     fake.event!({}, "hostEvent", { hostId: "ssh-t", epoch: "epoch-old", envelope });
@@ -576,9 +774,6 @@ const channelCases = [
   { name: "desktop shell", channel: SHELL_CHANNEL, args: [{ op: "state" }] },
   { name: "updater", channel: UPDATE_CHANNEL, args: [{ op: "state" }] },
   { name: "known issues", channel: KNOWN_ISSUES_CHANNEL, args: [{ op: "get" }] },
-  { name: "launch art state", channel: LAUNCH_ART_CHANNEL, args: [{ op: "state" }] },
-  { name: "launch art import", channel: LAUNCH_ART_CHANNEL, args: [{ op: "import" }] },
-  { name: "launch art clear", channel: LAUNCH_ART_CHANNEL, args: [{ op: "clear" }] },
   { name: "window controls", channel: WINDOW_CHANNEL, args: ["control", "minimize"] },
   { name: "frame page preparation", channel: FRAMES_CHANNEL, args: [{ op: "filePage", hostId: "page-host", path: "/p/index.html" }] },
   { name: "frame release", channel: FRAMES_CHANNEL, args: [{ op: "release", id: "foreign-lease" }] },
@@ -606,10 +801,9 @@ describe("main IPC authority belongs to the app's exact top frame", () => {
     await expect(invokeAs(appEvent(), UPDATE_CHANNEL, { op: "state" })).resolves.toEqual({ status: "idle" });
     await expect(fake.bridge!.knownIssues!.get()).resolves.toEqual({ source: "none", error: "offline" });
     await expect(invokeAs(appEvent(), KNOWN_ISSUES_CHANNEL, { op: "drop" })).rejects.toThrow("unknown known-issues op");
-    await expect(fake.bridge!.launchArt!.state()).resolves.toEqual({ imported: {} });
-    await expect(invokeAs(appEvent(), LAUNCH_ART_CHANNEL, { op: "drop" })).rejects.toThrow("unknown launch-art op");
-    // The folder comes from main's dialog only: a renderer-named folder is refused.
-    await expect(invokeAs(appEvent(), LAUNCH_ART_CHANNEL, { op: "import", folder: fake.userData })).rejects.toThrow("unknown launch-art op");
+    // 桌面立绘 is gone (owner 2026-12-04): no launch-art channel, no bridge.
+    expect(fake.handlers.has("cutex-desktop:launch-art")).toBe(false);
+    expect("launchArt" in fake.bridge!).toBe(false);
     await expect(invokeAs(appEvent(), WINDOW_CHANNEL, "control", "minimize")).resolves.toBeUndefined();
     expect(fake.windowActions).toEqual(["minimize"]);
     await expect(fake.bridge!.moduleData!.folders()).resolves.toEqual([]);
@@ -646,6 +840,20 @@ function navigationAllowed(url: string, isMainFrame = false): boolean {
 }
 
 describe("frame documents use the owning window and a restricted navigation lifetime", () => {
+  it("never forwards a service proxy address to the external browser", () => {
+    fake.openExternal.mockClear();
+    for (const url of ["http://docs.svc.localhost:26001/page", "https://docs.svc.localhost./", "https://public.example/"])
+      expect(fake.openWindow!({ url, frameName: "" })).toEqual({ action: "deny" });
+    expect(fake.openExternal).toHaveBeenCalledExactlyOnceWith("https://public.example/");
+  });
+  it("keeps arbitrary files and local sockets outside the app renderer", () => {
+    const index = fake.contents!.mainFrame.url;
+    expect(navigationAllowed(index, true)).toBe(true);
+    expect(navigationAllowed("file:///isolated/index.html", true)).toBe(false);
+    expect(requestAllowed(index, "mainFrame")).toBe(true);
+    expect(requestAllowed("file:///isolated/index.html", "xhr")).toBe(false);
+    expect(requestAllowed("ws://localhost:26199/", "webSocket")).toBe(false);
+  });
   it("serves the owned document once, only as a subframe, and releases its navigation lease", async () => {
     const prepared = await preparePage();
     expect(requestAllowed(prepared.url)).toBe(true);
@@ -678,7 +886,9 @@ describe("frame documents use the owning window and a restricted navigation life
 
   it.each(["render-process-gone", "destroyed"])("revokes prepared documents on %s", async event => {
     const prepared = await preparePage();
-    fake.windowEvents.get(event)!();
+    // A clean exit: the crash reload (main/crashResilience.ts) has its own tests; the documents go either way.
+    fake.windowEvents.get(event)!({}, { reason: "clean-exit", exitCode: 0 });
+    expect(fake.clearPickedImageReads).toHaveBeenCalledOnce();
     expect(requestAllowed(prepared.url)).toBe(false);
     expect(fake.respond!(new Request(prepared.url)).status).toBe(404);
   });
@@ -687,10 +897,13 @@ describe("frame documents use the owning window and a restricted navigation life
     const prepared = await preparePage();
     const navigation = fake.windowEvents.get("did-start-navigation")!;
     navigation({}, prepared.url, false, false);
+    expect(fake.clearPickedImageReads).not.toHaveBeenCalled();
     expect(requestAllowed(prepared.url)).toBe(true);
-    navigation({}, "file:///isolated/index.html#section", true, true);
+    navigation({}, `${fake.contents!.mainFrame.url}#section`, true, true);
+    expect(fake.clearPickedImageReads).not.toHaveBeenCalled();
     expect(requestAllowed(prepared.url)).toBe(true);
-    navigation({}, "file:///isolated/index.html", false, true);
+    navigation({}, fake.contents!.mainFrame.url, false, true);
+    expect(fake.clearPickedImageReads).toHaveBeenCalledOnce();
     expect(requestAllowed(prepared.url)).toBe(false);
     expect(fake.respond!(new Request(prepared.url)).status).toBe(404);
   });
@@ -703,11 +916,12 @@ describe("opaque frames cannot reach the network outside CSP (WebRTC, DNS prefet
     const listeners = fake.appEvents.get("web-contents-created")!;
     for (const listener of listeners) listener({}, {
       getType: () => "webview",
+      on: () => undefined,
       setWindowOpenHandler: popupGuard,
       setWebRTCIPHandlingPolicy: (policy: string) => policies.push(policy)
     });
     expect(policies).toEqual(["disable_non_proxied_udp"]);
-    expect({ listeners: listeners.length, popupGuards: popupGuard.mock.calls.length }).toEqual({ listeners: 2, popupGuards: 1 });
+    expect({ listeners: listeners.length, popupGuards: popupGuard.mock.calls.length }).toEqual({ listeners: 3, popupGuards: 1 }); // + the crash log's hang listener (main/crashResilience.ts)
   });
 
   it("leaves Chromium networking alone until the first frame document, then contains it before serving one", async () => {
@@ -732,18 +946,19 @@ describe("opaque frames cannot reach the network outside CSP (WebRTC, DNS prefet
 });
 
 describe("browser host revocation is wired into host-state publication (I2a B)", () => {
-  it("syncs browser hosts synchronously before hostsState / daemonState reach the renderer, not for other events", () => {
+  it("syncs before either host event reaches the renderer and forwards the hostsState snapshot", () => {
     fake.browserSyncs.length = 0;
     fake.sent.length = 0;
     fake.hostsEmit!("hostsState", fake.current);
-    expect(fake.browserSyncs).toEqual([0]);
+    expect(fake.browserSyncs).toEqual([{ sent: 0, snapshot: fake.current }]);
+    expect(fake.browserSyncs[0]?.snapshot).toBe(fake.sent[0]?.[2]);
     expect(fake.sent.map(args => args[1])).toEqual(["hostsState"]);
     const daemon = fake.daemon as unknown as { emit: (event: string, payload: unknown) => void };
     daemon.emit("daemonState", { kind: "unreachable", baseUrl: "fake://local", message: "down" });
-    expect(fake.browserSyncs).toEqual([0, 1]);
+    expect(fake.browserSyncs).toEqual([{ sent: 0, snapshot: fake.current }, { sent: 1, snapshot: undefined }]);
     expect(fake.sent.map(args => args[1])).toEqual(["hostsState", "daemonState"]);
     daemon.emit("hostEvent", { cutexSessionId: "w1", source: "cutex", correlation: {} });
-    expect(fake.browserSyncs).toEqual([0, 1]);
+    expect(fake.browserSyncs).toHaveLength(2);
     expect(fake.sent).toHaveLength(3);
   });
 });

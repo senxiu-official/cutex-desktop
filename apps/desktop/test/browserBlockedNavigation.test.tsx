@@ -4,12 +4,13 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BrowserTabView } from "../src/shared/browser";
+import type { BrowserTabMount, BrowserTabView } from "../src/shared/browser";
+import { browserIdentityPartition } from "../src/shared/browserIdentity";
 import type { HostsState } from "../src/shared/hosts";
 
 const fakes = vi.hoisted(() => {
   const pending = () => new Promise<never>(() => {});
-  const hostApi = { open: vi.fn(pending), close: vi.fn(async () => {}), list: vi.fn(async () => []), navigate: vi.fn(pending), back: vi.fn(pending), forward: vi.fn(pending),
+  const hostApi = { open: vi.fn<() => Promise<BrowserTabMount>>(pending), openRefused: vi.fn(async () => {}), close: vi.fn(async () => {}), list: vi.fn(async () => []), navigate: vi.fn(pending), back: vi.fn(pending), forward: vi.fn(pending),
     reload: vi.fn(pending), stop: vi.fn(pending), holdReady: vi.fn(async () => {}), releaseLease: vi.fn(async () => {}), setZoom: vi.fn(async () => {}),
     openBlockedNavigation: vi.fn(async (_tabKey: string, _id: string) => {}) };
   const browser = { setEnabled: vi.fn(async () => {}), forHost: vi.fn((_host: string) => hostApi), subscribe: vi.fn(() => () => {}) };
@@ -55,6 +56,21 @@ const q = (selector: string) => container.querySelector<HTMLElement>(selector);
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 function deferred() { let resolve!: () => void, reject!: (e: unknown) => void; const promise = new Promise<void>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
 
+it.each(["valid", "stale", "wrong partition"] as const)("checks the first owner background reservation (%s)", async scenario => {
+  browserActivation.complete(browserActivation.begin());
+  const body = props();
+  body.instance.state = { ...body.instance.state, ownerPool: true, pendingOpen: "open-anu" };
+  const browserIdentityId = "a1b2c3d4";
+  fakes.hostApi.open.mockResolvedValueOnce({ guestId: "background-guest", tabKey: "instance-1", pool: "owner", carrier: "background", src: "",
+    partition: browserIdentityPartition(scenario === "wrong partition" ? "aabbccdd" : browserIdentityId, "ssh-other"),
+    browserIdentityId, pendingOwnerOpen: scenario === "stale" ? "older-open" : "open-anu" });
+  await act(async () => { root.render(h(BrowserBody, body)); });
+  expect(fakes.hostApi.open).toHaveBeenCalledWith("instance-1", "http://localhost:8080/", undefined, { pendingOpen: "open-anu", carrier: "background" });
+  if (scenario === "valid") expect(fakes.hostApi.openRefused).not.toHaveBeenCalled();
+  else expect(fakes.hostApi.openRefused).toHaveBeenCalledWith("open-anu", "invalid_request", "mount_reservation_mismatch");
+  expect(q("webview")).toBeNull();
+});
+
 describe("blocked navigation state", () => {
   it("an explicit null clears it, an absent field keeps it for the same guest, a new guest starts without", () => {
     const cache = createBrowserCache();
@@ -85,7 +101,8 @@ describe("the in-tab notice", () => {
     const notice = q("[data-browser-blocked-navigation]")!;
     expect(notice.getAttribute("data-browser-blocked-navigation")).toBe("refusal-1");
     expect(notice.textContent).toContain("browser.blockedNav.notice(10.0.0.20:8123)");
-    expect(q("[data-browser-blocked-navigation-text]")!.title).toBe(blocked.url);
+    // The full address is an app tip on the (one-line) words (UI audit P1-10: no native titles in the pane's notices).
+    expect(q("[data-browser-blocked-navigation-text]")!.closest<HTMLElement>("[data-tip]")!.dataset.tip).toBe(blocked.url);
     expect(q("[data-browser-blocked-navigation-open]")).toBeNull();
     // The page stays: no failure overlay, no second red refusal row for the same block.
     expect(q("[data-browser-viewport]")!.style.visibility).toBe("visible");
@@ -175,11 +192,11 @@ describe("desktop loopback retry (SSH host page linking to localhost)", () => {
     act(() => root.render(h(BrowserBlockedNavigation, { blocked, open, disabled: false })));
     const button = () => q("[data-browser-blocked-navigation-open]") as HTMLButtonElement;
     expect(button().textContent).toBe("browser.blockedNav.open");
-    expect(button().title).toBe(blocked.url);
+    expect(button().dataset.tip).toBe(blocked.url);
     expect(button().hasAttribute("data-desktop-loopback")).toBe(false);
     act(() => root.render(h(BrowserBlockedNavigation, { blocked: { ...blocked, desktopLoopback: true }, open, disabled: false })));
     expect(button().textContent).toBe("browser.blockedNav.openDesktop");
-    expect(button().title).toBe(`browser.blockedNav.desktopLoopbackHint(${blocked.url})`);
+    expect(button().dataset.tip).toBe(`browser.blockedNav.desktopLoopbackHint(${blocked.url})`);
     act(() => button().click());
     await flush();
     expect(open).toHaveBeenCalledTimes(1);

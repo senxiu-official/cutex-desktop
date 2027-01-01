@@ -2,6 +2,7 @@
 // grouping and trust edits, SKILL.md paths.
 import { describe, expect, it } from "vitest";
 import type { HookMetadata } from "@cutex-desktop/protocol/codex/v2";
+import { projectMcpView } from "../src/shared/sessionMcp";
 import {
   emptyMcpDraft,
   groupHooks,
@@ -10,6 +11,7 @@ import {
   hookTrustEdits,
   mcpDraftErrors,
   mcpDraftFrom,
+  mcpServerConfig,
   mcpServerEdits,
   parseArgLines,
   quoteKey,
@@ -24,6 +26,42 @@ describe("MCP args", () => {
   it("takes one argument per line and never splits on spaces", () => {
     expect(parseArgLines('-y\n@scope/server\r\n\n  C:\\Program Files\\x\\server.js  \n--name "a b"')).toEqual(["-y", "@scope/server", "C:\\Program Files\\x\\server.js", '--name "a b"']);
     expect(parseArgLines("  \n")).toEqual([]);
+  });
+});
+
+describe("mcpServerConfig (项目层: the whole server for PUT /v2/projects/{id}/mcp)", () => {
+  const saved = { command: "node", args: ["server.js"], env: { GITHUB_TOKEN: REDACTED, LOG_LEVEL: REDACTED }, required: true, oauth: { client_id: "x", client_secret: REDACTED } };
+
+  it("an untouched form gives the server back as read: kept secrets stay <redacted>, fields it doesn't edit stay", () => {
+    expect(mcpServerConfig(saved, mcpDraftFrom(saved))).toEqual(saved);
+  });
+
+  it("a changed secret is sent, a removed key is left out, never a null", () => {
+    const d = mcpDraftFrom(saved);
+    d.env = d.env.filter((e) => e.key !== "LOG_LEVEL").map((e) => ({ ...e, kept: false, value: "ghp_new" }));
+    d.args = "";
+    const out = mcpServerConfig(saved, d);
+    expect(out.env).toEqual({ GITHUB_TOKEN: "ghp_new" });
+    expect("args" in out).toBe(false);
+    expect(JSON.stringify(out)).not.toContain("null");
+  });
+
+  it("switching to HTTP drops the stdio fields; a new server has only what was filled in", () => {
+    const d = mcpDraftFrom(saved);
+    d.transport = "http";
+    d.url = " https://x/mcp ";
+    d.httpHeaders = [{ key: "Authorization", value: "Bearer t", existing: false, kept: false }];
+    expect(mcpServerConfig(saved, d)).toEqual({ required: true, oauth: saved.oauth, url: "https://x/mcp", http_headers: { Authorization: "Bearer t" } });
+    const fresh = emptyMcpDraft();
+    fresh.command = "npx";
+    fresh.args = "-y\n@playwright/mcp";
+    expect(mcpServerConfig(null, fresh)).toEqual({ command: "npx", args: ["-y", "@playwright/mcp"] });
+  });
+
+  it("reads cutex's project view; anything else is no view", () => {
+    expect(projectMcpView({ contractVersion: 2, scope: "project", id: "p", revision: 3, updatedAt: "t", servers: { a: { command: "x" }, bad: "y" } })).toEqual({ servers: { a: { command: "x" } }, revision: 3, updatedAt: "t" });
+    expect(projectMcpView({ servers: [] , revision: 1 })).toBeNull();
+    expect(projectMcpView(null)).toBeNull();
   });
 });
 

@@ -10,7 +10,7 @@ import { avatarSourceProblem } from "../../lib/agentPicture";
 import { useHostAccess, useNonOwnerHosts } from "../../lib/hostAccess";
 import { syncSummary } from "../../lib/identityPublish";
 import { useIdentitySyncStatus } from "../../lib/identitySync";
-import { identityInitials, identityName } from "../../lib/identity";
+import { identityInitials, identityName, NEUTRAL_INITIALS } from "../../lib/identity";
 import { useAdoptedIdentity } from "../../lib/identityHosts";
 import { IDENTITY_NAME_MAX, setIdentityPrefs, useIdentityPrefs } from "../../lib/identityPrefs";
 import { settingsAnchorId } from "../../lib/settingsNav";
@@ -57,7 +57,7 @@ export function IdentitySection() {
   return (
     <Section id={settingsAnchorId("identity")} title={t("identity.section")} hint={t("identity.sectionHint")}>
       <div className="flex items-center gap-3 py-3">
-        <Avatar name={shown} initial={identityInitials(shown)} color="#868e96" picture={prefs.picture ?? hostPicture} size={40} />
+        <Avatar name={shown} initial={identityInitials(shown)} color={NEUTRAL_INITIALS} picture={prefs.picture ?? hostPicture} size={40} />
         <div className="min-w-0">
           <div className="truncate text-sm font-medium" data-testid="identity-shown-name">{shown}</div>
           {summary && (

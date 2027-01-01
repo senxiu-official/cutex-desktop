@@ -2,6 +2,7 @@
 // Settings → NCI 远程作业 (mailbox, the address agents get, Gadi verification). See shared/remoteJobs.ts;
 // the setup guide's step states are in lib/nciSetup.ts.
 import type { JobRow } from "../../../shared/ipc";
+import { markNoteError } from "../../../shared/remoteJobs";
 import type { ExternalTerminalState, InboundMailInput, InboundMailStatus, MarkExternalInput } from "../../../shared/remoteJobs";
 import { isExternalJob, isJobFinished } from "./jobs";
 
@@ -28,15 +29,17 @@ export interface MarkDraft {
   exitCode: string;
   note: string;
 }
-export type MarkError = "exitCodeInvalid" | "noteTooLong";
+export type MarkError = "exitCodeInvalid" | "noteTooLong" | "noteControl";
 
 /**
  * The 手动标记 dialog's draft → the mark-external body. 成功 = exited 0; 退出码 N = exited N (a
  * nonnegative integer, as the scheduler reports it); 失败 / 已取消 carry no exit code.
  */
 export function markInput(job: Pick<JobRow, "jobId" | "revision">, draft: MarkDraft): { input: MarkExternalInput } | { error: MarkError } {
-  if (draft.note.length > 2048) return { error: "noteTooLong" };
-  const note = draft.note.trim() ? { note: draft.note.trim() } : {};
+  const trimmed = draft.note.trim();
+  const error = markNoteError(trimmed);
+  if (error) return { error };
+  const note = trimmed ? { note: trimmed } : {};
   const base = { jobId: job.jobId, expectedRevision: job.revision };
   const state: Record<MarkChoice, ExternalTerminalState> = { succeeded: "exited", exitCode: "exited", failed: "failed", cancelled: "cancelled" };
   if (draft.choice === "succeeded") return { input: { ...base, state: "exited", exitCode: 0, ...note } };

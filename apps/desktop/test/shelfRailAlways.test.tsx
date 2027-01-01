@@ -40,7 +40,7 @@ vi.mock("../src/renderer/src/lib/sideMenus", async (importOriginal) => ({
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SideBinding } from "../src/renderer/src/modules/slots";
 import type { ItemId } from "../src/renderer/src/modules/types";
-import { applyOpen, CARD_GAP, COLLAPSED_SHELF_WIDTH, emptyLayout, place, placeSpec, setOpen, shelvesOf, SINGLETON_KEY, type SideLayout } from "../src/renderer/src/lib/sideLayout";
+import { applyOpen, CARD_GAP, COLLAPSED_SHELF_WIDTH, emptyLayout, findPage, isEmptyLauncher, place, placeSpec, setOpen, shelvesOf, SINGLETON_KEY, type SideLayout } from "../src/renderer/src/lib/sideLayout";
 import { defaultLayout, openBeside, focusPane, conversationPanes } from "../src/renderer/src/lib/paneLayout";
 import { usePanes } from "../src/renderer/src/lib/paneStore";
 import * as sideStore from "../src/renderer/src/lib/sideLayoutStore";
@@ -139,6 +139,39 @@ describe("the setting", () => {
 });
 
 describe("one workspace", () => {
+  it("reuses the Rail launcher and removes it when naming is canceled", () => {
+    onePane();
+    render(null);
+    const before = useSide.getState().layout.pages.length;
+    act(() => q("[data-shelf-add]")!.click());
+    const first = useSide.getState().layout.activePage;
+    act(() => q("[data-shelf-add]")!.click());
+    expect(useSide.getState().layout.activePage).toBe(first);
+    expect(useSide.getState().layout.pages.filter(isEmptyLauncher)).toHaveLength(1);
+    const input = document.querySelector("[data-shelf-popover] input")!;
+    act(() => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(useSide.getState().layout.pages).toHaveLength(before);
+    expect(document.querySelector("[data-shelf-popover]")).toBeNull();
+  });
+
+  it("only gives the empty page a saved icon and layout when explicitly kept", () => {
+    onePane();
+    render(null);
+    act(() => q("[data-shelf-add]")!.click());
+    const id = useSide.getState().layout.activePage!;
+    const popover = document.querySelector("[data-shelf-popover]")!;
+    const icon = popover.querySelector<HTMLButtonElement>("[data-shelf-icon]")!;
+    act(() => icon.click());
+    expect(findPage(useSide.getState().layout, id)?.icon).toBeUndefined();
+    // The colour tab: the shared swatches; a new page keeps the pick until 保留这一页 too.
+    act(() => popover.querySelector<HTMLButtonElement>("[data-shelf-popover-tab=color]")!.click());
+    act(() => popover.querySelector<HTMLButtonElement>("[data-color-swatch]")!.click());
+    expect(findPage(useSide.getState().layout, id)?.color).toBeUndefined();
+    const keep = [...popover.querySelectorAll("button")].find((button) => button.textContent === "shelf.page.keep")!;
+    act(() => keep.click());
+    expect(findPage(useSide.getState().layout, id)).toMatchObject({ kept: true, icon: icon.getAttribute("data-shelf-icon"), color: expect.stringMatching(/^#[0-9a-f]{6}$/), cards: [] });
+  });
+
   it.each([true, false])("resizes beside a closed Shelf with keep-page-buttons=%s without opening it", (keep) => {
     setPinnedLead(null);
     setAlways(keep);

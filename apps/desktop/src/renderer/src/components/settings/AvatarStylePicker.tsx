@@ -50,7 +50,7 @@ function ThemeCard({ theme, on, locked, disabled, blocked, onToggle }: { theme: 
       <Face picture={theme.cover} />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         <input type="checkbox" checked={on} disabled={disabled || locked} data-settings-control="" onChange={(e) => settingsControlChanged(e.currentTarget, onToggle(e.target.checked))} className="peer sr-only" />
-        <span aria-hidden className={`flex h-4 w-4 shrink-0 items-center justify-center rounded peer-focus-visible:ring-2 peer-focus-visible:ring-accent ${on ? "bg-accent text-[var(--on-accent)]" : "border border-border bg-background"}`}>{on && <Check size={11} strokeWidth={3} />}</span>
+        <span aria-hidden className={`flex h-4 w-4 shrink-0 items-center justify-center rounded peer-focus-visible:ring-2 peer-focus-visible:ring-accent ${on ? "bg-accent text-[var(--on-accent)]" : "border border-border bg-background"}`}>{on && <Check size={12} strokeWidth={3} />}</span>
         <span className="min-w-0 truncate text-ui/[inherit] font-medium" title={theme.name}>{theme.name}</span>
         <span className="ml-auto shrink-0 text-caption/[inherit] text-subtle">{theme.count}</span>
       </span>

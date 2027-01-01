@@ -4,7 +4,7 @@
 // The side file lists the persistent ones so the owner can open them (替它登录) and clear them; it holds no cookies.
 // One-time identities never reach the disk.
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Session } from "electron";
 import {
@@ -12,7 +12,7 @@ import {
   type BrowserAgentIdentityView,
 } from "../../../shared/browserIdentity";
 import { writeFileAtomic } from "../../fileWrites";
-import { browserIdentityHostId, diskEntry } from "./disk";
+import { browserIdentityHostId, diskEntry, retirePartition } from "./disk";
 
 const FILE = "browser-agent-identities.json";
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -66,10 +66,7 @@ export function cleanClearedAgentPartitions(userData: string, sessionData: strin
     const cell = parseBrowserAgentPartition(partition)!;
     if (data.entries.some(e => e.key === cell.key)) return false; // In use again: keep its data.
     try {
-      const directory = agentPartitionDirectory(sessionData, cell.key, cell.hostId), info = diskEntry(directory);
-      if (!info) return false;
-      if (!info.isDirectory()) return true;
-      rmSync(directory, { recursive: true });
+      retirePartition(sessionData, agentPartitionDirectory(sessionData, cell.key, cell.hostId));
       return false;
     } catch { return true; }
   });
@@ -87,6 +84,8 @@ export interface AgentIdentityOptions {
   tabs(): readonly { hostId: string; agentIdentity?: string }[];
   /** Closes the tabs of an agent-class identity (all hosts, or one). */
   close(key: string, hostId?: string): void;
+  /** A one-time identity's tab is being operated or opening now: createOnce's rollover leaves it alone. */
+  onceInUse?(key: string): boolean;
   revoke(partition: string): void;
   /** Site permissions remembered for it. */
   forgetAdmissions(key: string): void;
@@ -97,6 +96,7 @@ export interface AgentIdentityOptions {
 export class BrowserAgentIdentities {
   private data: AgentFile;
   private readonly available: boolean;
+  private readonly pendingAtStartup: Set<string>;
   private readonly once = new Map<string, Once>();
   private readonly busy = new Set<string>();
   private readonly now: () => number;
@@ -108,6 +108,9 @@ export class BrowserAgentIdentities {
     try { data = readFile(options.userData); } catch { available = false; }
     this.data = data;
     this.available = available;
+    // Only a leftover from a failed startup cleanup blocks reuse. An identity cleared by
+    // this instance already went through Chromium's live session cleanup.
+    this.pendingAtStartup = new Set(data.pendingPartitions);
   }
 
   private save(data: AgentFile): void {
@@ -131,6 +134,7 @@ export class BrowserAgentIdentities {
     if (this.busy.has(key)) throw Error("browser_identity_unavailable");
     const name = validName(agentName) ? agentName : "";
     const old = this.data.entries.find(e => e.key === key);
+    if (!old && this.pendingAtStartup.has(browserAgentPartition(key, hostId))) throw Error("browser_identity_unavailable");
     if (!old && this.data.entries.length >= MAX_ENTRIES) throw Error("browser_identity_unavailable");
     // Touch at most once a minute; a rename is saved at once.
     if (!old || old.agentName !== name && name || now - old.lastUsedAt > 60_000) {
@@ -143,10 +147,19 @@ export class BrowserAgentIdentities {
     return { key, partition: browserAgentPartition(key, hostId) };
   }
 
-  /** A new one-time identity for this agent (at most MAX_ONCE_PER_AGENT live). */
+  /**
+   * A new one-time identity for this agent. At MAX_ONCE_PER_AGENT live it rolls over (owner 2026-12-10: no refusal for a
+   * count): the agent's oldest one not in use is retired first — its tabs closed (their leases end with target_closed),
+   * its data cleared. Only when every one is in use (operated or opening right now) does it refuse once_identity_limit.
+   */
   createOnce(hostId: string, sessionId: string): { key: string; partition: string } {
     if (!this.options.hostIds().includes(hostId)) throw Error("stale_connection");
-    if ([...this.once.values()].filter(o => o.hostId === hostId && o.sessionId === sessionId).length >= MAX_ONCE_PER_AGENT) throw Error("once_identity_limit");
+    const mine = [...this.once.values()].filter(o => o.hostId === hostId && o.sessionId === sessionId);
+    if (mine.length >= MAX_ONCE_PER_AGENT) {
+      const oldest = mine.find(o => !this.options.onceInUse?.(o.key));
+      if (!oldest) throw Error("once_identity_limit");
+      this.retireOnce(oldest);
+    }
     const key = `once-${randomBytes(16).toString("hex")}`;
     this.once.set(key, { key, hostId, sessionId });
     return { key, partition: browserAgentPartition(key, hostId) };
@@ -168,6 +181,18 @@ export class BrowserAgentIdentities {
     const o = this.once.get(key);
     if (!o) return;
     if (this.options.tabs().some(t => t.agentIdentity === key)) return;
+    await this.clearOnce(o);
+  }
+
+  /** Rollover: closes a one-time identity's tabs and forgets it now (its count frees at once); the data clears after. */
+  private retireOnce(o: Once): void {
+    this.options.close(o.key, o.hostId);
+    void this.clearOnce(o).catch(() => {});
+  }
+
+  private async clearOnce(o: Once): Promise<void> {
+    const key = o.key;
+    if (this.once.get(key) !== o) return;
     this.once.delete(key);
     const partition = browserAgentPartition(key, o.hostId);
     this.options.revoke(partition);

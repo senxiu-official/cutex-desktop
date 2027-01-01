@@ -9,7 +9,8 @@
 // cover: 名片 opens the home module's own 个人页 pane (openProfile) and a tile opens its pin, which may be an
 // artifact, a link or a page pin (openPin). A widget of another module has neither: it uses `actions` only.
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Activity, Bell, Clock3, LayoutGrid, UserRound } from "lucide-react";
+import { Icon, ICONS } from "@cutex-desktop/ui-icons";
+import { Clock3 } from "lucide-react";
 import type { HomePin, HomeTileSize } from "../../../../shared/home";
 import { useI18n, type MessageKey } from "../../i18n";
 import { formatDate } from "../../lib/dateText";
@@ -17,7 +18,8 @@ import type { AttentionChip } from "../../lib/agentAttention";
 import { signalLabel } from "../../lib/attentionView";
 import { hostKey } from "../../lib/hostKeys";
 import { useIdentity } from "../../lib/identityView";
-import { useNeedsYouView } from "../../lib/needsYouView";
+import { needReason, useNeedsYouView } from "../../lib/needsYouView";
+import { activateAttention } from "../../lib/attentionActivate";
 import { StatusAvatar } from "../../components/AgentStatus";
 import { sidebarOf, useApp } from "../../store";
 import type { DesktopWidgetItem, DesktopWidgetProps, WidgetInstanceRef, WidgetSteps } from "../widgetTypes";
@@ -111,9 +113,13 @@ function NeedsWidget({ height, arranging, actions }: DesktopWidgetProps) {
   // 个人助理 requests waiting for the owner (lib/assistantNeeds): open the assistant's 请求 tab.
   const assistants = useMemo(() => new Map(items.flatMap((i) => (i.assistant ? [[i.chip.key, i.assistant.assistantId] as const] : []))), [items]);
   const assistantSessions = useMemo(() => new Map(items.flatMap((i) => (i.assistant ? [[i.chip.key, i.assistant.sessionId ?? null] as const] : []))), [items]);
+  // A workflow run whose hidden steps wait (cutex r349, lib/workflowStepNeeds): no agent; opened like in the 需要你 list.
+  const workflows = useMemo(() => new Map(items.flatMap((i) => (i.workflow ? [[i.chip.key, i] as const] : []))), [items]);
   const open = (c: AttentionChip) => {
     if (arranging) return;
     const host = c.hostId ?? focus;
+    // The same opening as the 需要你 list (lib/attentionActivate): the run's step approvals, never an agent `wf:…`.
+    if (workflows.has(c.key)) return activateAttention(c, needs.get(c.key), host);
     const assistant = assistants.get(c.key);
     if (assistant) return actions.openPage("personal-assistants.page", { host, id: assistant, tab: "requests" });
     const n = needs.get(c.key);
@@ -142,10 +148,10 @@ function NeedsWidget({ height, arranging, actions }: DesktopWidgetProps) {
         const row = byKey.get(hostKey(c.hostId ?? focus, c.id));
         return (
           <button key={c.key} ref={i === 0 ? first : undefined} onClick={() => open(c)} className="flex w-full items-start gap-2.5 rounded-ctl px-1 py-2 text-left text-ui/[inherit] hover:bg-[rgba(127,127,140,0.12)]" data-home-need={c.signal}>
-            {row ? <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="idle" /> : assistants.has(c.key) ? <AssistantFace name={c.name} sessionId={assistantSessions.get(c.key)} size={22} /> : <span className="size-[22px]" />}
+            {row ? <StatusAvatar hostId={c.hostId ?? focus} name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="idle" /> : assistants.has(c.key) ? <AssistantFace hostId={c.hostId ?? focus} name={c.name} sessionId={assistantSessions.get(c.key)} size={22} /> : workflows.has(c.key) ? <span data-home-need-workflow="" className="flex size-[22px] shrink-0 items-center justify-center rounded-full bg-[rgba(127,127,140,0.16)]"><Icon name="workflow" size="xs" /></span> : <span className="size-[22px]" />}
             <span className="min-w-0">
               <span className="block truncate">{c.name}</span>
-              <span className={`block truncate text-caption/[inherit] font-semibold ${c.signal === "error" ? "text-danger" : "text-warn-text"}`}>{assistants.has(c.key) ? t("personal-assistants.needs.reason", { n: c.count }) : signalLabel(t, c.signal, needs.get(c.key))}</span>
+              <span className={`block truncate text-caption/[inherit] font-semibold ${c.signal === "error" ? "text-danger" : "text-warn-text"}`}>{assistants.has(c.key) ? t("personal-assistants.needs.reason", { n: c.count }) : workflows.has(c.key) ? needReason(t, workflows.get(c.key)!) : signalLabel(t, c.signal, needs.get(c.key))}</span>
             </span>
           </button>
         );
@@ -240,15 +246,15 @@ export function setTileHost(fn: () => string | null): void {
 }
 
 export const HOME_WIDGETS: DesktopWidgetItem[] = [
-  { id: PROFILE_WIDGET, titleKey: "home.block.profile", icon: UserRound, size: { min: [30, 9], max: [70, 20], default: [44, 12], units: { min: [4, 2], max: [12, 4], default: [8, 2] } }, shape: "bare", defaultPlace: { area: "header-left", order: 0 }, refresh: "minute", Widget: ProfileWidget },
+  { id: PROFILE_WIDGET, titleKey: "home.block.profile", icon: ICONS.member, size: { min: [30, 9], max: [70, 20], default: [44, 12], units: { min: [4, 2], max: [12, 4], default: [8, 2] } }, shape: "bare", defaultPlace: { area: "header-left", order: 0 }, refresh: "minute", Widget: ProfileWidget },
   // Today's clock: no card, big digits (owner 10-22 Q9: keep it); the world clock is its own widget.
   { id: CLOCK_WIDGET, titleKey: "home.block.clock", icon: Clock3, size: { min: [16, 8], max: [60, 24], default: [30, 12], units: { min: [3, 2], max: [10, 4], default: [4, 2] } }, shape: "bare", defaultPlace: { area: "header-right", order: 0 }, refresh: "minute", Widget: ClockWidget },
-  { id: NEEDS_WIDGET, titleKey: "home.block.needs", icon: Bell, size: { min: [30, 16], max: [60, 100], default: [36, 50], units: { min: [4, 4], max: [10, 16], default: [6, 8] } }, shape: "card", defaultPlace: { area: "side", order: 10 }, Widget: NeedsWidget },
-  { id: STATS_WIDGET, titleKey: "home.block.stats", icon: Activity, size: { min: [28, 9], max: [80, 24], default: [36, 11], units: { min: [4, 2], max: [12, 4], default: [6, 2] } }, shape: "bare", defaultPlace: { area: "side", order: 20 }, Widget: StatsWidget },
+  { id: NEEDS_WIDGET, titleKey: "home.block.needs", icon: ICONS.notification, size: { min: [30, 16], max: [60, 100], default: [36, 50], units: { min: [4, 4], max: [10, 16], default: [6, 8] } }, shape: "card", defaultPlace: { area: "side", order: 10 }, Widget: NeedsWidget },
+  { id: STATS_WIDGET, titleKey: "home.block.stats", icon: ICONS.progress, size: { min: [28, 9], max: [80, 24], default: [36, 11], units: { min: [4, 2], max: [12, 4], default: [6, 2] } }, shape: "bare", defaultPlace: { area: "side", order: 20 }, Widget: StatsWidget },
   {
     id: TILE_WIDGET,
     titleKey: "home.block.tiles",
-    icon: LayoutGrid,
+    icon: ICONS.overview,
     size: { min: [12, 12], max: [60, 45], default: [12, 12], presets: TILE_PRESETS, units: { min: [2, 2], max: [10, 8], default: [2, 2], presets: TILE_UNITS } },
     shape: "bare",
     instances: "module",

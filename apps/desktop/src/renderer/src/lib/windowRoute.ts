@@ -134,7 +134,7 @@ export function routeOpen(hostId: string, sessionId: string, opts?: AutoOpen): b
   if (useDesks.getState().desks.length === 0) return false;
   const here = currentWindow();
   const { jump, dropChips } = routeFor(agentPlaces(hostId, sessionId), here);
-  // An open the app makes for the owner (lib/services openOnItsHost, keepUnread) does not jump: going to that window
+  // An open the app makes for the owner (keepUnread; lib/services used it to switch hosts for a service until 2026-12-05) does not jump: going to that window
   // would show (and mark read) a conversation the owner did not ask for. Handled = not opened here either (one copy).
   if (jump && opts?.keepUnread) return true;
   if (jump) {
@@ -156,7 +156,7 @@ export function routeOpen(hostId: string, sessionId: string, opts?: AutoOpen): b
  * last — quitting closes the desks and moves the focus to the main window, which must not decide the next start's
  * one-copy winner (P3.5; dual-screen run 2026-10-28). A press / key in a window, a jump or a move there is stored.
  */
-export function activateWindow(key: WindowKey, opts: { remember?: boolean } = {}): void {
+export function activateWindow(key: WindowKey, opts: { remember?: boolean; keepUnread?: boolean } = {}): void {
   noteWindowUsed(key);
   if (opts.remember !== false) storeActive(key);
   const prev = useActiveWindow.getState().key;
@@ -166,7 +166,7 @@ export function activateWindow(key: WindowKey, opts: { remember?: boolean } = {}
   const kept = keptSelection(key);
   useActiveWindow.setState({ key });
   useWindowSelection.setState({ active: key });
-  enterWindow(key, kept);
+  enterWindow(key, kept, opts.keepUnread);
 }
 
 /** A desk went away: the main window takes over when it was the active one. */
@@ -185,7 +185,8 @@ export function startWindowRoute(): () => void {
   const off = onEveryAppWindow((win) => {
     const enter = () => activateWindow(keyOf(win));
     // The focus alone also comes from the app (a desk closing at quit hands it to the main window): not remembered.
-    const focused = () => activateWindow(keyOf(win), { remember: false });
+    // Restore the selection now. Turn-mark upkeep checks visibility and focus after the window settles.
+    const focused = () => activateWindow(keyOf(win), { remember: false, keepUnread: true });
     win.addEventListener("focus", focused);
     win.document.addEventListener("pointerdown", enter, true);
     win.document.addEventListener("keydown", enter, true);

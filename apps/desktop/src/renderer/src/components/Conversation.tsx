@@ -1,25 +1,37 @@
+import { useFirstChatActive } from "../lib/firstChatActive";
+import { FirstAgentRecovery } from "./FirstAgentNotice";
+import { recoveryFor, useFirstAgentRecovery } from "../lib/firstAgent";
+import { connectionProblem, manualStartKey, queueRuntimeState } from "../lib/runtimeConnection";
+import { RuntimeConnectionContext } from "../lib/runtimeConnectionContext";
+import { workBusy } from "../lib/workState";
 import { usesInputLedger } from "../lib/deliveryMode";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { DebugErrorDetails } from "./DebugErrorDetails";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConversationStructure } from "../lib/streamRender";
 import { StreamRenderProvider } from "./StreamRenderProvider";
 import { SLOW_START_MS, useElapsed, useRuntimeStartSince } from "../lib/runtimeStart";
-import { ArrowDown, X } from "lucide-react";
+import { startRuntimeByHand } from "../lib/agentPause";
 import type { WorkspaceScope } from "../../../shared/ipc";
+import { historyKey, useActionLabel } from "../lib/actionProgress";
 import { useI18n } from "../i18n";
-import { SubAgentContext, subAgentsOf } from "../lib/subagents";
+import { SubAgentContext, subAgentsOf, withSubAgentUpdates } from "../lib/subagents";
 import { useSubAgentMeta } from "../lib/subagentMetaStore";
 import { useAgentOnline, useSettleSubAgents, useSubAgentLive } from "../lib/background";
 import { useAgentFeatures } from "../lib/agentFeaturesView";
-import { offlineAutoStartNote } from "../lib/runtimeWording";
+import { RuntimeConnectionNotice } from "./RuntimeConnectionNotice";
 import { agentState, useApp } from "../store";
 import { useConvFeatures, useConvHost, useConvScope, useConvSession, useConvSidebar } from "../lib/conversationScope";
 import { creatorPathsBlock, REAPPROVE_PATHS_FEATURE } from "../../../shared/creatorPaths";
 import { CreatorPathsNote } from "./CreatorPathsNote";
 import { PinnedModelNote } from "./PinnedModelNote";
+import { CatalogRestartNote } from "./CatalogRestartNote";
+import { catalogRestartRequired } from "../lib/modelCatalogRestart";
 import { ClaudeDiagnosticsNote } from "./ClaudeDiagnosticsNote";
 import { isRuntimeUnreachable } from "../../../shared/runtimeUnreachable";
 import { pinnedModelBlock } from "../../../shared/pinnedModel";
+import { directoryRootBlock, directoryRowAnchor } from "../../../shared/directoryRootBlock";
+import { setSettingsHost } from "../lib/settingsHost";
 import { Composer } from "./Composer";
 import { InteractionDock } from "./InteractionDock";
 import { StatusBar } from "./StatusBar";
@@ -47,17 +59,22 @@ import { GutterHost } from "./gutter/GutterHost";
 import { ReturnChip } from "./gutter/ReturnChip";
 import { subscribeBeforeFontChange, subscribeFontChanges } from "../lib/appearance";
 import { captureFontScrollAnchor } from "../lib/fontScrollAnchor";
+import { captureScreen, lastScreenOf, rememberScreen } from "../lib/lastScreen";
+import { belowBand, belowBandOf, openingRoom, rememberBelowBand } from "../lib/belowRoom";
+import { viewKey } from "../lib/viewKey";
 import { anchorRows, keepRowsUp as keepRows, onFollowAfterSend, pendingFollowKey, scrollFollow, turnFollowKey, watchScrollIntent, type RowsAnchor, type ScrollIntentWatch } from "../lib/stickToBottom";
 import { useTimelineShapeRev } from "../lib/timelineShape";
 import { dismissImageHistoryHint, imageHeavyHistory } from "../lib/imageHistoryHint";
 import { setUiPref, useUiPrefs } from "../lib/prefs";
 import { flushSync } from "react-dom";
-import { composerInputMax, createShortPaneStore, measureComposerInput, measureShortPane, overlayMax, ShortPaneContext, shortPaneFold } from "../lib/shortPane";
+import { createShortPaneStore, fitPaneCaps, measureShortPane, paneResizePlan, ShortPaneContext, shortPaneFold } from "../lib/shortPane";
 import { UserLayoutToggleContext, type UserLayoutToggle } from "../lib/userLayoutToggle";
 import { captureReadingRow, PrependAnchorContext, restoreReadingRow, settleReadingRow, type PrependAnchor, type ReadingAnchor } from "../lib/readingAnchor";
 import { isHTMLElement } from "../lib/ownerWindow";
 import { useOwnerWindow } from "../lib/ownerContext";
+import { useOwnerTypingHold } from "../lib/ownerTyping";
 import { useReadOnSight } from "../lib/readOnSight";
+import { useApprovalReach } from "../lib/useApprovalReach";
 import { ceilToDevicePixel, roundToDevicePixel, useDevicePixelRatio } from "../lib/pixelRatio";
 
 // The parts around the rows re-render with their own props / stores, not with every streamed frame of
@@ -79,6 +96,12 @@ function EmptyStart() {
   return <Page params={START_TARGET.params} />;
 }
 
+function RevertStatus({ host, session }: { host: string; session: string }) {
+  const { t } = useI18n();
+  const label = useActionLabel(historyKey(host, session), t);
+  return label && <div role="status" className="shrink-0 px-3 py-1 text-xs text-accent">{label}</div>;
+}
+
 export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
@@ -87,14 +110,15 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   const hostId = useConvHost();
   // users: a non-owner whose grant has no `send` only reads this host's agents.
   const access = useHostAccess(hostId);
+  const approvalReach = useApprovalReach(hostId);
   const readOnly = !canSend(access);
-  const view = useConversationStructure(hostId, selectedId);
+  const { imageHistoryHintDone, reasoningView } = useUiPrefs();
+  const view = useConversationStructure(hostId, selectedId, reasoningView !== "hidden");
   const sidebar = useConvSidebar();
   const respond = useApp((s) => s.respond);
   // The approval card names the asking runtime's sandbox (DSH's own approvals are not Codex's).
   const agentRuntime = useAgentFeatures(selectedId).runtime;
   const loadOlder = useApp((s) => s.loadOlder);
-  const imageHistoryHintDone = useUiPrefs().imageHistoryHintDone;
   const scroller = useRef<HTMLDivElement>(null);
 
   const session = useMemo(
@@ -291,6 +315,20 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
       },
     });
   }, [selectedId, paneFocused]);
+  // The screen a conversation is left on (lib/lastScreen): noted in the render that switches away, while its rows are
+  // still the DOM and laid out (no forced layout); switching back opens with those turns, where they were.
+  const shownScreen = useRef<{ session: string | null; host: string }>({ session: null, host: hostId });
+  if (shownScreen.current.session !== selectedId || shownScreen.current.host !== hostId) {
+    const left = shownScreen.current;
+    if (left.session && scroller.current && content.current) {
+      const screen = captureScreen(scroller.current, content.current, stick.current);
+      if (screen) rememberScreen(viewKey(left.host, left.session), screen);
+      // The band under the history as it was left (lib/belowRoom), read with the screen (same clean layout).
+      const pane = scroller.current.closest("main");
+      if (pane) rememberBelowBand(viewKey(left.host, left.session), belowBand(scroller.current, pane));
+    }
+    shownScreen.current = { session: selectedId, host: hostId };
+  }
   useLayoutEffect(() => {
     stick.current = true;
     setAtBottom(true);
@@ -299,6 +337,27 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
     anchor.current = null;
     // Folded / unfolded-by-hand messages go back to the settings' defaults on switching agents.
     resetFolds();
+    // Left while reading higher up: back to that row, at the same height (its turns were drawn first, Timeline).
+    const screen = selectedId ? lastScreenOf(viewKey(hostId, selectedId)) : null;
+    const el = scroller.current, col = content.current;
+    // Following the bottom: open with the band under the history as tall as it was left (lib/belowRoom). What lands there
+    // later (「接下来」, a dock card) fills that room instead of pushing every row on screen up.
+    const pane = el?.closest("main");
+    if (selectedId && el && col && pane && (!screen || screen.atBottom)) {
+      const room = openingRoom(belowBandOf(viewKey(hostId, selectedId)), belowBand(el, pane), el.clientHeight);
+      if (room) {
+        // The anchor stays unset: the first observer pass takes it, after this frame's own settling (folds, widths).
+        setRoom(room);
+        el.scrollTo({ top: el.scrollHeight });
+      }
+    }
+    if (!screen || screen.atBottom || !screen.anchorTurnId || !el || !col) return;
+    const row = [...col.querySelectorAll<HTMLElement>("[data-turn-id]")].find((r) => r.dataset.turnId === screen.anchorTurnId);
+    if (!row) return;
+    stick.current = false;
+    setAtBottom(false);
+    el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top + screen.offset;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
   // History pages and a wider render window put older turns above what the owner is reading (owner 2026-11-29): the
   // row being read stays exactly where it is on screen (lib/readingAnchor). A host page: noted here, in the render
@@ -363,7 +422,6 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   // Both caps are written on the composer block (their only readers: the input and QueuePanel's overlay, inside it), not
   // on <main>: a custom property is inherited, so a write on the pane restyled every row of the timeline (two ~35 ms
   // recalcs of ~5000 elements whenever a column / Shelf drag re-wrapped the composer, perf/shelf-divider-drag).
-  const capsBox = (main: HTMLElement) => main.querySelector<HTMLElement>(":scope > [data-composer-block]") ?? main;
   const [shortPane] = useState(createShortPaneStore);
   const fitShortPane = (sc: HTMLElement, sync: boolean) => {
     const main = sc.closest("main");
@@ -374,17 +432,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
       if (sync) flushSync(() => shortPane.set(fold));
       else shortPane.set(fold);
     }
-    const max = `${overlayMax(sc.clientHeight)}px`;
-    const vars = capsBox(main);
-    if (vars.style.getPropertyValue("--short-pane-overlay-max") !== max) vars.style.setProperty("--short-pane-overlay-max", max);
-    fitComposerInput(main, sc);
-  };
-  const fitComposerInput = (main: HTMLElement, sc: HTMLElement) => {
-    const input = measureComposerInput(main);
-    if (!input) return;
-    const cap = `${composerInputMax(main.clientHeight, sc.clientHeight, input)}px`;
-    const vars = capsBox(main);
-    if (vars.style.getPropertyValue("--composer-input-max") !== cap) vars.style.setProperty("--composer-input-max", cap);
+    fitPaneCaps(main, sc, true);
   };
   useEffect(() => {
     const el = content.current;
@@ -392,13 +440,17 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
     shortPane.onRecheck = () => {
       if (scroller.current) fitShortPane(scroller.current, false);
     };
+    const pane = scroller.current?.closest("main");
+    const block = pane?.querySelector(":scope > [data-composer-block]");
     const ro = new win.ResizeObserver((entries) => {
       const sc = scroller.current;
       if (!sc) return;
       // The fold and the input cap read only the pane, the history's viewport and the composer block — never the rows'
       // height: rows that only grew (a streamed reply) skip those queries and are just followed.
-      if (entries.some((entry) => entry.target !== el)) fitShortPane(sc, true);
-      if (!stick.current) return;
+      const { fit, follow } = paneResizePlan(entries, el, block);
+      if (fit === "pane") fitShortPane(sc, true);
+      else if (fit === "input" && pane) fitPaneCaps(pane, sc, false);
+      if (!follow || !stick.current) return;
       sc.scrollTo({ top: sc.scrollHeight });
       keepRowsUp(sc);
     });
@@ -407,18 +459,12 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
     // The viewport shrinks too (a card enters the dock, the queue expands): stay at the bottom.
     if (scroller.current) ro.observe(scroller.current);
     // The pane itself (keepRowsUp tells its resize from changes inside it), also when the history is 0 px tall.
-    const pane = scroller.current?.closest("main");
     if (pane) ro.observe(pane);
     // The composer block (cap only): in a pane already overflowing (history 0 px) the input shrinking to its cap
-    // resizes nothing the observer above watches, yet may leave room to give back — measure the cap again.
-    const block = pane?.querySelector("[data-composer-block]");
-    const capRo = new win.ResizeObserver(() => {
-      if (pane && scroller.current) fitComposerInput(pane, scroller.current);
-    });
-    if (block) capRo.observe(block);
+    // may leave room to give back without changing any other observed box.
+    if (block) ro.observe(block);
     return () => {
       ro.disconnect();
-      capRo.disconnect();
       shortPane.onRecheck = null;
     };
   }, [selectedId]);
@@ -430,6 +476,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   const agentCount = useApp((s) => (s.sidebar ? s.sidebar.active.length + s.sidebar.retired.length : null));
   const noHost = useApp((s) => hasNoHost(s.hosts));
   const firstRun = firstRunView(daemon, remote, agentCount, noHost);
+  const launchingFirstChat = useFirstChatActive(s => !!hostId && s.host === hostId);
   const sessionAction = useApp((s) => s.sessionAction);
   // Overlays (`conversation.overlay`, e.g. the status capsule) report the space they need; only the
   // column-anchored ones get the content inset, window-edge ones sit beside the column.
@@ -472,49 +519,70 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
   const corner = useMemo(() => (edgeSide && edgeAnchor ? { side: edgeSide, anchor: edgeAnchor } : null), [edgeSide, edgeAnchor]);
   const subAgentLive = useSubAgentLive(selectedId);
   const subAgentMeta = useSubAgentMeta();
-  useSettleSubAgents(selectedId, view?.timeline ?? null, view?.version ?? 0, useAgentOnline(selectedId));
+  // The timeline mutates in place. Only non-text edits can change child snapshots.
+  const childVersion = (view?.version ?? 0) - (view?.textVersion ?? 0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const subAgents = useMemo(() => ({ agents: subAgentsOf(view?.timeline ?? null, subAgentLive, subAgentMeta), open: openSubagentThread }), [view?.version, view?.timeline, subAgentLive, subAgentMeta]);
+  const children = useMemo(() => subAgentsOf(view?.timeline ?? null), [view?.timeline, childVersion]);
+  useSettleSubAgents(selectedId, view?.timeline ?? null, children, useAgentOnline(selectedId));
+  const subAgents = useMemo(() => ({ agents: withSubAgentUpdates(children, subAgentLive, subAgentMeta), open: openSubagentThread }), [children, subAgentLive, subAgentMeta]);
 
   const timelineRev = useTimelineShapeRev(view?.timeline ?? null);
+  const recovering = useFirstAgentRecovery(recoveryFor(hostId, selectedId ?? ""));
 
   if (!selectedId) {
     // 开始使用 (modules/start): a first run here — no host, cutex not installed / running, or a host without agents
-    // (a remote one too) — gets the three steps instead of 「从左侧选择」.
-    if (firstRun || (remote && daemon.kind === "connected" && agentCount === 0)) return <EmptyStart />;
+    // (a remote one too) — gets the account chooser instead of 「从左侧选择」.
+    if (launchingFirstChat || firstRun || (remote && daemon.kind === "connected" && agentCount === 0)) return <EmptyStart />;
     return <div className="flex flex-1 items-center justify-center text-subtle">{t("conversation.empty")}</div>;
   }
   const name = session?.displayName ?? selectedId;
-  const busy = usesInputLedger([...features]) ? ledgerDelivery?.state === "turn" : !!view?.timeline.activeTurnId;
+  const busy = workBusy(session, usesInputLedger([...features]) ? ledgerDelivery?.state === "turn" : !!view?.timeline.activeTurnId);
   const runtimeStatus = session?.runtime.status;
   const canAutoStart = features.has("offline-submit");
-  // cute-codex starts its app-server; DSH / Claude name their own runtime (D-8).
-  const offlineNote = offlineAutoStartNote(agentRuntime);
-  const offlineText = "vars" in offlineNote ? t(offlineNote.key, offlineNote.vars) : t(offlineNote.key);
   const archived = isArchived(session);
-  // The composer block (status row + 接下来 + input) shows: not archived, not read-only, no interaction waiting.
-  const composerShown = !archived && !readOnly && !(view && view.timeline.pending.size > 0);
+  // The composer block (status row + 接下来 + input) shows: not archived, not read-only, no interaction waiting. An
+  // interaction that arrives while the owner is typing leaves the composer in place until they stop (lib/ownerTyping).
+  const interactionWaiting = !!view && view.timeline.pending.size > 0;
+  const typingHold = useOwnerTypingHold(interactionWaiting, win.document);
+  const composerShown = !archived && !readOnly && !(interactionWaiting && !typingHold);
   // A child agent refused for moved folders gets its own line with 重新批准文件夹 (components/CreatorPathsNote).
   const pathsChanged = !archived && runtimeStatus !== "online" && !!view?.startError && creatorPathsBlock(view.startError) !== null;
   // An old agent whose saved model / effort is no longer offered: its own line with 更换模型 (components/PinnedModelNote).
   const pinnedModel = !archived && !pathsChanged && runtimeStatus !== "online" && view?.startError ? pinnedModelBlock(view.startError) : null;
-  const runtimeNote = archived
+  // A default directory the agent is bound to is unavailable: the line links to its recovery in Settings → 存储.
+  const directoryBlock = !archived && runtimeStatus !== "online" && view?.startError ? directoryRootBlock(view.startError) : null;
+  const problem = archived ? null : connectionProblem(session);
+  // Preserve the existing starting progress, actionable startup failures and archived views.
+  const connectionNote = !recovering && problem && runtimeStatus !== "starting" && startSince === null
+    && !pathsChanged && !pinnedModel && !directoryBlock && !view?.startError ? problem : null;
+  const runtimeNote = archived || connectionNote || (recovering && !directoryBlock)
     ? null
     : view?.startError
-      ? { tone: "text-danger", text: t(view.startErrorQueueIds?.length || view.queue.length ? "conversation.startFailed" : "conversation.runtimeStartFailed", { error: isRuntimeUnreachable(view.startError) ? t("runtime.unreachable") : view.startError }) }
+      ? { tone: "text-danger", text: t(view.startErrorQueueIds?.length || view.queue.length ? "conversation.startFailed" : "conversation.runtimeStartFailed", { error: isRuntimeUnreachable(view.startError) ? t("runtime.unreachable") : directoryBlock ? t("conversation.directoryBlocked", { code: directoryBlock.code }) : view.startError }) }
       : startSince !== null && runtimeStatus !== "online"
         ? { tone: "text-accent", text: startSlow ? t("conversation.startingSlow") : t(view?.queue.length ? "conversation.startingQueued" : "conversation.starting") }
       : runtimeStatus === "starting"
         ? { tone: "text-accent", text: t(view?.queue.length ? "conversation.startingQueued" : "conversation.starting") }
-        : runtimeStatus && runtimeStatus !== "online" && canAutoStart && view?.timeline.threadId
-          ? { tone: "text-subtle", text: offlineText }
-          : null;
+        : null;
+  const startManually = () => void startRuntimeByHand(hostId, selectedId, () => sessionAction(selectedId, "cutex/runtime/online", {
+    openVisibleTerminal: false, expectedRuntimeGeneration: session?.runtime.runtimeGeneration,
+  }, hostId)).catch(() => {});
+  const connectionLine = connectionNote && (
+    <RuntimeConnectionNotice reason={connectionNote} runtime={agentRuntime} offlineSubmit={canAutoStart}
+      onStart={access.isOwner && !readOnly ? startManually : undefined}
+      onRefresh={() => {
+        const app = useApp.getState();
+        void app.refreshHostSidebar(hostId);
+        if (connectionNote === "runtime_binding_mismatch") void app.reloadSession(selectedId, hostId);
+      }} />
+  );
 
   return (
     <UserLayoutToggleContext.Provider value={userToggle}><PrependAnchorContext.Provider value={prependAnchor}>
     <SubAgentContext.Provider value={subAgents}>
     <ConversationDockContext.Provider value={dock}>
     <ShortPaneContext.Provider value={shortPane}>
+    <RuntimeConnectionContext.Provider value={queueRuntimeState(problem, canAutoStart)}>
     <main className="relative flex min-w-0 flex-1 flex-col">
       <div ref={frame} data-timeline-frame className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       {/* Content dissolves into the composer area instead of being cut by a hard edge (a mask, so it
@@ -545,7 +613,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
                 className="mt-0.5 shrink-0 rounded p-0.5 text-subtle hover:bg-surface-2 hover:text-foreground"
                 onClick={() => selectedId && setUiPref("imageHistoryHintDone", dismissImageHistoryHint(imageHistoryHintDone, selectedId))}
               >
-                <X size={12} aria-hidden />
+                <Icon name="close" size="xs" />
                 <span className="sr-only">{t("conversation.imageHistoryDismiss")}</span>
               </button>
             </div>
@@ -567,10 +635,10 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
           {busy ? (
             <>
               <BusyDots className="group-hover:hidden" />
-              <ArrowDown size={16} className="hidden group-hover:block" />
+              <Icon name="toLatest" size="md" className="hidden group-hover:block" />
             </>
           ) : (
-            <ArrowDown size={16} />
+            <Icon name="toLatest" size="md" />
           )}
         </button>
       )}
@@ -586,17 +654,26 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
           optionsV1={features.has("user-input-options-v1")}
           draftScope={{ hostId, sessionId: selectedId!, runtimeGeneration: view.runtimeGeneration }}
           // Only the focused conversation's card takes the keyboard (the other column must not steal it).
-          takeFocus={paneFocused}
+          // …and not while the owner is still typing in the composer: it takes the focus when they stop (typingHold).
+          takeFocus={paneFocused && !typingHold}
           runtime={agentRuntime}
           onReply={(request, reply) => void respond(request.id, reply, selectedId, hostId)}
+          readOnly={view.resyncing}
+          reach={approvalReach}
         />
       )}
+      <RevertStatus host={hostId} session={selectedId} />
       {/* Archived: read-only; restoring brings the composer back. */}
       {archived && session && <ArchivedBanner session={session} />}
       {!archived && readOnly && <ReadOnlyComposerNote hostId={hostId} />}
       {/* Kept mounted (draft survives) but hidden while an interaction blocks — ZCode pattern. */}
       {/* A flex column that may shrink (min-h-0): in a short pane 「接下来」 scrolls inside itself instead of being cut (QueuePanel). */}
+      {connectionNote !== "session_offline" && connectionLine}
+      {recovering && access.isOwner && !archived && <FirstAgentRecovery host={hostId} id={selectedId} online={runtimeStatus === "online"} starting={runtimeStatus === "starting" || startSince !== null} />}
       <div data-composer-block className={!composerShown ? "hidden" : "flex min-h-0 flex-col"}>
+        {connectionNote === "session_offline" && connectionLine}
+        {/* r331: the Profile's model catalog changed since this runtime started (components/CatalogRestartNote). */}
+        {access.isOwner && !archived && session && catalogRestartRequired(session) && <CatalogRestartNote key={`${hostId}/${selectedId}/${session.runtime.runtimeGeneration}`} hostId={hostId} session={session} />}
         {pathsChanged ? (
           <CreatorPathsNote key={`${hostId}/${selectedId}`} sessionId={selectedId} hostId={hostId} canReapprove={access.isOwner && features.has(REAPPROVE_PATHS_FEATURE)} />
         ) : pinnedModel ? (
@@ -605,8 +682,13 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
         ) : runtimeNote && (
           <p className={`side-col px-6 pb-1 text-xs ${runtimeNote.tone}`}>
             {runtimeNote.text}
-            {access.isOwner && runtimeStatus && runtimeStatus !== "online" && runtimeStatus !== "starting" && startSince === null && (
-              <button onClick={() => void sessionAction(selectedId, "cutex/runtime/online", { openVisibleTerminal: false }, hostId).catch(() => {})} className="ml-2 text-accent hover:underline">
+            {directoryBlock && access.isOwner && (
+              <button data-testid="start-error-directory-recover" onClick={() => { setSettingsHost(hostId); useApp.getState().openSettings("storage", { anchor: directoryRowAnchor(directoryBlock.kind) }); }} className="ml-2 text-accent hover:underline">
+                {t("conversation.directoryRecover")}
+              </button>
+            )}
+            {access.isOwner && (!problem || manualStartKey(problem)) && runtimeStatus && runtimeStatus !== "online" && runtimeStatus !== "starting" && startSince === null && (
+              <button onClick={startManually} className="ml-2 text-accent hover:underline">
                 {t("menu.start")}
               </button>
             )}
@@ -630,6 +712,7 @@ export function Conversation({ scope }: { scope: WorkspaceScope | null }) {
       {/* The gutters beside the reading column + the reference card (§19), over the whole card. */}
       <MemoGutterHost sessionId={selectedId} hostId={hostId} scroller={scroller} corner={corner} />
     </main>
+    </RuntimeConnectionContext.Provider>
     </ShortPaneContext.Provider>
     </ConversationDockContext.Provider>
     </SubAgentContext.Provider>
@@ -738,8 +821,10 @@ function useReservedBands(
       const els = drawn();
       const tops = strips();
       for (const el of [...els, ...tops]) if (!observed.has(el)) (observed.add(el), ro.observe(el));
-      const lead = leadBand(boxOf(wrap.getBoundingClientRect()), column, tops.map((el) => boxOf(el.getBoundingClientRect())));
-      const next = { ...reservedBands(boxOf(sc.getBoundingClientRect()), column, els.map((el) => boxOf(el.getBoundingClientRect()))), lead };
+      // 快捷栏 at the history's bottom (owner 2026-12-17) keeps the last message clear like a floating box does.
+      const stripAtBottom = (el: HTMLElement) => el.dataset.gutterTopPlace === "bottom";
+      const lead = leadBand(boxOf(wrap.getBoundingClientRect()), column, tops.filter((el) => !stripAtBottom(el)).map((el) => boxOf(el.getBoundingClientRect())));
+      const next = { ...reservedBands(boxOf(sc.getBoundingClientRect()), column, [...els, ...tops.filter(stripAtBottom)].map((el) => boxOf(el.getBoundingClientRect()))), lead };
       setBands((old) => (sameBands(old, next) ? old : next));
     };
     function schedule() {

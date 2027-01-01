@@ -19,6 +19,15 @@ function delta(view: SessionView, text: string): SessionView {
 afterEach(() => vi.useRealTimers());
 
 describe("conversation structure versus streamed text", () => {
+  it("checks the active tail without visiting the hidden prefix", () => {
+    const original = fixture(), select = conversationStructureSelector();
+    let reads = 0;
+    original.timeline.turns.unshift({ ...original.timeline.turns[0]!, get id() { reads++; return "past"; }, entryIds: [], status: "completed" });
+    select(original);
+    expect(select(delta(original, "more"))).toBe(original);
+    expect(reads).toBe(0);
+  });
+
   it("keeps the conversation snapshot while an existing agent entry receives text", () => {
     const select = conversationStructureSelector();
     const view = fixture();
@@ -50,6 +59,25 @@ describe("conversation structure versus streamed text", () => {
     original.timeline.turns[0]!.entryIds.push("reply");
     const next = delta(original, "first text");
     expect(select(next)).toBe(next);
+  });
+  it("keeps hidden reasoning text local, but publishes creation, completion and the latest text on reveal", () => {
+    const select = conversationStructureSelector(false), original = fixture();
+    select(original);
+    const reasoning: TimelineEntry = { kind: "reasoning", id: "think", turnId: "turn", summary: [], content: [], streaming: true, startedAt: 1, completedAt: null };
+    original.timeline.entries.set(reasoning.id, reasoning);
+    original.timeline.turns[0]!.entryIds.push(reasoning.id);
+    const started = { ...original, version: original.version + 1, textVersion: 1 };
+    expect(select(started)).toBe(started);
+    let next = started;
+    for (let i = 1; i <= 40; i++) {
+      next.timeline.entries.set(reasoning.id, { ...reasoning, content: ["thinking " + i] });
+      next = { ...next, version: next.version + 1, textVersion: next.textVersion + 1 };
+      expect(select(next)).toBe(started);
+    }
+    expect(conversationStructureSelector(true)(next)?.timeline.entries.get("think")).toMatchObject({ content: ["thinking 40"] });
+    const finished = { ...next, version: next.version + 1 };
+    finished.timeline.entries.set(reasoning.id, { ...reasoning, streaming: false, completedAt: 2 });
+    expect(select(finished)).toBe(finished);
   });
   it("retains the existing reasoning path, including the first nonempty reasoning row", () => {
     const select = conversationStructureSelector(), original = fixture();

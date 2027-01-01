@@ -21,14 +21,20 @@ export interface ReplyBar {
  */
 export function replyBars(turns: readonly TurnView[], entries: readonly TimelineEntry[]): Map<string, ReplyBar> {
   const lastAgent = new Map<string, TimelineEntry & { kind: "agent" }>();
-  for (const e of entries) if (e.kind === "agent" && e.turnId) lastAgent.set(e.turnId, e);
+  // An empty final message (a runtime may end a quiet turn with one, owner 12-31) keeps the row; its copy / quote text
+  // is the turn's last message with words.
+  const lastText = new Map<string, string>();
+  for (const e of entries) if (e.kind === "agent" && e.turnId) {
+    lastAgent.set(e.turnId, e);
+    if (!blankAgentText(e.text)) lastText.set(e.turnId, e.text);
+  }
   const out = new Map<string, ReplyBar>();
   let newest: string | null = null;
   let newestIndex = -1;
   turns.forEach((turn, i) => {
     const entry = lastAgent.get(turn.id);
     if (!entry || entry.streaming || turn.status === "inProgress") return;
-    out.set(entry.id, { turnId: turn.id, text: entry.text, nextTurnId: turns[i + 1]?.id ?? null, laterTurns: turns.length - i - 1, latest: false });
+    out.set(entry.id, { turnId: turn.id, text: blankAgentText(entry.text) ? lastText.get(turn.id) ?? "" : entry.text, nextTurnId: turns[i + 1]?.id ?? null, laterTurns: turns.length - i - 1, latest: false });
     if (i > newestIndex) {
       newestIndex = i;
       newest = entry.id;
@@ -36,6 +42,11 @@ export function replyBars(turns: readonly TurnView[], entries: readonly Timeline
   });
   if (newest) out.get(newest)!.latest = true;
   return out;
+}
+
+/** An agent message with nothing to show (empty or only whitespace): no bubble is drawn for it. */
+export function blankAgentText(text: string): boolean {
+  return !text.trim();
 }
 
 /** How many turns reverting from `turnId` (inclusive) drops; 0 when unknown. */

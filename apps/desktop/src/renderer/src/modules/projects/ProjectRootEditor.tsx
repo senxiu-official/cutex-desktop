@@ -1,14 +1,16 @@
 // 项目目录 row of the project settings: shows the root; 修改 opens an inline editor (type / paste,
 // or 选择… = the folder picker of the project's host, remote ones over the daemon). Replacing or
-// clearing an existing root first explains what that does (lib/projectRoot); cutex's refusals
-// show as words under the field.
-import { useState } from "react";
-import { FolderOpen } from "lucide-react";
+// clearing an existing root applies at once and offers 撤销 (lib/undoToast: the previous root again; owner
+// 2026-12-05; the row's agents="next" effect marker: members pick up the new folder at their next start). cutex's
+// refusals show as words under the field.
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
-import { confirmDialog } from "../../lib/contextMenu";
+import { useTimedLabel } from "../../lib/actionProgress";
 import { shortenHome } from "../../lib/workspace";
 import { pickDirectory, useFolderPickBlocked } from "../../lib/remoteMode";
-import { nextWorkspaceRoot, rootConfirmKind, workspaceRootErrorKey } from "../../lib/projectRoot";
+import { nextWorkspaceRoot, rootConfirmKind, workspaceRootFailure } from "../../lib/projectRoot";
+import { offerUndo } from "../../lib/undoToast";
 import { Button, TextInput } from "../../components/settings/Form";
 
 /** `apply`: the CAS'd `set_workspace_root` mutation; throws cutex's refusal. */
@@ -17,8 +19,16 @@ export function ProjectRootEditor({ hostId, current, remote, apply }: { hostId: 
   const pickBlocked = useFolderPickBlocked();
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");
-  const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
+  const [since, setSince] = useState<number>();
+  const busy = since !== undefined;
+  const saving = useTimedLabel(since, t("info.saving"), t);
   const [error, setError] = useState<string | null>(null);
+  // 撤销 runs after the change re-rendered this row: the latest `apply` (its CAS revision), not the one of the click.
+  const applyNow = useRef(apply);
+  useEffect(() => {
+    applyNow.current = apply;
+  });
 
   const open = () => {
     setValue(current ?? "");
@@ -26,21 +36,25 @@ export function ProjectRootEditor({ hostId, current, remote, apply }: { hostId: 
     setEditing(true);
   };
   const submit = async (input: string) => {
+    if (submitting.current) return;
     const next = nextWorkspaceRoot(input);
+    // A project always has a folder (owner 2026-12-09): no clearing; change it to another one instead.
+    if (!next) return;
     const kind = rootConfirmKind(current, next);
     if (kind === "same") return setEditing(false);
-    if (kind === "change" && !(await confirmDialog(t("projects.root.changeConfirm", { path: next! }), false, { ok: t("projects.root.changeOk"), cancel: t("dialog.cancel") }))) return;
-    if (kind === "clear" && !(await confirmDialog(t("projects.root.clearConfirm"), true, { ok: t("projects.root.clearOk"), cancel: t("dialog.cancel") }))) return;
-    setBusy(true);
+    const previous = current;
+    submitting.current = true;
+    setSince(Date.now());
     setError(null);
     try {
       await apply(next);
       setEditing(false);
+      if (kind === "change" || kind === "clear") offerUndo(`${t(next ? "undoToast.rootChanged" : "undoToast.rootCleared")} · ${t("projects.root.oldFolderHint")}`, () => applyNow.current(previous));
     } catch (e) {
-      const key = workspaceRootErrorKey(e);
-      setError(key ? t(key) : e instanceof Error ? e.message : String(e));
+      setError(workspaceRootFailure(t, e));
     } finally {
-      setBusy(false);
+      submitting.current = false;
+      setSince(undefined);
     }
   };
 
@@ -51,7 +65,7 @@ export function ProjectRootEditor({ hostId, current, remote, apply }: { hostId: 
           {current ? shortenHome(current) : t("projects.noDirectory")}
         </span>
         <Button onClick={open}>
-          <FolderOpen size={13} className="mr-1 inline" />
+          <Icon name="folderOpen" className="mr-1 inline" />
           {t("projects.change")}
         </Button>
       </>
@@ -84,19 +98,14 @@ export function ProjectRootEditor({ hostId, current, remote, apply }: { hostId: 
             })
           }
         >
-          <FolderOpen size={13} className="mr-1 inline" />
+          <Icon name="folderOpen" className="mr-1 inline" />
           {t("agent-config.newAgent.pickFolder")}
         </Button>
-        {current && (
-          <Button disabled={busy} onClick={() => void submit("")}>
-            {t("projects.root.clear")}
-          </Button>
-        )}
         <Button disabled={busy} onClick={() => setEditing(false)}>
           {t("dialog.cancel")}
         </Button>
-        <Button primary disabled={busy || rootConfirmKind(current, nextWorkspaceRoot(value)) === "same"} onClick={() => void submit(value)}>
-          {t("projects.root.apply")}
+        <Button primary disabled={busy || !nextWorkspaceRoot(value) || rootConfirmKind(current, nextWorkspaceRoot(value)) === "same"} onClick={() => void submit(value)}>
+          {saving ?? t("projects.root.apply")}
         </Button>
       </div>
       {error && <p className="max-w-[36rem] text-xs text-danger">{error}</p>}

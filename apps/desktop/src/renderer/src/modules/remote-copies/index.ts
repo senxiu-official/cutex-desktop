@@ -1,5 +1,5 @@
-import { Download } from "lucide-react";
 import { defineModule } from "../slots";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { lazyPage } from "../../lib/lazyPage";
 import { useI18n } from "../../i18n";
 import { COPIES } from "../../lib/remoteCopies";
@@ -11,8 +11,8 @@ export default defineModule({
   contributes: {
     // Local copies stay available even if their source has no current connection.
     "side.component": [
-      { id: COPIES, titleKey: "remote-copies.title", icon: Download, instances: "singleton", defaultBinding: "host", placement: { home: "reference", order: 450 }, parseParams: () => ({}), init: () => ({}), restore: () => ({}), useTab, Body: CopyPage, launcher: { category: "content", order: 450, params: () => ({}) } },
+      { id: COPIES, titleKey: "remote-copies.title", icon: ICONS.download, instances: "singleton", defaultBinding: "host", placement: { home: "reference", order: 450 }, parseParams: () => ({}), init: () => ({}), restore: () => ({}), useTab, Body: CopyPage, launcher: { category: "content", order: 450, params: () => ({}) } },
     ],
-    "settings.section": [{ id: "remote-copies.settings", page: "sides", order: 470, titleKey: "remote-copies.settings", keywords: ["remote-copies.retention", "remote-copies.retentionHint"], Section: CopySettings }],
+    "settings.section": [{ id: "remote-copies.settings", page: "storage", order: 470, titleKey: "remote-copies.settings", keywords: ["remote-copies.retention", "remote-copies.retentionHint"], Section: CopySettings }],
   },
 });

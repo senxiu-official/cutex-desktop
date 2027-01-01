@@ -4,7 +4,7 @@
 // between its `[data-panel-row]` buttons.
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { placePanel, type PanelSide } from "../lib/anchoredPanel";
+import { clearSide, placePanel, type PanelSide } from "../lib/anchoredPanel";
 import { isImeComposing } from "../lib/ime";
 import { MenuLayersContext, menuLayerContains, useMenuLayers } from "../lib/menuLayers";
 import { useTrackOverlay } from "../lib/openOverlays";
@@ -18,6 +18,7 @@ export function AnchoredPanel({
   label,
   onClose,
   className = "w-80",
+  clear = false,
   children,
   ...data
 }: {
@@ -28,11 +29,15 @@ export function AnchoredPanel({
   onClose(refocus: boolean): void;
   /** Width classes. */
   className?: string;
+  /** Above / below: never over its button (a panel whose content grows); it flips side or scrolls (lib/anchoredPanel clearSide). */
+  clear?: boolean;
   children: ReactNode;
 } & { [attr: `data-${string}`]: string | undefined }) {
   const win = useOwnerWindow();
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; side: PanelSide } | null>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useTrackOverlay(true);
@@ -42,19 +47,39 @@ export function AnchoredPanel({
   useLayoutEffect(() => {
     const fit = () => {
       const a = anchor.current?.getBoundingClientRect(), box = panel.current?.getBoundingClientRect();
-      if (!a || !box) return;
-      const next = placePanel(a, { width: box.width, height: box.height }, side, { width: win.innerWidth, height: win.innerHeight });
-      setPos((old) => (old && old.left === next.left && old.top === next.top ? old : next));
+      if (!a || !box || !panel.current) return;
+      const view = { width: win.innerWidth, height: win.innerHeight };
+      let at: PanelSide = side;
+      let height = box.height;
+      if (clear && (side === "above" || side === "below") && content.current && scroller.current) {
+        // The content's own height (the scroller may be capped) plus the panel's chrome around the scroller.
+        const natural = content.current.offsetHeight + panel.current.offsetHeight - scroller.current.clientHeight;
+        const clearAt = clearSide(a, natural, side, view);
+        at = clearAt.side;
+        height = Math.min(natural, clearAt.room);
+        panel.current.style.maxHeight = `${clearAt.room}px`;
+      }
+      const next = { ...placePanel(a, { width: box.width, height }, at, view), side: at };
+      // Placed in this frame too: the observer runs before paint, but a state update lands a frame or two later, and a
+      // panel opened above its button showed its new height at the old top first (owner 2026-12-26, 需要你 paging).
+      // React's style below takes the same values.
+      if (panel.current) {
+        panel.current.style.left = `${next.left}px`;
+        panel.current.style.top = `${next.top}px`;
+      }
+      setPos((old) => (old && old.left === next.left && old.top === next.top && old.side === next.side ? old : next));
     };
     fit();
     win.addEventListener("resize", fit);
     const observer = resizeObserverFor(panel.current, fit);
     if (panel.current) observer?.observe(panel.current);
+    // A capped scroller keeps the panel's size while its content grows: watch the content too.
+    if (content.current) observer?.observe(content.current);
     return () => {
       win.removeEventListener("resize", fit);
       observer?.disconnect();
     };
-  }, [anchor, side, win]);
+  }, [anchor, side, win, clear]);
 
   // Owned by its anchor: a container closing on focus-out / an outside press keeps it as its own (lib/ownedPopover).
   useEffect(() => (panel.current && anchor.current ? ownPopover(panel.current, anchor.current) : undefined), [anchor]);
@@ -76,7 +101,9 @@ export function AnchoredPanel({
         e.preventDefault();
         e.stopPropagation();
         close.current(true);
-        anchor.current?.focus();
+        // A wrapper anchor (a span around the button, e.g. 运行时's 清理…) is not focusable: its button takes the focus.
+        const a = anchor.current;
+        (a && !a.matches("button, a[href], input, select, textarea, [tabindex]") ? a.querySelector<HTMLElement>("button:not([disabled])") ?? a : a)?.focus();
       } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && panel.current?.contains(doc.activeElement)) {
         const rows = [...panel.current.querySelectorAll<HTMLElement>("[data-panel-row]")];
         const i = rows.indexOf(doc.activeElement as HTMLElement);
@@ -103,11 +130,11 @@ export function AnchoredPanel({
       aria-label={label}
       {...{ [OWNED_POPOVER]: "" }}
       tabIndex={-1}
-      data-side={side}
-      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, maxHeight: "calc(100dvh - 32px)" }}
+      data-side={pos?.side ?? side}
+      style={{ left: pos?.left ?? -9999, top: pos?.top ?? -9999, ...(!clear && { maxHeight: "calc(100dvh - 32px)" }) }}
       className={`float fixed z-[160] flex max-w-[calc(100vw-32px)] flex-col overflow-hidden text-ui outline-none ${className}`}
     >
-      <MenuLayersContext.Provider value={layers}>{children}</MenuLayersContext.Provider>
+      <MenuLayersContext.Provider value={layers}>{clear ? <div ref={scroller} className="min-h-0 overflow-y-auto" data-panel-scroll=""><div ref={content}>{children}</div></div> : children}</MenuLayersContext.Provider>
     </div>,
     win.document.body,
   );

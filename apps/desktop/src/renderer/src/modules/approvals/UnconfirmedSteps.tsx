@@ -1,11 +1,12 @@
 // The steps a workflow retry wants checked first (workflowRetry.ts): the previous run's steps whose outcome is unconfirmed,
 // each with its delegation (查看委托 opens its detail) and session ids, read from that run on the approval's host.
 import { useEffect, useState } from "react";
-import { TriangleAlert } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { openDelegationDetail } from "../../lib/delegationOpen";
 import { services } from "../app";
 import { unconfirmedSteps, type UnconfirmedStep } from "./workflowRetry";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 export function UnconfirmedSteps({ hostId, runId }: { hostId: string; runId: string }) {
   const { t } = useI18n();
@@ -23,7 +24,7 @@ export function UnconfirmedSteps({ hostId, runId }: { hostId: string; runId: str
   return (
     <div className="mt-2 rounded-lg border border-warn/40 bg-warn/5 px-2.5 py-2 text-xs" data-unconfirmed-steps="">
       <p className="flex items-start gap-1.5 text-warn-text">
-        <TriangleAlert size={13} className="mt-px shrink-0" />
+        <Icon name="warning" className="mt-px shrink-0" />
         {t("approvals.workflow.unconfirmed")}
       </p>
       {steps === null ? (
@@ -42,7 +43,7 @@ export function UnconfirmedSteps({ hostId, runId }: { hostId: string; runId: str
                 {s.askIds.map((askId) => (
                   <span key={askId} className="inline-flex min-w-0 items-baseline gap-1">
                     {t("approvals.workflow.stepAsk")}
-                    <code className="selectable font-mono text-muted">{askId}</code>
+                    <code className="selectable font-mono text-muted">{delegationDisplayId(askId)}</code>
                     <button type="button" className="text-accent hover:underline" onClick={() => openDelegationDetail(hostId, askId)}>
                       {t("delegation.step.next.delegation")}
                     </button>

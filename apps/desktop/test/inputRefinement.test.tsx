@@ -17,6 +17,7 @@ import { act, createElement as h, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { forgetCatalogNames, noteCatalogNames } from "../src/renderer/src/lib/modelDisplay";
 vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key} ${JSON.stringify(vars)}` : key), locale: "zh-CN" }),
@@ -194,7 +195,7 @@ describe("main: POST /v2/text-rewrite (v1)", () => {
   });
 
   it("is reachable only through the allowed IPC methods; teardown cancels", () => {
-    for (const file of ["src/main/index.ts", "src/preload/index.ts"]) {
+    for (const file of ["src/main/invokeAllowlist.ts", "src/preload/index.ts"]) {
       for (const m of ["textRewrite", "cancelTextRewrite", "structuredTextRewrite", "textRewriteTemplates", "createTextRewriteTemplate", "patchTextRewriteTemplate", "deleteTextRewriteTemplate"]) expect(src(file)).toContain(`"${m}",`);
     }
     expect(src("src/main/daemon.ts")).toMatch(/private teardown\(\): void \{\n\s+this\.textRewrites\.cancelAll\(\);/);
@@ -578,9 +579,19 @@ describe("v1 host (text-rewrite-v1 only): 提示词增强 in the input box", () 
     expect(host.querySelector("[data-testid=prompt-enhance-missing] input[type=checkbox]")).not.toBeNull();
     // v1: no 重新整理 (no follow-up round on an older cutex).
     expect(host.querySelector("[data-testid=input-refinement-regroup]")).toBeNull();
-    const used = host.querySelector("[data-testid=prompt-enhance-used]")!.textContent!;
+    const usedLine = host.querySelector<HTMLElement>("[data-testid=prompt-enhance-used]")!;
+    const used = usedLine.textContent!;
     expect(used).toContain("Claude 订阅");
+    // Not named anywhere yet: the id as it is, no hover.
     expect(used).toContain("claude-sonnet-5-5");
+    expect(usedLine.getAttribute("title")).toBeNull();
+    // Once the catalog names it, the line reads 「Sonnet 5.5」 and the raw id moves to the hover.
+    act(() => noteCatalogNames([{ id: "claude-sonnet-5-5", displayName: "Sonnet 5.5" }]));
+    act(() => root!.render(h(Box, { initial: "fix login", sends })));
+    expect(host.querySelector("[data-testid=prompt-enhance-used]")!.textContent).toContain("Sonnet 5.5");
+    expect(host.querySelector("[data-testid=prompt-enhance-used]")!.textContent).not.toContain("claude-sonnet-5-5");
+    expect(host.querySelector("[data-testid=prompt-enhance-used]")!.getAttribute("title")).toBe("claude-sonnet-5-5");
+    forgetCatalogNames();
     expect(used).toContain("input-refinement.fallbackUsed");
     await press(input(), { key: "Enter" });
     expect(input().value).toBe(OK.rewrittenText);
@@ -1189,7 +1200,7 @@ describe("settings: 会话 → 输入优化 (card) and its detail page", () => {
     pickIn("prompt-enhance-fallback", "fp-haiku");
     pickIn("prompt-enhance-fallback", "fp-small");
     expect(hostRoute("local")).toMatchObject({ mode: "agent", featureFallback: ["fp-haiku", "fp-small"] });
-    act(() => host.querySelector<HTMLButtonElement>('[data-feature-profile-id="fp-small"] button[title="input-refinement.settings.moveUp"]')!.click());
+    act(() => host.querySelector<HTMLButtonElement>('[data-feature-profile-id="fp-small"] button[data-tip="input-refinement.settings.moveUp"]')!.click());
     expect(hostRoute("local").featureFallback).toEqual(["fp-small", "fp-haiku"]);
   });
 

@@ -5,11 +5,14 @@ import { Button, EmptyState, ErrorNote, ListRow, Loading, Notice, RowGroup, Sect
 import { useI18n } from "../../i18n";
 import { FIELD_W } from "../../lib/fieldWidths";
 import { settingsAnchorId } from "../../lib/settingsNav";
+import { reportServiceOpenFailure } from "../../lib/services";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
 import { services as moduleServices } from "../app";
 import type { HistoryState, ServiceSettingsState } from "./data";
 import { crossesMidnight, DEFAULT_QUIET, entryOpenTarget, groupHistory, minuteLabel, minuteOptions, phoneState, timezoneLabel, WHATSAPP_SLUG, withQuietEnd } from "./model";
 import { openServiceNotification } from "./open";
+import { useLongList } from "../../lib/longList";
+import { FilterNone, LongListBar } from "../../components/LongListBar";
 
 export function SettingsCard({ slug, state }: { slug: string; state: ServiceSettingsState }) {
   const { t } = useI18n();
@@ -119,7 +122,7 @@ export function HistoryRow({ entry, hostId, services, showService, now }: { entr
       }
       actions={
         target ? (
-          <Button title={t("service-notify.history.openHint")} onClick={() => void openServiceNotification({ hostId, slug: target.slug, id: entry.id, path: target.path }, moduleServices.side)}>
+          <Button title={t("service-notify.history.openHint")} onClick={() => void openServiceNotification({ hostId, slug: target.slug, id: entry.id, path: target.path }, moduleServices.side).catch(reportServiceOpenFailure)}>
             {t("service-notify.history.open")}
           </Button>
         ) : undefined
@@ -129,9 +132,16 @@ export function HistoryRow({ entry, hostId, services, showService, now }: { entr
 }
 
 /** A history list: flat for one service, grouped by service for all (按来源聚合). */
+const NO_ENTRIES: readonly ServiceNotificationEntry[] = [];
+
 export function HistoryList({ history, hostId, services, grouped, max }: { history: HistoryState; hostId: string; services: readonly ServiceView[] | null; grouped: boolean; max?: number }) {
   const { t } = useI18n();
   const now = useClock();
+  // 长列表 C (docs/ui/long-list.md): the full history (not the page's few) gets a filter once long, on the title, body,
+  // service and 重要; over the loaded pages, said while more can load.
+  const search = useLongList(history.entries ?? NO_ENTRIES, { page: Infinity, text: (e) => [e.title, e.body, e.serviceName, e.slug, e.priority === "high" ? t("service-notify.history.high") : null] });
+  const searchable = !max;
+  const loadedOnly = !!history.more;
   if (history.error && !history.entries) {
     return (
       <ErrorNote>
@@ -140,8 +150,14 @@ export function HistoryList({ history, hostId, services, grouped, max }: { histo
     );
   }
   if (!history.entries) return <Loading rows={3} />;
-  if (!history.entries.length) return <EmptyState>{t("service-notify.history.empty")}</EmptyState>;
-  const entries = max ? history.entries.slice(0, max) : history.entries;
+  // Emptied under a query (review baad8760d): the filter stays so the query can be cleared; the empty state is the only notice.
+  const empty = <EmptyState>{t("service-notify.history.empty")}</EmptyState>;
+  if (!history.entries.length && !(searchable && search.query)) return empty;
+  const entries = max ? history.entries.slice(0, max) : search.matched;
+  const bar = searchable && <>
+    <LongListBar list={search} loadedOnly={loadedOnly} />
+    {!history.entries.length ? empty : search.query && !search.matched.length && <FilterNone loadedOnly={loadedOnly} />}
+  </>;
   const bound = !max && history.atBound && <p className="pt-2 text-xs text-subtle">{t("service-notify.history.bound")}</p>;
   const more = !max && history.more && (
     <div className="pt-2">
@@ -154,6 +170,7 @@ export function HistoryList({ history, hostId, services, grouped, max }: { histo
   if (!grouped) {
     return (
       <>
+        {bar}
         {entries.map((e) => <HistoryRow key={e.id} entry={e} hostId={hostId} services={services} showService={false} now={now} />)}
         {error}
         {more}
@@ -163,6 +180,7 @@ export function HistoryList({ history, hostId, services, grouped, max }: { histo
   }
   return (
     <>
+      {bar}
       {groupHistory(entries).map((g) => (
         <RowGroup key={g.slug} title={g.name} hint={t("service-notify.history.count", { n: g.entries.length })}>
           {g.entries.map((e) => <HistoryRow key={e.id} entry={e} hostId={hostId} services={services} showService={false} now={now} />)}

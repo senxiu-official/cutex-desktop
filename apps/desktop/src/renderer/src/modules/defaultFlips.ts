@@ -31,6 +31,10 @@ function record(raw: unknown): Record<string, unknown> | null {
   return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
 }
 
+export function markDefaultFlips(storage: KeyValueStorage, flips: readonly DefaultFlip[] = DEFAULT_FLIPS): void {
+  for (const flip of flips) storage.setItem(flip.marker, "1");
+}
+
 /** Returns the module ids whose previous defaults were pinned. */
 export function pinFlippedDefaults(storage: KeyValueStorage, flips: readonly DefaultFlip[] = DEFAULT_FLIPS): string[] {
   const pending = flips.filter((flip) => storage.getItem(flip.marker) === null);
@@ -50,7 +54,7 @@ export function pinFlippedDefaults(storage: KeyValueStorage, flips: readonly Def
     pinned.push(flip.id);
   }
   if (pinned.length) storage.setItem(MODULES_PREFS_KEY, JSON.stringify({ v: 1, place: {}, ...prefs, enabled }));
-  for (const flip of pending) storage.setItem(flip.marker, "1");
+  markDefaultFlips(storage, pending);
   return pinned;
 }
 

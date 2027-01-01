@@ -5,13 +5,17 @@
 // Pure; tested (test/dropUndo.test.ts). The toast is lib/shelves showShelfToast (the 7 s undo of 删除这一页).
 import type { SideLayout } from "./sideLayout";
 
-/** The arrangement of a layout as a string: Shelves, pages, panes, tabs, sizes, what is in view. */
+/**
+ * The arrangement of a layout as a string: Shelves, pages, panes, tabs, sizes, what is in view, and each page's zone
+ * (公共区 or private, and a fixed page's home): a drop that only changes the zone is a change (review of 834636a70),
+ * and an undo offered before a later zone change no longer applies.
+ */
 export function arrangementKey(layout: SideLayout): string {
   return JSON.stringify([
     layout.open,
     layout.activePage,
     (layout.shelves ?? []).map((x) => [x.id, x.side, x.active, !!x.collapsed]),
-    layout.pages.map((p) => [p.id, p.shelf ?? null, p.cards.map((c) => [c.id, c.tabs, c.active ?? null, c.size, !!c.collapsed])]),
+    layout.pages.map((p) => [p.id, p.shelf ?? null, !!p.shared, p.fixedHome ?? null, p.cards.map((c) => [c.id, c.tabs, c.active ?? null, c.size, !!c.collapsed])]),
   ]);
 }
 

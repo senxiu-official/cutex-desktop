@@ -40,7 +40,7 @@ export const FILE_PAGE_WINDOW_BYTES = 10 * 1024 * 1024;
  * (FILE_PAGE_WINDOW_BYTES); larger files stay source only.
  */
 export const FILE_PAGE_MAX_BYTES = ARTIFACT_PAGE_MAX_BYTES;
-export type FilePageRefusal = "not-found" | "host-offline" | "not-text" | "too-large";
+export type FilePageRefusal = "not-found" | "permission-denied" | "directory" | "host-offline" | "not-text" | "too-large";
 /**
  * A file page's own files (main/filePageAssets.ts, owner 2026-11-20): images, style sheets, scripts and fonts it names
  * by a relative path inside its folder (as the host resolves it) are read by main and written into the document — at

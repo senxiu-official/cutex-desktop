@@ -13,6 +13,31 @@ function setup(extra: Partial<StorageCleanupApi> = {}, permission = () => true) 
   const controller = new CleanupController(api, permission, store); controller.start(); return { api, controller, store };
 }
 describe("storage cleanup controller", () => {
+  // cutex 941a45d1: each batch of a long stock-tmp listing is its own preview with its own ticks and deletion.
+  it("continues a paged preview by its cursor, as a new preview, keeping what the form asked", async () => {
+    const page = (id: string, extra: Partial<StorageCleanupPreview>): StorageCleanupPreview => ({ ...preview("stock-tmp"), previewId: id, complete: false, ...extra });
+    const storageCleanupPreview = vi.fn().mockResolvedValueOnce(page("11111111-1111-4111-8111-111111111111", { nextCursor: "c1", moreEligible: true }))
+      .mockResolvedValueOnce(page("22222222-2222-4222-8222-222222222222", { items: [{ id: "d", path: "runtime/stock-tmp/d", bytes: 5, files: 1, mtime: null, eligible: true, reason: null, code: null }] }));
+    const { api, controller } = setup({ storageCleanupPreview });
+    await controller.preview({ action: "stock-tmp" });
+    expect(controller.getSnapshot().previewPage).toBe(1);
+    await controller.continuePreview();
+    expect(vi.mocked(api.storageCleanupPreview).mock.calls[1]![0]).toEqual({ action: "stock-tmp", cursor: "c1" });
+    const state = controller.getSnapshot();
+    expect(state.preview?.previewId).toBe("22222222-2222-4222-8222-222222222222");
+    expect(state.previewPage).toBe(2);
+    expect(state.previewRequest).toEqual({ action: "stock-tmp" });
+    // This batch's own ticks only; a deletion names this preview.
+    expect(state.selected).toEqual([]);
+    controller.select('d', true);
+    await controller.execute("删除");
+    expect(vi.mocked(api.storageCleanupExecute).mock.calls[0]![0]).toMatchObject({ previewId: "22222222-2222-4222-8222-222222222222", items: ["d"] });
+    // No cursor left: nothing more to ask for; a fresh preview starts again at batch 1.
+    await controller.continuePreview();
+    expect(api.storageCleanupPreview).toHaveBeenCalledTimes(2);
+    controller.clearPreview();
+    expect(controller.getSnapshot().previewPage).toBe(1);
+  });
   it("previews without mutation, defaults only eligible items, and recalculates selected bytes", async () => {
     const { api, controller } = setup(); await controller.preview({ action: "old-backups" });
     expect(controller.getSnapshot().selected).toEqual(["a", "b"]); controller.select("c", true); controller.select("b", false);
@@ -43,6 +68,12 @@ describe("storage cleanup controller", () => {
     await controller.preview({ action: "old-backups" }); await controller.execute("删除"); const request = store.read()!;
     vi.mocked(api.storageCleanupHistory).mockResolvedValue({ items: [{ ...run, requestId: request.requestId }] }); await controller.loadHistory();
     expect(controller.getSnapshot().pending).toBeNull(); expect(controller.getSnapshot().run?.runId).toBe(run.runId); expect(api.storageCleanupExecute).toHaveBeenCalledOnce();
+  });
+  it("marks history loaded only after a successful read", async () => {
+    const { api, controller } = setup(); expect(controller.getSnapshot().historyLoaded).toBe(false);
+    vi.mocked(api.storageCleanupHistory).mockRejectedValueOnce(new Error("offline")); await controller.loadHistory();
+    expect(controller.getSnapshot()).toMatchObject({ historyLoaded: false, historyError: "offline" });
+    await controller.loadHistory(); expect(controller.getSnapshot()).toMatchObject({ historyLoaded: true, historyError: null, history: [] });
   });
   it("clears a definitively refused preview so a new one can be requested", async () => {
     const { controller, store } = setup({ storageCleanupExecute: vi.fn().mockRejectedValue(new Error("cleanup_preview_changed: expired")) });

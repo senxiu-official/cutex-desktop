@@ -3,6 +3,8 @@
 // stores packs (main/modulePacks.ts); the renderer only reads the resulting view and asks for
 // check / install / remove — it never names a path, a URL or a key.
 import { MODULE_API_VERSION, MODULE_ID_RE, moduleApiVerdict, parseModuleApiRange } from "@cutex-desktop/plugin-sdk";
+import publicModuleApi from "@cutex-desktop/module-api/exports.json";
+import { PROJECT_REPO } from "./project";
 
 export const MODULE_PACKS_CHANNEL = "cutex-desktop:module-packs";
 /** The privileged scheme main serves verified pack files on (main window, main frame only). */
@@ -10,13 +12,24 @@ export const MODULE_PACK_SCHEME = "cutex-module";
 /** The GitHub release that carries the index and the pack archives (never marked latest). */
 export const MODULES_RELEASE_TAG = "modules-release";
 /** Where the index lives when the install records no release page (dev runs, source installs). */
-export const DEFAULT_MODULES_REPO = { owner: "senxiu-official", repo: "cutex-desktop" } as const;
+export const DEFAULT_MODULES_REPO = PROJECT_REPO;
 export const MODULES_INDEX_FILE = "modules.json";
 export const MODULE_UPGRADE_PAYLOAD = "module-upgrade";
-export const UPGRADE_PACK_BASELINES = { "claude-science": "1.0.0", nci: "1.0.0", "baidu-pan": "1.0.0" } as const;
+export const UPGRADE_PACK_BASELINES = { nci: "1.0.0", "baidu-pan": "1.0.0" } as const;
 export type UpgradePackId = keyof typeof UPGRADE_PACK_BASELINES;
 export const ON_DEMAND_UPGRADE_PACKS = ["nci", "baidu-pan"] as const;
 export type PackMigration = "installed" | "kept" | "seed_missing" | "seed_invalid" | "complete" | "busy";
+
+/**
+ * Modules removed from the app (Claude Science, owner 2026-12-04: 「把claude science删了」; 项目看板, owner 2026-12-21,
+ * lib/boardRetired). Main deletes an installed pack of these at start and never offers or installs one from the index;
+ * the renderer drops their saved Shelf tabs, pins and launch-page choices, so an install that had one on starts cleanly.
+ * Their ids stay reserved (RESERVED_MODULE_IDS): no local module may take one.
+ */
+export const RETIRED_MODULE_IDS: readonly string[] = ["claude-science", "project-board"];
+export function isRetiredModuleId(id: unknown): boolean {
+  return typeof id === "string" && RETIRED_MODULE_IDS.includes(id);
+}
 
 export function isUpgradePackId(id: unknown): id is UpgradePackId {
   return typeof id === "string" && Object.hasOwn(UPGRADE_PACK_BASELINES, id);
@@ -41,15 +54,17 @@ export const LIMITS = {
 
 /** Ids of the modules in registry.ts: a local module may not use them (§23.14; test/modulePacksLocal keeps this in step). */
 export const BUILT_IN_MODULE_IDS: readonly string[] = [
-  "about", "agent-bus", "agent-config", "alarms", "approvals", "archive", "artifacts", "backend-upgrade",
-  "background-terminals", "baidu-pan", "bookmarks", "browser", "claude-accounts", "claude-science", "codex-config",
-  "connection", "conversation", "delegations", "diff", "feature-profiles", "goal", "home", "input-refinement", "intro", "jobs", "kimi-accounts",
-  "mention-grants", "nci", "notes", "notifications", "onboarding", "owner-notify", "peers", "perf-log", "personal-assistants", "plan",
-  "profile-import", "project-view", "projects", "proxy", "quick-chats", "quick-switch", "remote-access",
+  "about", "agenda", "agent-bus", "agent-config", "alarms", "approvals", "archive", "artifacts", "backend-upgrade",
+  "background-terminals", "baidu-pan", "bookmarks", "browser", "chat-bubbles", "claude-accounts", "codex-config",
+  "connection", "conversation", "delegations", "diff", "feature-profiles", "goal", "home", "host-maintenance", "input-refinement", "intro", "jobs", "kimi-accounts",
+  "member-requests", "mention-grants", "message-popout", "nci", "notes", "notifications", "onboarding", "owner-notify", "owner-variables", "peers", "perf-log", "personal-assistants", "plan",
+  "profile-import", "profile-scope", "project-view", "projects", "proxy", "quick-chats", "quick-switch", "quota-alerts", "remote-access",
   "remote-copies", "running-agents", "runtime-packages", "runtimes", "safety-grants", "service-notify", "services", "session-search", "shell",
   "side-chat", "start", "status-capsule", "storage", "subagents", "task-service", "terminal", "thread-search",
-  "updater", "usage", "users", "whatsapp", "workflows", "workspace", "world-clock",
+  "updater", "usage", "users", "whatsapp", "work-modes", "workflows", "working-indicator", "workspace", "world-clock",
 ];
+/** Ids no local module may use: the built-in modules and the retired ones (an old pack must not take their place). */
+export const RESERVED_MODULE_IDS: readonly string[] = [...BUILT_IN_MODULE_IDS, ...RETIRED_MODULE_IDS];
 
 /**
  * The module-pack TEST key (minisign public key). Its secret half is derived from the public seed below
@@ -64,7 +79,7 @@ export const PACK_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:\/[A-Za-z0-9][A
 const VERSION_RE = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 /** A host specifier a pack may read from the host object (modules/packHost.ts lists the provided ones). */
-export const HOST_SPECIFIER_RE = /^(?:react|react\/jsx-runtime|react-dom|react-dom\/client|zustand|@cutex-desktop\/module-api(?:\/ui|\/experimental)?|@cutex-desktop\/app\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9._-]+){0,6})$/;
+export const HOST_SPECIFIER_RE = /^(?:react|react\/jsx-runtime|react-dom|react-dom\/client|zustand|@(?:cutex-desktop|tethysune)\/module-api(?:\/ui|\/experimental)?|@cutex-desktop\/app\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9._-]+){0,6})$/;
 const HOST_NAME_RE = /^(?:\*|default|[A-Za-z_$][A-Za-z0-9_$]{0,127})$/;
 
 /** Pack versions are `M.m.p`. */
@@ -229,6 +244,8 @@ export type PackStep = "download" | "verify" | "unpack";
 export interface InstalledPackView {
   id: string;
   version: string;
+  unpackedBytes?: number;
+  installId?: string;
   moduleApi: string;
   compat: PackCompat;
   /** cutex-module:// URLs of the entry and the styles. */
@@ -260,7 +277,7 @@ export interface LocalPacksView {
 
 /** The shared libraries and public entries a module not built from this repository may import (§30). */
 export function isPublicHostSpecifier(spec: string): boolean {
-  return spec === "react" || spec === "react/jsx-runtime" || spec === "react-dom" || spec === "@cutex-desktop/module-api" || spec.startsWith("@cutex-desktop/module-api/");
+  return publicModuleApi.shared.includes(spec) || Object.hasOwn(publicModuleApi.entries, spec);
 }
 
 /** A module's host imports reach beyond the public API (the app's own files, or a library the public API does not share). */
@@ -274,6 +291,7 @@ export interface AvailablePackView {
   moduleApi: string;
   compat: PackCompat;
   size: number;
+  unpackedBytes?: number;
   title?: Record<string, string>;
   description?: Record<string, string>;
 }
@@ -284,10 +302,12 @@ export interface ModulePacksView {
   /** An unpackaged app that also trusts the module-pack test key. */
   testKey: boolean;
   installed: InstalledPackView[];
+  /** Unreadable packs awaiting local verification. Unix milliseconds, no paths or error text. */
+  deferred?: { id: string; retryAt: number; code?: string }[];
   broken: { id: string; version: string; error: string }[];
-  index: { serial: number; generatedAt: string; checkedAt: number; packs: AvailablePackView[] } | null;
+  index: { serial: number; generatedAt: string; checkedAt: number; offline?: boolean; packs: AvailablePackView[] } | null;
   checking: boolean;
-  check: { error: string; kind: "unreachable" | "noRelease" | "invalid" } | null;
+  check: { error: string; kind: "unreachable" | "noRelease" | "invalid"; olderIndex?: { offered: number; minimum: number } } | null;
   operation: { id: string; action: "install" | "remove"; version: string | null; step: PackStep | null } | null;
   /** The last failed operation; `retry` = the request that repeats it exactly (same version, same downgrade choice). */
   lastError: { id: string; action: "install" | "remove"; message: string; code: string | null; retry?: { version?: string; allowOlder?: true } } | null;
@@ -297,6 +317,9 @@ export interface ModulePacksView {
 export type ModulePacksRequest =
   | { op: "state" }
   | { op: "check" }
+  | { op: "checkOffline" }
+  | { op: "installMissing"; id: string; version: string; serial: number; offline: boolean }
+  | { op: "undoInstall"; id: string; installId: string }
   | { op: "seedBundled"; id: UpgradePackId }
   | { op: "install"; id: string; version?: string; allowOlder?: boolean }
   | { op: "remove"; id: string }
@@ -307,8 +330,12 @@ export type ModulePacksRequest =
   | { op: "localFailed"; id: string; version: string; reason: string };
 
 export interface ModulePacksBridge {
+  readonly testPreset?: import("./desktopInstall").DesktopTestPreset;
   state(): Promise<ModulePacksView>;
   check(): Promise<ModulePacksView>;
+  checkOffline?(): Promise<ModulePacksView>;
+  installMissing?(input: { id: string; version: string; serial: number; offline: boolean }): Promise<ModulePacksView>;
+  undoInstall?(input: { id: string; installId: string }): Promise<ModulePacksView>;
   seedBundled?(id: UpgradePackId): Promise<ModulePacksView>;
   install(input: { id: string; version?: string; allowOlder?: boolean }): Promise<ModulePacksView>;
   remove(input: { id: string }): Promise<ModulePacksView>;
@@ -324,9 +351,19 @@ export function parseModulePacksRequest(raw: unknown): ModulePacksRequest {
   switch (raw.op) {
     case "state":
     case "check":
+    case "checkOffline":
     case "installLocal":
       if (Object.keys(raw).length !== 1) throw new Error("invalid module pack request");
       return { op: raw.op };
+    case "installMissing":
+      onlyKeys(raw, ["op", "id", "version", "serial", "offline"], "module pack request");
+      if (!isPackModuleId(raw.id) || !parsePackVersion(raw.version) || typeof raw.serial !== "number" ||
+          !Number.isSafeInteger(raw.serial) || raw.serial < 0 || typeof raw.offline !== "boolean") throw new Error("invalid module pack request");
+      return { op: raw.op, id: raw.id, version: raw.version as string, serial: raw.serial, offline: raw.offline };
+    case "undoInstall":
+      onlyKeys(raw, ["op", "id", "installId"], "module pack request");
+      if (!isPackModuleId(raw.id) || typeof raw.installId !== "string" || !/^[a-f0-9]{32}$/.test(raw.installId)) throw new Error("invalid module pack request");
+      return { op: raw.op, id: raw.id, installId: raw.installId };
     case "seedBundled":
       onlyKeys(raw, ["op", "id"], "module pack request");
       if (!isUpgradePackId(raw.id)) throw new Error("invalid module pack request");

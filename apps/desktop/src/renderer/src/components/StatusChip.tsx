@@ -1,10 +1,11 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { remPx, useRoomAbove } from "../lib/roomAbove";
 // A status-row chip (`conversation.status` items' Bar): a small label button with a panel floating
 // up over the timeline, positioned against the status row (StatusBar is `relative`). The panel
 // closes on an outside click or Esc. Open state is the caller's, so a request (slash command, chip
 // elsewhere) can open it.
 import { useEffect, useRef, type ReactNode } from "react";
-import { ChevronRight, ChevronDown } from "lucide-react";
 import { useTrackOverlay } from "../lib/openOverlays";
 import { FloatMore, useRowsBelow } from "./FloatMore";
 import { useOwnerWindow } from "../lib/ownerContext";
@@ -53,6 +54,8 @@ export function StatusChip({
   const root = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const below = useRowsBelow(list);
+  // Grows into the room above the status line; scrolls only past it (lib/roomAbove; the old 20rem cap is the floor).
+  const room = useRoomAbove(list, open, (w) => 20 * remPx(w));
   const change = useRef(onOpenChange);
   change.current = onOpenChange;
   useTrackOverlay(open);
@@ -72,9 +75,9 @@ export function StatusChip({
     <div ref={root} className="shrink-0">
       <button onClick={() => onOpenChange(!open)} data-tip={title} aria-expanded={open} className={`flex items-center gap-1 py-1 text-xs tabular-nums hover:text-foreground ${className}`}>
         {label}
-        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        {open ? <Icon name="expand" /> : <Icon name="collapsed" />}
       </button>
-      {open && <div ref={list} data-popover="" className={`float float-scroll absolute bottom-full z-[160] max-h-80 max-w-[calc(100%-3rem)] overflow-y-auto p-1.5 ${panelClassName}`}>{children}<FloatMore n={below} list={list} /></div>}
+      {open && <div ref={list} data-popover="" className={`float float-scroll absolute bottom-full z-[160] max-w-[calc(100%-3rem)] overflow-y-auto p-1.5 ${panelClassName}`} style={{ maxHeight: room === null ? "20rem" : `${room}px` }}>{children}<FloatMore n={below} list={list} /></div>}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 // Preload of the big alert window (main/ownerAlert.ts): only ack / reply / open of the alerts main
-// shows, plus receiving that state. Nothing of the main window's bridge is exposed here.
+// shows, receiving that state, and its quick panel (where the window shows; the shown alert's level methods;
+// 全部设置). Nothing of the main window's bridge is exposed here; main checks every request.
 import { contextBridge, ipcRenderer } from "electron";
 import { OWNER_ALERT_CHANNEL, OWNER_ALERT_STATE, type OwnerAlertBridge, type OwnerAlertRequest, type OwnerAlertState } from "../shared/ownerAlert";
 
@@ -13,6 +14,10 @@ const bridge: OwnerAlertBridge = {
   ack: (notificationId) => invoke({ op: "ack", notificationId }),
   reply: (notificationId, text) => invoke({ op: "reply", notificationId, text }),
   open: (notificationId) => invoke({ op: "open", notificationId }),
+  quick: (notificationId) => invoke({ op: "quick", notificationId }),
+  setDisplay: (display) => invoke({ op: "setDisplay", display }),
+  setMethod: (notificationId, method, on) => invoke({ op: "setMethod", notificationId, method, on }),
+  openSettings: (notificationId) => invoke({ op: "openSettings", ...(typeof notificationId === "string" ? { notificationId } : {}) }),
 };
 
 contextBridge.exposeInMainWorld("ownerAlert", bridge);

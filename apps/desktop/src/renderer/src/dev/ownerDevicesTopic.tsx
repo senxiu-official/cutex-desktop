@@ -3,6 +3,7 @@
 // full control, so new ones are announced (确认 / 吊销); every device has a scope (完全控制 / 对话和查看 / 只查看,
 // never above its user's grant); a pairing code for the owner says it gives full control (5 min, once).
 // A: notice on top + scope in each device row; B: scope only in the device's detail, rows show it as text.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { Laptop, Plus, ShieldAlert, Smartphone } from "lucide-react";
 import { Button, Section, Segmented, Select, SettingRow } from "../components/settings/Form";
@@ -17,7 +18,7 @@ const SCOPES: { value: Scope; label: string; title: string }[] = [
 const SCOPE_TEXT: Record<Scope, string> = { full: "完全控制", chat: "对话和查看", read: "只查看" };
 /** The first tier reads 完全控制 for the owner's devices, 按用户授权 for other users' (it never exceeds the grant). */
 const scopeText = (sc: Scope, owner?: boolean) => (sc === "full" && !owner ? "按用户授权" : SCOPE_TEXT[sc]);
-const SCOPE_HINT: Record<Scope, string> = { full: "和在主机本机上一样", chat: "能和智能体对话、查看内容；不能批准命令、修改设置、管理用户和设备", read: "只能查看，不能发消息" };
+const SCOPE_HINT: Record<Scope, string> = { full: "和在主机本机上一样", chat: "能和智能体对话、查看内容，可以批准单次命令和文件改动；保存长期规则、处理权限申请、修改设置、管理用户和设备需要完全控制", read: "只能查看，不能发消息" };
 
 interface Dev {
   id: string;
@@ -153,7 +154,7 @@ function PairingCard() {
       </div>
       {ownerFull ? (
         <div className="-mx-4 border-b border-border/60 bg-warn/10 px-4 py-3 text-xs text-warn-text">
-          <div className="mb-1 flex items-center gap-1.5 text-sm font-medium"><ShieldAlert size={14} />这个配对码会让设备完全控制 host-a 上的 Cutex。</div>
+          <div className="mb-1 flex items-center gap-1.5 text-sm font-medium"><ShieldAlert size={14} />这个配对码会让设备完全控制 host-a 上的 {CORE_NAME}。</div>
           <ul className="list-disc space-y-0.5 pl-5">
             <li>智能体可以用这台主机的系统账号运行命令；这台设备能批准这些命令。</li>
             <li>配对码 5 分钟内有效，只能使用一次。</li>
@@ -179,7 +180,7 @@ function UsersPageMock({ variant }: { variant: "a" | "b" }) {
     <>
       <div className="mb-4 space-y-1.5 border-b border-border/60 pb-3">
         <p className="text-ui/[inherit] text-muted">所选主机的用户、权限和已登录设备。</p>
-        <span className={`${CHIP} bg-accent/12 text-accent`}>cutex 后端 · host-a</span>
+        <span className={`${CHIP} bg-accent/12 text-accent`}>{CORE_NAME} · host-a</span>
       </div>
       {DEVICES.filter((x) => x.isNew).map((x) => <NewOwnerDevice key={x.id} d={x} />)}
       {d ? (

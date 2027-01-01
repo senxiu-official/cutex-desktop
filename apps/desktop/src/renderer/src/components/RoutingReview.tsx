@@ -9,11 +9,14 @@ import { canDecideApprovals } from "../lib/approvals";
 import { decideRoutingReviewOn } from "../lib/approvalDecision";
 import { ROUTING_REVIEW_FEATURE, checkRoutingOutcome, refreshRoutingReviews, useRoutingOperation, useRoutingReview } from "../lib/routingReviews";
 import { ArmedButton } from "./ArmedButton";
+import { btn } from "./Button";
+import { ReasonButton } from "./ReasonButton";
 import { runDelegationCommand } from "../lib/delegationMenu";
 import { DelegationReviewerGrant } from "./DelegationReviewerGrant";
 import { refreshDelegation } from "../lib/delegationStore";
+import { RoutingFields, agendaSelectionOf, useRoutingSelections } from "./RoutingFields";
 
-export function RoutingDecision({ record, host, dense = false, onDecision }: { record: UpgradeApprovalRead; host: string; dense?: boolean; onDecision?(decision: ApprovalDecision): void }) {
+export function RoutingDecision({ record, host, dense = false, label = true, blockReason = null, onDecision }: { record: UpgradeApprovalRead; host: string; dense?: boolean; /** Why nothing can be decided now (a disconnected host's older copy): said on the buttons, no request is sent. */ blockReason?: string | null; /** The state word before the buttons; a card whose head already says 委托审批 leaves the pending one out. */ label?: boolean; onDecision?(decision: ApprovalDecision): void }) {
   const { t } = useI18n();
   const access = useHostAccess(host);
   const features = useApp(s => featuresOf(s, host));
@@ -21,23 +24,36 @@ export function RoutingDecision({ record, host, dense = false, onDecision }: { r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const allowed = access.isOwner && features.has(ROUTING_REVIEW_FEATURE) && canDecideApprovals(features, access);
+  // Modules' fields (the agenda it goes under): on the full card only; a dense row approves with the host's default.
+  const fields = useRoutingSelections();
   const run = async (decision: ApprovalDecision) => {
     setBusy(true); setError(null);
-    try { await decideRoutingReviewOn(host, record, decision); onDecision?.(decision); }
-    catch (e) { setError(e instanceof Error && e.message === "approval_changed" ? t("delegation.routing.changed") : e instanceof Error ? e.message : String(e)); }
+    const selection = decision === "approve" && !dense ? fields.first() : undefined;
+    try {
+      const result = await decideRoutingReviewOn(host, record, decision, selection);
+      selection?.settle(agendaSelectionOf(result));
+      onDecision?.(decision);
+    }
+    catch (e) { selection?.settle({ requestFailed: e instanceof Error ? e.message : "failed" }); setError(e instanceof Error && e.message === "approval_changed" ? t("delegation.routing.changed") : e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  return <div className={`flex items-center gap-1.5 ${dense ? "shrink-0 flex-nowrap text-caption/[inherit]" : "flex-wrap text-xs"}`} data-routing-review={record.id}>
+  const decision = <div className={`flex items-center gap-1.5 ${dense ? "shrink-0 flex-nowrap text-caption/[inherit]" : "flex-wrap text-xs"}`} data-routing-review={record.id}>
     {/* W3: a stale / cancelled review says so (no decision buttons: those are for pending only). */}
-    <span className="text-warn" title={record.state === "approved" ? t("delegation.routing.waitingGrant") : record.state === "stale" || record.state === "cancelled" ? t("delegation.routing.closedHint") : undefined}>{t(record.state === "approved" ? "delegation.routing.approved" : record.state === "denied" ? "delegation.routing.denied" : record.state === "stale" ? "delegation.routing.stale" : record.state === "cancelled" ? "delegation.routing.cancelled" : "delegation.routing.title")}</span>
-    {record.state === "pending" && allowed && (['approve', 'deny'] as const).map(decision => record.allowedActions[decision] && <button key={decision} type="button" data-routing-decision={decision}
+    {(label || record.state !== "pending") && <span className="text-warn" title={record.state === "approved" ? t("delegation.routing.waitingGrant") : record.state === "stale" || record.state === "cancelled" ? t("delegation.routing.closedHint") : undefined}>{t(record.state === "approved" ? "delegation.routing.approved" : record.state === "denied" ? "delegation.routing.denied" : record.state === "stale" ? "delegation.routing.stale" : record.state === "cancelled" ? "delegation.routing.cancelled" : "delegation.routing.title")}</span>}
+    {record.state === "pending" && allowed && (['deny', 'approve'] as const).map(decision => record.allowedActions[decision] && <ReasonButton key={decision} data-routing-decision={decision} reason={blockReason}
       disabled={busy || !!operation} title={t(decision === "approve" ? "delegation.routing.approveHint" : "delegation.routing.denyHint")}
       onClick={event => { event.stopPropagation(); void run(decision); }}
-      className={`rounded px-2 py-0.5 disabled:opacity-50 ${decision === "approve" ? "bg-accent text-on-accent hover:opacity-90" : "border border-border text-muted hover:text-danger"}`}>{t(decision === "approve" ? "delegation.routing.approve" : "delegation.routing.deny")}</button>)}
-    {operation && (record.state !== "approved" || operation.kind !== "grant") && <><span className="text-warn">{t("delegation.routing.unknown")}</span><button type="button" className="text-accent hover:underline" disabled={busy || !allowed} onClick={event => {
+      className={dense ? `rounded px-2 py-0.5 disabled:opacity-50 ${decision === "approve" ? "bg-accent text-on-accent hover:opacity-90" : "border border-border text-muted hover:text-danger"}` : btn({ variant: decision === "approve" ? "primary" : "secondary", size: "sm" })}>{t(decision === "approve" ? "delegation.routing.approve" : "delegation.routing.deny")}</ReasonButton>)}
+    {operation && (record.state !== "approved" || operation.kind !== "grant") && <><span className="text-warn">{t("delegation.routing.unknown")}</span><ReasonButton className="text-accent hover:underline" reason={blockReason} disabled={busy || !allowed} onClick={event => {
       event.stopPropagation(); setBusy(true); void checkRoutingOutcome(host, record.projectId, `approval:${record.id}`).catch(() => setError(t("delegation.routing.unknown"))).finally(() => setBusy(false));
-    }}>{t("delegation.routing.check")}</button></>}
+    }}>{t("delegation.routing.check")}</ReasonButton></>}
     {error && <span role="alert" className="text-danger">{error}</span>}
+  </div>;
+  // The agenda a 批准 files it under: only with 批准 offered (review 2026-12-20: a card nobody can approve showed it).
+  if (dense || record.state !== "pending" || !allowed || !record.allowedActions.approve) return decision;
+  return <div className="space-y-1.5">
+    <RoutingFields hostId={host} projectId={record.projectId} askId={record.delegationRef.id} parentAskId={null} pending selections={fields.map} />
+    {decision}
   </div>;
 }
 

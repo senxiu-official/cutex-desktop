@@ -3,7 +3,8 @@ import { BROWSER_CARRIER_FRAME_RATES, DEFAULT_BROWSER_CARRIER_FRAME_RATE, isBrow
 import { ResetButton, Segmented, SettingRow } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { bridge } from "../../bridge";
-import { browserError, browserErrorKey } from "./browserState";
+import { browserError } from "./browserState";
+import { browserErrorText } from "../../lib/browserErrorText";
 
 /** 「后台网页帧率」: main stores it and applies it to the open background carriers; this row only shows the choice. */
 export function BrowserCarrierSettings() {
@@ -27,5 +28,5 @@ export function BrowserCarrierSettings() {
     <Segmented value={String(shown)} label={t("browser.carrierFrameRate")} disabled={!bridge.browser || rate === null || busy}
       options={BROWSER_CARRIER_FRAME_RATES.map(value => ({ value: String(value), label: `${value} fps`, title: t(value === 15 ? "browser.carrierFrameRate15" : "browser.carrierFrameRate30") }))}
       onChange={value => void save(Number(value) as BrowserCarrierFrameRate)} />
-  </SettingRow>{error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: t(browserErrorKey(error)) })}</p>}</>;
+  </SettingRow>{error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: browserErrorText(t, error) })}</p>}</>;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countUnified, fileChangesByTurn, linkName, linkTypeOf, pickTurnLinks, startsExpanded, summarizeFileChanges, turnFileDiff, MAX_LINKS } from "../src/renderer/src/lib/turnSummary";
+import { countChange, countUnified, createFileChangesByTurn, fileChangesByTurn, linkName, linkTypeOf, pickTurnLinks, startsExpanded, summarizeFileChanges, turnFileDiff, MAX_LINKS } from "../src/renderer/src/lib/turnSummary";
 import type { RawItem, TimelineEntry } from "../src/renderer/src/lib/timeline";
 
 const ROOT = "D:\\Apps\\app";
@@ -50,6 +50,25 @@ describe("summarizeFileChanges", () => {
 });
 
 describe("fileChangesByTurn", () => {
+  it("only recounts edits whose content or kind changed across recent windows", () => {
+    let counts = 0;
+    const select = createFileChangesByTurn(change => { counts++; return countChange(change); });
+    const change = upd("a.ts", "@@ -1 +1 @@\n-a\n+b");
+    const item = fc([change]);
+    const entries = [tool(item, "first"), tool(fc([add("b.ts", "b")]), "second")];
+    expect(select(entries)).toEqual(fileChangesByTurn(entries));
+    for (let i = 0; i < 40; i++) select([...entries]);
+    expect(counts).toBe(2);
+    change.diff += "\n+c";
+    expect(select(entries).get("first")?.added).toBe(2);
+    expect(counts).toBe(3);
+    change.kind.type = "delete";
+    expect(select(entries).get("first")?.added).toBe(0);
+    expect(counts).toBe(4);
+    item.status = "failed";
+    expect(select(entries).has("first")).toBe(false);
+  });
+
   it("groups per turn and leaves out turns without completed changes", () => {
     const entries: TimelineEntry[] = [
       tool(fc([add("a.md", "1\n2\n")]), "t1"),
@@ -86,18 +105,18 @@ describe("pickTurnLinks", () => {
   const changed = summarizeFileChanges([fc([add(at("docs/report.html"), "<p>x</p>"), upd(at("src/main.rs"), "@@ -1 +1 @@\n-a\n+b"), del(at("docs/old.md"), "x")])]);
   const opts = { root: ROOT, hostRead: true };
 
-  it("keeps changed files, documents (to verify), local servers and explicit web links; skips code refs", () => {
+  it("keeps changed files, document links, local servers and explicit web links; skips code refs", () => {
     const text = [
       "Done: [main.rs](src/main.rs), see [main.rs:42](src/main.rs:42) and [lib.rs](src/lib.rs).",
       "Server: `http://localhost:5173/` and http://example.com/bare.",
       "Docs: [Guide](docs/guide.pdf), [site](https://example.com/docs).",
     ].join("\n");
     const links = pickTurnLinks(text, changed, opts);
-    expect(links.map((l) => [l.kind, l.target, l.changed, l.verify])).toEqual([
-      ["file", "src/main.rs", true, false],
-      ["web", "http://localhost:5173/", false, false],
-      ["file", "docs/guide.pdf", false, true],
-      ["web", "https://example.com/docs", false, false],
+    expect(links.map((l) => [l.kind, l.target, l.changed])).toEqual([
+      ["file", "src/main.rs", true],
+      ["web", "http://localhost:5173/", false],
+      ["file", "docs/guide.pdf", false],
+      ["web", "https://example.com/docs", false],
     ]);
     expect(links[2]!.abs).toBe(at("docs/guide.pdf"));
   });
@@ -112,16 +131,16 @@ describe("pickTurnLinks", () => {
   it("without the host file read only changed files (and open picks) remain", () => {
     const text = "[guide](docs/guide.pdf) [report](docs/report.html) [mine](notes/x.md 'open')";
     const links = pickTurnLinks(text, changed, { root: ROOT, hostRead: false });
-    expect(links.map((l) => [l.target, l.verify])).toEqual([
-      ["notes/x.md", false],
-      ["docs/report.html", false],
+    expect(links.map((l) => l.target)).toEqual([
+      "notes/x.md",
+      "docs/report.html",
     ]);
   });
 
   it("ignores fenced code, deleted files and caps the list", () => {
     const fenced = "```sh\ncurl http://localhost:3000\n[a](docs/a.md)\n```\n[old](docs/old.md)";
     expect(pickTurnLinks(fenced, changed, opts).map((l) => l.target)).toEqual(["docs/old.md"]);
-    expect(pickTurnLinks(fenced, changed, opts)[0]!.verify).toBe(true);
+    expect(pickTurnLinks(fenced, changed, opts)[0]!.changed).toBe(false);
     const many = Array.from({ length: 10 }, (_, i) => `[d${i}](docs/d${i}.md)`).join(" ");
     expect(pickTurnLinks(many, changed, opts)).toHaveLength(MAX_LINKS);
   });

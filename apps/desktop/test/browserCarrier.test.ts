@@ -26,6 +26,7 @@ vi.mock("electron", async () => {
   return { BrowserWindow };
 });
 import { browserCarrierPreferences, BROWSER_THUMBNAIL_INTERVAL_MS, BROWSER_THUMBNAIL_QUALITY, createBrowserCarrier } from "../src/main/browser/carrier";
+import { PreviewQueue } from "../src/main/browser/carrierPreview";
 import { MAX_BROWSER_THUMBNAIL_BYTES } from "../src/shared/browser";
 
 afterEach(() => { electron.windows.length = 0; vi.useRealTimers(); });
@@ -45,7 +46,9 @@ describe("background carrier preferences", () => {
     const webview = webviewPreferences("persist:browser-agent-local");
     // disablePopups is a <webview>-only switch; a window's popups go to setWindowOpenHandler (guarded).
     const { disablePopups: _popups, ...shared } = webview;
-    expect(carrier).toEqual({ ...shared, offscreen: true, backgroundThrottling: false });
+    // disableDialogs (P0 2026-12-28): a page's alert/confirm in a background tab never opens a native dialog that takes the
+    // owner's focus; the agent still sees and answers it over CDP (Page.javascriptDialogOpening, measured in Electron 44.5.1).
+    expect(carrier).toEqual({ ...shared, offscreen: true, backgroundThrottling: false, disableDialogs: true });
     expect(carrier.partition).toBe("persist:browser-agent-local");
     for (const key of ["preload", "nodeIntegration", "nodeIntegrationInWorker", "nodeIntegrationInSubFrames", "webviewTag", "plugins", "allowRunningInsecureContent"])
       expect(carrier[key] === undefined || carrier[key] === false).toBe(true);
@@ -121,6 +124,26 @@ describe("createBrowserCarrier", () => {
     expect(image.toJPEG.mock.calls.map(c => c[0])).toEqual([BROWSER_THUMBNAIL_QUALITY, 70]);
     expect(image.resize).toHaveBeenCalledExactlyOnceWith({ width: 1280, quality: "best" });
     expect(thumbnail).toHaveBeenCalledExactlyOnceWith(`data:image/jpeg;base64,${small.toString("base64")}`);
+  });
+  it("shares the encoder fairly, drops retired jobs, and resizes only the newest image to card pixels", () => {
+    vi.useFakeTimers();
+    const queue = new PreviewQueue(), encoded: string[] = [];
+    const card = () => createBrowserCarrier({ hostId: "local", viewport: { width: 1280, height: 720 }, guard() {},
+      queue, edge: () => 900, thumbnail() {}, wanted: () => true });
+    const a = card(), b = card(), c = card();
+    const paint = (guest: typeof a.guest, tag: string) => guest.emit("paint", {}, {}, {
+      getSize: () => ({ width: 2560, height: 1440 }),
+      resize: ({ width }: { width: number }) => ({ getSize: () => ({ width, height: 506 }),
+        toJPEG: () => { encoded.push(tag + width); return Buffer.from("ok"); } }),
+    });
+    paint(a.guest, "a"); paint(b.guest, "b"); paint(c.guest, "c");
+    vi.advanceTimersByTime(2);
+    expect(encoded).toEqual(["a900"]);
+    paint(b.guest, "new");
+    c.destroy();
+    vi.advanceTimersByTime(180);
+    expect(encoded).toEqual(["a900", "new900"]);
+    a.destroy(); b.destroy();
   });
   it("sends at most one bounded JPEG thumbnail per interval, only while wanted", () => {
     vi.useFakeTimers();

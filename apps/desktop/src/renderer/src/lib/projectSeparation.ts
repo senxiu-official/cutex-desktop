@@ -23,16 +23,16 @@ export const PROJECT_SEPARATIONS: readonly ProjectSeparation[] = ["none", "iconL
 export const DEFAULT_PROJECT_SEPARATION: ProjectSeparation = "none";
 /**
  * Rev 1: the default was "header" (a band in the project colour) before the quiet pass (owner
- * 2026-10-14: one accent, neutral surfaces); a stored "header" from then switches once to the new
- * default. Rev 2 (2026-10-18): 项目标题着色 is gone; "header" with it off (`headerTint` false: an
- * untinted header with the rail) looked like 图标下竖线 and becomes that. Any later choice is kept.
+ * 2026-10-14: one accent, neutral surfaces). A stored "header" from then may be that old default or a choice: it is
+ * kept (public-release defaults audit, 2026-12-21; until then it moved to the new default once). Rev 2 (2026-10-18):
+ * 项目标题着色 is gone; "header" with it off (`headerTint` false: an untinted header with the rail) looked like
+ * 图标下竖线 and becomes that, the same look. Any later choice is kept.
  */
 export const PROJECT_SEPARATION_REV = 2;
 
 export function migrateProjectSeparation(value: unknown, rev?: unknown, headerTint?: unknown): ProjectSeparation {
   if (!(PROJECT_SEPARATIONS as readonly unknown[]).includes(value)) return DEFAULT_PROJECT_SEPARATION;
   const old = typeof rev === "number" ? rev : 0;
-  if (value === "header" && old < 1) return DEFAULT_PROJECT_SEPARATION;
   if (value === "header" && old < 2 && headerTint === false) return "iconLine";
   return value as ProjectSeparation;
 }

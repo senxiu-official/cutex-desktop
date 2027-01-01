@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- PA dr-7f73a5 (2026-12-07): the ticket quantity pattern of a public event page. The focusable
+     <input type=number> lies transparently (opacity 0) over the shown value; − and + are aria-hidden
+     divs; Continue stays aria-disabled until the quantity is above 0. Used by
+     scripts/qa-browser-number-picker-electron.mjs. Nothing is submitted. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Number picker fixture</title>
+<style>
+  body { font: 16px system-ui; margin: 40px; }
+  .picker { position: relative; display: inline-flex; align-items: center; gap: 12px; border: 1px solid #999; border-radius: 8px; padding: 6px 10px; }
+  .button { width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; user-select: none; border-radius: 50%; background: #eee; }
+  .button[data-disabled="true"] { opacity: .4; cursor: default; }
+  .shown { min-width: 40px; text-align: center; }
+  .picker input { position: absolute; left: 50px; top: 0; width: 64px; height: 100%; opacity: 0; border: 0; padding: 0; }
+  .hidden-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #continue[aria-disabled="true"] { opacity: .5; }
+</style>
+<h1>General Admission</h1>
+<div class="picker">
+  <div class="button minus" data-disabled="true" aria-hidden="true">−</div>
+  <span class="shown" aria-hidden="true">0</span>
+  <label class="hidden-text" for="quantity">Quantity</label>
+  <input id="quantity" type="number" min="0" max="10" step="1" value="0" aria-describedby="hint">
+  <span id="hint" class="hidden-text">Use arrow keys to change quantity</span>
+  <div class="button plus" data-disabled="false" aria-hidden="true">+</div>
+</div>
+<p><button id="continue" type="button" aria-disabled="true">Continue</button></p>
+<!-- Route B (2026-12-08): a plain text field for the fill and click steps. -->
+<p><label>Note <input id="note" type="text" autocomplete="off"></label></p>
+<script>
+  const input = document.querySelector('#quantity'), shown = document.querySelector('.shown');
+  const minus = document.querySelector('.minus'), plus = document.querySelector('.plus'), next = document.querySelector('#continue');
+  window.changes = 0;
+  const render = () => {
+    const n = Number(input.value) || 0;
+    shown.textContent = String(n);
+    minus.dataset.disabled = String(n <= 0); plus.dataset.disabled = String(n >= 10);
+    next.setAttribute('aria-disabled', String(n <= 0));
+  };
+  const set = n => { input.value = String(Math.max(0, Math.min(10, n))); window.changes++; render(); };
+  input.addEventListener('input', () => { window.changes++; render(); });
+  minus.addEventListener('click', () => set(Number(input.value) - 1));
+  plus.addEventListener('click', () => set(Number(input.value) + 1));
+  next.addEventListener('click', event => { if (next.getAttribute('aria-disabled') === 'true') event.preventDefault(); else window.continued = true; });
+  render();
+</script>
+</html>

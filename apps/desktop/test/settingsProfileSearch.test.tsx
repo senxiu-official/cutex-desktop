@@ -13,7 +13,7 @@ vi.mock("../src/renderer/src/lib/targetHost", async (importOriginal) => ({ ...(a
   useTargetApi: () => fx.api, useTargetHostId: () => "picked-host", useTargetFeatures: () => new Set(), useTargetLoadQuota: () => fx.loadQuota,
 }));
 vi.mock("../src/renderer/src/lib/profileSnapshot", () => ({
-  cachedProfileList: () => fx.list, cachedProfile: () => null, prefetchProfiles: () => {}, rememberProfileList: () => {}, updateCachedProfile: () => {},
+  cachedProfileList: () => fx.list, cachedProfile: () => null, rememberProfileList: () => {}, updateCachedProfile: () => {},
 }));
 vi.mock("../src/renderer/src/lib/settingsSearchView", () => ({ requestSettingsReveal: fx.reveal }));
 vi.mock("../src/renderer/src/lib/focusRequest", () => ({ flashElement: fx.flash }));

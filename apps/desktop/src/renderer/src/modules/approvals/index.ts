@@ -1,8 +1,8 @@
 // 审批 (cutex owner-approvals): the owner's approval inbox — page + sidebar entry with the pending
 // count (step 3). The 需要你 strip links here too (services.ui.openPage("approvals.page")). The
 // requesting agent's conversation shows its pending approvals as a dock card and marks the tool call.
-import { ShieldCheck } from "lucide-react";
 import { APPROVALS_FEATURE, approvalOfTool } from "../../lib/approvals";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { pageTitle } from "../react";
 import { defineModule } from "../slots";
 import { ApprovalsPage } from "./ApprovalsPage";
@@ -25,7 +25,7 @@ export default defineModule({
   descriptionKey: "approvals.description",
   requires: { capabilities: [APPROVALS_FEATURE] },
   contributes: {
-    "nav.primary": [{ id: "approvals.nav", order: 700, icon: ShieldCheck, titleKey: "approvals.nav", target: { page: "approvals.page" }, useBadge: useApprovalsBadge }],
+    "nav.primary": [{ id: "approvals.nav", order: 700, icon: ICONS.secure, titleKey: "approvals.nav", target: { page: "approvals.page" }, useBadge: useApprovalsBadge }],
     "main.page": [{ id: "approvals.page", Page: ApprovalsPage, useTitle: pageTitle("approvals.nav") }],
     // This agent's pending approvals (browser claims / opens first), decided where the agent works:
     // a card in the dock above the composer.

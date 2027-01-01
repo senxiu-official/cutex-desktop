@@ -32,20 +32,20 @@ describe("CopyProfileToHostDialog", () => {
     expect(html).toContain("agent-config.profile.transfer.title(GLM)");
     expect(html).toContain('<option value="ssh-bbbb2222" selected="">box-a</option>');
     expect(html).toContain('value="GLM"');
-    expect(html).toMatch(/role="checkbox" aria-checked="true" aria-label="agent-config.profile.transfer.apiKey"/);
+    expect(html).toMatch(/role="switch" aria-label="agent-config.profile.transfer.apiKey" aria-checked="true"/);
     expect(html).toContain("agent-config.profile.transfer.apiKeyHint(box-b)");
     expect(html).not.toContain("agent-config.profile.transfer.chatgpt");
   });
 
   it("API-key profile without a key: no checkbox, enter it on the target", () => {
     const html = render({ authPresent: false, authKind: "none" });
-    expect(html).not.toContain('role="checkbox"');
+    expect(html).not.toContain('role="switch"');
     expect(html).toContain("agent-config.profile.transfer.apiKeyMissing");
   });
 
   it("ChatGPT (also logged out) and Claude profiles explain what happens to the login", () => {
     expect(render({ source: "official", authKind: "none", authPresent: false })).toContain("agent-config.profile.transfer.chatgpt");
-    expect(render({ source: "official", authKind: "chatgpt" })).not.toContain('role="checkbox"');
+    expect(render({ source: "official", authKind: "chatgpt" })).not.toContain('role="switch"');
     expect(render({ cliKind: "claude", source: "official", authKind: "claude" })).toContain("agent-config.profile.transfer.claude");
   });
 });

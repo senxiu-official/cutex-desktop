@@ -70,7 +70,7 @@ export function WindowsSandboxSection({ supported }: { supported: boolean }) {
       ) : (
         <>
           {/* The status reads under the label (a long one wrapped into a narrow column beside the buttons). */}
-          <SettingRow agents="next" source="host"
+          <SettingRow agents="newAgents" source="host"
             label={t("winSandbox.status")}
             hint={<>
               <span data-testid="win-sandbox-status" className={`block ${readiness === "ready" ? "text-ok-text" : readiness ? "text-warn" : "text-subtle"}`}>

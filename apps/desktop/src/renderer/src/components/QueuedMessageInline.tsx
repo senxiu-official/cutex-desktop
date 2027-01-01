@@ -1,11 +1,11 @@
 // A queued owner message in its one-line 接下来 row (owner 2026-11-18): after the ↵ icon, the message in its own order —
 // text, then each image as a small thumbnail where it sits, skills / file mentions as `$name` / `@name`. Never an item
 // type as text (the old 「[localImage]」). The text shrinks first so a trailing thumbnail stays visible.
+import { rowPreview } from "../lib/rowPreview";
+import { RowMentionText } from "./RowMentionText";
 import { Fragment, type ReactNode } from "react";
 import { Image as ImageIcon } from "lucide-react";
 import { inputSegments, type InputPart } from "../../../shared/inputPreview";
-import { mentionPlainText } from "../lib/mentionWire";
-import { rowText } from "../lib/queueRow";
 import { ImageThumb } from "./ImageThumbs";
 
 /**
@@ -14,7 +14,7 @@ import { ImageThumb } from "./ImageThumbs";
  * siblings between them, in message order, never inside a trigger (no button in a button). An image-only message has
  * no trigger.
  */
-export function QueuedMessageInline({ input, hostId, className = "", textWrap }: { input: readonly InputPart[]; hostId?: string | null; className?: string; textWrap?: (text: ReactNode) => ReactNode }) {
+export function QueuedMessageInline({ input, hostId, sessionId, className = "", textWrap }: { input: readonly InputPart[]; hostId?: string | null; /** The agent the queue is for: @-mentions read as chips (RowMentionText). */ sessionId?: string; className?: string; textWrap?: (text: ReactNode) => ReactNode }) {
   const segments = inputSegments(input);
   const nodes = segments.map((seg, i) => {
         if (seg.kind === "image") {
@@ -32,7 +32,9 @@ export function QueuedMessageInline({ input, hostId, className = "", textWrap }:
             />
           );
         }
-        const text = seg.kind === "text" ? rowText(mentionPlainText(seg.text)) : seg.text;
+        // With the agent known, RowMentionText reads the words once (its own row preview without a mention).
+        if (seg.kind === "text" && sessionId) return /[^\s⏎↵]/u.test(seg.text) ? <span key={i} className="min-w-0 truncate"><RowMentionText text={seg.text} hostId={hostId} sessionId={sessionId} /></span> : null;
+        const text = seg.kind === "text" ? rowPreview(seg.text) : seg.text;
         if (!text) return null;
         return <span key={i} className={`min-w-0 truncate ${seg.kind === "ref" ? "text-muted" : ""}`} title={seg.kind === "ref" ? seg.path : undefined}>{text}</span>;
   });

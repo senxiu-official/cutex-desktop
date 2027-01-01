@@ -6,7 +6,7 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { CREATOR_PATHS_CODE, creatorPathsBlock, creatorPathsWire, reapproveFailure, reapproveFailureWire, reapprovePathsCommand } from "../src/shared/creatorPaths";
+import { CREATOR_PATHS_CODE, creatorPathsBlock, creatorPathsWire, reapproveFailure, reapproveFailureRaw, reapproveFailureWire, reapprovePathsCommand } from "../src/shared/creatorPaths";
 
 const fake = vi.hoisted(() => ({ reapprove: vi.fn<(id: string, host: string) => Promise<void>>() }));
 vi.mock("../src/renderer/src/store", () => ({ useApp: (pick: (s: unknown) => unknown) => pick({ reapprovePathsAndStart: fake.reapprove }) }));
@@ -79,6 +79,21 @@ describe("CreatorPathsNote", () => {
     await act(async () => button(host)!.click());
     expect(host.querySelector(".text-danger")!.textContent).toBe("creatorPaths.error.failed");
     expect(host.textContent).not.toContain("secret");
+    // An unnamed failure keeps the host's code next to the words (bugs §16).
+    fake.reapprove.mockRejectedValueOnce(new Error(`Error invoking remote method 'cutex-desktop:invoke': Error: ${reapproveFailureWire({ code: "internal", status: 500, message: "panicked at D:/secret" })}`));
+    await act(async () => button(host)!.click());
+    await act(async () => button(host)!.click());
+    expect(host.querySelector(".text-danger")!.textContent).toBe("creatorPaths.error.failedCode(internal)");
+  });
+
+  it("carries only a code-shaped host code or HTTP status across IPC", () => {
+    const wire = (e: unknown) => new Error(reapproveFailureWire(e));
+    expect(reapproveFailureRaw(wire({ code: "internal", status: 500 }))).toBe("internal");
+    expect(reapproveFailureRaw(wire({ code: "D:/secret", status: 502 }))).toBe("HTTP 502");
+    expect(reapproveFailureRaw(wire({ code: "D:/secret" }))).toBeNull();
+    expect(reapproveFailure(wire({ code: "internal" }))).toBe("failed");
+    expect(reapproveFailureRaw(wire({ code: "session_retired" }))).toBeNull();
+    expect(reapproveFailureWire({ code: "D:/secret" })).not.toContain("secret");
   });
 
   it("an armed button does not carry over to another agent shown in the same place", async () => {

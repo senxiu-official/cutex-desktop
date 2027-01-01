@@ -20,7 +20,8 @@ export function modelDraft(model: CatalogModel | null): CatalogModelPatch {
     contextWindow: model.contextWindow,
     maxContextWindow: model.maxContextWindow,
     autoCompactTokenLimit: model.autoCompactTokenLimit,
-    inputModalities: [...model.inputModalities],
+    // An unknown (empty) list stays unset: a save of other fields must not turn the row text-only.
+    ...(model.inputModalities.length ? { inputModalities: [...model.inputModalities] } : {}),
     supportedReasoningEfforts: [...model.supportedReasoningEfforts],
     defaultReasoningEffort: model.defaultReasoningEffort,
   } : { inputModalities: ["text"], supportedReasoningEfforts: ["low", "medium", "high"], defaultReasoningEffort: "medium" };

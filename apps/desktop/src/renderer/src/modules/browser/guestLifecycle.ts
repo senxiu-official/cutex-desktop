@@ -2,6 +2,7 @@
 // host and instance; never let a late open callback attach a removed view or close its replacement.
 import type { BrowserTabMount, HostBrowserBridge, BrowserMountIdentity } from "../../../../shared/browser";
 import { browserCacheKey } from "./browserCache";
+import { keepStats } from "../../lib/keepAliveStats";
 
 type GuestApi = Pick<HostBrowserBridge, "open" | "close">;
 export function createGuestLifecycle() {
@@ -52,6 +53,7 @@ export function createGuestLifecycle() {
         if (!active) return;
         active = false;
         if (kept.delete(key)) return;
+        keepStats.guest("destroy");
         void enqueue(key, () => api.close(tabKey, { unmount: true })).catch(() => {});
       };
     },

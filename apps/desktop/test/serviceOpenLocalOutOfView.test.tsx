@@ -3,7 +3,8 @@
 // services went to the system browser (since 8f5a1a03c only remote services switched the Shelf to their host; this
 // machine's kept the 2026-10-25 system-browser fallback, silently). Now every entry point opens them like a remote one:
 // this machine's agent first, then the in-app tab (lib/services openServiceTab). The system browser only while the
-// browser module is off, with a toast saying so.
+// browser module is off, with a toast saying so. Since 2026-12-05 (公共区, owner 「开服务偶尔还会被带到服务负责人那边去」)
+// the tab opens in this window's 公共区 without switching to this machine's agent (test/remoteServiceInZone).
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -80,10 +81,11 @@ afterEach(() => {
   act(() => useShelfToast.setState({ toast: null }));
 });
 
-/** This machine's agent opened (its Shelf in view), the service in the tab bound to this machine; never the system browser. */
+/** The service in the tab bound to this machine, the Remote agent still selected; never the system browser. */
 function inApp(url = "cutex:service/board/") {
-  expect(m.openAgent).toHaveBeenCalledWith("eva", LOCAL_HOST_ID, expect.objectContaining({ keepUnread: true }));
-  expect(m.sideOpen).toHaveBeenCalledWith("browser.service", { url }, expect.objectContaining({ binding: { kind: "host", hostId: LOCAL_HOST_ID } }));
+  expect(m.openAgent).not.toHaveBeenCalled();
+  expect(useApp.getState().selectedId).toBe("lead");
+  expect(m.sideOpen).toHaveBeenCalledWith("browser.service", { url }, expect.objectContaining({ binding: { kind: "host", hostId: LOCAL_HOST_ID }, focus: false }));
   expect(m.openExternal).not.toHaveBeenCalled();
   expect(toastOnScreen()).toBeNull();
 }

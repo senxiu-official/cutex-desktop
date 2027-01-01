@@ -8,14 +8,15 @@ import type { WorkspaceScope } from "../../../shared/ipc";
 import { scopeFor, rootFor } from "./workspace";
 import { agentHost, sidebarOf } from "../store";
 import { canDownload, requestCopy } from "./remoteCopies";
+import { fileMenu, type FileMenuContext } from "./fileMenu";
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
-export interface FileActionOptions {
+export interface FileActionOptions extends FileMenuContext {
   hostId: string;
   path: string;
-  isDir?: boolean;
   download?: () => Promise<void> | void;
-  copyLabel?: string;
+  relativePath?: string;
+  line?: number | null;
   /** false: no 打开 / 运行… rows (default: offered for a local file, by its type). */
   open?: boolean;
   /** The app's own text view of the file: offered as 以文本打开 for a script (its system app could run it). */
@@ -59,13 +60,21 @@ export async function performFilePathAction(hostId: string, path: string, action
 export function fileActions(opts: FileActionOptions, t: T): MenuEntry[] {
   const host = useApp.getState().hosts?.hosts.find((host) => host.id === opts.hostId);
   const local = canRevealLocal(opts);
-  const label = opts.copyLabel ?? t("menu.copyPath");
-  return [
-    { label: local || host?.kind === "local" ? label : `${label} · ${host?.label ?? opts.hostId}`, onSelect: () => performFilePathAction(opts.hostId, opts.path, "copy") },
-    local && { label: revealFileLabel(t), onSelect: () => performFilePathAction(opts.hostId, opts.path, "reveal", opts.knownLocal) },
-    ...localOpenEntries(opts, t),
-    opts.download ? { label: t("menu.downloadToLocal"), onSelect: opts.download } : downloadFileAction(opts, t),
-  ];
+  const copy = (key: MessageKey, path: string): MenuAction => ({ label: t(key), onSelect: () => performFilePathAction(opts.hostId, path, "copy") });
+  const copies: MenuAction[] = [];
+  if (opts.relativePath) copies.push(copy("menu.copyRelPath", opts.relativePath));
+  const relativeOnly = opts.path === opts.relativePath;
+  if (!relativeOnly) copies.push(copy(opts.relativePath ? "menu.copyAbsPath" : "menu.copyPath", opts.path));
+  if (opts.line) copies.push(copy("menu.copyPathLine", `${opts.path}:${opts.line}`));
+  return fileMenu({
+    ...opts, copies,
+    hostHint: local || host?.kind === "local" ? "" : ` · ${host?.label ?? opts.hostId}`,
+    system: [
+      local && { label: revealFileLabel(t), onSelect: () => performFilePathAction(opts.hostId, opts.path, "reveal", opts.knownLocal) },
+      ...localOpenEntries(opts, t),
+      opts.download ? { label: t("menu.downloadToLocal"), onSelect: opts.download } : !relativeOnly && downloadFileAction(opts, t),
+    ],
+  }, t);
 }
 
 /**

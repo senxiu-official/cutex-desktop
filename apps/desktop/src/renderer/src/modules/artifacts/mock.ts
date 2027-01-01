@@ -30,6 +30,23 @@ const DECIDE = "af-dec1de02000000000000000000000004";
  */
 const POSTER = "af-b16b16b16000000000000000000000f5";
 const BIG_PNG = typeof location !== "undefined" && new URLSearchParams(location.search).has("bigpng");
+/**
+ * `?bigpage`: an 18 MB single-file HTML page in the shape of a 3D viewer (a module embedded as one base64 line,
+ * decoded with atob into a Blob URL, imported, drawn with WebGL) — the large-page freeze check (owner 2026-12-14).
+ */
+const BIG_PAGE_ID = "af-b16ba9e0000000000000000000000018";
+const BIG_PAGE = typeof location !== "undefined" && new URLSearchParams(location.search).has("bigpage");
+function bigPage(): string {
+  const module = `const c=document.getElementById("c"),g=c.getContext("webgl");g.clearColor(0.2,0.4,0.6,1);g.clear(g.COLOR_BUFFER_BIT);document.title="drawn";/*${"m".repeat(13_600_000)}*/`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>viewer</title></head><body><canvas id="c" width="640" height="480"></canvas>
+<script type="module">
+const VIEWER_B64 = "${btoa(module)}";
+const bin = atob(VIEWER_B64), buf = new Uint8Array(bin.length);
+for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+await import(URL.createObjectURL(new Blob([buf], { type: "text/javascript" })));
+</script></body></html>
+`;
+}
 let posterB64: Promise<string> | null = null;
 function posterPng(): Promise<string> {
   return (posterB64 ??= (async () => {
@@ -271,6 +288,7 @@ function seed(): Map<string, Stored> {
     make(ACCEPT, "reviews/a1-acceptance.txt", "report", [version(ACCEPT, 1, ACCEPT_TEXT, "text/plain", "reviews/a1-acceptance.txt", writer("demo-t9"), ago(23), { note: "A1 tail sensitivity Director acceptance" })], { purpose: "evidence" }),
     make(DRAFT, "reports/old-draft.md", "report", [version(DRAFT, 1, DRAFT_TEXT, "text/markdown", "reports/old-draft.md", writer("demo-t4"), ago(300))], { archivedAt: ago(100), audience: "owner" }),
     // `?projectview` (modules/project-view/mock.ts): two results of the cutex-dev project.
+    ...(BIG_PAGE ? [make(BIG_PAGE_ID, "viewer/big-viewer.html", "figure", [version(BIG_PAGE_ID, 1, bigPage(), "text/html", "viewer/big-viewer.html", writer("demo-t12"), ago(2), { note: "single-file 3D viewer" })], { audience: "owner", purpose: "preview" })] : []),
     ...(BIG_PNG ? [make(POSTER, "figures/poster-print.png", "figure", [{ ...version(POSTER, 1, "", "image/png", "figures/poster-print.png", writer("demo-t12"), ago(2), { note: "print size 180×271 mm" }), b64: true as const, bytes: 3_560_000 }])] : []),
     ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("projectview")
       ? [
@@ -293,6 +311,22 @@ function mockFileKind(mediaType: string, path: string): ArtifactFileKind {
   if (["application/pdf", "text/markdown", "text/plain"].includes(mediaType) || ["md", "pdf", "txt", "docx"].includes(ext)) return "document";
   return "other";
 }
+/**
+ * artifact-version-notices (owner-approved 2026-12-11; `?nofeat=artifact-version-notices` = an older host): reads of
+ * regression.md. Helper read v1, Lead and demo-writer v2 (v2's notice already went out), Eva v3; v3's readers of older
+ * versions are not notified yet, so 「通知读过的人」 is on. One reader is not in the sidebar (shown by its raw id).
+ */
+const READS: Record<string, { sequence: number; readerSessionId: string; version: number; readAt: string }[]> = {
+  [REPORT]: [
+    { sequence: 6, readerSessionId: "eva", version: 3, readAt: ago(6) },
+    { sequence: 5, readerSessionId: "demo-done", version: 2, readAt: ago(30) },
+    { sequence: 4, readerSessionId: "lead", version: 2, readAt: ago(38) },
+    { sequence: 3, readerSessionId: "lead", version: 2, readAt: ago(39) },
+    { sequence: 2, readerSessionId: "cutex.7c1e0b3f9a2d", version: 1, readAt: ago(150) },
+    { sequence: 1, readerSessionId: "helper", version: 1, readAt: ago(170) },
+  ],
+};
+const NOTIFIED: Record<string, string> = { [`${REPORT}@2`]: ago(41) };
 const summaryOf = (s: Stored): ArtifactSummary => {
   const latest = strip(s.versions[s.versions.length - 1]!);
   return { audience: "team", purpose: null, ...s.summary, fileKind: mockFileKind(latest.mediaType, latest.sourcePath), latestVersion: s.versions.length, latest };
@@ -331,6 +365,38 @@ const publishCall = (id: string, path: string, artifactId: string, n: number, no
   const result = { ok: true, artifact_id: artifactId, name: path, version: n, ref, link: artifactLink(ref), markdown: `[${label(path)} v${n}](${artifactLink(ref)})`, new_version: newVersion, scope: SCOPE };
   return { type: "mcpToolCall", id, server: "cutex", tool: "artifact_publish", status: "completed", durationMs: 180, arguments: { path, note, action_id: `pub-${id}` }, result: { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result } };
 };
+
+/** `?artifactManagementHistory`: show the management tool receipts in demo-writer's history. */
+function managementHistoryThread(workGroupOutcomes: boolean) {
+  const ref = artifactRef(REPORT, 3);
+  const missing = "af-ffffffffffffffffffffffffffffffff";
+  const calls = [
+    { tool: "artifact_notify_readers", args: { ref, note: "mock-private-note" },
+      result: { ok: true, ref, enqueued: true, pending: true } },
+    { tool: "artifact_readers", args: { artifactId: REPORT },
+      result: { artifactId: REPORT, latestVersion: 3, readers: [{ readerSessionId: "mock-private-reader" }], nextCursor: null } },
+    { tool: "artifact_archive", args: { artifactIds: [DRAFT, missing], archived: true },
+      result: { ok: true, results: [{ ok: true, artifactId: DRAFT, archived: true, changed: false }, { ok: false, code: "artifact_not_found" }] } },
+    { tool: "artifact_archive", args: { artifactId: missing, archived: false },
+      result: { ok: false, code: "artifact_not_found", message: "mock-private-error" } },
+    ...(workGroupOutcomes ? [
+      { tool: "artifact_notify_readers", args: { ref }, result: { ok: false, code: "approval_required" } },
+      { tool: "artifact_archive", args: { artifactId: DRAFT, archived: false }, result: { ok: false, code: "approval_denied" } },
+      { tool: "artifact_notify_readers", args: { ref }, result: { ok: false, code: "response_uncertain" } },
+    ] : []),
+  ];
+  const now = Math.floor(Date.now() / 1000);
+  return { thread: { id: "thread-demo-done", turns: [{
+    id: "artifact-management-preview", status: "completed", startedAt: now - 100, completedAt: now - 92, items: [
+      { type: "userMessage", id: "art-history-user", content: [{ type: "text", text: "核对报告的读者，并整理旧稿归档。" }] },
+      ...calls.map(({ tool, args, result }, index) => ({
+        id: `art-history-${index}`, type: "mcpToolCall", server: "cutex", tool, arguments: args, status: "completed",
+        result: { content: [{ type: "text", text: JSON.stringify(result) }] },
+      })),
+      { type: "agentMessage", id: "art-history-end", text: "读者和归档回执已记录。" },
+    ],
+  }] } };
+}
 
 function writerThread() {
   const now = Math.floor(Date.now() / 1000);
@@ -391,6 +457,7 @@ function writerThread() {
             publishCall("scpw-p12", "reviews/decide-0.2.html", DECIDE, 1, "0.2 checklist"),
             { type: "agentMessage", id: "scpw-a12", text: `做好了：[decide-0.2.html v1](${artifactLink(artifactRef(DECIDE, 1))})。答案会自动保存；填完点「发给智能体」，确认后直接发回给我。` },
             ...(BIG_PNG ? [{ type: "agentMessage", id: "scpw-a12b", text: `印刷版海报：[poster-print.png v1](${artifactLink(artifactRef(POSTER, 1))})` }] : []),
+            ...(BIG_PAGE ? [{ type: "agentMessage", id: "scpw-a12c", text: `三维查看页：[big-viewer.html v1](${artifactLink(artifactRef(BIG_PAGE_ID, 1))})` }] : []),
           ],
         },
       ],
@@ -402,6 +469,25 @@ function writerThread() {
 
 const store = seed();
 const refusal = (code: string, message: string) => ({ ok: false as const, error: { code, message } });
+
+// 设置 → 存储 → 成果库: the host's two limits (cutex /v2/settings `artifacts`; PATCH merges). `?artifactsFull`: the store
+// sits at 98.7% of its limit and a publish is refused as full.
+const GIB = 1024 ** 3, MIB = 1024 ** 2;
+const ARTIFACTS_FULL = typeof location !== "undefined" && new URLSearchParams(location.search).has("artifactsFull");
+const LIMIT_DEFAULTS = { maxBlobBytes: 64 * MIB, hashExternalMaxBytes: GIB, quotaBytes: 10 * GIB };
+const limits: Record<string, unknown> = { ...LIMIT_DEFAULTS, autoCapture: { enabled: false, patterns: [] } };
+function artifactLimits(core: MockCore): Record<string, unknown> {
+  const patch = core.settings.artifacts;
+  if (patch && typeof patch === "object") {
+    Object.assign(limits, patch);
+    delete core.settings.artifacts;
+  }
+  return {
+    artifacts: structuredClone(limits),
+    artifactsDefault: { ...LIMIT_DEFAULTS, autoCapture: { enabled: false, patterns: [] } },
+    artifactsRange: { maxBlobBytes: [64 * 1024, 16 * GIB], hashExternalMaxBytes: [0, 1024 * GIB], quotaBytes: [100 * MIB, 100 * 1024 * GIB], "autoCapture.patterns": [0, 64] },
+  };
+}
 
 // workstation (an SSH mock host) has its own store: the kks project's results (a report, an HTML page).
 const REMOTE_SCOPE: ArtifactScope = { kind: "project", id: "kks" };
@@ -435,11 +521,16 @@ function remoteStoreOf(hostId: string): Map<string, Stored> {
 export const mock: ModuleMock = {
   // `artifact-show`: the mock host opens only what an agent asked to show (scripted publish below).
   // `artifact-audience`: 呈阅 / 全部 and the chips (`?nofeat=artifact-audience`: an older host, the full library only).
-  features: { new: [ARTIFACTS_FEATURE, ARTIFACT_SHOW_FEATURE, ARTIFACT_AUDIENCE_FEATURE] },
-  thread: (sessionId) => (sessionId === "demo-done" ? writerThread() : null),
+  features: { new: [ARTIFACTS_FEATURE, ARTIFACT_SHOW_FEATURE, ARTIFACT_AUDIENCE_FEATURE, "artifact-version-notices"] },
+  thread(sessionId) {
+    if (sessionId !== "demo-done") return null;
+    const params = new URLSearchParams(typeof location !== "undefined" ? location.search : "");
+    return params.has("artifactManagementHistory") ? managementHistoryThread(params.has("workGroupOutcomes")) : writerThread();
+  },
   api: (core) => storeApi(store, SCOPE, SCP_SESSIONS, core.emitHost),
   remote: (hostId, emitHost) => storeApi(remoteStoreOf(hostId), REMOTE_SCOPE, REMOTE_SESSIONS, emitHost),
   start: (core) => startScripted(core),
+  settings: (core) => artifactLimits(core),
 };
 
 /** The artifact-store routes over one host's store (`home`: the scope its project's sessions publish to). */
@@ -482,7 +573,22 @@ function storeApi(store: Map<string, Stored>, home: ArtifactScope, homeSessions:
     },
     async artifactStoreGet(id): Promise<ArtifactDetail | null> {
       const s = store.get(id);
-      return s ? structuredClone({ artifact: summaryOf(s), versions: s.versions.map(strip).reverse() }) : null;
+      return s ? structuredClone({ artifact: summaryOf(s), versions: s.versions.map(strip).map((v) => (NOTIFIED[`${id}@${v.version}`] ? { ...v, notifiedAt: NOTIFIED[`${id}@${v.version}`] } : v)).reverse() }) : null;
+    },
+    async artifactStoreReaders(id, cursor) {
+      const s = store.get(id);
+      if (!s) return null;
+      const all = READS[id] ?? [];
+      const page = all.filter((r) => cursor == null || r.sequence < cursor).slice(0, 200);
+      return structuredClone({ artifactId: id, latestVersion: s.versions.length, readers: page, nextCursor: null });
+    },
+    async artifactStoreNotifyReaders(id, version) {
+      if (!store.get(id)?.versions[version - 1]) return { ok: false as const, error: { code: "not_found", message: "no such version" } };
+      const key = `${id}@${version}`;
+      const already = !!NOTIFIED[key];
+      // cutex sends it from its worker a moment later; the detail's notifiedAt follows.
+      if (!already) setTimeout(() => { NOTIFIED[key] = new Date().toISOString(); const s = store.get(id); if (s) emitUpdated(s, "notified"); }, 3000);
+      return { ok: true as const, ref: key, enqueued: !already, pending: !already, notifiedAt: NOTIFIED[key] ?? null };
     },
     async artifactStoreContent(id, sel, opts): Promise<ArtifactContent | null> {
       const s = store.get(id);
@@ -517,12 +623,15 @@ function storeApi(store: Map<string, Stored>, home: ArtifactScope, homeSessions:
     },
     async artifactStoreUsage() {
       const versions = [...store.values()].flatMap((s) => s.versions);
-      return { bytes: versions.reduce((n, v) => n + v.bytes, 0), blobs: versions.length, artifacts: store.size, versions: versions.length, quotaBytes: 10 * 1024 ** 3, maxBlobBytes: 64 * 1024 ** 2, hashExternalMaxBytes: 1024 ** 3 };
+      const quotaBytes = limits.quotaBytes as number;
+      const stored = versions.reduce((n, v) => n + v.bytes, 0) + (ARTIFACTS_FULL ? Math.round(9.87 * GIB) : Math.round(3.42 * GIB));
+      return { bytes: stored, blobs: versions.length, artifacts: store.size, versions: versions.length, quotaBytes, maxBlobBytes: limits.maxBlobBytes as number, hashExternalMaxBytes: limits.hashExternalMaxBytes as number };
     },
     async artifactStorePublish(req) {
       const path = req.path.replace(/\\/g, "/").replace(/^\.\//, "");
       if (path.split("/").includes("..") || /^[a-z]:\//i.test(path) || path.startsWith("/")) return refusal("artifact_path_forbidden", "path is outside the workspace root");
       const name = req.name?.trim() || path;
+      if (ARTIFACTS_FULL && (limits.quotaBytes as number) <= 10 * GIB) return refusal("artifact_quota_exceeded", "artifact store quota exceeded");
       const existing = [...store.values()].find((s) => s.summary.name === name);
       const at = new Date().toISOString();
       const text = `# ${name.split("/").pop()}\n\nPublished by the owner from the workspace (${at.slice(0, 16)}).${req.note ? `\n\n> ${req.note}` : ""}\n`;

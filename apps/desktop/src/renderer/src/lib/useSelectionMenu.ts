@@ -5,6 +5,7 @@
 // Shell file: no module names.
 import { useCallback, useContext, useEffect, useRef, type MouseEvent as ReactMouseEvent } from "react";
 import { useApp } from "../store";
+import type { MenuEntry } from "./contextMenu";
 import { convHostOf, convSessionOf, useConvScope } from "./conversationScope";
 import { MarkdownOpenSource } from "./markdownOpenSource";
 import { MarkdownTurn } from "./markdownTurn";
@@ -36,13 +37,13 @@ export function useSelectionSource(turnId?: string | null): (target: HTMLElement
  * it, else nothing: the event goes on to a message's own menu, or the native one) and `ref` (the block, so the keyboard
  * finds it).
  */
-export function useSelectionMenu(turnId?: string | null): { onContextMenu: (e: ReactMouseEvent<HTMLElement>) => void; ref: (el: HTMLElement | null) => void } {
+export function useSelectionMenu(turnId?: string | null): { onContextMenu: (e: ReactMouseEvent<HTMLElement>, paths?: MenuEntry[]) => boolean; ref: (el: HTMLElement | null) => void } {
   const source = useSelectionSource(turnId);
   const latest = useRef(source);
   useEffect(() => {
     latest.current = source;
   }, [source]);
-  const onContextMenu = useCallback((e: ReactMouseEvent<HTMLElement>) => { selectionContextMenu(e, () => source(e.currentTarget)); }, [source]);
+  const onContextMenu = useCallback((e: ReactMouseEvent<HTMLElement>, paths?: MenuEntry[]) => selectionContextMenu(e, () => source(e.currentTarget), paths), [source]);
   const unregister = useRef<(() => void) | null>(null);
   const ref = useCallback((el: HTMLElement | null) => {
     unregister.current?.();

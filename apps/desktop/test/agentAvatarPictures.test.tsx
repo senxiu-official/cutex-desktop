@@ -11,7 +11,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionResource } from "@cutex-desktop/protocol";
 
-const bridge = vi.hoisted(() => ({ reads: [] as [string, string, string][], url: "data:image/webp;base64,UklGRg==" as string | null, peerReads: [] as string[][], peer: "ok" as "ok" | "none" | "502" }));
+const bridge = vi.hoisted(() => ({ reads: [] as [string, string, string][], url: "data:image/webp;base64,UklGRg==" as string | null, peerReads: [] as string[][], peer: "ok" as "ok" | "none" | "502", peerPictures: false }));
 vi.mock("../src/renderer/src/bridge", () => ({
   apiFor: (host: string) => ({
     agentAvatarPicture: async (sessionId: string, version: string) => { bridge.reads.push([host, sessionId, version]); return bridge.url ? { dataUrl: bridge.url } : null; },
@@ -30,12 +30,12 @@ vi.mock("../src/renderer/src/lib/avatarStylePreview", () => ({ useStyleAssignmen
 vi.mock("../src/renderer/src/lib/portraitPacks", () => ({ usePortraitPacks: () => ({ index: null }), portraitRefOf: () => null, portraitFor: () => null, usePortraitImage: () => null }));
 vi.mock("../src/renderer/src/store", async () => {
   const { create } = await import("zustand");
-  return { useApp: create(() => ({ sidebar: null, byHost: {}, hosts: { active: "local" }, pinned: new Set<string>() })), featuresOf: () => new Set(), pinnedOn: () => new Set(), sidebarOf: (s: { sidebar: unknown }) => s.sidebar };
+  return { useApp: create(() => ({ sidebar: null, byHost: {}, hosts: { active: "local" }, pinned: new Set<string>() })), featuresOf: () => new Set(bridge.peerPictures ? ["peer-agent-avatar-pictures"] : []), pinnedOn: () => new Set(), sidebarOf: (s: { sidebar: unknown }) => s.sidebar };
 });
 
 import { ImageCache } from "../src/main/imageCache";
 import { readAgentPicture, withPictureAvatars } from "../src/main/agentAvatarPictures";
-import { PeerAgentFace, peerAgentPictureVersion } from "../src/renderer/src/modules/peers/PeerAgentFace";
+import { PeerDirectoryAvatar } from "../src/renderer/src/components/PeerAvatar";
 import { withEffectiveAvatar } from "../src/renderer/src/lib/sessionAvatarShape";
 import { useApp } from "../src/renderer/src/store";
 import { Avatar } from "../src/renderer/src/components/Avatar";
@@ -115,7 +115,7 @@ describe("upload: gating and body", () => {
 describe("renderer: a cutex picture in every face, an old local picture as before", () => {
   let host: HTMLDivElement, root: Root;
   const V = "c".repeat(64);
-  const session = (id: string, avatar: SessionResource["avatar"]) => ({ cutexSessionId: id, displayName: id, profile: "p", runtime: { backend: "codex", status: "online" }, native: { threadId: null, schema: null }, avatar, createdAt: "2026-11-01T00:00:00Z" }) as unknown as SessionResource;
+  const session = (id: string, avatar: SessionResource["avatar"], model?: string) => ({ cutexSessionId: id, displayName: id, profile: "p", runtime: { backend: "codex", status: "online" }, runtimeDefaults: model ? { model } : null, native: { threadId: null, schema: null }, avatar, createdAt: "2026-11-01T00:00:00Z" }) as unknown as SessionResource;
   beforeEach(() => {
     bridge.reads.length = 0; bridge.url = "data:image/webp;base64,UklGRg==";
     resetRemotePictures();
@@ -130,6 +130,27 @@ describe("renderer: a cutex picture in every face, an old local picture as befor
     await act(async () => {});
     expect(bridge.reads).toEqual([["remote", "pa", V]]);
     expect(img()).toBe(bridge.url);
+  });
+  it("uses the specified host for a repeated session ID and falls back to a letter when its row is gone", async () => {
+    const focusVersion = "e".repeat(64);
+    const local = { active: [session("pa", { kind: "picture", value: focusVersion, version: focusVersion }, "claude-opus-4-6")], retired: [], projects: null, hostRows: {} };
+    const remote = { active: [session("pa", { kind: "picture", value: V, version: V }, "gpt-5.5")], retired: [], projects: null, hostRows: {} };
+    useApp.setState({ sidebar: local, byHost: { remote: { sidebar: remote } } } as never);
+    const frame = () => host.querySelector("[data-avatar-frame]")?.getAttribute("data-avatar-frame");
+    await act(async () => root.render(h(Avatar, { name: "pa", seed: "pa", hostId: "remote", size: 20 })));
+    expect(bridge.reads).toEqual([["remote", "pa", V]]);
+    expect(img()).toBe(bridge.url);
+    expect(frame()).toBe("openai");
+
+    await act(async () => useApp.setState({ sidebar: remote, byHost: { local: { sidebar: local } }, hosts: { active: "remote" } } as never));
+    expect(img()).toBe(bridge.url);
+    expect(frame()).toBe("openai");
+
+    await act(async () => useApp.setState({ sidebar: null } as never));
+    expect(img()).toBeNull();
+    expect(host.querySelector('[data-avatar="letter"]')).not.toBeNull();
+    expect(frame()).toBeUndefined();
+    expect(bridge.reads).toEqual([["remote", "pa", V]]);
   });
   it("a new version reads again", async () => {
     await act(async () => root.render(h(Avatar, { name: "pa", seed: "pa", size: 20 })));
@@ -187,7 +208,6 @@ describe("renderer: the fallback when the picture cannot be read", () => {
 describe("peer agents' pictures through this host (peer-agent-avatar-pictures)", () => {
   const V = "e".repeat(64);
   const agent = { cutexSessionId: "p1", name: "Remote", short: "p1", status: "idle", runtime: "codex", avatar: { kind: "emoji" as const, value: "🦉" }, avatarPicture: { kind: "picture" as const, value: V, version: V } };
-  const ON = new Set(["peer-agent-avatar-pictures"]);
 
   it("main caches per (peer, version), checked against the SHA-256; a failed read is not cached", async () => {
     const root = await mkdtemp(join(tmpdir(), "cutex-peer-avatar-"));
@@ -210,20 +230,24 @@ describe("peer agents' pictures through this host (peer-agent-avatar-pictures)",
     } finally { await rm(root, { recursive: true, force: true }); }
   });
 
-  it("only on a host with the capability and for an agent with a picture (avatarPicture wins)", () => {
-    expect(peerAgentPictureVersion(ON, agent as never)).toBe(V);
-    expect(peerAgentPictureVersion(new Set(), agent as never)).toBeNull();
-    expect(peerAgentPictureVersion(ON, { ...agent, avatarPicture: null } as never)).toBeNull();
-    expect(peerAgentPictureVersion(ON, { ...agent, avatarPicture: undefined } as never)).toBeNull();
-  });
-
   describe("the face", () => {
     let el: HTMLDivElement, root: Root;
-    beforeEach(() => { bridge.peerReads.length = 0; bridge.peer = "ok"; resetRemotePictures(); el = document.createElement("div"); document.body.append(el); root = createRoot(el); });
-    afterEach(() => { act(() => root.unmount()); el.remove(); });
-    const face = () => h(PeerAgentFace, { host: "local", version: V, peerId: "peer-a", agent: agent as never, size: 16 });
+    beforeEach(() => { bridge.peerReads.length = 0; bridge.peer = "ok"; bridge.peerPictures = true; resetRemotePictures(); el = document.createElement("div"); document.body.append(el); root = createRoot(el); });
+    afterEach(() => { act(() => root.unmount()); el.remove(); bridge.peerPictures = false; });
+    const face = (row: { avatarPicture?: typeof agent.avatarPicture | null } = agent) => h(PeerDirectoryAvatar, { hostId: "local", peerId: "peer-a", agent: row as never, name: "Remote", size: 16 });
     const img = () => el.querySelector("img")?.getAttribute("src") ?? null;
     const remount = async () => { await act(async () => root.render(h("div"))); await act(async () => root.render(face())); await act(async () => {}); };
+
+    it("uses the legacy avatar unless a picture version and the host capability are both present", async () => {
+      bridge.peerPictures = false;
+      await act(async () => root.render(face()));
+      expect(el.querySelector('[data-avatar="emoji"] img[alt="owl"]')).not.toBeNull();
+      expect(bridge.peerReads).toEqual([]);
+      bridge.peerPictures = true;
+      await act(async () => root.render(h("div", null, face({ ...agent, avatarPicture: null }), face({ ...agent, avatarPicture: undefined }))));
+      expect(el.querySelectorAll('[data-avatar="emoji"] img[alt="owl"]')).toHaveLength(2);
+      expect(bridge.peerReads).toEqual([]);
+    });
 
     it("reads through the host once and draws it", async () => {
       await act(async () => root.render(h("div", null, face(), face())));

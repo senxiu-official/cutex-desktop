@@ -2,7 +2,7 @@
 // (local state, so it resets when the page closes), the copy button always copies the full value.
 // Used for person-key fingerprints (你 / 用户), the NCI key fingerprint and peer instance ids (互联).
 import { useEffect, useState } from "react";
-import { Check, Copy, Eye, EyeOff } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { copyQuietly } from "../lib/copyFeedback";
 import { maskDigest } from "../lib/maskedText";
@@ -56,7 +56,7 @@ export function MaskedText({
           setRevealed((v) => !v);
         }}
       >
-        {revealed ? <EyeOff size={12} /> : <Eye size={12} />}
+        {revealed ? <Icon name="hide" size="xs" /> : <Icon name="show" size="xs" />}
       </button>
       {copy && (
         <button
@@ -69,7 +69,7 @@ export function MaskedText({
             void copyQuietly(value).then(() => setCopied(true), () => {});
           }}
         >
-          {copied ? <Check size={12} className="text-ok" /> : <Copy size={12} />}
+          {copied ? <Icon name="checked" size="xs" className="text-ok" /> : <Icon name="copy" size="xs" />}
         </button>
       )}
     </span>

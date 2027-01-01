@@ -24,10 +24,18 @@ export interface MemberCandidate {
   projectId: string | null;
   projectName: string | null;
   online: boolean;
-  /** Can be picked (add: independent; Director: a member that is not the Director already). */
+  /** Can be picked (add: independent; Director: a member without a Director or operator role). */
   pickable: boolean;
+  /** Director picker only. An operator must give up the grant before taking the seat. */
+  operator?: boolean;
   /** A quick chat outside any project: listed only while searching (owner 2026-11-09). */
   quickChat?: boolean;
+}
+
+/** Index the full list, independent of the search. Preserve selection order for the add batch. */
+export function choosePickable(all: readonly MemberCandidate[]) {
+  const eligible = new Set(all.filter(c => c.pickable).map(c => c.row.id));
+  return (selected: ReadonlySet<string>) => [...selected].filter(id => eligible.has(id));
 }
 
 export interface MemberPickerQuery {
@@ -60,11 +68,14 @@ export function addCandidates(groups: readonly SidebarGroup[], projectId: string
   return out;
 }
 
-/** This project's members as Director choices; the current Director is listed but not pickable. */
-export function directorChoices(groups: readonly SidebarGroup[], projectId: string, directorId: string | null): MemberCandidate[] {
+/** Prefer the roster once available. Until then, keep known sidebar operators visible but disabled. */
+export function directorChoices(groups: readonly SidebarGroup[], projectId: string, directorId: string | null, operators?: ReadonlySet<string>): MemberCandidate[] {
   const g = groups.find((x) => x.kind === "project" && x.id === projectId);
   if (!g || g.kind !== "project") return [];
-  return [...g.online, ...g.offline].map((row) => ({ row, projectId, projectName: g.name, online: isOnline(row), pickable: row.id !== directorId }));
+  return [...g.online, ...g.offline].map((row) => {
+    const operator = row.id !== directorId && (operators?.has(row.id) ?? !!row.isOperator);
+    return { row, projectId, projectName: g.name, online: isOnline(row), operator, pickable: row.id !== directorId && !operator };
+  });
 }
 
 /** Search (name, note, id, the project it is in) + runtime / status / membership filters, then sort; pickable agents come first (the rest is context). */
@@ -94,4 +105,18 @@ export function hiddenQuickChats(list: readonly MemberCandidate[], q: MemberPick
 /** Ids of `selected` that `run` may detach: never the Director (cutex: primary_director_requires_rotation). */
 export function detachable(selected: readonly string[], directorId: string | null): string[] {
   return selected.filter((id) => id !== directorId);
+}
+
+/**
+ * Why the picker's step cannot act now, by what actually blocks it (review P1-7 52e06fc19): no member to pick a Director
+ * from, nothing to add, nothing pickable, the filters hide every pickable one, or simply nothing chosen yet. null: it can.
+ */
+export type PickerBlock = "noMembers" | "noCandidates" | "nonePickable" | "noneVisible" | "filtered" | "pickFirst";
+export function pickerBlock(mode: "add" | "director", all: readonly MemberCandidate[], shown: readonly MemberCandidate[], chosen: number): PickerBlock | null {
+  if (chosen > 0) return null;
+  if (all.length === 0) return mode === "director" ? "noMembers" : "noCandidates";
+  // With no row on screen 「原因见各行」 points at nothing (review 083af0269), and widening the filters cannot help.
+  if (!all.some((c) => c.pickable)) return shown.length ? "nonePickable" : "noneVisible";
+  if (!shown.some((c) => c.pickable)) return "filtered";
+  return "pickFirst";
 }

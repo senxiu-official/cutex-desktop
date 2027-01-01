@@ -1,7 +1,7 @@
 // 项目目录 edits (lib/projectRoot): the value sent, which confirm a change needs, and cutex's
 // set_workspace_root refusals mapped to words.
 import { describe, expect, it } from "vitest";
-import { nextWorkspaceRoot, rootConfirmKind, workspaceRootErrorKey } from "../src/renderer/src/lib/projectRoot";
+import { nextWorkspaceRoot, rootConfirmKind, workspaceRootErrorKey, workspaceRootFailure } from "../src/renderer/src/lib/projectRoot";
 import { ProjectDirectoryError } from "../src/renderer/src/lib/projectCreate";
 import { zhCN } from "../src/renderer/src/modules/projects/i18n";
 import { en } from "../src/renderer/src/modules/projects/i18n.en";
@@ -32,6 +32,14 @@ describe("rootConfirmKind", () => {
 });
 
 describe("workspaceRootErrorKey", () => {
+  it("explains a stale edit without printing host details or losing directory reasons", () => {
+    const text = (message: string) => workspaceRootFailure((k, vars) => k === "actionFailure.refusalNotice" ? `declined: ${vars?.reason}` : k, new Error(message));
+    expect(text("conflict: conflict: project_revision_conflict: revision 44")).toBe("declined: toolError.revision_conflict");
+    expect(text("conflict: stale_project_authority: /private")).toBe("declined: toolError.revision_conflict");
+    expect(text("invalid_request: invalid_request: workspace_root_not_found")).toBe("projects.rootError.notFound");
+    expect(text("socket closed /private")).toBe("actionFailure.uncertain");
+  });
+
   it("maps the three refusals from the message prefix", () => {
     expect(workspaceRootErrorKey(new Error("invalid_workspace_root: must be absolute"))).toBe("projects.rootError.invalid");
     // The real wire shape: class code twice, the reason token last (management/v2/server.rs).

@@ -2,22 +2,20 @@
 // surface's title: the chosen assistant's avatar and name (its host when there are several), 全部 or 创建. The menu:
 // 全部 with what waits (only with more than one assistant), then every assistant by host (state when not ready, what
 // waits, ✓ on the chosen one, › opens its conversation), then 创建个人助理.
-import { Layers, Plus } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
-import { Avatar } from "../../components/Avatar";
+import { PaFace } from "./PaMentions";
 import { PickerMenu, type PickerRow, type PickerSection } from "../../components/PickerMenu";
 import { CountBadge } from "../../components/Tag";
 import { openHostAgent } from "../../lib/hostLists";
 import { availabilityKey, requestGroup } from "../../lib/personalAssistants";
 import type { PaAssistant } from "../../../../shared/personalAssistants";
 import { rowKey, type PaHost, type PaRow } from "./paHooks";
-import { useAgentAvatar } from "../../lib/agentAvatar";
 
 export type PaPageSelection = { kind: "assistant"; key: string } | { kind: "new" } | { kind: "all" };
 
 function PaAvatar({ hostId, assistant, size }: { hostId: string; assistant: PaAssistant; size: number }) {
-  const avatar = useAgentAvatar(assistant.sessionId);
-  return <Avatar name={assistant.config.name} avatar={avatar} seed={assistant.sessionId ?? assistant.id} size={size} />;
+  return <PaFace hostId={hostId} name={assistant.config.name} sessionId={assistant.sessionId} size={size} />;
 }
 
 const decideOf = (r: PaRow) => r.requests.filter((q) => requestGroup(q.state) === "decide").length;
@@ -41,7 +39,7 @@ export function AssistantPicker({ rows, hosts, shown, onPick, hostInFace = true 
       key: "all",
       rows: [{
         key: "all",
-        lead: <Layers size={14} className="shrink-0 text-muted" />,
+        lead: <Icon name="all" className="shrink-0 text-muted" />,
         label: t("personal-assistants.alaune.all"),
         trail: decideAll > 0 ? <CountBadge count={decideAll} tone="attention" /> : undefined,
         selected: shown?.kind === "all",
@@ -73,7 +71,7 @@ export function AssistantPicker({ rows, hosts, shown, onPick, hostInFace = true 
       key: "new",
       rows: [{
         key: "new",
-        lead: <Plus size={14} className="shrink-0 text-muted" />,
+        lead: <Icon name="add" className="shrink-0 text-muted" />,
         label: t("personal-assistants.create"),
         selected: shown?.kind === "new",
         onPick: () => onPick({ kind: "new" }),
@@ -90,12 +88,12 @@ export function AssistantPicker({ rows, hosts, shown, onPick, hostInFace = true 
     </>
   ) : shown?.kind === "all" ? (
     <>
-      <Layers size={16} className="shrink-0 text-muted" />
+      <Icon name="all" size="md" className="shrink-0 text-muted" />
       <span className="min-w-0 truncate">{t("personal-assistants.alaune.all")}</span>
     </>
   ) : (
     <>
-      <Plus size={16} className="shrink-0 text-muted" />
+      <Icon name="add" size="md" className="shrink-0 text-muted" />
       <span className="min-w-0 truncate">{t("personal-assistants.create")}</span>
     </>
   );

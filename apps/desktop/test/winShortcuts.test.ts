@@ -19,13 +19,13 @@ describe("launcherSpec", () => {
       icon: "D:\\Apps\\cutex-desktop-app\\current\\resources\\app\\resources\\icons\\icon.ico",
       iconIndex: 0,
       appUserModelId: APP_USER_MODEL_ID,
-      description: "Cutex",
+      description: "TethysUNE",
     });
   });
 
   it("derives shortcut locations from %APPDATA%", () => {
     const appData = "C:\\Users\\u\\AppData\\Roaming";
-    expect(startMenuShortcutPath(appData)).toBe(`${appData}\\Microsoft\\Windows\\Start Menu\\Programs\\Cutex.lnk`);
+    expect(startMenuShortcutPath(appData)).toBe(`${appData}\\Microsoft\\Windows\\Start Menu\\Programs\\TethysUNE.lnk`);
     expect(taskbarPinDir(appData)).toBe(`${appData}\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar`);
   });
 });

@@ -10,6 +10,7 @@ import type { OwnerPin } from "../src/shared/ownerPins";
 const fx = vi.hoisted(() => ({
   ownerPins: vi.fn(),
   ownerPinUpdate: vi.fn(),
+  ownerPinAnswer: vi.fn(),
   notice: vi.fn(),
   refsOpen: vi.fn(async (_ref: unknown, _opts?: unknown): Promise<unknown> => ({ status: "opened" })),
   sideOpen: vi.fn(),
@@ -41,7 +42,7 @@ vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
 vi.mock("../src/renderer/src/modules/app", () => ({
   appModules: () => ({ subscribe: () => () => {}, snapshot: (slot: string) => (slot === "ref.target" ? fx.targets : NO_ENTRIES), statuses: () => new Map(), modules: [] }),
   services: {
-    daemonFor: (hostId: string) => (fx.hosts.push(hostId), { ownerPins: fx.ownerPins, ownerPinUpdate: fx.ownerPinUpdate }),
+    daemonFor: (hostId: string) => (fx.hosts.push(hostId), { ownerPins: fx.ownerPins, ownerPinUpdate: fx.ownerPinUpdate, ownerPinAnswer: fx.ownerPinAnswer }),
     ui: { notice: fx.notice },
     // The real routing (lib/refServices) when a test asks for it; the turn's final focus (lib/jump) stays a stub.
     refs: { open: async (ref: unknown, opts: unknown) => (fx.realRefs ? (await import("../src/renderer/src/lib/refServices")).refsOpen(ref as never, opts as never) : fx.refsOpen(ref, opts)) },
@@ -152,6 +153,35 @@ describe("备忘 row", () => {
     act(() => (host.querySelector("[data-owner-pin-open]") as HTMLButtonElement).click());
     expect(fx.sideOpen).toHaveBeenCalledWith("bookmarks.list", { tab: "pins", pin: { hostId: "h2", pinId: "pin-b" } }, expect.anything());
   });
+
+  // owner 2026-12-14 (「备忘的快速 UI 丑丑的」): the full title on hover, links as chips, 完成 / 不用了 as labelled buttons.
+  it("shows the whole title on hover, one chip per link and labelled 完成 / 不用了 that change the pin", async () => {
+    const title = "a long title ".repeat(12).trim();
+    seed("h1", [pin("a", { title, links: [{ target: "https://example.com/a", label: "first" }, { target: "D:/x/y.md", label: "second" }] })]);
+    fx.ownerPinUpdate.mockResolvedValue({ ok: true, pin: pin("a", { revision: 4, state: "done" }) });
+    render(h(PinBoard, {}));
+    expect(host.querySelector("[data-owner-pin-open]")?.getAttribute("title")).toBe(title);
+    const chips = [...host.querySelectorAll("[data-owner-pin-link]")];
+    expect(chips.map((c) => c.getAttribute("title"))).toEqual(["https://example.com/a", "D:/x/y.md"]);
+    expect(chips.map((c) => c.textContent)).toEqual(["first", "second"]);
+    const actions = host.querySelector("[data-owner-pin-actions]")!;
+    expect(actions.querySelector("[data-owner-pin-drop]")?.textContent).toBe("bookmarks.memo.drop");
+    expect(actions.querySelector("[data-owner-pin-done]")?.textContent).toBe("bookmarks.memo.done");
+    await act(async () => (actions.querySelector("[data-owner-pin-done]") as HTMLButtonElement).click());
+    expect(fx.ownerPinUpdate).toHaveBeenCalledWith("pin-a", { state: "done", expectedRevision: 3 });
+  });
+
+  it("a resolved row offers 重新放回; the compact list keeps 完成 as an icon and no 不用了", async () => {
+    seed("h1", [pin("a", { state: "done", resolvedAt: "2026-11-19T02:00:00Z" }), pin("b")]);
+    render(h(PinBoard, { compact: true }));
+    expect(host.querySelector("[data-owner-pin-drop]")).toBeNull();
+    expect(host.querySelector("[data-owner-pin-done]")?.getAttribute("aria-label")).toBe("bookmarks.memo.done");
+    act(() => root?.unmount());
+    root = null;
+    render(h(PinBoard, {}));
+    act(() => button("bookmarks.memo.resolved").click());
+    expect(host.querySelector("[data-owner-pin=\"pin-a\"] [data-owner-pin-reopen]")?.textContent).toBe("bookmarks.memo.reopen");
+  });
 });
 
 describe("备忘 detail", () => {
@@ -237,14 +267,21 @@ describe("备忘 detail", () => {
     expect(fx.jumpToTurn).not.toHaveBeenCalled();
   });
   // Review 2026-11-19 (3): a cutex:agent mention in a memo, of an agent on a connected host outside the scope.
-  it("from a narrow scope, an agent mention of a host outside it opens nothing and changes no scope", async () => {
+  it.each(["legacy label", "verified instance"])("from a narrow scope, an out-of-scope mention with a %s opens nothing and changes no scope", async (kind) => {
     narrow();
+    const instanceId = `ci-${"e".repeat(32)}`;
+    const daemon = { kind: "connected", hostId: "B", baseUrl: "http://127.0.0.1:1", instanceId };
     const sidebar = { active: [{ cutexSessionId: "cutex.ag-kai", displayName: "Kai", runtime: { status: "online" } }], retired: [], hostRows: {}, projects: null };
-    useApp.setState({ byHost: { B: { sidebar } } } as never);
-    seed("A", [pin("a", { detail: "ask [@Kai](cutex:agent/cutex.ag-kai@B) about it" })]);
+    useApp.setState(state => ({
+      byHost: { B: { daemon, sidebar } },
+      hosts: { ...state.hosts!, hosts: state.hosts!.hosts.map(h => h.id === "B" ? { ...h, conn: { epoch: "b-1", daemon } } : h) },
+    } as never));
+    const suffix = kind === "verified instance" ? `/${instanceId}` : "";
+    seed("A", [pin("a", { detail: `ask [@Kai@Bee](cutex:agent/cutex.ag-kai@Bee${suffix}) about it` })]);
     render(h(PinDetail, { memo: { hostId: "A", pinId: "pin-a" }, onBack: () => {} }));
     const chip = host.querySelector("[data-agent-mention=\"cutex.ag-kai\"]") as HTMLElement;
     expect(chip?.getAttribute("data-mention-host")).toBe("B");
+    expect(chip.getAttribute("role")).toBe("link");
     const notify = vi.fn();
     useApp.setState({ notify } as never);
     await act(async () => chip.click());
@@ -252,7 +289,7 @@ describe("备忘 detail", () => {
     expect(fx.setScope).not.toHaveBeenCalled();
     expect(useApp.getState().hosts).toMatchObject({ active: "A", scope: { kind: "host", id: "A" } });
     expect(useApp.getState().selectedId).toBeNull();
-    expect(notify.mock.calls.map((c) => c.slice(0, 2))).toEqual([["gutter.unavailable", "error"]]); // 打不开：属于另一台主机
+    expect(notify.mock.calls.map((c) => c.slice(0, 2))).toEqual([["gutter.unavailable", "error"]]);
     useApp.setState({ byHost: {} } as never);
   });
   it("a cutex: link in a memo of another host brings that host into view before it opens", async () => {
@@ -280,8 +317,7 @@ describe("备忘 detail", () => {
     expect(host.querySelector("[data-owner-pin-detail]")?.textContent).toContain("bookmarks.memo.loading");
   });
 
-  // Review 2026-11-19: an agent's memo text never makes the app read a host file by itself; a path outside the workspace
-  // is shown and copyable, not fetched.
+  // An author cannot trigger an implicit read. Clicking a link resolves it on the author’s host.
   it("opening the detail makes no host-file request, even with host file reads and thumbnails on", async () => {
     useApp.setState({ features: new Set(["fs-file-read"]) } as never);
     seed("local", [pin("a", {
@@ -292,7 +328,6 @@ describe("备忘 detail", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
     const chip = [...host.querySelectorAll("[data-owner-pin-body] a")].find((a) => a.textContent?.includes("ini")) as HTMLElement;
     expect(chip).toBeTruthy();
-    await act(async () => chip.click());
     expect(fx.hostFile).not.toHaveBeenCalled();
     expect(fx.fsFile).not.toHaveBeenCalled();
     // cutex: images and links are plain chips (no artifact bytes, no name / state look-up); ~ paths ask for no home.
@@ -302,8 +337,11 @@ describe("备忘 detail", () => {
     expect(fx.useLink).not.toHaveBeenCalled();
     expect(fx.browseDirs).not.toHaveBeenCalled();
     const rc = [...host.querySelectorAll("[data-owner-pin-body] a")].find((a) => a.textContent === "rc") as HTMLElement;
+    await act(async () => chip.click());
+    expect(fx.browseDirs).toHaveBeenCalledWith("C:/Windows/win.ini");
     await act(async () => rc.click());
-    expect(fx.browseDirs).not.toHaveBeenCalled();
+    expect(fx.browseDirs).toHaveBeenCalledWith();
+    expect(fx.browseDirs).toHaveBeenCalledWith("/home/x/.ssh/config");
     expect(fx.hostFile).not.toHaveBeenCalled();
   });
 });
@@ -390,5 +428,104 @@ describe("备忘 list read vs live changes", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// owner-pin-answers (owner 2026-12-14; contract .claude/reports/owner-pin-choices-contract-20261214.md).
+describe("备忘 answers", () => {
+  const decide = (over: Partial<OwnerPin> = {}) => pin("d", { kind: "decide", options: [{ label: "Ship 4", description: "both hosts steady" }, { label: "Auto", description: null }], allowCustom: true, answer: null, ...over });
+  const withAnswers = () => useApp.setState({ features: new Set(["owner-pins", "owner-pin-answers"]) } as never);
+  const click = (el: Element | null) => act(() => (el as HTMLElement).click());
+  const type = (el: Element | null, value: string) => act(() => {
+    const input = el as HTMLInputElement | HTMLTextAreaElement;
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("a cutex without owner-pin-answers keeps 完成 / 不用了 and draws no answer form", () => {
+    seed("local", [decide()]);
+    render(h(PinBoard, {}));
+    expect(host.querySelector("[data-owner-pin-answer-form]")).toBeNull();
+    expect(host.querySelector("[data-owner-pin-done]")).not.toBeNull();
+    act(() => root?.unmount());
+    root = null;
+    render(h(PinDetail, { memo: { hostId: "local", pinId: "pin-d" }, onBack: () => {} }));
+    expect(host.querySelector("[data-owner-pin-answer-form]")).toBeNull();
+    expect(host.querySelector("[data-owner-pin-answer]")).not.toBeNull();
+  });
+
+  it("options as a single choice with their descriptions; 提交 sends the option, the note and the revision seen", async () => {
+    withAnswers();
+    seed("local", [decide()]);
+    fx.ownerPinAnswer.mockResolvedValue({ ok: true, pin: decide({ state: "done", revision: 4, answer: { kind: "option", optionIndex: 1, label: "Auto", note: "fine", answeredAt: "2026-12-14T00:00:00Z" } }) });
+    render(h(PinBoard, {}));
+    const options = [...host.querySelectorAll("[data-owner-pin-option]")];
+    expect(options.map((o) => o.getAttribute("data-owner-pin-option"))).toEqual(["0", "1", "custom"]);
+    expect(options[0]!.textContent).toBe("Ship 4both hosts steady");
+    // Nothing chosen yet: no submit (it appears with a choice).
+    expect(host.querySelector("[data-owner-pin-answer-submit]")).toBeNull();
+    click(options[1]!);
+    expect(options[1]!.getAttribute("aria-checked")).toBe("true");
+    type(host.querySelector("[data-owner-pin-answer-note]"), " fine ");
+    await act(async () => (host.querySelector("[data-owner-pin-answer-submit]") as HTMLButtonElement).click());
+    expect(fx.ownerPinAnswer).toHaveBeenCalledWith("pin-d", { expectedRevision: 3, optionIndex: 1, note: "fine" });
+    expect(host.querySelector("[data-owner-pin-answer-form]")).toBeNull();
+    expect(host.querySelector("[data-owner-pin-answer-shown]")).toBeNull(); // resolved rows fold under 已处理
+    expect(usePins.getState().byHost.local?.pins[0]?.answer).toMatchObject({ kind: "option", label: "Auto" });
+  });
+
+  it("a free-text question takes words; an empty box says what is missing instead of a silent grey button", async () => {
+    withAnswers();
+    seed("local", [decide({ options: [] })]);
+    fx.ownerPinAnswer.mockResolvedValue({ ok: true, pin: decide({ options: [], state: "done", revision: 4, answer: { kind: "custom", text: "Canary on EVA first", note: null, answeredAt: "2026-12-14T00:00:00Z" } }) });
+    render(h(PinDetail, { memo: { hostId: "local", pinId: "pin-d" }, onBack: () => {} }));
+    expect(host.querySelector("[data-owner-pin-answer]")).toBeNull();
+    const submit = host.querySelector("[data-owner-pin-answer-submit]") as HTMLButtonElement;
+    expect(submit.getAttribute("data-disabled-reason")).toBe("bookmarks.memo.answer.writeFirst");
+    await act(async () => submit.click());
+    expect(fx.ownerPinAnswer).not.toHaveBeenCalled();
+    type(host.querySelector("[data-owner-pin-answer-text]"), "Canary on EVA first");
+    await act(async () => submit.click());
+    expect(fx.ownerPinAnswer).toHaveBeenCalledWith("pin-d", { expectedRevision: 3, text: "Canary on EVA first" });
+  });
+
+  it("a changed or already answered pin is read again and says so in place, without a pop-up", async () => {
+    withAnswers();
+    seed("local", [decide()]);
+    fx.ownerPinAnswer.mockResolvedValue({ ok: false, error: { code: "revision_conflict", message: "changed" } });
+    fx.ownerPins.mockResolvedValue({ hostId: "local", pins: [decide({ revision: 5, title: "edited" })], openCount: 1 });
+    render(h(PinDetail, { memo: { hostId: "local", pinId: "pin-d" }, onBack: () => {} }));
+    click(host.querySelector('[data-owner-pin-option="0"]'));
+    await act(async () => (host.querySelector("[data-owner-pin-answer-submit]") as HTMLButtonElement).click());
+    expect(fx.ownerPins).toHaveBeenCalledWith({ state: "all" });
+    await act(async () => { await vi.waitFor(() => expect(host.querySelector("[data-owner-pin-answer-outcome]")).not.toBeNull()); });
+    expect(host.querySelector("[data-owner-pin-title]")?.textContent).toBe("edited");
+    expect(host.querySelector("[data-owner-pin-answer-outcome]")?.textContent).toBe(translate("bookmarks.memo.answer.changed"));
+    // The choice starts over on the new revision.
+    expect(host.querySelector('[data-owner-pin-option="0"]')?.getAttribute("aria-checked")).toBe("false");
+    expect(fx.notice).not.toHaveBeenCalled();
+  });
+
+  it("an unknown error code is shown as it is", async () => {
+    withAnswers();
+    seed("local", [decide()]);
+    fx.ownerPinAnswer.mockResolvedValue({ ok: false, error: { code: "pin_future_thing", message: "?" } });
+    render(h(PinDetail, { memo: { hostId: "local", pinId: "pin-d" }, onBack: () => {} }));
+    click(host.querySelector('[data-owner-pin-option="1"]'));
+    await act(async () => (host.querySelector("[data-owner-pin-answer-submit]") as HTMLButtonElement).click());
+    expect(host.querySelector('[data-owner-pin-answer-outcome="error"]')?.textContent).toContain("pin_future_thing");
+  });
+
+  it("an answered pin shows the answer and the note in its detail and in the resolved list", () => {
+    seed("local", [decide({ state: "done", resolvedAt: "2026-12-14T00:00:00Z", answer: { kind: "custom", text: "Friday", note: "keep the kit", answeredAt: "2026-12-14T00:00:00Z" } })]);
+    render(h(PinDetail, { memo: { hostId: "local", pinId: "pin-d" }, onBack: () => {} }));
+    const shown = host.querySelector('[data-owner-pin-answer-shown="custom"]')!;
+    expect(shown.textContent).toContain("Friday");
+    expect(shown.textContent).toContain("bookmarks.memo.answer.noteShown");
+    act(() => root?.unmount());
+    root = null;
+    render(h(PinBoard, {}));
+    act(() => button("bookmarks.memo.resolved").click());
+    expect(host.querySelector('[data-owner-pin="pin-d"] [data-owner-pin-answer-shown="custom"]')).not.toBeNull();
   });
 });

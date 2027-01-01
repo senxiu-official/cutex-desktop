@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BrowserCdpExecutor } from '../src/index.js';
+import { CONTROL_PRIVACY } from '../src/page-functions.js';
 import type { CdpTransport } from '../src/index.js';
 import recording from '../fixtures/electron-44.5.1-hidden-fill.json';
 
@@ -9,6 +10,13 @@ describe('I1 recorded input results with an explicitly synthetic S1 world-routin
     it(`${sample.carrier}: acknowledged input is ${sample.expectedOutcome}`, async () => {
       const queue = structuredClone(sample.commands) as Command[];
       const isolatedContextId = 7001;
+      // The old capture predates the empty textbox's read-only subtree check.
+      // Keep every recorded command in order, including the action's own resolve.
+      queue.splice(queue.findIndex(command => command.method === 'Accessibility.getFullAXTree') + 1, 0,
+        { method: 'DOM.resolveNode', params: { backendNodeId: 11 }, result: { object: { objectId: 'privacy' } } },
+        { method: 'Runtime.callFunctionOn', params: { objectId: 'privacy', arguments: [], returnByValue: true },
+          result: { result: { value: { safe: true } } } },
+        { method: 'Runtime.releaseObject', params: { objectId: 'privacy' }, result: {} });
       const transport: CdpTransport = {
         async send(method, params = {}) {
           // The historical recording predates S1. Preserve its bytes/results; this
@@ -27,6 +35,7 @@ describe('I1 recorded input results with an explicitly synthetic S1 world-routin
           const command = queue.shift()!;
           expect(method).toBe(command.method);
           const { functionDeclaration: _ownFunction, executionContextId, contextId, ...rest } = params;
+          if (params.objectId === 'privacy' && method === 'Runtime.callFunctionOn') expect(_ownFunction).toBe(CONTROL_PRIVACY);
           if (method === 'DOM.resolveNode') expect(executionContextId).toBe(isolatedContextId);
           if (method === 'Runtime.evaluate') expect(contextId).toBe(isolatedContextId);
           expect(rest).toEqual(command.params);

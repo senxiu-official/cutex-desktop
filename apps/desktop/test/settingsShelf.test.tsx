@@ -30,6 +30,9 @@ vi.mock("../src/renderer/src/lib/settingsSearchView", async (original) => ({
   useSettingsSearchIndex: () => [{ page: "sidebar", pageOrder: 0, pageTitle: { current: "Sidebar", other: "侧栏" }, anchor: null, sectionTitle: null, keywords: [], disabled: null }],
 }));
 
+// Settings search shows 快捷导航's rows on top, read from the module host too: covered by settingsQuickNav.test.
+vi.mock("../src/renderer/src/lib/quickNavView", async (original) => ({ ...(await original<object>()), useQuickNavRows: () => () => [] }));
+
 const { SettingsShelf, SettingsShelfSlot } = await import("../src/renderer/src/components/SettingsShelf");
 const shelfLib = await import("../src/renderer/src/lib/settingsShelf");
 const { useSettingsShelf, resetSettingsShelfForTest, settingsShelfWidth, SETTINGS_SHELF_MIN_W, SETTINGS_SHELF_ROW_KEEP, SETTINGS_SHELF_DEFAULT_W, SETTINGS_NAV_ICONS_W, SETTINGS_NAV_NAMED_W } = shelfLib;
@@ -98,7 +101,7 @@ describe("open / close / toggle", () => {
 
   it("Ctrl+, / the footer ⚙ toggle it (toggleSettingsFromNav)", () => {
     act(() => toggleSettingsFromNav());
-    expect(s()).toMatchObject({ open: true, params: { tab: "general" } });
+    expect(s()).toMatchObject({ open: true, params: { tab: "quicknav" } });
     act(() => toggleSettingsFromNav());
     expect(s().open).toBe(false);
     expect(shelf()).toBeNull();
@@ -369,8 +372,14 @@ describe("the category nav merged into the card (owner 2026-10-21)", () => {
     const rows = [...nav().querySelectorAll<HTMLButtonElement>("[data-settings-category]")];
     expect(rows.map((b) => b.textContent)).toEqual(["shell.general.title", "shell.sidebar.title", "fake.tools.title"]);
     expect(rows[0]!.getAttribute("aria-current")).toBe("page");
-    // Three groups (app; 面板 — 侧栏 is a panel page, design 006 v1; tools): a line before each, the search on top.
-    expect(nav().querySelectorAll("[data-settings-rail-sep]").length).toBe(3);
+    // Two groups (应用 with 侧栏 — its 窗口布局 set has only this page here, so a plain row; 工具), each under its name
+    // (owner 2026-12-26: the names show in the normal Shelf too), the search on top.
+    const headings = [...nav().querySelectorAll("[data-settings-rail-title]")];
+    expect(headings.map((e) => e.getAttribute("data-settings-rail-title"))).toEqual(["app", "tools"]);
+    // In a short window the list must scroll before the clipped headings collapse.
+    expect(headings.every((e) => e.classList.contains("shrink-0"))).toBe(true);
+    expect(nav().firstElementChild!.classList.contains("overflow-y-auto")).toBe(true);
+    expect(nav().querySelectorAll("[data-settings-rail-sep]").length).toBe(0);
     expect(nav().firstElementChild!.firstElementChild!.hasAttribute("data-settings-search-button")).toBe(true);
     expect(nav().querySelector("[data-settings-search-button]")!.textContent).toBe("shell.settingsSearch.placeholder");
     expect(nav().style.width).toBe(`${SETTINGS_NAV_NAMED_W}px`);
@@ -381,6 +390,41 @@ describe("the category nav merged into the card (owner 2026-10-21)", () => {
     act(() => shelfLib.moveSettingsShelf("right"));
     expect(card().contains(nav())).toBe(true);
     expect(nav().style.width).toBe(`${SETTINGS_NAV_NAMED_W}px`);
+  });
+
+  it("a set of pages is one row (owner 2026-12-26): 侧栏 + 托盘 → 窗口布局, marked on either; the page shows the set's tabs", () => {
+    (fx.items["settings.page"] as unknown[]).push(page("shell", "shell.tray", "tray", "app", 460, "托盘的卡片"));
+    act(() => useApp.getState().openSettings("tray"));
+    const rows = [...nav().querySelectorAll<HTMLButtonElement>("[data-settings-category]")];
+    expect(rows.map((b) => b.getAttribute("data-settings-category"))).toEqual(["general", "layout", "fake"]);
+    expect(rows[1]!.textContent).toBe("settings.navSet.layout");
+    expect(rows[1]!.getAttribute("aria-current")).toBe("page");
+    const tabs = () => [...container.querySelectorAll<HTMLButtonElement>("[data-settings-page-tabs=layout] [data-settings-page-tab]")];
+    expect(tabs().map((b) => [b.getAttribute("data-settings-page-tab"), b.getAttribute("aria-selected")])).toEqual([["sidebar", "false"], ["tray", "true"]]);
+    act(() => tabs()[0]!.click());
+    expect(container.querySelector("[data-probe]")?.textContent).toBe("左侧栏的卡片");
+    expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
+    // The row opens the set's first page; a page outside any set shows no tabs.
+    act(() => useApp.getState().openSettings("general"));
+    expect(container.querySelector("[data-settings-page-tabs]")).toBeNull();
+    act(() => nav().querySelector<HTMLButtonElement>("[data-settings-nav-set=layout]")!.click());
+    expect(container.querySelector("[data-probe]")?.textContent).toBe("左侧栏的卡片");
+  });
+
+  it("the old overview opens the host tab and the external tab keeps the same MCP row selected", () => {
+    (fx.items["settings.page"] as unknown[]).push(
+      page("codex-config", "codex-config.mcp", "mcp", "agents", 512, "主机服务器"),
+      page("codex-config", "codex-config.registered", "registered-mcp", "agents", 512.5, "外部服务与授权"),
+    );
+    act(() => useApp.getState().openSettings("runtime-config"));
+    const tabs = () => [...container.querySelectorAll<HTMLButtonElement>("[data-settings-page-tabs=mcp] [role=tab]")];
+    expect(tabs().map((b) => b.textContent)).toEqual(["settings.mcp.hostTab", "settings.mcp.externalTab"]);
+    expect(tabs().every((b) => b.classList.contains("min-h-10"))).toBe(true);
+    expect(container.querySelector("[data-probe]")?.textContent).toBe("主机服务器");
+    act(() => tabs()[1]!.click());
+    expect(container.querySelector("[data-probe]")?.textContent).toBe("外部服务与授权");
+    expect(nav().querySelector("[data-settings-nav-set=mcp]")?.getAttribute("aria-current")).toBe("page");
+    expect(tabs()[1]!.getAttribute("aria-selected")).toBe("true");
   });
 
   it("folds to icons inside the card (names in the tooltips) and back; remembered; the card keeps its width", () => {

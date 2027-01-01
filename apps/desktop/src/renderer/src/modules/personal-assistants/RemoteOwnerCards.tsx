@@ -4,7 +4,7 @@
 // that waited 24 h. An offline destination cannot decide a request (it shows its last check). A refusal because the
 // card changed reads it again and asks to look once more.
 import { useState } from "react";
-import { Send } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { ArmedButton } from "../../components/ArmedButton";
 import { btn, btnFace, btnShape } from "../../components/Button";
@@ -133,7 +133,7 @@ export function RemoteOwnerCard({ hostId, host, hosts, peers, card, names, readO
             <>
               <button type="button" className={btn({ variant: "primary", size: "sm" })} disabled={!canApprove} onClick={() => decide(true)}
                 data-tip={offline ? t("personal-assistants.xh.owner.offlineNever") : undefined} data-pa-xh-approve="">
-                <Send size={12} aria-hidden />
+                <Icon name="send" size="xs" />
                 {director ? t("personal-assistants.shelf.sendTo", { name: director }) : t("personal-assistants.card.send")}
               </button>
               <ArmedButton shape={btnShape({ size: "sm" })} idle={btnFace({ variant: "ghost" })} hint={t("personal-assistants.xh.owner.declineHint")} disabled={busy || offline || !decidable} onConfirm={() => decide(false)} testId="pa-xh-decline">
@@ -143,7 +143,7 @@ export function RemoteOwnerCard({ hostId, host, hosts, peers, card, names, readO
           ) : (
             <>
               <button type="button" className={btn({ variant: "primary", size: "sm" })} disabled={busy} onClick={() => expire(true)} data-pa-xh-resend="">
-                <Send size={12} aria-hidden />
+                <Icon name="send" size="xs" />
                 {kind === "expiredRevision" ? t("personal-assistants.xh.owner.sendRevision") : t("personal-assistants.xh.owner.sendAgain")}
               </button>
               <ArmedButton shape={btnShape({ size: "sm" })} idle={btnFace({ variant: "ghost" })} disabled={busy} onConfirm={() => expire(false)} testId="pa-xh-drop"

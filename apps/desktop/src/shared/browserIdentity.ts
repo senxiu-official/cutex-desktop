@@ -9,6 +9,7 @@
 // Code names: "browser identity" (owner-facing 浏览器身份). Not "profile" (an agent Profile) and not the tab's
 // provenance `BrowserMountIdentity` in ./browser.
 import { MARK_ICON_IDS } from "./markIcons";
+import { browserEgressExitFields, isBrowserEgressExitId, type BrowserIdentityEgressBridge, type BrowserIdentityEgressRequest, type BrowserIdentityEgressState } from "./browserEgress";
 
 export const BROWSER_IDENTITY_CHANNEL = "cutex-desktop:browser-identity";
 
@@ -320,6 +321,7 @@ export const DEFAULT_BROWSER_IDENTITY_PREFS: BrowserIdentityPrefs = { searchEngi
  */
 export interface BrowserPasswordStoreStatus {
   available: boolean;
+  indexRecovered?: boolean;
   reason?: "noHello" | "noKeyring" | "unsupported";
   keyLost: boolean;
   /** Entries that can no longer be decrypted. */
@@ -365,6 +367,7 @@ export interface BrowserFillOfferView {
 
 export type BrowserIdentityEvent =
   | { kind: "identities"; state: BrowserIdentityState }
+  | { kind: "egress"; state: BrowserIdentityEgressState }
   /** r308: an agent's own identity was created, renamed or cleared (re-read agentIdentities). */
   | { kind: "agentIdentities" }
   | { kind: "history"; identityId: string; hostId: string }
@@ -376,6 +379,7 @@ export type BrowserIdentityEvent =
   | { kind: "sync"; state: BrowserIdentitySyncState };
 
 export type BrowserIdentityRequest =
+  | BrowserIdentityEgressRequest
   | { op: "state" }
   | { op: "create"; name: string; color: BrowserIdentityColor; initial?: string; look?: BrowserIdentityLookChange }
   | { op: "update"; id: string; expectedRevision: number; name?: string; color?: BrowserIdentityColor; initial?: string; look?: BrowserIdentityLookChange }
@@ -420,6 +424,7 @@ export interface BrowserIdentityChange { name?: string; color?: BrowserIdentityC
 
 /** window.cutex.browser.identities (optional: older preloads / test mocks lack it). */
 export interface BrowserIdentityBridge {
+  egress?: BrowserIdentityEgressBridge;
   state(): Promise<BrowserIdentityState>;
   create(name: string, color: BrowserIdentityColor, initial?: string, look?: BrowserIdentityLookChange): Promise<BrowserIdentityView>;
   update(id: string, expectedRevision: number, change: BrowserIdentityChange): Promise<BrowserIdentityView>;
@@ -509,7 +514,25 @@ export function parseBrowserIdentityRequest(raw: unknown): BrowserIdentityReques
   const bad = () => new Error("invalid_browser_request");
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw bad();
   const o = raw as Record<string, unknown>;
+  const badEgress = () => new Error("invalid_request");
   switch (o.op) {
+    case "egressState": case "egressResetStorage":
+      if (!keys(o, ["op"])) throw badEgress();
+      return { op: o.op };
+    case "egressSaveExit":
+      if (!keys(o, ["op", "id", "name", "endpoint"], ["name", "endpoint"])
+        || (o.id !== undefined && !isBrowserEgressExitId(o.id))) throw badEgress();
+      return { op: o.op, id: o.id, ...browserEgressExitFields(o.name, o.endpoint) };
+    case "egressRemoveExit": case "egressImportCredentials": case "egressClearCredentials":
+      if (!keys(o, ["op", "id"], ["id"]) || !isBrowserEgressExitId(o.id)) throw badEgress();
+      return { op: o.op, id: o.id };
+    case "egressSetExit":
+      if (!keys(o, ["op", "identityId", "exitId"], ["identityId", "exitId"]) || !isBrowserIdentityId(o.identityId)
+        || (o.exitId !== null && !isBrowserEgressExitId(o.exitId))) throw badEgress();
+      return { op: o.op, identityId: o.identityId, exitId: o.exitId };
+    case "egressRetry":
+      if (!keys(o, ["op", "identityId"], ["identityId"]) || !isBrowserIdentityId(o.identityId)) throw badEgress();
+      return { op: o.op, identityId: o.identityId };
     case "syncState":
       if (!keys(o, ["op"])) throw bad();
       return { op: "syncState" };

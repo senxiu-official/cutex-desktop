@@ -3,7 +3,7 @@
 // its plan in place; 撤销 N 个文件 executes exactly that plan (its digest). A conflicting file blocks
 // the whole revert. State per (host, agent, turn), memory only.
 import { create } from "zustand";
-import { SESSION_FILES_REVERT_FEATURE, type FilesRevertPlan } from "../../../shared/filesRevert";
+import { SESSION_FILES_REVERT_FEATURE, type FilesRevertPlan, type FilesRevertResult } from "../../../shared/filesRevert";
 import type { AgentFeatures } from "./agentFeatures";
 import { hostApi } from "../store";
 
@@ -12,7 +12,11 @@ export type FilesRevertState =
   | { phase: "preview"; plan: FilesRevertPlan; /** cutex answered plan_changed: the files changed since the last preview. */ changed?: boolean }
   | { phase: "applying"; plan: FilesRevertPlan }
   | { phase: "done"; plan: FilesRevertPlan }
-  | { phase: "error"; code: string; message: string; plan: FilesRevertPlan | null; journalPath: string | null };
+  | {
+      phase: "error"; code: string; message: string; plan: FilesRevertPlan | null; journalPath: string | null; started?: false;
+      /** The dry run (nothing was changed) or the execution (files may have changed) failed. */
+      during: "preview" | "apply";
+    };
 
 interface FilesRevertStore {
   /** `${hostId}|${sessionId}|${turnId}` → state (absent = closed). */
@@ -42,6 +46,13 @@ function put(key: string, state: FilesRevertState | null): void {
 
 const current = (key: string) => useFilesRevert.getState().byKey[key];
 
+function failure(r: Extract<FilesRevertResult, { ok: false }>, during: "preview" | "apply"): FilesRevertState {
+  if (r.code === "revert_busy") {
+    return { phase: "error", during, code: r.code, message: "", plan: null, journalPath: null, started: r.started };
+  }
+  return { phase: "error", during, code: r.code, message: r.message, plan: r.plan, journalPath: r.journalPath };
+}
+
 /** 撤销这些改动: dry run, the plan shown in place. */
 export async function previewFilesRevert(hostId: string, sessionId: string, turnId: string): Promise<void> {
   const key = filesRevertKey(hostId, sessionId, turnId);
@@ -49,7 +60,7 @@ export async function previewFilesRevert(hostId: string, sessionId: string, turn
   put(key, { phase: "previewing" });
   const r = await hostApi(hostId).filesRevert(sessionId, turnId, { dryRun: true }).catch((e: unknown) => ({ ok: false as const, code: "unreachable", message: String((e as Error)?.message ?? e), plan: null, journalPath: null }));
   if (current(key)?.phase !== "previewing") return;
-  put(key, r.ok ? { phase: "preview", plan: r.plan } : { phase: "error", code: r.code, message: r.message, plan: r.plan, journalPath: r.journalPath });
+  put(key, r.ok ? { phase: "preview", plan: r.plan } : failure(r, "preview"));
 }
 
 /**
@@ -69,7 +80,7 @@ export async function applyFilesRevert(hostId: string, sessionId: string, turnId
     return true;
   }
   if (r.code === "plan_changed" && r.plan) put(key, { phase: "preview", plan: r.plan, changed: true });
-  else put(key, { phase: "error", code: r.code, message: r.message, plan: r.plan, journalPath: r.journalPath });
+  else put(key, failure(r, "apply"));
   return false;
 }
 

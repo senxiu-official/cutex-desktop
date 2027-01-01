@@ -20,8 +20,14 @@ import { shownUserName, USERS_FEATURE } from "../../../../shared/users";
 import { useApp } from "../../store";
 import { formatAbsolute, formatWhen, useClock, useNow } from "../../lib/time";
 import { usePeers, usePeersSettings, usePeerWrite, usePeerWrites } from "./hooks";
+import { pendingPeerFocus, usePeerLinksFocus, type PeerFocusRow } from "../../lib/peerLinksNav";
 import { inviteText, isFullInvite, outboxAgeSecs, outboxTone, parseInvite, PEER_TONE_TEXT as TONE_TEXT, peerErrorText, urlTarget } from "./model";
 import { PeerDetail } from "./PeerDetail";
+import { usePagedList } from "../../lib/listPages";
+import { FILTER_FROM } from "../../lib/listFilter";
+import { byName } from "../../lib/longList";
+import { ListSubPage, ListSubPageEmpty } from "../../components/ListSubPage";
+import { ListPager } from "../../components/ListPager";
 import { CopyButton, CopyInviteButton, ReadOnlyNotice, StateBadge } from "./PeerParts";
 
 function GlobalSection() {
@@ -229,8 +235,10 @@ function usePeerOwners(peerIds: string): ReadonlyMap<string, string> {
   return owners;
 }
 
-/** 用户 → 对端主机 (where a peer's user is changed). */
-const openPeerUsers = () => useApp.getState().openSettings("access", { anchor: "users-peers" });
+/** 跨主机设置 → 所属用户 (where a peer's user is changed). */
+const peerByName = byName<PeerView>((p) => p.label);
+
+const openPeerUsers = () => useApp.getState().openSettings("collab", { sub: "peers", anchor: "users-peers" });
 
 function PeerRow({ peer, owner, maxAgeHours, onOpen, onToggle, readOnly }: { peer: PeerView; owner: string | undefined; maxAgeHours: number | null; onOpen(): void; onToggle(on: boolean): void; readOnly: boolean }) {
   const lockState = useOwnerLocalLock(useTargetHostId());
@@ -270,6 +278,7 @@ function PeerRow({ peer, owner, maxAgeHours, onOpen, onToggle, readOnly }: { pee
   );
   return (
     <ListRow
+      onOpen={onOpen}
       title={
         <button onClick={onOpen} className="flex min-w-0 items-baseline gap-2 text-left hover:underline" data-testid="peer-row">
           <span className="font-medium">{peer.label}</span>
@@ -284,7 +293,7 @@ function PeerRow({ peer, owner, maxAgeHours, onOpen, onToggle, readOnly }: { pee
         <>
           <Toggle checked={peer.enabled} disabled={readOnly || peer.state === "removedByPeer" || (lockEnable && !peer.enabled)} label={lockEnable && !peer.enabled ? lockHint! : t("peers.enable")} onChange={onToggle} />
           <button onClick={onOpen} aria-label={t("peers.open")} title={t("peers.open")} className="flex h-6 w-6 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-foreground">
-            <ChevronRight size={14} />
+            <ChevronRight size={16} className="text-foreground" />
           </button>
         </>
       }
@@ -303,16 +312,40 @@ export function PeersPage() {
   const owners = usePeerOwners((peers.list ?? []).map((p) => p.id).join(","));
   const settings = usePeersSettings();
   const [open, setOpen] = useState<string | null>(null);
+  /** The row a link asked for (審批 …): brought into view once the details show. */
+  const [link, setLink] = useState<{ row: PeerFocusRow; sender?: string; nonce: number } | null>(null);
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   useEffect(() => setOpen(null), [hostId]);
+  // 打开互联策略 (lib/peerLinksNav) at one linked host: its details open once the list has it (an unknown id: the list).
+  // Each request once (its nonce), on the host it names, after this host's list is read: the record, else the list.
+  const focus = usePeerLinksFocus();
+  useEffect(() => {
+    const next = pendingPeerFocus(focus, hostId, peers.list ? peers.list.map((p) => p.id) : null);
+    if (!next) return;
+    usePeerLinksFocus.setState({ spent: focus.nonce });
+    setOpen(next.open);
+    setLink(next.row ? { row: next.row, nonce: focus.nonce, sender: next.row === "limits" ? focus.senderSessionId : undefined } : null);
+  }, [focus, hostId, peers.list]);
+  const openRecord = (id: string | null) => {
+    setLink(null);
+    setOpen(id);
+  };
   const openPeer = open ? (peers.list?.find((p) => p.id === open) ?? null) : null;
+  // Long lists batch 2 (owner 2026-12-19, docs/ui/long-list.md §3): this sub-page's list of paired hosts, by name; past
+  // FILTER_FROM it gets the filter bar and pages (每页 20 / 50 / 100 / 全部).
+  const paged = usePagedList(peers.list ?? [], { id: "peers.list", compare: peerByName, text: (p) => [p.label, owners.get(p.id)] });
+  const longPeers = (peers.list?.length ?? 0) > FILTER_FROM || !!paged.query;
   if (open && openPeer)
     return (
       <>
         <ReadOnlyNotice />
         <PeerDetail
+          key={hostId + "/" + openPeer.id}
           peer={openPeer}
-          onBack={() => setOpen(null)}
+          senderSessionId={link?.sender}
+          focusRow={link?.row}
+          focusNonce={link?.nonce}
+          onBack={() => openRecord(null)}
           onChanged={peers.put}
           onDeleted={(p) => {
             peers.drop(p.id);
@@ -327,6 +360,9 @@ export function PeersPage() {
     const next = await write(() => api.patchPeer(peer.id, { enabled: on }), (text) => setNotice({ text, error: true }));
     if (next) peers.put(next);
   };
+  const peerRow = (p: PeerView) => (
+    <SettingsGroup agents="access" source="host" key={p.id}><PeerRow peer={p} owner={owners.get(p.id)} maxAgeHours={settings.value?.outboxMaxAgeHours ?? null} readOnly={readOnly} onOpen={() => openRecord(p.id)} onToggle={(on) => void toggle(p, on)} /></SettingsGroup>
+  );
   return (
     <>
       <ReadOnlyNotice />
@@ -348,11 +384,16 @@ export function PeersPage() {
         {!peers.list && !peers.unsupported && !peers.error && <Loading rows={2} />}
         {peers.list && peers.list.length === 0 && <EmptyState>{t("peers.none")}</EmptyState>}
         {peers.list && peers.list.length > 0 && (
-          <SettingsGroup agents="access" source="host">
-            {peers.list.map((p) => (
-              <PeerRow key={p.id} peer={p} owner={owners.get(p.id)} maxAgeHours={settings.value?.outboxMaxAgeHours ?? null} readOnly={readOnly} onOpen={() => setOpen(p.id)} onToggle={(on) => void toggle(p, on)} />
-            ))}
-          </SettingsGroup>
+          <>
+            {longPeers ? (
+              <ListSubPage id={settingsAnchorId("peers-list-all")} query={paged.query} onQuery={paged.setQuery} placeholder={t("peers.filter")}
+                order={t("list.order.name")} view={paged.view}
+                empty={paged.matched.length ? undefined : <ListSubPageEmpty filtered={!!paged.query.trim()}>{t("peers.none")}</ListSubPageEmpty>}
+                pager={<ListPager list={paged} />}>
+                {paged.rows.map(peerRow)}
+              </ListSubPage>
+            ) : paged.matched.map(peerRow)}
+          </>
         )}
       </Section>
     </>

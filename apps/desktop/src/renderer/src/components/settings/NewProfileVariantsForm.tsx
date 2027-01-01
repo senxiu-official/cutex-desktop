@@ -11,12 +11,13 @@ import type { ProfileDetail } from "../../../../shared/ipc";
 import type { RuntimeCompatibility, VariantRuntime } from "../../../../shared/profileVariants";
 import { credentialEnvName } from "../../../../shared/profileVariants";
 import { useI18n, type MessageKey } from "../../i18n";
+import { credentialFailureText } from "../../lib/credentialFailure";
 import { createRequestOf } from "../../lib/profileCreate";
-import { presetById } from "../../lib/profilePresets";
+import { maskBaseUrlDraft, presetById, validBaseUrl } from "../../lib/profilePresets";
 import { initialRuntimes, newProfilePlan, plannedDefault, previewCompatibility, reasonKey, RUNTIME_LABEL, statusKey, variantStatus, type NewProfileDraft, type NewProfileProvider } from "../../lib/profileVariants";
 import { CodexInfoTip } from "../CodexInfoTip";
 import { useProfilePresets } from "../../lib/useProfilePresets";
-import { Button, Checkbox, Details, FormFields, Notice, Section, Select, SettingRow, SettingsGroup, TextInput, Toggle } from "./Form";
+import { Button, Checkbox, Details, ErrorNote, FormFields, Notice, Section, Select, SettingRow, SettingsGroup, TextInput, Toggle } from "./Form";
 import { AddressRow } from "./newProfile/AddressRow";
 import { AuthStep } from "./newProfile/AuthStep";
 import { ProviderCards, ProviderHeader } from "./newProfile/ProviderCards";
@@ -36,6 +37,10 @@ import { KIMI_ACCOUNTS_FEATURE, KIMI_EFFORTS, KIMI_RUNTIME_PROFILES_FEATURE } fr
 import { KimiAccountSelect } from "./KimiAccountSelect";
 import { useKimiAccountList } from "../../lib/kimiAccounts";
 import { modelEfforts } from "../../lib/runtimeChoices";import { ANTIGRAVITY_PROFILES_FEATURE } from "../../lib/newProfileModel";
+import { geminiSetup, publicGeminiSetup } from "../../lib/geminiSetup";
+import { GeminiSetup, GeminiStage } from "../GeminiSetup";
+import { RUNTIME_SETUP_FEATURE, setupChoices } from "../../../../shared/runtimeSetup";
+import { EMPTY_SETUP, useRuntimeSetupStore, watchRuntimeSetup } from "../../lib/runtimeSetupStore";
 import { AntigravityStatusBlock } from "./AntigravityStatus";
 import { useAntigravityStatus } from "../../lib/antigravityStatus";
 import { optionLabel, providerName } from "../../lib/newProfileText";
@@ -46,7 +51,7 @@ function StepTitle({ children }: { children: string }) {
 }
 
 /** One runtime row of step 3: a checkbox, the runtime, what it is, and cutex's status / reason. */
-function RuntimeChoice({ row, checked, onChange, isDefault, experimentalAllowed }: { row: RuntimeCompatibility; checked: boolean; onChange(v: boolean): void; isDefault: boolean; experimentalAllowed: boolean }) {
+function RuntimeChoice({ row, checked, onChange, isDefault, experimentalAllowed, geminiHost }: { geminiHost?: string; row: RuntimeCompatibility; checked: boolean; onChange(v: boolean): void; isDefault: boolean; experimentalAllowed: boolean }) {
   const { t } = useI18n();
   const unsupported = row.status === "unsupported";
   const reason = reasonKey(row.reason);
@@ -59,13 +64,26 @@ function RuntimeChoice({ row, checked, onChange, isDefault, experimentalAllowed 
       <span className="min-w-0 flex-1 truncate text-xs text-subtle">{why ?? t(`variants.runtime.${row.runtime}.what` as MessageKey)}</span>
       {isAcpRuntime(row.runtime) && ACP_RUNTIME_INFO[row.runtime].notRecommended && !unsupported && <Tag tone="attention" data-dsh-not-recommended="" data-runtime-not-recommended={row.runtime} title={t(ACP_RUNTIME_INFO[row.runtime].notRecommendedText)}>{t("variants.notRecommendedShort")}</Tag>}
       {checked && isDefault && <Tag tone="accent">{t("variants.default")}</Tag>}
-      <Tag tone={row.status === "supported" ? "ok" : row.status === "componentNotInstalled" ? "attention" : "neutral"}>{t(statusKey(row.status))}</Tag>
+      {geminiHost ? <GeminiStage hostId={geminiHost} /> : <Tag tone={row.status === "supported" ? "ok" : row.status === "componentNotInstalled" ? "attention" : "neutral"}>{t(statusKey(row.status))}</Tag>}
     </div>
   );
 }
 
-export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialPreset, initialKimiAccount, initialKind }: {
+/** The short form's name when none is typed: the provider's id, then -2, -3 … — the first one not taken. */
+function freeName(base: string, existing: readonly string[]): string {
+  const taken = new Set(existing.map((n) => n.toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) if (!taken.has(`${base}-${i}`.toLowerCase())) return `${base}-${i}`;
+}
+
+export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialPreset, initialKimiAccount, initialKind, simple = false }: {
   existing: string[]; onCreated(detail: ProfileDetail): void; onCancel(): void; initialPreset?: string;
+  /**
+   * The short form (开始使用, owner 2026-12-09): only what a first Profile needs — runtimes the host cannot run, a
+   * single runtime's list, reasoning efforts and the colour are left out (all changeable later in the Profile); an empty
+   * name takes the provider's.
+   */
+  simple?: boolean;
   /** 引导's Profile card pick (ChatGPT / Claude open on that provider and sign-in). */
   initialKind?: NewProfileStart;
   /** Kimi accounts → 用这个账户新建 Profile: the form opens on the Kimi provider with this account chosen. */
@@ -93,23 +111,37 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
   const [picked, setPicked] = useState<VariantRuntime[] | null>(null);
   const [defaults, setDefaults] = useState<NewProfileDraft["defaults"]>({});
   const [variantBaseUrls, setVariantBaseUrls] = useState<NonNullable<NewProfileDraft["variantBaseUrls"]>>({});
-  const [name, setName] = useState("");
+  const [typed, setName] = useState("");
+  const name = typed;
   const [color, setColor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Unsaved from the first change (a runtime ticked, a colour, a provider) until it is created (lib/settingsDrafts).
   const card = useSettingsCard();
   const touched = useRef(false);
-  useEffect(() => { if (!touched.current && !choice && initialPreset) setChoice(choiceForPreset(cards, initialPreset)); }, [cards, initialPreset, choice]);
+  useEffect(() => {
+    if (touched.current || choice) return;
+    if (initialPreset) setChoice(choiceForPreset(cards, initialPreset));
+    else if (initialKind === "antigravity") setChoice(choiceForStart(cards, initialKind));
+  }, [cards, initialPreset, initialKind, choice]);
   const accounts = claudeAccountRowShown(features, "claude");
   const presetId = resolved?.option.auth === "dshEnv" ? (presets.find((preset) => preset.providerId === "deepseek")?.id ?? "deepseek") : resolved?.preset?.id ?? "";
   const chosen = presetId ? presetById(presetId, presets) : null;
-  const baseUrl = url ?? (resolved ? addressSpecOf(resolved)?.official : null) ?? "";
+  const addressSpec = resolved && addressSpecOf(resolved);
+  const baseUrl = url ?? addressSpec?.official ?? "";
+  const baseUrlInvalid = !!addressSpec && addressState(addressSpec, url).invalid;
   const dshComponent = useComponentState(hostId, DSH_RUNTIME_COMPONENT, { active: provider === "apiKey" });
   const claudeComponent = useComponentState(hostId, CLAUDE_RUNTIME_COMPONENT, { active: provider === "claude" });
   const kimiComponent = useComponentState(hostId, KIMI_RUNTIME_COMPONENT, { active: kimiProfiles && (provider === "apiKey" || provider === "kimi") });
   const antigravityProfiles = features.has(ANTIGRAVITY_PROFILES_FEATURE);
   const antigravityComponent = useComponentState(hostId, ANTIGRAVITY_RUNTIME_COMPONENT, { active: provider === "antigravity" });
+  const setup = useRuntimeSetupStore((s) => s.byHost[hostId] ?? EMPTY_SETUP);
+  const agyList = antigravityComponent.entry?.list;
+  const gemini = provider === "antigravity" && features.has(RUNTIME_SETUP_FEATURE) && setup.setup !== null
+    && publicGeminiSetup(agyList);
+  useEffect(() => gemini ? watchRuntimeSetup(hostId, setupChoices(), { autoRefresh: "gemini" }) : undefined, [hostId, gemini]);
+  const agySetup = gemini ? setup.setup?.components.find((c) => c.name === ANTIGRAVITY_RUNTIME_COMPONENT) : null;
+  const blocked = gemini && setup.byChoice.google?.canCreateProfile === false;
   // The host's Google sign-in (read only; 刷新 runs the official check on the host). Its models fill the default-model select.
   const agy = useAntigravityStatus(provider === "antigravity");
   const rows = previewCompatibility({ provider, envName, baseUrl }, provider === "apiKey" ? chosen : null, {
@@ -119,12 +151,18 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
     relayRuntimes: features.has("profile-relay-runtimes"),
     kimiInstalled: features.has(ACP_RUNTIME_INFO.kimi.capability) && !componentBlocks(kimiComponent.state),
     antigravityProfiles,
-    antigravityInstalled: features.has(ACP_RUNTIME_INFO.antigravity.capability) && !componentBlocks(antigravityComponent.state),
+    antigravityInstalled: agySetup ? !!(agySetup.selectedVersion || agySetup.installed) : features.has(ACP_RUNTIME_INFO.antigravity.capability) && !componentBlocks(antigravityComponent.state),
   });
   const offered = (r: VariantRuntime) => rows.some((x) => x.runtime === r && x.status !== "unsupported");
   const runtimes = (picked ?? initialRuntimes(rows)).filter(offered);
   const shownDefault = plannedDefault(runtimes);
+  // The short form lists only runtimes that run here now (plus any ticked), and none when there is nothing to choose.
+  const listed = simple ? rows.filter((x) => x.status === "supported" || runtimes.includes(x.runtime)) : rows;
+  const runtimesShown = !simple || listed.length > 1;
   const dshOffered = offered("dsh");
+  const dshAddressShown = features.has("profile-relay-runtimes") && provider === "apiKey" && runtimes.includes("dsh");
+  const dshAddress = variantBaseUrls.dsh ?? "";
+  const dshAddressInvalid = dshAddressShown && !!dshAddress.trim() && !validBaseUrl(dshAddress);
   const envProblem = envName !== null && envName.trim() !== "" && !credentialEnvName(envName);
 
   const toggle = (r: VariantRuntime, on: boolean) => {
@@ -149,11 +187,12 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
   };
 
   const create = async () => {
-    if (!resolved) return;
+    if (!resolved || baseUrlInvalid || dshAddressInvalid) return;
     const upTo = card.revision();
+    const name = simple && !typed.trim() ? freeName(resolved.card.id === "more" && resolved.group ? resolved.group.key : resolved.card.id, existing) : typed;
     const accountPlan = needsClaudeAccount(resolved.option.auth) ? createPlanOf(resolved, { name, address: url, apiKey, model: "", color, claudeAccount }, existing) : null;
     if (accountPlan && "error" in accountPlan) return setError(t((accountPlan.error === "accountLabelInvalid" || accountPlan.error === "baseUrlMissing" ? `newProfile.error.${accountPlan.error}` : `agent-config.profiles.new.error.${accountPlan.error}`) as MessageKey));
-    const spec = addressSpecOf(resolved);
+    const spec = addressSpec;
     // P1's official aliases (DeepSeek /v1) restore the preset default on the wire too.
     const createBaseUrl = spec && addressState(spec, url).official ? (spec.official ?? baseUrl) : baseUrl;
     const base = createRequestOf({ name, kind: provider, preset: presetId, baseUrl: createBaseUrl, ...(accounts ? { claudeAccount } : {}) }, existing, presets);
@@ -171,7 +210,7 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
     try {
       if (accountPlan && "plan" in accountPlan && accountPlan.plan.account) {
         const account = await api.createClaudeAccount(accountPlan.plan.account);
-        if (!account.ok) throw new Error(account.error.message);
+        if (!account.ok) throw new Error(credentialFailureText(account.error, t) ?? account.error.message);
         plan.create.claudeAccount = account.account.id;
         createdAccountLabel = accountPlan.plan.account.label;
       }
@@ -179,7 +218,7 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
       detail = await api.createProfile(plan.create);
     } catch (e) {
       setSaving(false);
-      const message = e instanceof Error ? e.message : String(e);
+      const message = credentialFailureText(e, t) ?? (e instanceof Error ? e.message : String(e));
       return setError(createdAccountLabel ? t("newProfile.error.accountKept", { label: createdAccountLabel, message }) : message);
     }
     // Later steps: the profile exists; a failure is reported and the profile opens anyway.
@@ -268,8 +307,13 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
         )}
         {provider === "antigravity" && (
           <>
-            <p className="py-2 text-xs text-subtle">{t("antigravity.create.note")}</p>
-            <AntigravityStatusBlock state={agy} />
+            {gemini ? <SettingsGroup agents="newAgents" source="host"><div>
+              <GeminiSetup key={hostId} hostId={hostId} showStage onSignedIn={agy.load} />
+              {!blocked && geminiSetup(setup).showCreateHint && <p className="text-xs text-subtle">{t("antigravity.setup.create")}</p>}
+            </div></SettingsGroup> : <>
+              <p className="py-2 text-xs text-subtle">{t("antigravity.create.note")}</p>
+              <AntigravityStatusBlock state={agy} />
+            </>}
           </>
         )}
         {provider === "apiKey" && (
@@ -295,37 +339,43 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
         )}
 
         <AddressRow resolved={resolved} value={url} disabled={saving} onChange={(value) => (value === null && card.changed(), setUrl(value), setPicked(null), setError(null))} />
-        <StepTitle>{t("variants.step.runtimes")}</StepTitle>
+        {runtimesShown && <>
+        <StepTitle>{t(simple ? "variants.simple.runtimes" : "variants.step.runtimes")}</StepTitle>
         {/* The effect marker sits on the hint line: inside the bordered list it took a row of its own above the first runtime. */}
         <SettingsGroup agents="none" source="host">{({ attributes, marker }) => (
           <div {...attributes}>
             <p className="flex items-center gap-1 pb-1 text-xs text-subtle">{t("variants.runtimes.hint")}{marker}</p>
             <div className="rounded-md border border-border px-3" role="group" aria-label={t("variants.step.runtimes")}>
-              {rows.map((row) => <RuntimeChoice key={row.runtime} row={row} experimentalAllowed={row.runtime === "dsh" ? features.has("dsh-runtime") : row.runtime === "antigravity" ? antigravityProfiles : kimiProfiles} checked={runtimes.includes(row.runtime)} isDefault={runtimes.length > 1 && shownDefault === row.runtime} onChange={(v) => toggle(row.runtime, v)} />)}
+              {listed.map((row) => <RuntimeChoice key={row.runtime} row={row} geminiHost={gemini && row.runtime === "antigravity" ? hostId : undefined} experimentalAllowed={row.runtime === "dsh" ? features.has("dsh-runtime") : row.runtime === "antigravity" ? antigravityProfiles : kimiProfiles} checked={runtimes.includes(row.runtime)} isDefault={runtimes.length > 1 && shownDefault === row.runtime} onChange={(v) => toggle(row.runtime, v)} />)}
             </div>
           </div>
         )}</SettingsGroup>
         {runtimes.length > 1 && shownDefault && <p className="pt-1 text-xs text-subtle">{t("variants.defaultNote", { runtime: RUNTIME_LABEL[shownDefault] })}</p>}
-        {needsInstall && (
+        </>}
+        {needsInstall && !gemini && (
           <>
             <p className="pt-1 text-xs text-warn-text">{t("variants.needsInstallHint", { component: t(`modules.component.${needsInstall}.name` as MessageKey) })}</p>
             <ComponentNotice name={needsInstall} hostId={hostId} className="py-2" />
           </>
         )}
-        <p className="pt-1 text-caption/[inherit] text-subtle">{t("variants.runtimes.previewNote")}</p>
-        {features.has("profile-relay-runtimes") && provider === "apiKey" && runtimes.includes("dsh") && (
-          <SettingRow agents="newAgents" source="host" label={`DSH · ${t("agent-config.profiles.new.baseUrl")}`} hint={t("variants.error.variantBaseUrlMissing")}>
-            <TextInput mono width="w-80" label={`DSH · ${t("agent-config.profiles.new.baseUrl")}`} value={variantBaseUrls.dsh ?? ""} placeholder="https://api.deepseek.com/anthropic" onChange={(value) => (setVariantBaseUrls({ dsh: value }), setError(null))} />
+        {!simple && <p className="pt-1 text-caption/[inherit] text-subtle">{t("variants.runtimes.previewNote")}</p>}
+        {dshAddressShown && (
+          <SettingRow agents="newAgents" source="host" label={`DSH · ${t("agent-config.profiles.new.baseUrl")}`}
+            hint={dshAddressInvalid ? <ErrorNote>{t("variants.error.variantBaseUrlInvalid")}</ErrorNote> : t("variants.error.variantBaseUrlMissing")}>
+            <TextInput mono width="w-80" label={`DSH · ${t("agent-config.profiles.new.baseUrl")}`} type={maskBaseUrlDraft(dshAddress) ? "password" : "text"}
+              invalid={dshAddressInvalid} value={dshAddress} placeholder="https://api.deepseek.com/anthropic" disabled={saving}
+              onChange={(value) => (setVariantBaseUrls({ dsh: value }), setError(null))} />
           </SettingRow>
         )}
 
-        <StepTitle>{t("variants.step.defaults")}</StepTitle>
+        <StepTitle>{t(simple ? "variants.simple.defaults" : "variants.step.defaults")}</StepTitle>
         {provider === "claude" && <SettingRow agents="newAgents" source="host" label={t("newProfile.model.label", { runtime: "Claude" })} hint={t("newProfile.model.hint")}>
           <TextInput mono value={defaults.claude?.model ?? ""} onChange={(model) => setDefault("claude", { model })} />
         </SettingRow>}
         {provider === "apiKey" && runtimes.includes("codex") && (
-          <SettingRow agents="newAgents" source="host" label={t("variants.defaults.model", { runtime: RUNTIME_LABEL.codex })} hint={t("variants.defaults.hint")}>
-            <TextInput mono width="w-64" value={defaults.codex?.model ?? ""} placeholder={chosen?.defaultModel ?? t("variants.defaults.modelPlaceholder")} onChange={(model) => setDefault("codex", { model })} />
+          <SettingRow agents="newAgents" source="host" label={t("variants.defaults.model", { runtime: RUNTIME_LABEL.codex })} hint={t(chosen?.defaultModel ? "variants.defaults.hint" : "variants.defaults.hintNone")}>
+            {/* No preset default: an empty model is not 「服务商默认」 — cutex refuses the agent (profile_model_unset). */}
+            <TextInput mono width="w-64" value={defaults.codex?.model ?? ""} placeholder={chosen?.defaultModel ?? t("variants.defaults.modelPlaceholderNone")} onChange={(model) => setDefault("codex", { model })} />
           </SettingRow>
         )}
         {runtimes.includes("dsh") && (
@@ -333,9 +383,9 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
             <SettingRow agents="newAgents" source="host" label={t("variants.defaults.model", { runtime: RUNTIME_LABEL.dsh })}>
               <Select value={defaults.dsh?.model || DSH_DEFAULT_MODEL} options={dshModelIds(null, defaults.dsh?.model).map((m) => ({ value: m, label: m }))} onChange={(model) => setDefault("dsh", { model })} />
             </SettingRow>
-            <SettingRow agents="newAgents" source="host" label={t("variants.defaults.effort", { runtime: RUNTIME_LABEL.dsh })}>
+            {!simple && <SettingRow agents="newAgents" source="host" label={t("variants.defaults.effort", { runtime: RUNTIME_LABEL.dsh })}>
               <Select value={defaults.dsh?.reasoningEffort ?? ""} options={effortOptions} onChange={(reasoningEffort) => setDefault("dsh", { reasoningEffort })} />
-            </SettingRow>
+            </SettingRow>}
           </>
         )}
         {runtimes.includes("kimi") && (
@@ -347,9 +397,9 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
                 <TextInput mono width="w-64" value={defaults.kimi?.model ?? ""} placeholder={provider === "apiKey" ? (chosen?.defaultModel ?? t("variants.defaults.modelKimiPlaceholder")) : t("variants.defaults.modelRuntimeDefault")} onChange={(model) => setDefault("kimi", { model })} />
               )}
             </SettingRow>
-            <SettingRow agents="newAgents" source="host" label={t("variants.defaults.effort", { runtime: RUNTIME_LABEL.kimi })}>
+            {!simple && <SettingRow agents="newAgents" source="host" label={t("variants.defaults.effort", { runtime: RUNTIME_LABEL.kimi })}>
               <Select value={defaults.kimi?.reasoningEffort ?? ""} options={kimiEffortOptions} onChange={(reasoningEffort) => setDefault("kimi", { reasoningEffort })} />
-            </SettingRow>
+            </SettingRow>}
           </>
         )}
         {runtimes.includes("antigravity") && (
@@ -361,22 +411,22 @@ export function NewProfileVariantsForm({ existing, onCreated, onCancel, initialP
                 <TextInput mono width="w-64" value={defaults.antigravity?.model ?? ""} placeholder={t("variants.defaults.modelAntigravityPlaceholder")} onChange={(model) => setDefault("antigravity", { model })} />
               )}
             </SettingRow>
-            <SettingRow agents="newAgents" source="host" label={t("variants.defaults.effort", { runtime: RUNTIME_LABEL.antigravity })} info={agyEfforts.length ? undefined : t("antigravity.effortUnknown")}>
+            {!simple && <SettingRow agents="newAgents" source="host" label={t("variants.defaults.effort", { runtime: RUNTIME_LABEL.antigravity })} info={agyEfforts.length ? undefined : t("antigravity.effortUnknown")}>
               <Select value={defaults.antigravity?.reasoningEffort ?? ""} options={agyEffortOptions} disabled={!agyEfforts.length} onChange={(reasoningEffort) => setDefault("antigravity", { reasoningEffort })} />
-            </SettingRow>
+            </SettingRow>}
           </>
         )}
         {!(provider === "apiKey" && runtimes.includes("codex")) && !runtimes.includes("dsh") && !runtimes.includes("kimi") && !runtimes.includes("antigravity") && <p className="py-2 text-xs text-subtle">{t("variants.defaults.hint")}</p>}
 
-        <StepTitle>{t("variants.step.name")}</StepTitle>
-        <NameStep name={name} onName={(value) => (setName(value), setError(null))} color={color} onColor={(c) => (card.changed(), setColor(c))} placeholder={resolved.card.id} />
+        {!simple && <StepTitle>{t("variants.step.name")}</StepTitle>}
+        <NameStep name={name} onName={(value) => (setName(value), setError(null))} color={color} onColor={(c) => (card.changed(), setColor(c))} placeholder={simple ? freeName(resolved.card.id === "more" && resolved.group ? resolved.group.key : resolved.card.id, existing) : resolved.card.id} showColor={!simple} />
         {provider === "claude" && <ComponentNotice name={CLAUDE_RUNTIME_COMPONENT} hostId={hostId} className="py-2" />}
         {saving && <Notice tone="info">{t("variants.creating")}</Notice>}
         <p className="h-6 truncate pt-1 text-xs text-danger" title={error ?? undefined}>{error}</p>
         <p className="pt-2 text-xs text-subtle" data-new-profile-summary="">{[providerName(t, resolved), optionLabel(t, resolved.option), relayHost(resolved, url) ? t("newProfile.summary.via", { host: relayHost(resolved, url)! }) : null, runtimes.map((runtime) => RUNTIME_LABEL[runtime]).join(" · ")].filter(Boolean).join(" · ")}</p>
         <div className="flex justify-end gap-2 border-t border-border pt-3">
           <Button onClick={onCancel}>{t("dialog.cancel")}</Button>
-          <Button primary disabled={saving || envProblem} onClick={() => void create()}>{saving ? t("variants.creating") : t("newProfile.create")}</Button>
+          <Button primary reason={blocked ? t("antigravity.setup.blocked") : null} disabled={saving || envProblem || baseUrlInvalid || dshAddressInvalid} onClick={() => void create()}>{saving ? t("variants.creating") : t("newProfile.create")}</Button>
         </div>
         </>}
       </div>

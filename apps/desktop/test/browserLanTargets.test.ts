@@ -1,5 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { BrowserLanTargets } from "../src/main/browser/lanTargets";
+
+it("does not probe public-looking names for a fixed exit and retains an existing tab grant", async () => {
+  const lookup = vi.fn(async () => [{ address: "100.101.102.103", family: 4 }]);
+  const targets = new BrowserLanTargets(lookup);
+  const url = "https://box.tail0000.ts.net/";
+  expect(await targets.classify(url, false)).toBeNull();
+  expect(await targets.classify(url, "owner-tab")).toBeNull();
+  expect(await targets.classify("http://router.local/", "owner-tab")).toMatchObject({ hostname: "router.local" });
+  expect(lookup).not.toHaveBeenCalled();
+  targets.admit("owner-tab", (await targets.classify(url))!);
+  expect(await targets.classify(url, "owner-tab")).toMatchObject({ hostname: "box.tail0000.ts.net" });
+  expect(await targets.classify(url, "other-tab")).toBeNull();
+  expect(lookup).toHaveBeenCalledTimes(1);
+});
 import { isLanEgressAddress } from "../src/main/browser/egressAddress";
 
 // Injected DNS only: no real lookup, no network.

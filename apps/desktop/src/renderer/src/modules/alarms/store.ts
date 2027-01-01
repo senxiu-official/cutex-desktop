@@ -3,7 +3,8 @@
 // target), so the capsule and the status row follow without polling; a slow safety poll covers a
 // missed event (startAlarmSync / useAgentAlarms).
 import { useEffect, useMemo } from "react";
-import { create } from "zustand";
+import { alarmCacheKey as keyOf, useAlarmCache } from "../../lib/alarmCache";
+import { lendOverlayCounts } from "../../lib/altOverlayCounts";
 import { ALARMS_FEATURE, alarmChangeOf, type AlarmView } from "../../../../shared/alarms";
 import { bridge } from "../../bridge";
 import { useClock } from "../../lib/time";
@@ -14,24 +15,11 @@ import { services } from "../app";
 import type { ModuleContext } from "../slots";
 import { agentAlarms, keysTouched, NO_ALARMS, withAlarm, type AgentAlarms } from "./model";
 
-interface Entry {
-  alarms: AlarmView[];
-  /** The last load failed (kept: the previous list stays shown). */
-  error: string | null;
-  loaded: boolean;
-}
-
-interface AlarmCache {
-  /** `${hostId}|${sessionId}` */
-  byKey: Record<string, Entry>;
-}
-
-export const useAlarmCache = create<AlarmCache>(() => ({ byKey: {} }));
+export { useAlarmCache };
 
 const LIMIT = 100;
 /** Safety poll while a surface shows the agent (events do the real work). */
 const POLL_MS = 120_000;
-const keyOf = (hostId: string, sessionId: string) => `${hostId}|${sessionId}`;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const daemonOf = (hostId: string) => {
@@ -54,7 +42,7 @@ export function loadAlarms(hostId: string, sessionId: string): Promise<void> {
     try {
       const list = await services.daemonFor(hostId).alarms({ sessionId, state: "all", limit: LIMIT });
       if (!current()) return;
-      const entry: Entry = { alarms: list?.alarms ?? [], error: null, loaded: true };
+      const entry = { alarms: list?.alarms ?? [], error: null, loaded: true };
       useAlarmCache.setState((s) => ({ byKey: { ...s.byKey, [key]: entry } }));
     } catch (e) {
       if (!current()) return;
@@ -98,6 +86,8 @@ function scheduleReload(keys: readonly string[]) {
 
 /** Module activation: follow `cutex/alarms/changed` on every connected host until the module stops. */
 export function startAlarmSync(ctx: ModuleContext): void {
+  lendOverlayCounts(ctx.signal, "alarms", (host, agent) =>
+    useAlarmCache.getState().byKey[keyOf(host, agent)]?.alarms.filter(a => a.state === "scheduled").length ?? 0);
   if (typeof bridge?.on !== "function") return;
   const off = bridge.on("hostEvent", ({ hostId, envelope }) => {
     const change = alarmChangeOf(envelope);

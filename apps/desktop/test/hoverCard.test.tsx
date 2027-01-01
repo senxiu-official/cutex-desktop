@@ -137,7 +137,8 @@ describe("timeline rows carry no long text in a native title", () => {
     expect(tl.match(/<HoverText /g)).toHaveLength(3);
     const tool = src("components/PlainToolRow.tsx");
     expect(tool).not.toMatch(/title=\{detail\}/);
-    expect(tool).toMatch(/<HoverText as="code" mono /);
+    expect(tool).toContain('<HoverText as={prose ? "span" : "code"} mono={!prose}');
+    expect(tool).toContain('prose ? "font-sans" : "font-mono"');
     expect(src("components/InteractionRow.tsx")).not.toMatch(/title=\{subject\}/);
   });
 });

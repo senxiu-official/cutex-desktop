@@ -60,5 +60,8 @@ export function itemMedia(item: Record<string, unknown>): { images: MessageImage
     }
   };
   walk(item, 0);
+  // imageView (the agent looked at an image file): the file itself as a thumbnail, read through the host's file
+  // channel like a generated image's savedPath (gallery review 2026-12-05).
+  if (!images.length && item.type === "imageView" && typeof item.path === "string" && item.path) images.push({ kind: "path", path: item.path });
   const result = { images, truncated }; memo.set(item, result); return result;
 }

@@ -1,4 +1,4 @@
-import { clipToWidth, displayWidth } from "../../lib/badgeWidth";
+import { Icon } from "@cutex-desktop/ui-icons";
 // 钉到托盘 for a project's Project 视图: a home pin of kind `page` with the key
 // `project-view:<projectId>` (hostId = the project's host; cutex `user-home-page-pins`). The pin list's
 // keeper draws and opens it through lib/pagePins (registered on activate): the project's icon and name, the
@@ -6,17 +6,19 @@ import { clipToWidth, displayWidth } from "../../lib/badgeWidth";
 // the project page for the project in the Shelf. The action shows only where the list can keep such a pin (lib/trayPins
 // `supports("page")`: an older host refuses page pins). Entry: the sidebar project menu (lib/projectMenuExtras);
 // PinButton is kept for a header that wants it.
-import { Pin, PinOff } from "lucide-react";
 import { useMemo } from "react";
 import { translate, useI18n } from "../../i18n";
 import { hostData } from "../../lib/hostScope";
 import { pagePinKey, registerPagePin, type PagePinCandidate, type PagePinView } from "../../lib/pagePins";
 import { registerProjectMenuExtra } from "../../lib/projectMenuExtras";
-import { projectIcon, projectLucideIcon, type ProjectIconChoice } from "../../lib/projectIcons";
+import { trayShownNow, useShownTrayMode } from "../../lib/trayMode";
+import { projectIcon, type ProjectIconChoice } from "../../lib/projectIcons";
+import { PROJECT_BADGE_SIZES, projectBadgeWidth } from "../../lib/projectBadgeSize";
+import { ProjectBadge } from "../../components/ProjectBadge";
 import { useProjectIcons } from "../../lib/projectIconSync";
 import { useUiPrefs } from "../../lib/prefs";
 import { useScopedAttention, useScopedSidebar } from "../../lib/scopedSidebarView";
-import { projectColor, rowKey, type ProjectGroup } from "../../lib/sidebar";
+import { rowKey, type ProjectGroup } from "../../lib/sidebar";
 import { trayPins, trayPinSupported, useTrayPin, type TrayPinRef } from "../../lib/trayPins";
 import { sidebarOf, useApp } from "../../store";
 import { services } from "../app";
@@ -40,30 +42,24 @@ export async function toggleProjectPin(ref: TrayPinRef, name: string): Promise<v
   else services.ui.notice(translate("project-view.pinFailed"), "error");
 }
 
-/** The project's tile icon: its emoji / lucide icon / letters in white on the project colour. */
+/**
+ * How much the `lg` badge (drawn `fit`, no slot padding) grows to fill a `size` px pin: by its larger side, so a wide
+ * text badge (「MAST」「测试」) stays inside the square and never reaches the next pin (review P1-15 r1 P2).
+ */
+export function projectPinScale(icon: ProjectIconChoice | null, badge: string, size: number): number {
+  return size / Math.max(PROJECT_BADGE_SIZES.lg.box, projectBadgeWidth(icon, badge, "lg", true));
+}
+
+/**
+ * The project's tile icon: the project's own ProjectBadge (its chosen emoji / icon / letters, the owner's 项目图标样式),
+ * scaled up to the tile — not a second drawing of the project (docs/ui/identity.md §2; UI audit P1-15).
+ */
 function ProjectPinIcon({ size, icon, badge, color }: { size: number; icon: ProjectIconChoice | null; badge: string; color: string }) {
-  const hex = projectColor(color);
-  const bg = hex.toLowerCase() === "#ffffff" ? "#64748b" : hex;
-  const Lucide = icon?.kind === "icon" ? projectLucideIcon(icon.value) : null;
-  const text = clipToWidth(icon?.kind === "text" ? icon.value : badge, 4);
   return (
-    <span
-      data-project-pin-icon=""
-      className="flex shrink-0 items-center justify-center overflow-hidden text-white shadow-[0_3px_10px_rgba(0,0,0,0.15)]"
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.27), background: `linear-gradient(140deg, ${bg}, color-mix(in srgb, ${bg} 70%, #000))` }}
-      aria-hidden
-    >
-      {icon?.kind === "emoji" ? (
-        <span className="leading-none" style={{ fontSize: Math.round(size * 0.5) }}>
-          {icon.value}
-        </span>
-      ) : Lucide ? (
-        <Lucide size={Math.round(size * 0.5)} strokeWidth={1.8} />
-      ) : (
-        <span className="font-bold leading-none" style={{ fontSize: Math.round(size * (displayWidth(text) > 2 ? 0.28 : 0.38)) }}>
-          {text}
-        </span>
-      )}
+    <span data-project-pin-icon="" className="flex shrink-0 items-center justify-center" style={{ width: size, height: size }} aria-hidden>
+      <span className="inline-flex" style={{ transform: `scale(${projectPinScale(icon, badge, size)})` }}>
+        <ProjectBadge icon={icon} badge={badge} color={color} size="lg" fit />
+      </span>
     </span>
   );
 }
@@ -106,7 +102,8 @@ export function PinButton({ hostId, projectId, name, className = "" }: { hostId:
   const { t } = useI18n();
   const ref = projectPinRef(hostId, projectId, name);
   const { available, pinned } = useTrayPin(ref);
-  if (!available && !pinned) return null;
+  const tray = useShownTrayMode();
+  if (tray === "off" || (!available && !pinned)) return null;
   const label = t(pinned ? "project-view.unpin" : "project-view.pin");
   return (
     <button
@@ -121,7 +118,7 @@ export function PinButton({ hostId, projectId, name, className = "" }: { hostId:
       }}
       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-hover hover:text-foreground ${pinned ? "text-accent" : "text-subtle"} ${className}`}
     >
-      {pinned ? <PinOff size={13} /> : <Pin size={13} />}
+      {pinned ? <Icon name="unpin" /> : <Icon name="pin" />}
     </button>
   );
 }
@@ -139,6 +136,7 @@ function pinCandidates(): PagePinCandidate[] {
 export function startPins(): () => void {
   const offPage = registerPagePin({ id: PAGE_ID, usePin: useProjectPin, open: openProject, titleKey: "project-view.title", candidates: pinCandidates });
   const offMenu = registerProjectMenuExtra(PAGE_ID, ({ hostId, projectId, name }) => {
+    if (!trayShownNow()) return null;
     const pins = trayPins();
     if (!pins) return null;
     const ref = projectPinRef(hostId, projectId, name);
@@ -146,7 +144,7 @@ export function startPins(): () => void {
     if (!pinned && !trayPinSupported("page")) return null;
     return {
       label: translate(pinned ? "project-view.unpin" : "project-view.pin"),
-      icon: pinned ? <PinOff size={14} /> : <Pin size={14} />,
+      icon: pinned ? <Icon name="unpin" /> : <Icon name="pin" />,
       onSelect: () => void toggleProjectPin(ref, name),
     };
   });

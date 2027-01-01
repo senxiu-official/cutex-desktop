@@ -7,6 +7,7 @@
 import { useMemo } from "react";
 import type { SessionAvatar } from "@cutex-desktop/protocol";
 import { useApp } from "../store";
+import { agentIndex } from "./agentLook";
 import { pictureVersionOf, useRemotePicture } from "./agentPictureRemote";
 
 type Snapshot = { active?: readonly { cutexSessionId: string; avatar?: SessionAvatar | null }[]; retired?: readonly { cutexSessionId: string; avatar?: SessionAvatar | null }[] } | null | undefined;
@@ -44,9 +45,10 @@ export function agentAvatarOf(s: Source, id: string | null | undefined): Session
  * The avatar of agent `id`, live. Subscribed by value (a sidebar refresh rebuilds every session object, so an
  * object selector would re-render each face on every refresh).
  */
-export function useAgentAvatar(id: string | null | undefined): SessionAvatar | null | undefined {
+export function useAgentAvatar(id: string | null | undefined, hostId?: string): SessionAvatar | null | undefined {
   const key = useApp((s) => {
-    const a = agentAvatarOf(s as unknown as Source, id);
+    const entry = hostId && id ? agentIndex(s, hostId).get(id) : undefined;
+    const a = hostId ? entry && (entry.session.avatar ?? null) : agentAvatarOf(s as unknown as Source, id);
     return a === undefined ? "" : JSON.stringify(a);
   });
   return useMemo(() => (key === "" ? undefined : (JSON.parse(key) as SessionAvatar | null)), [key]);
@@ -57,8 +59,12 @@ export function useAgentAvatar(id: string | null | undefined): SessionAvatar | n
  * cache (lib/agentPictureRemote); null for other avatars, while loading, or when the host has none. `id` is the
  * agent (its host is the one whose snapshot holds it; the focus host when none does).
  */
-export function useAgentPictureUrl(avatar: SessionAvatar | null | undefined, id: string | null | undefined): string | null {
+export function useAgentPictureUrl(avatar: SessionAvatar | null | undefined, id: string | null | undefined, hostId?: string): string | null {
   const version = pictureVersionOf(avatar);
-  const host = useApp((s) => (version ? (agentHostOf(s as unknown as Source, id) ?? (s as unknown as Source).hosts?.active ?? "local") : null));
+  const host = useApp((s) => {
+    if (!version || !id) return null;
+    if (hostId) return agentIndex(s, hostId).has(id) ? hostId : null;
+    return agentHostOf(s as unknown as Source, id) ?? s.hosts?.active ?? "local";
+  });
   return useRemotePicture(version && id ? host : null, id ?? null, version);
 }

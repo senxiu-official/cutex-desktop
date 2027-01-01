@@ -1,12 +1,11 @@
-// The intro.opening item's view: portrait (custom → provider artwork → none) above the greeting
-// (custom → provider pool), centred like the launcher's entrance. No store writes, no daemon
+// The intro.opening item's view: the greeting (custom → provider pool), centred — text only (owner 2026-12-04:
+// 「开场白也不需要带头像了，文字就行了」; the portrait above it is gone). No store writes, no daemon
 // mutations — the only daemon read is the profile list (provider + stable id of the profile).
 // Nothing renders until that lookup settles (or fails): a half-known session would flash the
 // generic greeting before its own shows up.
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
-import { resolveIntroGreeting, resolveIntroPortrait, useIntroAppearanceOf } from "../../lib/introAppearance";
-import { useLaunchArt } from "../../lib/launchArt";
+import { resolveIntroGreeting, useIntroAppearanceOf } from "../../lib/introAppearance";
 import { profileProvider, PROVIDER_SVG, type Provider } from "../../lib/provider";
 import { resolveTerms, useTermOverrides } from "../../lib/terms";
 import { daemonApiOf, useFocusHostId } from "../../lib/targetHost";
@@ -59,12 +58,9 @@ export function Opening({ sessionId, hostId, profileName, providerKind, agentNam
   // session): streaming re-renders never reroll the pool, and a sentence doesn't change mid-session.
   const [sample] = useState(() => Math.random());
   const [minute] = useState(() => new Date().getHours() * 60 + new Date().getMinutes());
-  const [broken, setBroken] = useState(false);
-  const art = useLaunchArt();
   if (profileName && !ready) return null;
   const provider = asProvider(providerKind) ?? entry?.provider ?? null;
   const custom = entry?.id ? stored : null;
-  const portrait = broken ? null : resolveIntroPortrait(custom?.portrait ?? null, provider, art);
   const greeting = resolveIntroGreeting({
     custom: custom?.greeting ?? null,
     provider,
@@ -74,15 +70,10 @@ export function Opening({ sessionId, hostId, profileName, providerKind, agentNam
     agentName,
     sample,
   });
-  if (!portrait && !greeting) return null;
+  if (!greeting) return null;
   return (
     <div className="timeline-intro-block" data-intro-session={sessionId}>
-      {portrait && (
-        <div className={`timeline-intro-figure${custom?.portrait ? "" : " is-provider"}`}>
-          <img src={portrait} alt="" draggable={false} onError={() => setBroken(true)} />
-        </div>
-      )}
-      {greeting && <p className="timeline-intro-greeting">{greeting}</p>}
+      <p className="timeline-intro-greeting">{greeting}</p>
     </div>
   );
 }

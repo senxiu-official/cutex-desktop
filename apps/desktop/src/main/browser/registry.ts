@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { BrowserWindow } from "electron";
 import { DEFAULT_BROWSER_IDENTITY_ID, LEGACY_AGENT_IDENTITY_ID } from "../../shared/browserIdentity";
 import { browserPartition, type BrowserPool } from "./attachPolicy";
 
@@ -10,6 +11,12 @@ export interface BrowserGuestHandle {
   close(options?: { waitForBeforeUnload?: boolean }): void;
 }
 export type BrowserGuestStatus = "unmounted" | "attached" | "crashed";
+export type BrowserTabEngine = "webview" | "native";
+export interface BrowserNativePlacement {
+  readonly window: BrowserWindow;
+  /** Remove the native view. The registry closes its WebContents separately. */
+  remove(): void;
+}
 export interface BrowserGuestRecord {
   readonly guestId: string;
   readonly hostId: string;
@@ -17,6 +24,7 @@ export interface BrowserGuestRecord {
   readonly tabKey: string;
   readonly partition: string;
   readonly pool: BrowserPool;
+  readonly engine: BrowserTabEngine;
   readonly identityId?: string;
   /** pool agent: its agent-class identity (legacy-agent | ag- | once- key; r308). */
   readonly agentIdentity?: string;
@@ -32,7 +40,7 @@ export interface BrowserRegistryOptions {
   /** Synchronous revocation/detach hook. Called before lifecycle events, never grants authority. */
   onRevoke?: (record: BrowserGuestRecord, reason: BrowserRegistryEvent["kind"], guest?: BrowserGuestHandle) => void;
 }
-type Entry<G> = { record: BrowserGuestRecord; guest?: G; clean?: () => void };
+type Entry<G> = { record: BrowserGuestRecord; guest?: G; clean?: () => void; placement?: BrowserNativePlacement };
 
 /** Runtime-only identities; LRU unmount keeps the entry, explicit close retires it forever. */
 export class BrowserRegistry<G extends BrowserGuestHandle = BrowserGuestHandle> {
@@ -58,13 +66,14 @@ export class BrowserRegistry<G extends BrowserGuestHandle = BrowserGuestHandle> 
     this.retireHost(hostId, "host_removed");
   }
   hostIds(): string[] { return [...this.hosts.keys()]; }
-  ensure(hostId: string, tabKey: string, pool: BrowserPool = "owner", identityId?: string, agentIdentity?: string): BrowserGuestRecord {
+  ensure(hostId: string, tabKey: string, pool: BrowserPool = "owner", identityId?: string, agentIdentity?: string, engine: BrowserTabEngine = "webview"): BrowserGuestRecord {
     const epoch = this.hosts.get(hostId);
     if (!epoch || typeof tabKey !== "string" || !tabKey || tabKey.length > 256 || /[\x00-\x1f\x7f]/.test(tabKey))
       throw new Error("Unregistered host or invalid browser instance");
     const old = this.getByTab(hostId, tabKey);
     if (old) {
       if (old.pool !== pool) throw new Error("Browser instance pool cannot change");
+      if (old.engine !== engine) throw new Error("Browser instance engine cannot change");
       if (identityId !== undefined && old.identityId !== identityId) throw new Error("Browser instance partition cannot change");
       if (agentIdentity !== undefined && old.agentIdentity !== agentIdentity) throw new Error("Browser instance partition cannot change");
       return old;
@@ -76,7 +85,7 @@ export class BrowserRegistry<G extends BrowserGuestHandle = BrowserGuestHandle> 
     if (typeof guestId !== "string" || !/^[a-zA-Z0-9_-]{16,128}$/.test(guestId) || this.issued.has(guestId))
       throw new Error("Guest identity allocator failed");
     this.issued.add(guestId);
-    const record = Object.freeze({ guestId, hostId, epoch, tabKey, partition, pool,
+    const record = Object.freeze({ guestId, hostId, epoch, tabKey, partition, pool, engine,
       ...(ownerIdentity ? { identityId: ownerIdentity } : {}), ...(agentKey ? { agentIdentity: agentKey } : {}), pageGeneration: 0, status: "unmounted" as const });
     this.entries.set(guestId, { record });
     let byInstance = this.instances.get(hostId);
@@ -94,6 +103,7 @@ export class BrowserRegistry<G extends BrowserGuestHandle = BrowserGuestHandle> 
     return [...this.entries.values()].map(e => e.record).filter(r => hostId === undefined || r.hostId === hostId);
   }
   getWebContents(guestId: string): G | undefined { return this.entries.get(guestId)?.guest; }
+  nativePlacement(guestId: string): BrowserNativePlacement | undefined { return this.entries.get(guestId)?.placement; }
   getByWebContentsId(id: number): BrowserGuestRecord | undefined {
     const guestId = this.contents.get(id);
     return guestId ? this.get(guestId) : undefined;
@@ -112,14 +122,16 @@ export class BrowserRegistry<G extends BrowserGuestHandle = BrowserGuestHandle> 
    * guest is closed and its page generation retired like an unmount, but onRevoke learns it was
    * "replaced" so main keeps the tab's lease (it re-prepares control on the new guest itself).
    */
-  attach(guestId: string, guest: G, options: { replace?: boolean } = {}): BrowserGuestRecord {
+  attach(guestId: string, guest: G, options: { replace?: boolean; placement?: BrowserNativePlacement } = {}): BrowserGuestRecord {
     const entry = this.require(guestId);
     if (guest.isDestroyed() || !Number.isSafeInteger(guest.id) || guest.id <= 0) throw new Error("Invalid browser guest");
+    if ((entry.record.engine === "native") !== !!options.placement) throw new Error("Browser engine and placement do not match");
     if (entry.guest === guest) return entry.record;
     if (this.contents.has(guest.id)) throw new Error("WebContents already belongs to a guest");
     if (entry.guest) this.detachEntry(entry, options.replace === true ? "replaced" : "unmounted", true);
     this.nextPageGeneration(guestId);
     entry.guest = guest;
+    entry.placement = options.placement;
     entry.record = Object.freeze({ ...entry.record, status: "attached" });
     this.contents.set(guest.id, guestId);
     const destroyed = () => { if (entry.guest === guest) this.detachEntry(entry, "destroyed", false); };
@@ -143,12 +155,15 @@ export class BrowserRegistry<G extends BrowserGuestHandle = BrowserGuestHandle> 
   }
   private detachEntry(entry: Entry<G>, kind: BrowserRegistryEvent["kind"], close: boolean): void {
     const guest = entry.guest;
+    const placement = entry.placement;
     entry.clean?.(); entry.clean = undefined; entry.guest = undefined;
+    entry.placement = undefined;
     if (guest) this.contents.delete(guest.id);
     // Saturate only for terminal cleanup; allocation itself fails closed above.
     entry.record = Object.freeze({ ...entry.record, pageGeneration: Math.min(Number.MAX_SAFE_INTEGER, entry.record.pageGeneration + 1),
       status: kind === "crashed" ? "crashed" : "unmounted" });
     try { this.options.onRevoke?.(entry.record, kind, guest); } catch { /* Cleanup must finish even if a subscriber fails. */ }
+    try { placement?.remove(); } catch { /* Continue closing the page if its native window already died. */ }
     if (close && guest && !guest.isDestroyed()) { try { guest.close({ waitForBeforeUnload: false }); } catch { /* Already gone. */ } }
     this.emit(entry.record, kind);
   }

@@ -2,8 +2,10 @@
 // The renderer names an id and a relative path; main checks both, stays inside the folder (no links, no `..`, no device
 // names), keeps to the limits and answers with bytes. Picked and saved files are read and written here: their paths never
 // leave main. Nothing here deletes a module's data unless the owner said so in main's own dialog.
-import { randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { Worker } from "node:worker_threads";
+import { open, readdir, stat, writeFile } from "node:fs/promises";
+import diskSource from "./moduleDataDisk.mjs?raw";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, type Stats } from "node:fs";
 import { basename, join, sep } from "node:path";
 import { MODULE_ID_RE } from "@cutex-desktop/plugin-sdk";
 import { MODULE_DATA_LIMITS, parseDataPath, type FileFilterInput, type ModuleDataEntryView, type ModuleDataErrorCode, type ModuleDataFolderView, type ModuleDataUsage } from "../shared/moduleData";
@@ -31,12 +33,17 @@ export interface ModuleDataOptions {
   limits?: Partial<Record<keyof typeof MODULE_DATA_LIMITS, number>>;
 }
 
-const TEMP_PREFIX = ".tmp-";
+// Static code bundled with the desktop. Neither the path nor any file content is
+// interpolated into the module. A single lazy worker bounds memory and disk pressure.
+const diskURL = new URL("data:text/javascript;base64," + Buffer.from(diskSource).toString("base64"));
 
 export class ModuleDataService {
   private readonly limits: Record<keyof typeof MODULE_DATA_LIMITS, number>;
   private readonly queues = new Map<string, Promise<unknown>>();
   private dialog = false;
+  private worker?: Worker;
+  private idle?: NodeJS.Timeout;
+  private diskTail = Promise.resolve();
 
   constructor(private readonly opts: ModuleDataOptions) {
     this.limits = { ...MODULE_DATA_LIMITS, ...opts.limits };
@@ -56,38 +63,12 @@ export class ModuleDataService {
   }
 
   write(id: string, path: string, data: Uint8Array): Promise<void> {
-    return this.queue(id, () => {
+    return this.queue(id, async () => {
       if (data.byteLength > this.limits.fileBytes) throw new ModuleDataError("too_large", `a file can hold ${this.limits.fileBytes} bytes`);
       const parts = this.parts(path, false);
-      const dir = this.folder(id, true);
-      // Folders on the way: made here if missing, never a link or a file.
-      let parent = dir;
-      for (const part of parts.slice(0, -1)) {
-        parent = join(parent, part);
-        const st = lstatOrNull(parent);
-        if (!st) continue;
-        if (st.isSymbolicLink()) throw new ModuleDataError("invalid", `${path} goes through a link`);
-        if (!st.isDirectory()) throw new ModuleDataError("invalid", `${path} goes through a file`);
-      }
-      const target = join(dir, ...parts);
-      const old = lstatOrNull(target);
-      if (old) this.plainFile(old, path);
-      const usage = this.measure(dir);
-      const created = parts.slice(0, -1).reduce((n, _p, i) => n + (lstatOrNull(join(dir, ...parts.slice(0, i + 1))) ? 0 : 1), old ? 0 : 1);
-      if (usage.entries + created > this.limits.entries) throw new ModuleDataError("quota_exceeded", `a module's folder can hold ${this.limits.entries} files and folders`);
-      if (usage.bytes - (old?.size ?? 0) + data.byteLength > this.limits.moduleBytes) {
-        throw new ModuleDataError("quota_exceeded", `a module's folder can hold ${this.limits.moduleBytes} bytes; ${usage.bytes} are used`);
-      }
-      mkdirSync(join(dir, ...parts.slice(0, -1)), { recursive: true });
-      this.inside(dir, join(dir, ...parts.slice(0, -1)), path);
-      const temp = join(dir, ...parts.slice(0, -1), `${TEMP_PREFIX}${randomBytes(6).toString("hex")}`);
-      try {
-        writeFileSync(temp, data, { flag: "wx" });
-        renameSync(temp, target);
-      } catch (error) {
-        rmSync(temp, { force: true });
-        throw error;
-      }
+      this.folder(id, true);
+      // postMessage clones the full backing store of a view.
+      await this.disk(id, { parts, data: data.byteLength === data.buffer.byteLength ? data : new Uint8Array(data) });
     });
   }
 
@@ -123,9 +104,9 @@ export class ModuleDataService {
   }
 
   usage(id: string): Promise<ModuleDataUsage> {
-    return this.queue(id, () => {
+    return this.queue(id, async () => {
       const dir = this.folder(id, false);
-      return { used: dir ? this.measure(dir).bytes : 0, limit: this.limits.moduleBytes, fileLimit: this.limits.fileBytes };
+      return { used: dir ? await this.disk(id) : 0, limit: this.limits.moduleBytes, fileLimit: this.limits.fileBytes };
     });
   }
 
@@ -134,10 +115,14 @@ export class ModuleDataService {
     this.knownOrThrow(id);
     const path = await this.withDialog(() => this.opts.prompts.pickFile(id, filters));
     if (!path) return null;
-    const st = statSync(path);
-    if (!st.isFile()) throw new ModuleDataError("invalid", "that is not a file");
-    if (st.size > this.limits.fileBytes) throw new ModuleDataError("too_large", `a picked file can be ${this.limits.fileBytes} bytes at most`);
-    return { name: basename(path), data: new Uint8Array(readFileSync(path)) };
+    if (!(await stat(path)).isFile()) throw new ModuleDataError("invalid", "that is not a file");
+    const file = await open(path, "r");
+    try {
+      const st = await file.stat();
+      if (!st.isFile()) throw new ModuleDataError("invalid", "that is not a file");
+      if (st.size > this.limits.fileBytes) throw new ModuleDataError("too_large", `a picked file can be ${this.limits.fileBytes} bytes at most`);
+      return { name: basename(path), data: new Uint8Array(await file.readFile()) };
+    } finally { await file.close(); }
   }
 
   /** Main's save dialog; main writes the bytes where the owner chose. */
@@ -146,17 +131,17 @@ export class ModuleDataService {
     if (data.byteLength > this.limits.fileBytes) throw new ModuleDataError("too_large", `a saved file can be ${this.limits.fileBytes} bytes at most`);
     const path = await this.withDialog(() => this.opts.prompts.saveFile(id, suggestedName, filters));
     if (!path) return null;
-    writeFileSync(path, data);
+    await writeFile(path, data);
     return { name: basename(path) };
   }
 
   // ---- Settings and removal ----
 
   /** Every module folder, known module or not, with its size. */
-  folders(): ModuleDataFolderView[] {
+  async folders(): Promise<ModuleDataFolderView[]> {
     let names: string[] = [];
     try {
-      names = readdirSync(this.opts.root);
+      names = await readdir(this.opts.root);
     } catch {
       return [];
     }
@@ -165,16 +150,15 @@ export class ModuleDataService {
       if (!MODULE_ID_RE.test(id)) continue;
       const st = lstatOrNull(join(this.opts.root, id));
       if (!st || !st.isDirectory() || st.isSymbolicLink()) continue;
-      out.push({ id, bytes: this.measure(join(this.opts.root, id)).bytes, known: this.opts.known(id) });
+      out.push({ id, bytes: await this.bytes(id), known: this.opts.known(id) });
     }
     return out;
   }
 
   /** Bytes in a module's folder; 0 when there is none. */
-  bytes(id: string): number {
-    if (!MODULE_ID_RE.test(id)) return 0;
-    const st = lstatOrNull(join(this.opts.root, id));
-    return st && st.isDirectory() && !st.isSymbolicLink() ? this.measure(join(this.opts.root, id)).bytes : 0;
+  bytes(id: string): Promise<number> {
+    if (!MODULE_ID_RE.test(id)) return Promise.resolve(0);
+    return this.queue(id, async () => this.has(id) ? await this.disk(id) : 0, true);
   }
 
   /** Whether a module has a folder at all (an empty one counts: the owner still decides). */
@@ -197,7 +181,7 @@ export class ModuleDataService {
   /** Settings → Modules → Module data → Delete: main's own dialog, then the folder goes. */
   async clear(id: string): Promise<boolean> {
     if (!this.has(id)) return false;
-    const yes = await this.withDialog(() => this.opts.prompts.confirmClear(id, this.bytes(id)));
+    const yes = await this.withDialog(async () => this.opts.prompts.confirmClear(id, await this.bytes(id)));
     if (!yes) return false;
     await this.delete(id);
     return true;
@@ -205,7 +189,7 @@ export class ModuleDataService {
 
   // ---- helpers ----
 
-  private queue<T>(id: string, run: () => T, anyId = false): Promise<T> {
+  private queue<T>(id: string, run: () => T | Promise<T>, anyId = false): Promise<T> {
     if (!anyId) {
       try {
         this.knownOrThrow(id);
@@ -293,29 +277,49 @@ export class ModuleDataService {
     if (st.nlink > 1) throw new ModuleDataError("invalid", `${path} has other names (hard links)`);
   }
 
-  /** Bytes and entries under a folder, links counted but never followed; stops counting past the entry limit. */
-  private measure(dir: string): { bytes: number; entries: number } {
-    let bytes = 0;
-    let entries = 0;
-    const stack = [dir];
-    while (stack.length && entries <= this.limits.entries) {
-      const at = stack.pop()!;
-      let names: string[];
+  private startWorker(): Worker {
+    const worker = new Worker(diskURL);
+    const forget = () => {
+      if (this.worker === worker) this.worker = undefined;
+    };
+    worker.once("error", forget);
+    worker.once("exit", forget);
+    return worker;
+  }
+
+  /** Only one request is posted at a time. A crash rejects that request without replaying a write. */
+  private disk(id: string, file?: { parts: string[]; data: Uint8Array }): Promise<number> {
+    const result = this.diskTail.then(() => new Promise<number>((resolve, reject) => {
+      clearTimeout(this.idle);
+      const worker = this.worker ??= this.startWorker();
+      worker.ref();
+      const exit = () => fail(new ModuleDataError("unavailable", "module storage worker exited"));
+      const fail = (error: unknown) => {
+        worker.off("exit", exit);
+        if (this.worker === worker) this.worker = undefined;
+        void worker.terminate();
+        reject(error);
+      };
+      worker.once("exit", exit);
+      worker.once("error", fail);
+      worker.once("message", ({ bytes, error, code }) => {
+        worker.off("error", fail);
+        worker.off("exit", exit);
+        worker.unref();
+        this.idle = setTimeout(() => {
+          this.worker = undefined;
+          void worker.terminate();
+        }, 5000);
+        this.idle.unref();
+        if (code) reject(new ModuleDataError(code, error));
+        else resolve(bytes ?? 0);
+      });
       try {
-        names = readdirSync(at);
-      } catch {
-        continue;
-      }
-      for (const name of names) {
-        const st = lstatOrNull(join(at, name));
-        if (!st) continue;
-        entries += 1;
-        if (st.isSymbolicLink()) continue;
-        if (st.isDirectory()) stack.push(join(at, name));
-        else bytes += st.size;
-      }
-    }
-    return { bytes, entries };
+        worker.postMessage({ root: this.opts.root, id, limits: this.limits, file });
+      } catch (error) { fail(error); }
+    }));
+    this.diskTail = result.then(() => {}, () => {});
+    return result;
   }
 }
 

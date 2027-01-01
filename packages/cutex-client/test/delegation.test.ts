@@ -124,3 +124,21 @@ describe("r296 continuation approval", () => {
   expect(old.fetch).toHaveBeenCalledTimes(1);
  });
 });
+
+describe("routing decision with an agenda (project-agendas-v1)", () => {
+ const decide = (body: Record<string, unknown>) => ({ kind: "decision", approvalId: "approval", body: { actionId: "action", decision: "approve", expectedDigest: `sha256:${"a".repeat(64)}`, expectedRevision: 11, decisionNote: null, ...body } }) as DelegationControlRequest;
+ it("carries the agenda and the binding revision in the same decision request", () => {
+  expect(delegationControlRoute(decide({ agenda: "ag-1", expectedBindingRevision: 3 })).body).toMatchObject({ decision: "approve", agenda: "ag-1", expectedBindingRevision: 3 });
+  expect(delegationControlRoute(decide({ agenda: "none" })).body).toMatchObject({ agenda: "none" });
+  expect(delegationControlRoute(decide({})).body).not.toHaveProperty("agenda");
+ });
+ it.each([
+  ["a deny with an agenda", { decision: "deny", decisionNote: "no", agenda: "ag-1" }],
+  ["a binding revision without an agenda", { expectedBindingRevision: 2 }],
+  ["an empty agenda", { agenda: "  " }],
+  ["an agenda over 160 characters", { agenda: "x".repeat(161) }],
+  ["an agenda with a control character", { agenda: "a\nb" }],
+ ])("refuses %s before sending", (_name, body) => {
+  expect(() => delegationControlRoute(decide(body))).toThrow("bad agenda selection");
+ });
+});

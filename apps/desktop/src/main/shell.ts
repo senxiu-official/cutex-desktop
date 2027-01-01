@@ -12,10 +12,13 @@ import { userInfo } from "node:os";
 import { app, BrowserWindow, dialog, Menu, nativeImage, Notification, powerMonitor, safeStorage, Tray, type NativeImage } from "electron";
 import { chromiumProxyRules, isProxyParseError, parseProxyUrl, type UpdateProxyRequest } from "../shared/proxy";
 import type { UpdateProxyConfig } from "./updateNet";
+import { systemKeyringAvailable } from "./systemKeyring";
 import { readMemoryHost } from "@cutex-desktop/cutex-client";
 import type { CloseBehavior, DesktopPrefs, ShellCommand, ShellLocale, ShellState, ShellTermsPref } from "../shared/ipc";
 import { parseDeviceOff, type DeviceOff } from "../shared/notificationLevels";
 import { attentionCount, closeAction, editMenuLabels, effectiveCloseBehavior, multiWindowChange, openMultiWindowMigration, overlayDescription, parseNameHasOwner, parsePrefs, parseTerms, resolveLocale, trayMenuLabels, trayNoticeText, trayTooltip, type TrayHost } from "../shared/shell";
+import { FOLLOW_DISPLAY, parseAlertDisplay, type AlertDisplayPref } from "../shared/alertDisplay";
+import { DEFAULT_POPOUT_DISPLAY, parsePopoutDisplay, type PopoutDisplayPref } from "../shared/popoutDisplay";
 import icon16 from "../../resources/icons/icon-16.png?asset";
 import icon24 from "../../resources/icons/icon-24.png?asset";
 import icon32 from "../../resources/icons/icon-32.png?asset";
@@ -24,7 +27,9 @@ import icon64 from "../../resources/icons/icon-64.png?asset";
 import icon256 from "../../resources/icons/icon-256.png?asset";
 import icon512 from "../../resources/icons/icon-512.png?asset";
 import { DEFAULT_APP_ICON, appIconDir, appIconMaxSize, isAppIconId } from "../shared/appIcons";
+import { iconResources } from "./iconResources";
 import { addAttentionDot, overlayPng } from "./icon";
+import { OS_ALERTS } from "./osAlerts";
 
 /** The default style (螺钿, also the build's icon) at the sizes built by scripts/make-app-icons.mjs, bundled with main. */
 const LOGO: Record<number, string> = { 16: icon16, 24: icon24, 32: icon32, 48: icon48, 64: icon64, 256: icon256, 512: icon512 };
@@ -35,7 +40,8 @@ const LOGO: Record<number, string> = { 16: icon16, 24: icon24, 32: icon32, 48: i
  */
 export function appIconFile(id: string, size: number): string {
   if (id === DEFAULT_APP_ICON) return LOGO[size]!;
-  return join(app.getAppPath(), "resources", appIconDir(id), `icon-${size}.png`);
+  const root = iconResources(id);
+  return root ? join(root, appIconDir(id), `icon-${size}.png`) : LOGO[size]!;
 }
 
 /** One representation per size (first = scale 1); `dot` adds the attention dot. */
@@ -104,6 +110,8 @@ export class DesktopShell {
    * close-to-tray and quit: hiding it to the tray hides every desk, showing it brings them back.
    */
   desks: { windows(): BrowserWindow[]; hideAll(): void; showAll(): void } | null = null;
+  /** The window goes to the tray (not minimized, not macOS ⌘H): a voice call ends with it (index.ts). */
+  onHideToTray: (() => void) | null = null;
 
   constructor(
     private readonly getWindow: () => BrowserWindow | null,
@@ -124,14 +132,6 @@ export class DesktopShell {
     return resolveLocale(this.prefs.locale, app.getLocale());
   }
 
-  /** The terms mirror (Settings → 通用 → 称呼) for windows main draws itself (the 项目看板). */
-  get terms(): ShellTermsPref | null {
-    return this.prefs.terms ?? null;
-  }
-
-  /** Tray menu 项目看板 (main/index.ts sets it to main/board.ts open). */
-  onOpenBoard: (() => void) | null = null;
-
   get editLabels() {
     return editMenuLabels(this.locale);
   }
@@ -141,7 +141,7 @@ export class DesktopShell {
     return this.prefs.appIcon ?? DEFAULT_APP_ICON;
   }
 
-  /** Windows shortcuts showing the style (ShellState.appIcon.shortcuts); set by main/index.ts after it updates them. */
+  /** Windows shortcuts / the Linux app-menu entry showing the style (ShellState.appIcon.shortcuts); set by main/index.ts after it updates them. */
   appIconShortcuts: number | null = null;
   /** Called after the style changed (main/index.ts: Windows shortcuts + each window's taskbar relaunch icon). */
   onAppIconChanged: ((style: string) => void) | null = null;
@@ -246,6 +246,7 @@ export class DesktopShell {
   }
 
   private hideWindow(win: BrowserWindow): void {
+    this.onHideToTray?.();
     this.desks?.hideAll();
     // macOS native full screen: hiding the window there leaves its full-screen Space behind as a
     // black screen (only the Dock's 退出 got out). Leave full screen first, then hide.
@@ -311,7 +312,7 @@ export class DesktopShell {
     const trayHostMissing = process.platform === "linux" && this.trayHost === "absent";
     const { updateProxyAuth: _auth, ...stored } = this.prefs;
     const prefs = { ...stored, closeBehavior: effectiveCloseBehavior(this.prefs, process.platform, this.trayHost) };
-    return { prefs, trayAvailable: this.tray !== null, ...(trayHostMissing ? { trayHostMissing } : {}), notificationsSupported, osUserName: osUserName(), appIcon: { id: this.appIconStyle, shortcuts: this.appIconShortcuts } };
+    return { prefs, trayAvailable: this.tray !== null, ...(trayHostMissing ? { trayHostMissing } : {}), notificationsSupported, ...(OS_ALERTS ? {} : { osAlerts: false }), osUserName: osUserName(), appIcon: { id: this.appIconStyle, shortcuts: this.appIconShortcuts } };
   }
 
   /** This device's off switches (Settings → 通知 → 本设备). */
@@ -321,6 +322,36 @@ export class DesktopShell {
 
   setNotifyOff(value: unknown): ShellState {
     this.prefs = { ...this.prefs, notifyOff: parseDeviceOff(value) };
+    this.save();
+    return this.state();
+  }
+
+  /** Where the 置顶提醒窗 shows (shared/alertDisplay.ts; absent = follow the owner's window). */
+  get ownerAlertDisplay(): AlertDisplayPref {
+    return this.prefs.ownerAlertDisplay ?? FOLLOW_DISPLAY;
+  }
+
+  /** Settings / the alert's quick panel: refuses anything but a checked preference. */
+  setOwnerAlertDisplay(value: unknown): ShellState {
+    const pref = parseAlertDisplay(value);
+    if (!pref) throw new Error("bad alert display");
+    const { ownerAlertDisplay: _old, ...rest } = this.prefs;
+    this.prefs = pref.mode === "follow" ? rest : { ...rest, ownerAlertDisplay: pref };
+    this.save();
+    return this.state();
+  }
+
+  /** Where a message popout opens (shared/popoutDisplay.ts; absent = follow the owner's window). */
+  get messagePopoutDisplay(): PopoutDisplayPref {
+    return this.prefs.messagePopoutDisplay ?? DEFAULT_POPOUT_DISPLAY;
+  }
+
+  /** The 消息浮窗 module's setting: refuses anything but a checked preference. */
+  setMessagePopoutDisplay(value: unknown): ShellState {
+    const pref = parsePopoutDisplay(value);
+    if (!pref) throw new Error("bad popout display");
+    const { messagePopoutDisplay: _old, ...rest } = this.prefs;
+    this.prefs = pref.mode === "follow" ? rest : { ...rest, messagePopoutDisplay: pref };
     this.save();
     return this.state();
   }
@@ -372,6 +403,16 @@ export class DesktopShell {
     return this.state();
   }
 
+  get loginStartHiddenMac(): boolean {
+    return this.prefs.loginStartHiddenMac === true;
+  }
+
+  setLoginStartHiddenMac(value: boolean): void {
+    if (this.loginStartHiddenMac === value) return;
+    this.prefs = value ? { ...this.prefs, loginStartHiddenMac: true } : (({ loginStartHiddenMac: _drop, ...rest }) => rest)(this.prefs);
+    this.save();
+  }
+
   setCloseBehavior(value: CloseBehavior): ShellState {
     this.prefs = { ...this.prefs, closeBehavior: value, closeBehaviorChosen: true };
     this.save();
@@ -393,7 +434,7 @@ export class DesktopShell {
    * credentials in a manual URL are kept with safeStorage (never in the clear, never sent back to the
    * renderer); without a keyring a URL with credentials is refused.
    */
-  setUpdateProxy(value: UpdateProxyRequest): ShellState {
+  async setUpdateProxy(value: UpdateProxyRequest): Promise<ShellState> {
     const { updateProxy: old, updateProxyAuth: oldAuth, ...rest } = this.prefs;
     // The manual URL (and its login) stays when switching to system / none (owner Q16 ②).
     const kept = old?.url ? { url: old.url, ...(old.hasCredentials && oldAuth ? { hasCredentials: true } : {}) } : null;
@@ -403,8 +444,14 @@ export class DesktopShell {
       if (isProxyParseError(parsed)) throw new Error(`invalid proxy URL (${parsed.error})`);
       let auth: string | undefined;
       if (parsed.username !== null || parsed.password !== null) {
-        if (!safeStorage.isEncryptionAvailable()) throw new Error("noKeyring: proxy credentials need the system keyring");
-        auth = safeStorage.encryptString(JSON.stringify({ username: parsed.username ?? "", password: parsed.password ?? "" })).toString("base64");
+        try {
+          if (systemKeyringAvailable()) {
+            auth = safeStorage.encryptString(JSON.stringify({ username: parsed.username ?? "", password: parsed.password ?? "" })).toString("base64");
+          }
+        } catch {
+          // The storage error can contain submitted credentials; return only the fixed error below.
+        }
+        if (!auth) throw new Error("noKeyring: proxy credentials need the system keyring");
       } else if (kept?.hasCredentials && kept.url === parsed.display) {
         // The same proxy re-saved from its shown (credential-free) URL keeps the stored credentials.
         auth = oldAuth;
@@ -416,12 +463,13 @@ export class DesktopShell {
       this.prefs = kept ? { ...rest, updateProxy: { mode: "system", ...kept }, ...keptAuth } : { ...rest };
     }
     this.save();
-    this.onUpdateProxyChanged?.();
-    return this.state();
+    const state = this.state();
+    await this.onUpdateProxyChanged?.();
+    return state;
   }
 
-  /** Main wires this to the updater (its session re-applies the proxy). */
-  onUpdateProxyChanged: (() => void) | null = null;
+  /** Main wires this to the shared download session. */
+  onUpdateProxyChanged: (() => Promise<void>) | null = null;
 
   /** The update proxy as the updater applies it (credentials decrypted here, main only). */
   updateProxyConfig(): UpdateProxyConfig {
@@ -431,13 +479,13 @@ export class DesktopShell {
     const parsed = parseProxyUrl(pref.url);
     if (isProxyParseError(parsed)) return { mode: "system" };
     let auth: { username: string; password: string } | undefined;
-    if (this.prefs.updateProxyAuth && safeStorage.isEncryptionAvailable()) {
-      try {
+    try {
+      if (this.prefs.updateProxyAuth && systemKeyringAvailable()) {
         const value = JSON.parse(safeStorage.decryptString(Buffer.from(this.prefs.updateProxyAuth, "base64"))) as { username?: unknown; password?: unknown };
         if (typeof value.username === "string" && typeof value.password === "string") auth = { username: value.username, password: value.password };
-      } catch {
-        // unreadable (other keyring / profile): the proxy then answers 407 and the check says so
       }
+    } catch {
+      // Keep the saved address and credentials; the proxy can answer 407 while storage is unavailable.
     }
     return { mode: "manual", rules: chromiumProxyRules(parsed), server: { scheme: parsed.scheme, host: parsed.host, port: parsed.port, ...(auth ? { auth } : {}) } };
   }
@@ -504,7 +552,6 @@ export class DesktopShell {
             this.sendCommand("newChat");
           },
         },
-        { label: labels.board, click: () => this.onOpenBoard?.() },
         { type: "separator" },
         { label: labels.quit, click: () => this.quit() },
       ]),

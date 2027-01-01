@@ -92,6 +92,29 @@ describe("browser site permission decisions", () => {
   });
 });
 
+describe("native tab without a visible surface (route C review P2)", () => {
+  it("denies every permission, remembered and automatic ones included, and asks normally once the page is shown", async () => {
+    const f = setup({ guestId: "n1", pool: "owner", url: "https://meet.example/room", surface: false });
+    f.store.set("owner", "https://meet.example", "microphone", true);
+    expect(f.permissions.check(7, "media", "https://meet.example", { mediaType: "audio" })).toBe(false);
+    expect(await f.permissions.request(7, "media", { mediaTypes: ["audio"] })).toBe(false);
+    expect(f.permissions.check(7, "clipboard-sanitized-write", "https://meet.example", {})).toBe(false);
+    expect(await f.permissions.request(7, "clipboard-sanitized-write", {})).toBe(false);
+    expect(await f.permissions.request(7, "geolocation", {})).toBe(false);
+    expect(f.prompt).not.toHaveBeenCalled();
+    f.setGuest({ guestId: "n1", pool: "owner", url: "https://meet.example/room", surface: true });
+    expect(f.permissions.check(7, "media", "https://meet.example", { mediaType: "audio" })).toBe(true);
+    expect(await f.permissions.request(7, "geolocation", {})).toBe(true);
+    expect(f.prompt).toHaveBeenCalledOnce();
+  });
+  it("an answer that arrives after the page stopped being shown is a deny and is not remembered", async () => {
+    const f = setup({ guestId: "n1", pool: "owner", url: "https://meet.example/room", surface: true });
+    f.prompt.mockImplementationOnce(async () => { f.setGuest({ guestId: "n1", pool: "owner", url: "https://meet.example/room", surface: false }); return { allow: true, remember: true }; });
+    expect(await f.permissions.request(7, "geolocation", {})).toBe(false);
+    expect(f.store.list()).toEqual([]);
+  });
+});
+
 describe("browser site permission store", () => {
   it("persists, forgets per origin or all, and ignores malformed rows (fail closed)", () => {
     const { io, writes } = memoryIo(JSON.stringify({ version: 1, entries: [

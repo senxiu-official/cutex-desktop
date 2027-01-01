@@ -1,5 +1,5 @@
-import { FolderKanban } from "lucide-react";
 import { useI18n } from "../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { ProjectMentionToken } from "@cutex-desktop/cutex-client/mentions";
 import { openProjectViewPane, useProjectViewAvailable } from "../lib/sidebarProjectView";
 import { useApp } from "../store";
@@ -24,12 +24,12 @@ export function ProjectMentionChip({ token, hostId, interactive = false }: { tok
   const hover = [t("mention.projectChip", { name: label }), token.director ? t("mention.projectDirector", { name: token.director }) : t("mention.projectNoDirector")].join(" · ");
   const className = "inline-flex max-w-full items-baseline gap-1 rounded border border-border bg-surface-2 px-1 text-foreground";
   const body = <>
-    <FolderKanban size={12} className="shrink-0 self-center text-subtle" aria-hidden />
+    <Icon name="project" size="xs" data-mention-subtle="" className="shrink-0 self-center text-subtle" />
     <span className="min-w-0 truncate">{label}</span>
   </>;
   if (interactive && target && projectView) {
-    return <button type="button" data-project-mention-chip={token.project} aria-label={hover} data-tip={hover}
+    return <button type="button" data-mention-chip="boxed" data-project-mention-chip={token.project} aria-label={hover} data-tip={hover}
       onClick={() => openProjectViewPane(target, token.project)} className={`${className} hover:border-accent/40 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none`}>{body}</button>;
   }
-  return <span data-project-mention-chip={token.project} role="img" aria-label={hover} title={hover} className={className}>{body}</span>;
+  return <span data-mention-chip="boxed" data-project-mention-chip={token.project} role="img" aria-label={hover} title={hover} className={className}>{body}</span>;
 }

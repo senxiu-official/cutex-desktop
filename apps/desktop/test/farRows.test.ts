@@ -2,12 +2,92 @@
 // #19 (docs/research/perf-baseline-20261020.md §10): far timeline rows keep the exact gaps they had to their neighbours
 // (their children's margins stop collapsing while skipped), and a jump into a far row draws it first.
 import { describe, expect, it, vi } from "vitest";
-import { drawNearRows, drawRow, FAR_ATTR, farGaps, JUMP_MARGIN, SCROLL_MARGIN, watchFarRowsScroll } from "../src/renderer/src/lib/farRows";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { drawNearRows, drawRow, FAR_ATTR, farGaps, JUMP_MARGIN, SCROLL_MARGIN, useFarRows, watchFarRowsScroll } from "../src/renderer/src/lib/farRows";
 import { resetColumnGlide, resizeDrag } from "../src/renderer/src/lib/columnGlide";
 
 const rect = (el: Element, top: number, bottom: number) => (el.getBoundingClientRect = () => ({ top, bottom, left: 0, right: 100, width: 100, height: bottom - top, x: 0, y: top, toJSON() {} }) as DOMRect);
 
 describe("far rows", () => {
+  it("rechecks only deferred or redrawn rows after a scroll, dropping removed and intersecting rows", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const observe = vi.fn(), unobserve = vi.fn(), disconnect = vi.fn();
+    let deliver!: (target: Element, isIntersecting: boolean) => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      observe = observe;
+      unobserve = unobserve;
+      disconnect = disconnect;
+      constructor(callback: IntersectionObserverCallback) {
+        deliver = (target, isIntersecting) => callback([{ target, isIntersecting } as IntersectionObserverEntry], this as never);
+      }
+    });
+    const root = createRoot(document.createElement("div"));
+    const scroller = document.createElement("div"), list = document.createElement("div");
+    scroller.append(list);
+    document.body.append(scroller);
+    const rows = Array.from({ length: 400 }, () => {
+      const el = document.createElement("div");
+      el.dataset.tlRow = "";
+      list.append(el);
+      return el;
+    });
+    function Probe() {
+      useFarRows({ current: scroller }, { current: list });
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(Probe)));
+      expect(observe).toHaveBeenCalledTimes(rows.length);
+      observe.mockClear();
+      scroller.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersByTime(250);
+      expect(observe).not.toHaveBeenCalled();
+      scroller.dispatchEvent(new Event("scroll"));
+      deliver(rows[1]!, false);
+      deliver(rows[2]!, false);
+      deliver(rows[2]!, true);
+      deliver(rows[3]!, false);
+      rows[3]!.remove();
+      await Promise.resolve();
+      rows[4]!.setAttribute(FAR_ATTR, "");
+      drawRow(rows[4]!);
+      expect(rows[1]!.hasAttribute(FAR_ATTR)).toBe(false);
+      vi.advanceTimersByTime(250);
+      expect(observe).toHaveBeenCalledTimes(2);
+      expect(observe).toHaveBeenCalledWith(rows[1]);
+      expect(observe).toHaveBeenCalledWith(rows[4]);
+      deliver(rows[1]!, false);
+      expect(rows[1]!.hasAttribute(FAR_ATTR)).toBe(true);
+      rows[1]!.tabIndex = 0;
+      rows[1]!.focus();
+      expect(rows[1]!.hasAttribute(FAR_ATTR)).toBe(false);
+      observe.mockClear();
+      rows[1]!.blur();
+      expect(observe).toHaveBeenCalledWith(rows[1]);
+      rows[5]!.setAttribute(FAR_ATTR, "");
+      rows[5]!.textContent = "selected";
+      document.getSelection()!.selectAllChildren(rows[5]!);
+      document.dispatchEvent(new Event("selectionchange"));
+      expect(rows[5]!.hasAttribute(FAR_ATTR)).toBe(false);
+      observe.mockClear();
+      scroller.dispatchEvent(new Event("scroll"));
+      vi.advanceTimersByTime(250);
+      expect(observe).not.toHaveBeenCalled();
+      document.getSelection()!.removeAllRanges();
+      document.dispatchEvent(new Event("selectionchange"));
+      expect(observe).toHaveBeenCalledWith(rows[5]);
+    } finally {
+      document.getSelection()!.removeAllRanges();
+      await act(async () => root.unmount());
+      scroller.remove();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
   it("measure each row's gap to the previous / next sibling, and to the list's padding box at the ends", () => {
     document.body.innerHTML = `<div id="list" style="padding-top: 10px; padding-bottom: 6px"><div id="a"></div><div id="b"></div><div id="c"></div></div>`;
     const list = document.getElementById("list")!;

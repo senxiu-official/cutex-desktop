@@ -67,7 +67,7 @@ export const ConversationPane = memo(ConversationPaneImpl);
  * live already, so this only registers it) while its host is connected, and again after a host switch /
  * reconnect dropped it (the store forgets that host's views).
  */
-function useRetainedView(hostId: string, sessionId: string | null): void {
+export function useRetainedView(hostId: string, sessionId: string | null): void {
   const focusHost = useApp((s) => s.hosts?.active ?? "local");
   const conn = useApp((s) => s.hosts?.hosts.find((h) => h.id === hostId)?.conn?.epoch ?? null);
   const ready = useApp((s) => (hostId === focusHost ? s.daemon : s.byHost[hostId]?.daemon)?.kind === "connected");

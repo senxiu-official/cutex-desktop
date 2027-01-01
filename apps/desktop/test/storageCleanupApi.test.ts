@@ -13,6 +13,22 @@ function harness() {
 const execute = { requestId, previewId, confirmed: true as const, items: [item], confirmText: "删除" };
 
 describe("storage cleanup daemon facade", () => {
+  it("only forwards recognized category windows and carries the cursor on the same route", async () => {
+    const { request, api } = harness();
+    for (const days of [0, 7, 31, 365]) {
+      expect(() => api.storageCleanupPreview({ action: "history-reverts", olderThanDays: days })).toThrow();
+    }
+    expect(() => api.storageCleanupPreview({ action: "native-cache", olderThanDays: 30 })).toThrow();
+    expect(request).not.toHaveBeenCalled();
+    for (const olderThanDays of [14, 30, 90]) {
+      const body = { action: "history-reverts" as const, olderThanDays, cursor: "reverts/last" };
+      await api.storageCleanupPreview(body);
+      expect(request).toHaveBeenLastCalledWith("POST", "/v2/storage/cleanups/preview", { body });
+    }
+    await api.storageCleanupPreview({ action: "native-cache" });
+    expect(request).toHaveBeenLastCalledWith("POST", "/v2/storage/cleanups/preview", { body: { action: "native-cache" } });
+  });
+
   it("uses fixed preview, execute, history and run routes and preserves server replies", async () => {
     const { request, api } = harness();
     const preview = { previewId, items: [{ id: item, reason: null, code: null, mtime: null, eligible: false }] };
@@ -56,6 +72,25 @@ describe("storage cleanup daemon facade", () => {
   it("bounds the total selection payload", () => {
     const { request, api } = harness();
     expect(() => api.storageCleanupPreview({ action: "orphan-homes", items: Array.from({ length: 300 }, (_, i) => `${i}/${"x".repeat(4000)}`) })).toThrow();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  // cutex 941a45d1: a stock-tmp preview continues by the host's opaque nextCursor, same action, never with items.
+  it("passes a continuation cursor through and checks it", async () => {
+    const { request, api } = harness();
+    await api.storageCleanupPreview({ action: "stock-tmp", cursor: "eyJvIjo4MDB9.c2ln-_~" });
+    expect(request).toHaveBeenLastCalledWith("POST", "/v2/storage/cleanups/preview", { body: { action: "stock-tmp", cursor: "eyJvIjo4MDB9.c2ln-_~" } });
+    // The host's cursor is `phase:name`; a name in the other phase can have spaces or any script (review b87b8d8fb P3-1).
+    for (const cursor of ["other:My Tool Temp", "other:临时 目录", "x".repeat(1024), "临".repeat(341)]) {
+      await api.storageCleanupPreview({ action: "stock-tmp", cursor });
+      expect(request).toHaveBeenLastCalledWith("POST", "/v2/storage/cleanups/preview", { body: { action: "stock-tmp", cursor } });
+    }
+    request.mockClear();
+    // Control characters, and more than 1,024 bytes of UTF-8 (342 × 3 bytes), are refused before the host.
+    for (const cursor of ["", "x".repeat(1025), "临".repeat(342), "a\nb", "a\u0000b", "a\u007fb", 42]) {
+      expect(() => api.storageCleanupPreview({ action: "stock-tmp", cursor } as unknown as StorageCleanupPreviewRequest)).toThrow(/cursor/);
+    }
+    expect(() => api.storageCleanupPreview({ action: "stock-tmp", cursor: "c1", items: ["runtime/stock-tmp/a"] })).toThrow(/cursor/);
     expect(request).not.toHaveBeenCalled();
   });
 

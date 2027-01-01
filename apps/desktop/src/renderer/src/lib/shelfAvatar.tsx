@@ -5,7 +5,7 @@
 // 008) and action come from the same effect as elsewhere (lib/menuForetells, lib/workspaceEffects). Clicking the
 // page in view does nothing (owner 2026-10-22, lib/shelves railPageClickNow): the avatar is the toggle.
 // Shell code: names no feature.
-import { Columns2, Eye, Maximize2, Minimize2, Minus, PanelLeft, PanelRight, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { translate } from "../i18n";
 import type { MenuEntry } from "./contextMenu";
 import { shelfCloseForetell, shelfCollapseForetell, shelfGrowForetell, shelfMoveForetell } from "./menuForetells";
@@ -77,11 +77,11 @@ export function shelfAvatarMenu(shelfId: string, owner: ShelfOwner | null): Menu
   const canMax = grown || canGrow({ kind: "shelf", conv: liveConversation(), shelfId, card: null });
   const toggle = shelfToggleEffect(shelfId);
   const out: MenuEntry[] = [
-    row(t(collapsed ? "shelf.expandTip" : "shelf.collapseRail"), collapsed ? <Maximize2 size={ICON} /> : <Minus size={ICON} />, toggle),
-    only && row(t("shelfOnly.action"), <Columns2 size={ICON} />, only, { disabled: !only.foretell, title: t(only.foretell ? "shelfOnly.hint" : "shelfOnly.noShelf") }),
+    row(t(collapsed ? "shelf.expandTip" : "shelf.collapseRail"), collapsed ? <Icon name="showRightPanel" /> : <Icon name="remove" />, toggle),
+    only && row(t("shelfOnly.action"), <Icon name="shelfOnly" />, only, { disabled: !only.foretell, title: t(only.foretell ? "shelfOnly.hint" : "shelfOnly.noShelf") }),
     {
       label: t(side === "left" ? "shelf.moveRight" : "shelf.moveLeft"),
-      icon: side === "left" ? <PanelRight size={ICON} /> : <PanelLeft size={ICON} />,
+      icon: side === "left" ? <Icon name="openSide" /> : <Icon name="toLeftSide" />,
       disabled: taken,
       title: taken ? t("shelf.moveTaken") : undefined,
       foretell: () => (taken ? null : shelfMoveForetell(side)),
@@ -89,16 +89,16 @@ export function shelfAvatarMenu(shelfId: string, owner: ShelfOwner | null): Menu
     },
     !collapsed && {
       label: t(grown ? "panel.restore" : "panel.maximiseShelf"),
-      icon: grown ? <Minimize2 size={ICON} /> : <Maximize2 size={ICON} />,
+      icon: grown ? <Icon name="restoreSize" /> : <Icon name="showRightPanel" />,
       disabled: !canMax,
       title: canMax ? undefined : t("panel.maxNoGap"),
       foretell: () => (canMax ? shelfGrowForetell(side, "grow", grown) : null),
       onSelect: () => void toggleShelfGrow(shelfId),
     },
     // 打开它的会话: only when that conversation is not on screen (替换 / its usual open, the same effect as a sidebar click).
-    owner && !pane && row(t("shelfAvatar.openConversation", { name: owner.name }), <Eye size={ICON} />, agentEffect({ hostId: owner.hostId, key: owner.sessionId, title: owner.name }, "replace")),
+    owner && !pane && row(t("shelfAvatar.openConversation", { name: owner.name }), <Icon name="show" />, agentEffect({ hostId: owner.hostId, key: owner.sessionId, title: owner.name }, "replace")),
     "separator",
-    { label: t("shelf.close"), icon: <X size={ICON} />, danger: true, info: panes ? t("shelf.closeHint", { n: panes }) : undefined, foretell: () => shelfCloseForetell(side, panes), onSelect: () => closeShelf(shelfId) },
+    { label: t("shelf.close"), icon: <Icon name="close" />, danger: true, info: panes ? t("shelf.closeHint", { n: panes }) : undefined, foretell: () => shelfCloseForetell(side, panes), onSelect: () => closeShelf(shelfId) },
     "separator",
     panelSettingsItem("sides", { panel: `[data-shelf="${shelfId}"]` }),
     ...panelGuideTail({ panel: "shelf", shelfId }),
@@ -106,9 +106,9 @@ export function shelfAvatarMenu(shelfId: string, owner: ShelfOwner | null): Menu
   return out;
 }
 
-/** The avatar's tooltip: whose Shelf it is (a pinned page in view: 「固定页：…」; no owner: 「Shelf」). */
-export function shelfAvatarTip(owner: ShelfOwner | null, pinned = false): string {
-  return owner ? t("shelfAvatar.whose", { name: owner.name }) : pinned ? t("shelf.page.pinnedTip") : t("shelfAvatar.neutral");
+/** The avatar's tooltip: whose Shelf it is (no owner: 「Shelf」). */
+export function shelfAvatarTip(owner: ShelfOwner | null): string {
+  return owner ? t("shelfAvatar.whose", { name: owner.name }) : t("shelfAvatar.neutral");
 }
 
 /** What a click and a right-click on the Rail's avatar do (the Rail's ⓘ, design 040 §2.1: not in the tip). */

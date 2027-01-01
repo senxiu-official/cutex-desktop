@@ -1,6 +1,6 @@
 // 目标 (thread goal, /goal): its status category. Codex agents only (Claude: features.goals false).
-import { Target } from "lucide-react";
 import { defineModule } from "../slots";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { GoalBody, GoalMeta, GoalStatusBar } from "./GoalStatus";
 import { useGoalStatus } from "./useGoalStatus";
 
@@ -21,7 +21,7 @@ export default defineModule({
         Body: GoalBody,
         Bar: GoalStatusBar,
         barSide: "start",
-        icon: Target,
+        icon: ICONS.goal,
       },
     ],
   },

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { agentHost, hostApi, useApp, viewOf } from "../store";
 import { convViewHostOf, useConvScope, type ConversationScopeValue } from "./conversationScope";
 import { viewRow } from "./viewHost";
-import { childStatusFromThreadRead, liveAtGeneration, subAgentMetaFromThreadRead, subAgentsOf, takeSubAgentReads, timelineLoad, type SubAgentLive, type SubAgentReadLog } from "./subagents";
+import { childStatusFromThreadRead, liveAtGeneration, subAgentMetaFromThreadRead, takeSubAgentReads, timelineLoad, type SubAgentInfo, type SubAgentLive, type SubAgentReadLog } from "./subagents";
 import { recordSubAgentMeta, recordSubAgentSpan, useSubAgentMeta } from "./subagentMetaStore";
 import { subAgentSpanFromThreadRead } from "./finishedSubagents";
 import { lacks, opensClaudeSubagents } from "./agentFeatures";
@@ -48,10 +48,11 @@ export function useSubAgentLive(sessionId: string | null): SubAgentLive {
  *  that finished before this window loaded sent its events before we listened. While the parent
  *  is online, read each sub-agent that still looks active and has no child-thread status yet once
  *  per runtime generation (`thread/read` on the child) and record the settled status. The same read
- *  gives the child's nickname / role; a sub-agent whose nickname is still unknown gets one light read
- *  (no turns) for it. A Claude task is read only when its adapter keeps subagent transcripts
+ *  gives the child's nickname / role. Failed reads retry with a bounded number of light reads
+ *  (no turns). A Claude task is read only when its adapter keeps subagent transcripts
  *  (lib/claudeTasks); otherwise the adapter's own `subAgentActivity` items say when it ends. */
-export function useSettleSubAgents(sessionId: string | null, timeline: TimelineState | null, version: number, online: boolean): void {
+export function useSettleSubAgents(sessionId: string | null, timeline: TimelineState | null, snapshots: ReadonlyMap<string, SubAgentInfo>, online: boolean): void {
+  const [attempt, setAttempt] = useState(0);
   const live = useSubAgentLive(sessionId);
   const generation = useAgentRuntimeGeneration(sessionId);
   const meta = useSubAgentMeta();
@@ -60,8 +61,23 @@ export function useSettleSubAgents(sessionId: string | null, timeline: TimelineS
   useEffect(() => {
     if (!sessionId || !online || !hostId) return;
     const claudeReads = opensClaudeSubagents(agentFeaturesFor(sessionId, hostId));
-    for (const { threadId, settle } of takeSubAgentReads(sessionId, subAgentsOf(timeline).values(), live, meta, subAgentReads, Date.now(), generation, claudeReads, timelineLoad(timeline))) {
-      hostApi(hostId).subAgentThread(sessionId, threadId, settle ? undefined : { includeTurns: false }).then(
+    // Text deltas leave snapshots stable. Wake once at the earliest outstanding name
+    // deadline and recheck the shared budget, including reads made by another pane.
+    let deadline = Infinity;
+    const waiting: Set<() => void>[] = [];
+    const wake = () => setAttempt(n => n + 1);
+    const retry = (when: number | Set<() => void>) => {
+      if (typeof when === "number") deadline = Math.min(deadline, when);
+      else {
+        when.add(wake);
+        waiting.push(when);
+      }
+    };
+    for (const { threadId, settle } of takeSubAgentReads(sessionId, snapshots.values(), live, meta, subAgentReads, Date.now(), generation, claudeReads, timelineLoad(timeline), retry)) {
+      const entry = subAgentReads.name.get(`${sessionId}:${threadId}`)!;
+      const listeners = new Set<() => void>();
+      entry.pending = listeners;
+      void hostApi(hostId).subAgentThread(sessionId, threadId, { mode: settle ? "settle" : "light" }).then(
         (result) => {
           recordSubAgentMeta(threadId, subAgentMetaFromThreadRead(result));
           recordSubAgentSpan(threadId, subAgentSpanFromThreadRead(result));
@@ -69,10 +85,17 @@ export function useSettleSubAgents(sessionId: string | null, timeline: TimelineS
           if (status) useApp.getState().setSubAgentStatus(threadId, status, generation);
         },
         () => {},
-      );
+      ).finally(() => {
+        delete entry.pending;
+        for (const listener of listeners) listener();
+      });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, hostId, online, version, live, meta, generation]);
+    const timer = Number.isFinite(deadline) ? setTimeout(wake, Math.max(0, deadline - Date.now())) : undefined;
+    return () => {
+      clearTimeout(timer);
+      for (const listeners of waiting) listeners.delete(wake);
+    };
+  }, [sessionId, hostId, online, timeline, snapshots, live, meta, generation, attempt]);
 }
 
 /** Whether the agent's runtime is online (sidebar snapshot). */

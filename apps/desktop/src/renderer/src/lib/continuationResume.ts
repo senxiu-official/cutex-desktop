@@ -4,6 +4,7 @@
 // shared unknown-outcome fence (lib/delegationOperations): an unconfirmed submit keeps its original action id until its
 // receipt says committed or none; nothing here ever replays a write.
 import type { ContinuationApprovalRead, ContinuationResumeRead, UpgradeAction, UpgradeResult } from "../../../shared/delegationUpgradePreview";
+import type { MessageKey } from "../i18n";
 import { CONTINUATION_DECISION_REFUSALS } from "../../../shared/continuationRefusals";
 import { delegationApi } from "./delegationStore";
 import {
@@ -111,3 +112,33 @@ export function subscribeApprovedWaiting(listener: () => void): () => void {
 export function isApprovedWaiting(host: string, askId: string): boolean {
   return approvedWaiting.has(approvedKey(host, askId));
 }
+
+/** The approval card a 继续 was drawn with (its id, revision and digest). */
+export interface ShownCard { id: string; revision: number; digest: string }
+/** The card as drawn, from a read or a tree node's raw `approval` (null when it has none, or a malformed one). */
+export function shownCard(approval: unknown): ShownCard | null {
+  const a = approval as { id?: unknown; revision?: unknown; digest?: unknown } | null | undefined;
+  return a && typeof a.id === "string" && typeof a.revision === "number" && typeof a.digest === "string" ? { id: a.id, revision: a.revision, digest: a.digest } : null;
+}
+
+/**
+ * r357 继续 (the compact one, and the tree's on an r357 host: Alice 2026-12-28 Q5, P3-1 strict): approves only the card
+ * the button was drawn with. The tree node is read again; the decision goes only when the node still allows it
+ * (allowedActions.resumeContinuation), the card lets this viewer approve, and it is still the same card (id, revision,
+ * digest) — with its revision, digest and authority epoch. Anything else is "changed": the caller says 已变化 and
+ * re-reads the row; a newer card is never approved on its own.
+ */
+export async function resumeByCurrentCard(host: string, projectId: string | null, askId: string, shown: ShownCard | null): Promise<ResumeOutcome> {
+  if (!shown) return "changed";
+  const read = await delegationApi(host).delegationContinuationResume(projectId, askId).catch(() => null);
+  const card = read?.approval;
+  if (!read?.allowed || !card?.allowedActions?.approve) return "changed";
+  if (card.id !== shown.id || card.revision !== shown.revision || card.digest !== shown.digest) return "changed";
+  return submitContinuationResume(host, projectId, askId, read, "approve");
+}
+
+/** What each outcome of a 继续 says (a toast with the delegation's handler as {name}). */
+export const RESUME_OUTCOME_WORDS: Record<ResumeOutcome, MessageKey> = {
+  allowed: "delegation.cont.resumed", denied: "delegation.cont.stopped", confirmed: "delegation.cont.confirmed",
+  notApplied: "delegation.cont.notApplied", changed: "delegation.cont.allowChanged", unknown: "delegation.cont.allowUnknown",
+};

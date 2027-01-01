@@ -49,6 +49,8 @@ const POLL_MS = 60_000;
 const RETRY_MS = [2_000, 5_000, 15_000, 60_000];
 /** Refusals that last until the person / host changes (the next feature or connection change reads again). */
 const LASTING = new Set(["attention_person_binding_required", "attention_owner_identity_unconfirmed", "owner_required"]);
+/** The host cannot tell which person this is (cutex user_layout attention_owner_bucket; design 061). */
+export const IDENTITY_REFUSALS: ReadonlySet<string> = new Set(["attention_person_binding_required", "attention_owner_identity_unconfirmed"]);
 
 function drop(entry: Entry): void {
   if (entry.timer) clearTimeout(entry.timer);
@@ -155,6 +157,16 @@ export function pruneHostAttention(alive: ReadonlySet<string>): void {
     gone = true;
   }
   if (gone) changed();
+}
+
+/**
+ * After this desktop settled who it is on the host (「是我」, 记住 this device): an identity refusal is lasting, so
+ * nothing else reads again until the next connection — read now.
+ */
+export function retryAttentionAfterIdentity(hostId: string): void {
+  const entry = entries.get(hostId);
+  if (!entry?.off || !IDENTITY_REFUSALS.has(entry.off.code)) return;
+  refreshHostAttention(hostId, 0);
 }
 
 /** Read the host's snapshot again (coalesced: changes arriving close together read once). */
@@ -301,7 +313,7 @@ export function markOf(agent: AttentionAgent | undefined): TurnMark | undefined 
   const latest = agent?.latest;
   if (!agent || !latest || agent.unreadTurns === 0) return undefined;
   const at = Date.parse(latest.endedAt);
-  return { at: Number.isFinite(at) ? at : 0, failed: latest.status === "failed" && !startedSince(agent, at), turnId: latest.turnId, count: agent.unreadTurns };
+  return { at: Number.isFinite(at) ? at : 0, failed: latest.status === "failed" && !startedSince(agent, at), turnId: latest.turnId, count: agent.unreadTurns, ...(agent.unreadOwnerTurns !== undefined ? { owner: agent.unreadOwnerTurns } : {}) };
 }
 
 /**
@@ -323,6 +335,11 @@ export function marksOf(state: HostAttention): Record<string, TurnMark> {
     if (mark) out[id] = mark;
   }
   return out;
+}
+
+/** The agent's running turn has an owner input in it (attention-turn-origin-v1; false when unknown / none). */
+export function ownerRunningOn(hostId: string, agentId: string): boolean {
+  return attentionOn(hostId)?.agents.get(agentId)?.running?.ownerInput === true;
 }
 
 /** The agent's current 需要你 items, its runtime error apart (that one is the 出错 chip's). */

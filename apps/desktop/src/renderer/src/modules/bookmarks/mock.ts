@@ -1,4 +1,4 @@
-import type { OwnerPin, OwnerPinChange, OwnerPinList, OwnerPinUpdateResult } from "../../../../shared/ownerPins";
+import type { OwnerPin, OwnerPinAnswer, OwnerPinAnswerRequest, OwnerPinChange, OwnerPinList, OwnerPinUpdateResult } from "../../../../shared/ownerPins";
 import type { MockCore, ModuleMock } from "../../dev/mockTypes";
 
 /** Preview only. No daemon endpoint: bookmarks are device preferences. Existing preview data wins. */
@@ -22,7 +22,8 @@ export const previewBookmarks = () => {
 // with the owner_pin calls behind two of them (the timeline card), and 8 s after start Alden adds one more (live event).
 
 const scene = typeof location !== "undefined" && new URLSearchParams(location.search).has("pins");
-const NAMES: Record<string, string> = { eva: "Eva", mika: "Mika", alden: "Alden", sora: "Sora", wave: "Wave-Director" };
+const paAnswers = typeof location !== "undefined" && new URLSearchParams(location.search).has("paAnswers");
+const NAMES: Record<string, string> = { eva: "Eva", mika: "Mika", alden: "Alden", sora: "Sora", wave: "Wave-Director", "review-a": "A" };
 const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
 let n = 0;
 
@@ -50,13 +51,57 @@ function pin(agentId: string, kind: OwnerPin["kind"], title: string, ago: number
   };
 }
 
+// ?revertInbox: the incoming-review scene's agent A ("review-a") has a 要处理 too, for 智能体动态 (owner 2026-12-14).
+// `?pinBatch` (发送 N 条回答, owner 2026-12-18): two more decisions with options; `?pinBatchFail`: the host refuses the
+// answer to the Remote one (owner_pins_unavailable), so the batch reports one not sent.
+const batchScene = typeof location !== "undefined" && /[?&]pinBatch/.test(location.search);
+const batchFail = typeof location !== "undefined" && new URLSearchParams(location.search).has("pinBatchFail");
+const reviewScene = typeof location !== "undefined" && new URLSearchParams(location.search).has("revertInbox");
 const local: OwnerPin[] = [
   pin("alden", "decide", "the next release 要不要带上 heavy-read 默认值 4？", 3 * 3600, {
     key: "the next release-heavy-read",
+    // owner-pin-answers: two options (the recommended one first) and a custom answer.
+    options: [{ label: "选 4", description: "两台机器都不卡，Remote 慢一点" }, { label: "按机器自动", description: "多一条探测，第一次启动慢约 3 s" }],
+    allowCustom: true,
+    answer: null,
     detail: "实测 2/4/6/8：4 在 EVA 上最稳（p95 −38%），6 在 Remote 更快但偶发卡顿。选 4 还是按机器自动？\n\n| 并发 | p95 | 卡顿 |\n| --- | --- | --- |\n| 2 | 1830 ms | 0 |\n| 4 | 1135 ms | 0 |\n| 6 | 990 ms | 2 |\n| 8 | 1410 ms | 7 |\n\n- **选 4**：两台机器都不卡，Remote 慢一点\n- **按机器自动**：多一条探测，第一次启动慢约 3 s\n\n原始数据在 `D:/Work/builds/demo-release/bench/heavy-read.csv`。",
     links: [{ target: "cutex:artifact/af-3f9a1c2e7b8d4e05a1c2d3e4f5a6b7c8@2", label: "heavy-read 实测 v3" }],
     turnId: "alden-t2",
   }),
+  ...(reviewScene ? [pin("review-a", "decide", "回退前确认：B 的接口校对要不要先放行？", 20 * 60, { detail: "回退会移除第 59 轮之后的回复；B 的校对结果还在待审来信里。", links: [{ target: "https://example.com/revert-plan", label: "回退方案" }] })] : []),
+  // A long title, a multi-line preview and several links (the popover's crowded case, owner 2026-12-14).
+  pin("alden", "decide", "过目：待审来信面板改版效果（已合入 main），看完定要不要把同样的条目规则推广到请求卡和审批项", 14 * 60, {
+    detail: "按新 UI 规范改了待审来信面板：动作贴气泡、暂停行不动、回退预览用时间代替轮次 id。\n\n- 亮色、暗色、窄窗格三组前后对照\n- 规则页 docs/ui/item-with-actions.md 已更新\n\n要推广的话，下一步是请求卡（约 2 h）。",
+    links: [
+      { target: "cutex:artifact/af-3f9a1c2e7b8d4e05a1c2d3e4f5a6b7c9@1", label: "前后对照截图" },
+      { target: "D:/Work/app/docs/ui/item-with-actions.md", label: "UI 规范 docs/ui" },
+      { target: "https://example.com/incoming-panel-review", label: "视觉审查记录" },
+    ],
+    turnId: "alden-t2",
+  }),
+  // owner-pin-answers: a question without options (free text) and one already answered with an option and a note.
+  ...(batchScene ? [
+    pin("eva", "decide", "r337 先发 Windows 还是两平台一起？", 50 * 60, { detail: "Linux 包的签名还差一步，约 1 h。", options: [{ label: "先发 Windows", description: "今晚可发，Linux 明早补" }, { label: "两平台一起", description: "晚约 1 h" }], allowCustom: true, answer: null }),
+    pin("eva", "decide", "Remote 上的旧构建缓存要清吗？", 70 * 60, { detail: "占 86 GB，最近 30 天没用过。", options: [{ label: "清掉", description: "释放 86 GB" }, { label: "保留", description: null }, { label: "只清 30 天前的", description: null }], allowCustom: false, answer: null }),
+  ] : []),
+  pin("sora", "decide", "r336 的发布说明用什么标题？", 2 * 3600, { detail: "一句话即可，会放在更新提示的第一行。", options: [], allowCustom: true, answer: null }),
+  pin("mika", "decide", "Shelf 公共区的分隔用细线还是卡片？", 30 * 3600, {
+    state: "done", resolvedBy: "owner", resolvedAt: iso(26 * 3600),
+    options: [{ label: "细线加「公共」字样", description: "占位少，和私有区对比清楚" }, { label: "卡片", description: "层次更明显，但多一层边框" }],
+    allowCustom: true,
+    answer: { kind: "option", optionIndex: 0, label: "细线加「公共」字样", note: "空间紧时退成细线", answeredAt: iso(26 * 3600) },
+  }),
+  ...(paAnswers ? [
+    pin("mika", "decide", "周五的桌面评审改到几点？", 10 * 3600, {
+      state: "done", resolvedBy: "personalAssistant", resolvedAt: iso(2 * 3600),
+      answeredBy: "personalAssistant", answeredBySessionId: "kai",
+      answer: { kind: "custom", text: "周五上午十点。", note: "已预留一小时。", answeredAt: iso(2 * 3600) },
+    }),
+    pin("eva", "decide", "归档后的周报放在哪？", 12 * 3600, {
+      state: "done", resolvedBy: "owner", resolvedAt: iso(3 * 3600), answeredBySessionId: "kai",
+      answer: { kind: "option", optionIndex: 0, label: "放进项目档案", note: null, answeredAt: iso(3 * 3600) },
+    }),
+  ] : []),
   pin("eva", "todo", "用 USB 连上手机并打开 adb 调试", 26 * 3600, { detail: "装 APK 要用；连好后在对话里说一声。", turnId: "turn-0" }),
   pin("mika", "decide", "侧栏自动整理：按项目还是按最近活跃？", 2 * 86400, { links: [{ target: "https://example.com/sidebar-preview", label: "两种排法预览" }] }),
   pin("alden", "todo", "Win+R 里运行 the next release 激活命令（三个变量先去掉）", 40 * 60, {
@@ -74,7 +119,14 @@ const local: OwnerPin[] = [
 const remote = new Map<string, OwnerPin[]>();
 function remoteOf(hostId: string): OwnerPin[] {
   let list = remote.get(hostId);
-  if (!list) remote.set(hostId, (list = [pin("wave", "decide", "夜间 e2e 的 3 个失败用例要不要先跳过？", 7 * 3600)]));
+  if (!list) {
+    list = [pin("wave", "decide", "夜间 e2e 的 3 个失败用例要不要先跳过？", 7 * 3600)];
+    // ?mh&pinSameId: the remote agent shares a session ID with HOST-A's Helper.
+    if (typeof location !== "undefined" && new URLSearchParams(location.search).has("pinSameId")) {
+      list.push(pin("helper", "todo", "检查远端工作站的构建结果", 60, { agentName: "Helper" }));
+    }
+    remote.set(hostId, list);
+  }
   return list;
 }
 
@@ -97,6 +149,32 @@ function api(list: OwnerPin[], hostId: string, emitHost: (method: string, params
       emitHost("cutex/ownerPin/changed", { pin: structuredClone(p) });
       return structuredClone(p);
     },
+    /** owner-pin-answers (POST /v2/owner-pins/{id}/answer): an option or own text; the pin becomes done. Same answer again = replay. */
+    async ownerPinAnswer(pinId: string, req: OwnerPinAnswerRequest): Promise<OwnerPinUpdateResult> {
+      const p = list.find((x) => x.pinId === pinId);
+      if (!p) return { ok: false, error: { code: "pin_not_found", message: "no pin with this id" } };
+      if (p.kind !== "decide") return { ok: false, error: { code: "pin_not_decision", message: "only decision pins take answers" } };
+      if (batchFail && p.title.startsWith("Remote")) return { ok: false, error: { code: "owner_pins_unavailable", message: "the pins store is busy" } };
+      const options = p.options ?? [];
+      const at = new Date().toISOString();
+      const note = req.note?.trim() || null;
+      let answer: OwnerPinAnswer;
+      if ("optionIndex" in req) {
+        const o = options[req.optionIndex];
+        if (!o) return { ok: false, error: { code: "invalid_request", message: "optionIndex out of range" } };
+        answer = { kind: "option", optionIndex: req.optionIndex, label: o.label, note, answeredAt: at };
+      } else {
+        if (options.length && p.allowCustom === false) return { ok: false, error: { code: "pin_custom_answer_disabled", message: "answer with one of the options" } };
+        answer = { kind: "custom", text: req.text.trim(), note, answeredAt: at };
+      }
+      const same = (a: OwnerPinAnswer | null | undefined) => !!a && a.kind === answer.kind && JSON.stringify({ ...a, answeredAt: "" }) === JSON.stringify({ ...answer, answeredAt: "" });
+      if (p.answer) return same(p.answer) ? { ok: true, pin: structuredClone(p) } : { ok: false, error: { code: "pin_answer_conflict", message: "the pin already has a different answer" } };
+      if (p.state !== "open") return { ok: false, error: { code: "pin_not_open", message: "the pin is resolved" } };
+      if (req.expectedRevision !== p.revision) return { ok: false, error: { code: "revision_conflict", message: `the pin changed (revision ${p.revision})` } };
+      Object.assign(p, { answer, answeredBy: "owner", state: "done", resolvedBy: "owner", resolvedAt: at, updatedAt: at, revision: p.revision + 1 });
+      emitHost("cutex/ownerPin/changed", { pin: structuredClone(p) });
+      return { ok: true, pin: structuredClone(p) };
+    },
     async ownerPinUpdate(pinId: string, change: OwnerPinChange): Promise<OwnerPinUpdateResult> {
       const i = list.findIndex((p) => p.pinId === pinId);
       if (i < 0) return { ok: false, error: { code: "pin_not_found", message: "no pin with this id" } };
@@ -109,7 +187,12 @@ function api(list: OwnerPin[], hostId: string, emitHost: (method: string, params
       if (change.expectedRevision !== undefined && change.expectedRevision !== p.revision)
         return { ok: false, error: { code: "pin_revision_conflict", message: `the pin changed (revision ${p.revision}); reload first` } };
       const at = new Date().toISOString();
-      Object.assign(p, { state: change.state, updatedAt: at, revision: p.revision + 1, ...(change.state === "open" ? { resolvedBy: null, resolvedAt: null, resolution: null } : { resolvedBy: "owner", resolvedAt: at }) });
+      Object.assign(p, { state: change.state, updatedAt: at, revision: p.revision + 1, ...(change.state === "open" ? { resolvedBy: null, resolvedAt: null, resolution: null, ...(p.kind === "decide" ? { answer: null } : {}) } : { resolvedBy: "owner", resolvedAt: at }) });
+      if (change.state === "open") {
+        delete p.answeredBy;
+        delete p.answeredBySessionId;
+      }
+      // Reopening a decision clears its answer so the owner can answer again (contract owner-pin-answers, 2026-12-14).
       emitHost("cutex/ownerPin/changed", { pin: structuredClone(p) });
       return { ok: true, pin: structuredClone(p) };
     },
@@ -121,7 +204,7 @@ const call = (id: string, args: Record<string, unknown>, result: Record<string, 
 
 function aldenThread() {
   const now = Math.floor(Date.now() / 1000);
-  const [decide, activate] = [local[0]!, local[3]!];
+  const [decide, activate] = [local.find((p) => p.key === "the next release-heavy-read")!, local.find((p) => p.key === "the next release-activate")!];
   return {
     thread: {
       id: "thread-alden-pins",
@@ -151,7 +234,7 @@ function aldenThread() {
 
 export const mock: ModuleMock = {
   // owner-pins-create-v1: an owner note (个人助理 今日's 记一下; shared/personalAssistantsPhase1.ts).
-  features: { new: ["owner-pins", "owner-pins-create-v1"] },
+  features: { new: ["owner-pins", "owner-pins-create-v1", "owner-pin-answers"] },
   api: (core: MockCore) => api(local, "local", (m, params) => core.emitHost(m, params)),
   remote: (hostId, emitHost) => api(remoteOf(hostId), hostId, emitHost),
   thread: (sessionId) => (scene && sessionId === "alden" ? aldenThread() : null),

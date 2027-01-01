@@ -2,10 +2,11 @@
 // the OS tooltip of a native `title` — the window's title bar, the tray, the Rails, the status row, the composer's
 // footer, the conversation header, and every button that opens a panel (`aria-haspopup`: an OS tooltip would cover
 // the panel it opened), and the sidebar (agent rows, project rows, folds, folder rows: their tips go beside the
-// sidebar). This blocks new native titles there only; the ~1,300 minor titles elsewhere stay.
+// sidebar), and the pane toolbars and notice bars of the browser card, the file explorer and the terminal. This blocks new native titles there only; the ~1,300 minor titles elsewhere stay `title` in the source, and lib/tips shows them as app tips at run time (owner 2026-12-23; test/tips.test.ts).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { jsxTags, nativeTitle } from "./helpers/jsxTitles";
 
 const SRC = join(process.cwd(), "src/renderer/src");
 
@@ -57,45 +58,17 @@ export const TIP_AREAS = [
   "components/SidebarNowAll.tsx",
   "components/SidebarPeek.tsx",
   "components/SidebarNav.tsx",
+  // Pane toolbars and notice bars (UI audit P1-10): the browser card, the file explorer, the terminal
+  "components/PaneNotices.tsx",
+  "modules/browser/BrowserBody.tsx",
+  "modules/browser/BrowserControls.tsx",
+  "modules/browser/BrowserBlockedNavigation.tsx",
+  "modules/browser/BrowserOwnerNotice.tsx",
+  "modules/browser/BrowserLoginHint.tsx",
+  "modules/browser/BrowserSendConfirm.tsx",
+  "modules/workspace/explorer/Explorer.tsx",
+  "modules/terminal/TerminalBody.tsx",
 ];
-
-/** Components that pass `title` on to their element (so `title=` on them is a native title). */
-const FORWARDS_TITLE = new Set(["Tag", "EffectButton"]);
-
-/** Every JSX opening tag in `code`: its name, attribute text and line. Skips `{…}` and strings inside the tag. */
-export function openingTags(code: string): { name: string; attrs: string; line: number }[] {
-  const out: { name: string; attrs: string; line: number }[] = [];
-  const re = /<([A-Za-z][\w.]*)(?=[\s/>])/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(code))) {
-    let i = m.index + m[0].length, depth = 0, quote = "";
-    for (; i < code.length; i++) {
-      const c = code[i]!;
-      if (quote) {
-        if (c === quote && code[i - 1] !== "\\") quote = "";
-      } else if (c === '"' || c === "'" || c === "`") quote = c;
-      else if (c === "{") depth++;
-      else if (c === "}") depth--;
-      else if (c === ">" && depth === 0) break;
-      else if (c === "<" && depth === 0) break; // a generic / comparison, not a tag
-    }
-    out.push({ name: m[1]!, attrs: code.slice(m.index + m[0].length, i), line: code.slice(0, m.index).split("\n").length });
-  }
-  return out;
-}
-
-/** The attribute text with its `{…}` expressions blanked, so a `title=` inside a nested element or string is not seen. */
-function topLevel(attrs: string): string {
-  let out = "", depth = 0;
-  for (const c of attrs) {
-    if (c === "{") depth++;
-    if (depth === 0) out += c;
-    if (c === "}") depth--;
-  }
-  return out;
-}
-
-const nativeTitle = (name: string, attrs: string) => /(?:^|\s)title=/.test(topLevel(attrs)) && (/^[a-z]/.test(name) || FORWARDS_TITLE.has(name));
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -108,7 +81,7 @@ describe("native titles (design 040 §2.1)", () => {
   it("none in the listed areas: they use data-tip", () => {
     const found: string[] = [];
     for (const rel of TIP_AREAS) {
-      for (const tag of openingTags(readFileSync(join(SRC, rel), "utf8"))) if (nativeTitle(tag.name, tag.attrs)) found.push(`${rel}:${tag.line} <${tag.name}>`);
+      for (const tag of jsxTags(readFileSync(join(SRC, rel), "utf8"))) if (nativeTitle(tag)) found.push(`${rel}:${tag.line} <${tag.name}>`);
     }
     expect(found, "use data-tip (lib/tips); how-to text goes into an InfoMark").toEqual([]);
   });
@@ -118,14 +91,22 @@ describe("native titles (design 040 §2.1)", () => {
     for (const path of files(SRC)) {
       const rel = relative(SRC, path).replace(/\\/g, "/");
       if (rel.startsWith("dev/")) continue;
-      for (const tag of openingTags(readFileSync(path, "utf8"))) if (/aria-haspopup/.test(topLevel(tag.attrs)) && nativeTitle(tag.name, tag.attrs)) found.push(`${rel}:${tag.line} <${tag.name}>`);
+      for (const tag of jsxTags(readFileSync(path, "utf8"))) if (tag.attrs.has("aria-haspopup") && nativeTitle(tag)) found.push(`${rel}:${tag.line} <${tag.name}>`);
     }
     expect(found, "an OS tooltip would cover the panel the button opened: use data-tip").toEqual([]);
   });
 
   it("the scanner sees titles on elements, not on component props or inside expressions", () => {
-    const tags = openingTags(`<div title="a" /><Panel title="b" /><span data-tip={x ? "title=" : y} /><Tag title={t("x")}>`);
-    expect(tags.map((t) => nativeTitle(t.name, t.attrs))).toEqual([true, false, false, true]);
+    const tags = jsxTags(`<>
+<div title="a" />
+<Panel title="b" />
+<span data-tip={x ? "title=" : y} />
+<Tag title={t("x")} />
+<button data-tip={"{"} title="x" />
+<button data-tip="copy title=x" />
+{/* <div title="c" /> */}
+</>`);
+    expect(tags.filter((t) => t.name).map((t) => [t.line, nativeTitle(t)])).toEqual([[2, true], [3, false], [4, false], [5, true], [6, true], [7, false]]);
   });
 
   it("the listed area files exist", () => {

@@ -1,7 +1,8 @@
 // Whether the owner is in the app now (multi-window P3, owner 2026-10-27): any app window — the main one or a desk
 // (lib/appWindowSet) — has the focus. 「在看」 and the notification `looking` checks use it with the active
 // window's selection (lib/windowScope), so the window the owner is in decides.
-import { appWindowList, onEveryAppWindow } from "./appWindowSet";
+import { appWindowList, appWindowOfKey, onEveryAppWindow } from "./appWindowSet";
+import { useActiveWindow } from "./windowScope";
 
 export function appHasFocus(): boolean {
   // No window (unit tests of the store): the document alone.
@@ -24,15 +25,15 @@ export interface AppLookWindow {
 }
 
 /**
- * The app's windows as one for the look trigger (lib/notifyRetract): focused = any app window has the focus; focus /
- * blur of any of them (a desk opened later too). Looking at an agent from a desk takes its alerts back (P3).
+ * Listen across all windows, but only pair the shared selection with its own window's focus.
+ * During a hand-off a different window may already have focus before its selection is loaded.
  */
 export function appLookWindow(): AppLookWindow | null {
   // No window, or a partial one (unit tests of the store): the look trigger falls back as before.
   if (typeof window === "undefined" || typeof window.addEventListener !== "function") return null;
   const offs = new Map<() => void, Map<LookEvents, () => void>>();
   return {
-    document: { hasFocus: appHasFocus },
+    document: { hasFocus: () => !!appWindowOfKey(useActiveWindow.getState().key)?.document.hasFocus() },
     addEventListener: (type, listener) => {
       const per = offs.get(listener) ?? new Map<LookEvents, () => void>();
       offs.set(listener, per);

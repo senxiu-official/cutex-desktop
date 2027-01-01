@@ -109,7 +109,7 @@ describe("Baidu Netdisk's default changes on new installs", () => {
   });
 
   it.each([true, false])("keeps a saved Baidu switch (%s), other choices and placement", (on) => {
-    const original = prefs({ "baidu-pan": on, nci: true, whatsapp: true, "claude-science": true, "status-capsule": true });
+    const original = prefs({ "baidu-pan": on, nci: true, whatsapp: true, "status-capsule": true });
     const storage = memoryStorage({ [MARKER]: "1", [MODULES_PREFS_KEY]: original });
     expect(pinFlippedDefaults(storage)).toEqual([]);
     expect(storage.data.get(MODULES_PREFS_KEY)).toBe(original);

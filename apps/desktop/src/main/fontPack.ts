@@ -14,6 +14,8 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, open, readdir, rename, rm, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
+import { feedCacheKey } from "./feedCache";
+import { checkFolderOpen } from "./fileWrites";
 import { download } from "./binaryUpdate";
 import { ProxyAuthError, type Transport } from "./updateTransport";
 import { FONT_PACK_ARCHIVE, FONT_SCHEME, PACK_FONTS, type FontCatalogEntry, type FontCatalogFace, type FontPackDownload, type FontPackDownloadError, type FontPackImportResult, type FontPackRequest, type FontPackState } from "../shared/fontCatalog";
@@ -93,7 +95,7 @@ export class FontPackStore {
 
   private async runDownload(network: FontPackNetwork, signal: AbortSignal): Promise<FontPackState> {
     const archive = network.archive ?? FONT_PACK_ARCHIVE;
-    const dir = join(this.root, ".download"), part = join(dir, `${archive.name}.part`);
+    const dir = join(this.root, ".download"), part = join(dir, `${archive.name}.${feedCacheKey(archive.url)}.part`);
     let phase: FontPackDownload["phase"] = "downloading";
     let received = 0;
     try {
@@ -314,7 +316,7 @@ export async function handleFontPackRequest(store: FontPackStore, request: FontP
       return store.remove(request.id);
     case "openFolder":
       await mkdir(root, { recursive: true });
-      await openFolder(root);
+      await checkFolderOpen(openFolder(root));
       return;
     case "download":
       return store.downloadAndInstall(network());

@@ -4,17 +4,21 @@ import { useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNod
 import type { AgentInfo, AgentInfoOptions } from "./avatar";
 import type { FolderLookChoice } from "./folderLook";
 import type { Foretell } from "./foretell";
-import { captureHostAction, onHostSwitch } from "./hostSwitch";
+import type { SidebarView, SidebarViewResult, ViewProjectOption } from "./sidebarViews";
+import { captureHostAction, onHostReset, onHostSwitch } from "./hostSwitch";
 import { activeAppDocument } from "./appWindowSet";
 import { isHTMLElement, ownerDocumentOf, selectionOf } from "./ownerWindow";
 import { targetMenuEntries } from "./menuTargets";
 
 export interface MenuAction {
+  actionKey?: string;
+  isCurrent?(): boolean;
   label: string;
   /** Hidden until this main-backed eligibility check succeeds; no result is cached across menus. */
   available?(): Promise<boolean>;
   /** Rendered instead of `label` in the row (a `ref.action` item's live state, lib/refActions.tsx); `label` stays the text. */
   labelNode?: ReactNode;
+  renderLive?(render: (label: ReactNode, disabledReason?: string) => ReactNode): ReactNode;
   icon?: ReactNode;
   /** Right-aligned hint, e.g. a shortcut or "·" for planned. */
   hint?: string;
@@ -102,22 +106,25 @@ interface MenuState {
 export interface DialogCheck {
   label: string;
   detail?: string;
+  /** An (i) next to the label with this explanation (settings rule: long notes in a tip, not under the box). */
+  info?: string;
   checked: boolean;
 }
 
 type Dialog =
-  | { kind: "confirm"; message: string; danger: boolean; /** Only an OK button (refusal reasons). */ notice?: boolean; /** Permanent delete (high risk): 取消 has the focus and Enter alone does not confirm. */ safe?: boolean; /** Button texts instead of 确定 / 取消 (a choice between two actions). */ labels?: ConfirmLabels; check?: DialogCheck; resolve(ok: boolean): void }
-  | { kind: "prompt"; title: string; initial: string; placeholder?: string; multiline?: boolean; maxLength?: number; hint?: string; check?: DialogCheck; expect?: string; mismatch?: string; danger?: boolean; okLabel?: string; resolve(value: string | null): void }
+  | { kind: "confirm"; message: string; danger: boolean; isCurrent?: () => boolean; /** Only an OK button (refusal reasons). */ notice?: boolean; /** Permanent delete (high risk): 取消 has the focus and Enter alone does not confirm. */ safe?: boolean; /** Button texts instead of 确定 / 取消 (a choice between two actions). */ labels?: ConfirmLabels; check?: DialogCheck; resolve(ok: boolean): void }
+  | { kind: "prompt"; title: string; initial: string; placeholder?: string; multiline?: boolean; preservePastedLines?: boolean; maxLength?: number; validate?: (value: string) => string | null; hint?: string; check?: DialogCheck; expect?: string; mismatch?: string; danger?: boolean; okLabel?: string; resolve(value: string | null): void }
   /** In-app folder browser over a host's daemon (`fs-dir-browse`; remote hosts; null host = the focus host). */
   | { kind: "folder"; start: string | null; hostId: string | null; resolve(value: string | null): void }
-  | { kind: "forkProfile"; sessionId: string; hostId: string; afterTurnId: string | null; resolve(value: null): void }
   /** 设置 › MCP 服务器…: this agent's MCP switches (components/AgentMcpDialog). */
   | { kind: "agentMcp"; sessionId: string; hostId: string; resolve(value: null): void }
   | { kind: "promoteChat"; sessionId: string; hostId: string; resolve(value: null): void }
   /** 编辑信息: an agent's avatar + note (name / color only for the preview). */
   | { kind: "agentInfo"; name: string; color: string | null; seed: string; initial: AgentInfo; options: AgentInfoOptions; resolve(value: AgentInfo | null): void }
   /** 外观…: a sidebar folder's icon and colour (`look` null = automatic); null on cancel. */
-  | { kind: "folderLook"; id: string; name: string; initial: FolderLookChoice | undefined; resolve(value: { look: FolderLookChoice | null } | null): void };
+  | { kind: "folderLook"; id: string; name: string; initial: FolderLookChoice | undefined; resolve(value: { look: FolderLookChoice | null } | null): void }
+  /** 侧栏视图: a view's name, projects and toggles (components/SidebarViewDialog); null on cancel. */
+  | { kind: "sidebarView"; initial: SidebarView; isNew: boolean; projects: ViewProjectOption[]; resolve(value: SidebarViewResult): void };
 
 interface State {
   menu: MenuState | null;
@@ -202,9 +209,11 @@ export function contextMenu(build: () => MenuEntry[]) {
     // Selected text inside the target: leave it to the native menu (Copy / Search), see main/index.ts.
     const sel = selectionOf(e.currentTarget);
     if (sel && !sel.isCollapsed && sel.toString().trim() && sel.containsNode(e.target as Node, true)) return;
+    const items = normalizeEntries([...targetMenuEntries(e.target), ...build()]);
+    if (!items.length) return;
     e.preventDefault();
     e.stopPropagation();
-    openMenuAt(e.clientX, e.clientY, [...targetMenuEntries(e.target), ...build()], { doc: ownerDocumentOf(e.currentTarget) });
+    showMenu({ x: e.clientX, y: e.clientY, items, doc: ownerDocumentOf(e.currentTarget) });
   };
 }
 
@@ -235,6 +244,11 @@ export function openMenuAbove(el: HTMLElement, entries: MenuEntry[], options: { 
   const r = el.getBoundingClientRect();
   const items = normalizeEntries(entries);
   if (items.length) showMenu({ x: r.left, y: r.top - 4, items, above: true, ...placement, trigger: el, doc: ownerDocumentOf(el) });
+}
+
+/** Whether the open menu is `owner`'s, opened from `el` (a menu filled in after a load replaces only itself). */
+export function menuOpenFrom(el: HTMLElement, owner: string): boolean {
+  return state.menu?.trigger === el && state.menu.owner === owner;
 }
 
 /** The `owner` of the open menu (null: none open / opened without one). */
@@ -284,9 +298,9 @@ export async function runAction(action: MenuAction): Promise<void> {
   const current = captureHostAction();
   if (action.submenu || action.flyout) return;
   closeMenu();
-  if (action.disabled) return;
-  if (action.confirm && !(await confirmDialog(action.confirm, action.danger))) return;
-  if (!current()) return;
+  if (action.disabled || action.isCurrent?.() === false) return;
+  if (action.confirm && !(await confirmDialog(action.confirm, action.danger, undefined, undefined, action.isCurrent))) return;
+  if (!current() || action.isCurrent?.() === false) return;
   // A module's disabled row may have none (module-api MenuAction); `disabled` returned above, this keeps a slip harmless.
   await action.onSelect?.();
 }
@@ -300,8 +314,9 @@ export interface ConfirmLabels {
 const showDialog = (dialog: Dialog) => set({ dialog, dialogDoc: frontDocument() });
 
 /** `check`: an optional checkbox; its final state is written back to `check.checked`. */
-export function confirmDialog(message: string, danger = false, labels?: ConfirmLabels, check?: DialogCheck): Promise<boolean> {
-  return new Promise((resolve) => showDialog({ kind: "confirm", message, danger, labels, check, resolve }));
+export function confirmDialog(message: string, danger = false, labels?: ConfirmLabels, check?: DialogCheck, isCurrent?: () => boolean): Promise<boolean> {
+  if (isCurrent?.() === false) return Promise.resolve(false);
+  return new Promise((resolve) => showDialog({ kind: "confirm", message, danger, labels, check, isCurrent, resolve }));
 }
 
 /**
@@ -319,10 +334,11 @@ export function noticeDialog(message: string): Promise<void> {
 }
 
 /**
+ * `preservePastedLines` keeps line breaks for validation in a single-row prompt. Enter still submits.
  * Electron has no window.prompt — this is the replacement. Resolves null on cancel. `expect`: a typed confirmation —
  * OK with any other text keeps the dialog open and shows `mismatch` (exact equality, spaces included).
  */
-export function promptDialog(title: string, initial = "", options: { placeholder?: string; multiline?: boolean; maxLength?: number; hint?: string; check?: DialogCheck; expect?: string; mismatch?: string; /** Opt-in destructive confirmation: a red OK button saying what it does (`okLabel`). */ danger?: boolean; okLabel?: string } = {}): Promise<string | null> {
+export function promptDialog(title: string, initial = "", options: { placeholder?: string; multiline?: boolean; preservePastedLines?: boolean; maxLength?: number; validate?: (value: string) => string | null; hint?: string; check?: DialogCheck; expect?: string; mismatch?: string; /** Opt-in destructive confirmation: a red OK button saying what it does (`okLabel`). */ danger?: boolean; okLabel?: string } = {}): Promise<string | null> {
   return new Promise((resolve) => showDialog({ kind: "prompt", title, initial, ...options, resolve }));
 }
 
@@ -341,8 +357,9 @@ export function folderLookDialog(id: string, name: string, initial: FolderLookCh
   return new Promise((resolve) => showDialog({ kind: "folderLook", id, name, initial, resolve }));
 }
 
-export function forkProfileDialog(sessionId: string, hostId: string, afterTurnId: string | null): Promise<void> {
-  return new Promise((resolve) => showDialog({ kind: "forkProfile", sessionId, hostId, afterTurnId, resolve: () => resolve() }));
+/** New / edit a sidebar view (lib/sidebarViews); null on cancel, `{ remove }` for 删除. */
+export function sidebarViewDialog(initial: SidebarView, isNew: boolean, projects: ViewProjectOption[]): Promise<SidebarViewResult> {
+  return new Promise((resolve) => showDialog({ kind: "sidebarView", initial, isNew, projects, resolve }));
 }
 
 /** 转为智能体… for a quick chat (components/QuickChatPromoteDialog); resolves when it closes. */
@@ -357,6 +374,13 @@ export function agentMcpDialog(sessionId: string, hostId: string): Promise<void>
 export function closeDialog(): void {
   set({ dialog: null });
 }
+
+onHostReset(() => {
+  const dialog = state.dialog;
+  if (dialog?.kind !== "confirm" || dialog.isCurrent?.() !== false) return;
+  closeDialog();
+  dialog.resolve(false);
+});
 
 // A host-owned overlay must not authorize an old action using the new host's IPC binding.
 onHostSwitch(() => {

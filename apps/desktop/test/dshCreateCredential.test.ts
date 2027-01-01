@@ -33,6 +33,40 @@ describe("DSH create: credential source sent to cutex", () => {
   afterEach(() => service.stop());
   const sent = () => fixture.clients.at(-1).request.mock.calls.at(-1);
 
+  it("projects saved gateway URLs on list and detail without returning embedded credentials", async () => {
+    const endpoint = "https://sample-user:sample-password@relay.invalid/v1?key=sample-query#sample-fragment";
+    const profile = {
+      name: "ds",
+      baseUrl: endpoint,
+      providerInterfaces: [{ kind: "openaiCompatible", baseUrl: endpoint, baseUrlDefault: null }],
+      detail: { config: { providerBaseUrl: endpoint } },
+    };
+    const request = fixture.clients.at(-1).request;
+    request.mockResolvedValueOnce({ profiles: [{ ...profile, detail: undefined }], defaultProfile: null });
+    request.mockResolvedValueOnce({ profile });
+    const summary = (await service.listProfiles())?.profiles[0];
+    const result = await service.getProfile("ds");
+    for (const view of [summary, result]) {
+      expect(view?.baseUrl).toBe("https://relay.invalid/v1");
+      expect(view?.providerInterfaces?.[0]?.baseUrl).toBe("https://relay.invalid/v1");
+      expect(JSON.stringify(view)).not.toContain("sample-");
+    }
+    expect(result.detail.config.providerBaseUrl).toBe("https://relay.invalid/v1");
+    expect(profile.detail.config.providerBaseUrl).toBe(endpoint);
+  });
+
+  it("rejects private parts in new and edited gateway URLs before making a request", async () => {
+    const request = fixture.clients.at(-1).request;
+    request.mockClear();
+    await expect(service.createProfile({
+      kind: "apiKey", name: "test", baseUrl: "https://relay.invalid/v1?key=fixture",
+    })).rejects.toThrow(/^bad variant base URL$/);
+    await expect(service.patchProfile("test", {
+      providerBaseUrl: "https://relay.invalid/v1#fixture",
+    })).rejects.toThrow(/^bad variant base URL$/);
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("stored source chosen, key left empty: explicit stored credential, no env variable", async () => {
     const rows = previewCompatibility({ provider: "apiKey", envName: null, baseUrl: "" }, deepseek, installed);
     const r = newProfilePlan(draft({}), { name: "ds", preset: "deepseek" }, rows);

@@ -2,13 +2,16 @@
 // optional latest-message line), its compact one-line variant (running agents and the expanded
 // 「N 个空闲」 fold: small avatar) and the compact offline row. Every variant puts its avatar in the
 // same fixed column (AVATAR_COL), so names line up whatever the row shows; the status tail follows
-// lib/statusTail (attention pill / running dot / passive text) in a fixed-height line box.
+// lib/statusTail (attention pill / running dot / passive text) in a fixed-height line box. Unseen finished turns (owner
+// 2026-12-21, 方案一, docs/ui/sidebar-status.md) sit on the avatar's corner: the ones the owner started as the numbered
+// bubble (bold name), the ones someone else started as a plain dot; no 「完成」 text. The avatar's spinning ring is kept
+// only for a running turn the owner started (设置 → 侧栏 「自己发起的运行中智能体头像转圈」); the tail's running dot + time stay.
 // Shared by the sidebar, the project flyout and the Projects page.
 import { useAgentPause } from "../lib/agentPause";
-import { AgentPauseTag } from "./AgentPauseParts";
-import { ProjectPauseTag } from "./ProjectPauseParts";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { SidebarPauseTag } from "./SidebarPauseTag";
 import { CreatorAssistantMark } from "./StandaloneFilterRow";
-import { MoreHorizontal, Pin, Volume2, VolumeX } from "lucide-react";
+import { Pin } from "lucide-react";
 import { useAgentAudio } from "../lib/agentAudio";
 import { memo, useContext, useMemo, useSyncExternalStore, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useI18n } from "../i18n";
@@ -19,11 +22,12 @@ import { useModelOverloadRetry } from "../lib/modelOverloadRetryView";
 import { AllRowsCompact } from "../lib/allRowsCompact";
 import { previewFromResource, previewLine, shortToolLine, type ActivityPreview } from "../lib/activity";
 import { ToolLineText } from "./ToolLineText";
-import { getTurnMarks, subscribeTurnMarks, turnMarksOn, unreadCount, type TurnMark } from "../lib/turnUnread";
+import { getTurnMarks, ownerUnreadCount, subscribeTurnMarks, turnMarksOn, unreadCount, type TurnMark } from "../lib/turnUnread";
+import { useOwnerRunRing, useTurnOriginOn } from "../lib/ownerRunRing";
 import { AgentBadge } from "./AgentBadge";
 import { TurnErrorBadge } from "./TurnErrorSurface";
 import { avatarCarriesMark } from "../lib/projectMark";
-import { createdByOf, rowKey, sameAgentRow, shownName, type AgentRow } from "../lib/sidebar";
+import { createdByOf, rowKey, rowRuntimeWarning, rowStatusWords, sameAgentRow, unknownRuntimeCode, shownName, type AgentRow } from "../lib/sidebar";
 import { useIsFreshAgent } from "../lib/freshAgents";
 import { useUiPrefs } from "../lib/prefs";
 import { relativeTime } from "../lib/sidebarView";
@@ -37,16 +41,17 @@ import { focusOwnerNote, useHostOwnerNotes } from "../lib/ownerNotifyStore";
 import { openModifiers } from "../lib/openModifiers";
 import { usePanes } from "../lib/paneStore";
 import { useForetell, withHandlers } from "../lib/foretell";
+import { usePrefetchIntent } from "../lib/conversationPrefetch";
 import { agentEffect } from "../lib/workspaceEffects";
 import { contextMenu, openMenuFrom } from "../lib/contextMenu";
 import { agentMenu } from "../lib/menus";
 import { runningSince, showsRunningRing, type AgentSignal } from "../lib/agentAttention";
 import { statusTail } from "../lib/statusTail";
 import { signalLabel, useRowSignal } from "../lib/attentionView";
-import { avatarBadge } from "../lib/avatarStatus";
+import { avatarBadge, rowUnreadBadge, unreadLabel } from "../lib/avatarStatus";
 import { paneMarkOf } from "../lib/paneMarks";
 import { pinnedRows, showsPreview } from "../lib/sidebarLayout";
-import { useSidebarHosts } from "../lib/scopedSidebarView";
+import { useGroupHostMark, useSidebarHosts } from "../lib/scopedSidebarView";
 import { sidebarMark } from "../lib/hostScope";
 import { HostMark } from "./HostMark";
 import { PassiveText, RunningDot, RunningTime, StatusAvatar, StatusPill } from "./AgentStatus";
@@ -79,7 +84,7 @@ function AudioMark({ hostId, sessionId }: { hostId: string | null | undefined; s
   const label = t(audio === "muted" ? "sidebar.audioMuted" : "sidebar.audioPlaying");
   return (
     <span className="flex shrink-0 text-subtle" data-tip={label} data-row-audio={audio}>
-      {audio === "muted" ? <VolumeX size={11} aria-label={label} /> : <Volume2 size={11} aria-label={label} />}
+      {audio === "muted" ? <Icon name="soundOff" size="xs" label={label} /> : <Icon name="sound" size="xs" label={label} />}
     </span>
   );
 }
@@ -110,7 +115,8 @@ function Preview({ row, preview, running }: { row: AgentRow; preview: ActivityPr
   const retry = useModelOverloadRetry(row.id, row.hostId);
   if (retry && row.status !== "unknown" && row.status !== "offline") return <span>{formatAutoRetryWait(t, retry)}</span>;
   const line = previewLine(preview, running);
-  if (!line) return <span>{t(`status.${row.status}`)}</span>;
+  // A runtime status this app does not know: its words and code take the line (owner 2026-12-06).
+  if (!line || rowRuntimeWarning(row) || unknownRuntimeCode(row) !== null) return <span data-runtime-code={unknownRuntimeCode(row) ?? undefined}>{rowStatusWords(t, row)}</span>;
   // A command shows only its first word (design 060 §6: 「$ cargo」); the whole line in the tooltip.
   if (line.kind === "tool") return <span className="font-mono text-caption/[inherit]" data-tip={line.text}><ToolLineText text={shortToolLine(line.text)} /></span>;
   if (line.kind === "input") return <span><span className="text-muted">{t("sidebar.previewYou")}</span><ScriptText text={line.text} /></span>;
@@ -119,15 +125,17 @@ function Preview({ row, preview, running }: { row: AgentRow; preview: ActivityPr
 }
 
 /**
- * Right side of a row, one tier of lib/statusTail: the attention pill (needs-you / 出错) or 完成, the
- * running dot + elapsed time, else the last activity. Activity / passive text gives way to ⋯ on hover.
+ * Right side of a row, one tier of lib/statusTail: the attention pill (needs-you / 出错), the running dot + elapsed
+ * time, else the last activity (also for 完成: the avatar's corner says it). Activity / passive text gives way to ⋯ on hover.
  */
 function RowTail({ row, signal, last, needs, compact, fit, openHost }: { row: AgentRow; signal: AgentSignal; last: number; needs: ReturnType<typeof useRowSignal>["needs"]; compact: boolean; fit: boolean; openHost: string | null }) {
   const { t } = useI18n();
   const retry = useModelOverloadRetry(row.id, row.hostId);
   if (retry && signal !== "needsYou" && signal !== "offline" && signal !== "unknown") return <PassiveText text={formatAutoRetryWait(t, retry)} className="group-hover:hidden" />;
+  // A runtime status this app does not know: its words and code in the tail, also on one-line rows (owner 2026-12-06).
+  if (unknownRuntimeCode(row) !== null) return <UnknownRuntimeTail row={row} />;
   const tail = statusTail(signal, signal === "running" ? runningSince(row) : null);
-  if (tail.tier === "attention" || (tail.tier === "passive" && tail.kind === "done")) {
+  if (tail.tier === "attention") {
     const pill = <StatusPill signal={signal} needs={needs} compact={compact} fit={fit} />;
     // The open agent's 等…回复 / 需要你 from a message: the pill jumps to that card (selecting it again does nothing else).
     return openHost && needs?.notificationIds?.length ? <NoteJump agentId={row.id} hostId={openHost}>{pill}</NoteJump> : pill;
@@ -183,11 +191,15 @@ function useRowHost(row: AgentRow, withPreview = true) {
   const live = useApp((s) => (own && withPreview ? s.activity[row.id] : undefined));
   // Another host's previews come from its snapshot (its live deltas are not followed here).
   const seeded = useMemo(() => (own || !withPreview ? undefined : (previewFromResource(row.session) ?? undefined)), [own, withPreview, row.session]);
-  const look = sidebarMark(hosts, row.hostId);
+  // The group header names its host once: only a row of another host keeps its dot.
+  const headerHost = useGroupHostMark();
+  const look = headerHost !== null && headerHost === host ? null : sidebarMark(hosts, row.hostId);
   const unavailable = hosts?.stateOf(row.hostId) === "offline";
   const label = hosts?.look(row.hostId)?.label ?? host;
   const effect = (beside: boolean) => agentEffect({ hostId: host, key: row.id, title: row.name }, beside ? "beside" : "replace");
   const rowForetell = useForetell((m) => effect(m.beside).foretell, { disabled: unavailable });
+  // Hover / keyboard focus reads the conversation ahead of the click (lib/conversationPrefetch).
+  const prefetch = usePrefetchIntent(unavailable ? null : { hostId: host, sessionId: row.session.cutexSessionId });
   return {
     selected,
     host,
@@ -205,7 +217,7 @@ function useRowHost(row: AgentRow, withPreview = true) {
       effect(!!e && openModifiers(e).newInstance).run();
     },
     /** The row's hover / keyboard-focus preview (Ctrl/⌘ held: the beside one). */
-    foretell: rowForetell,
+    foretell: withHandlers(prefetch, rowForetell),
     menu: () => agentMenu(row.session, t, host),
     offlineTitle: unavailable ? t("sidebar.hostRowOffline", { host: label }) : null,
   };
@@ -252,7 +264,12 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
   const mark = useRowMark(row, host, own);
   const last = Math.max(row.lastActivity, preview?.at ?? 0);
   const twoLines = !compact && showsPreview({ isDirector: row.isDirector || lead }, rowPreview);
-  const flagged = signal === "needsYou" || signal === "done" || signal === "error";
+  // Who started the unseen turns (attention-turn-origin-v1; other hosts: nobody is the owner, a plain dot).
+  const ownerUnread = ownerUnreadCount(mark, useTurnOriginOn(host));
+  const ownerRunning = useOwnerRunRing(host, row.session.cutexSessionId);
+  // Bold for what the owner acts on and for replies to the owner's own turns; someone else's finished turn is the dot only.
+  const flagged = signal === "needsYou" || signal === "error" || (signal === "done" && ownerUnread > 0);
+  const unreadBadge = signal === "done" ? rowUnreadBadge(ownerUnread, unreadLabel(t, unreadCount(mark), ownerUnread)) : null;
   // Created recently and not opened yet (lib/freshAgents): a small 「新」 marker.
   const fresh = useIsFreshAgent(rowKey(row));
   // 状态标签 自动: re-measured when the line resizes or its content changes (lib/useChipFit).
@@ -265,8 +282,8 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
       {row.isOperator && operator && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.operator")} data-operator-tag="">{operator}</Tag>}
       {assistant && assistantLabel && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.assistant")} data-assistant-tag="">{assistantLabel}</Tag>}
       <CreatorAssistantMark hostId={host} row={row} />
-      <AgentPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
-      <ProjectPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
+      <SidebarPauseTag hostId={host} session={row.session} />
+      <LeftProjectTag row={row} />
       {!twoLines && row.operatorRestartRequired && <Tag fit className="flex-1 max-w-max" data-operator-restart-required="" tone="attention" data-tip={t("sidebar.operatorRestartRequired")}>{t("sidebar.operatorRestartRequired")}</Tag>}
       {row.pinned && <PinMark />}
       {fresh && (
@@ -287,7 +304,7 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
         }}
         className="press-icon hidden shrink-0 rounded px-0.5 text-subtle group-hover:block hover:bg-surface hover:text-foreground"
       >
-        <MoreHorizontal size={14} />
+        <Icon name="more" />
       </button>
     </>
   );
@@ -308,6 +325,7 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
       }}
       onContextMenu={contextMenu(menu)}
       data-row-selectable=""
+      data-row-key={rowKey(row)}
       data-created-by={createdByOf(row.session)}
       data-row-selected={selected ? "" : undefined}
       data-row-compact={compact ? "" : undefined}
@@ -316,10 +334,10 @@ export const AgentRowButton = memo(function AgentRowButton({ row, compact: compa
       data-tip={offlineTitle ?? (twoLines ? undefined : [labelOf(row), preview?.text].filter(Boolean).join("\n"))}
       className={`density-row press group flex w-full cursor-default items-center rounded-md px-1.5 text-left ${twoLines ? "gap-2.5 rounded-lg py-1.5" : compact ? "gap-2 py-px" : "gap-2 py-[3px]"} ${
         selected ? "bg-selected" : "hover:bg-hover"
-      } ${unavailable ? "opacity-50 grayscale" : ""}`}
+      } ${unavailable ? "opacity-50" : ""}`}
     >
       <AvatarCell min={twoLines ? IM_AVATAR : undefined}>
-        <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={avatar} signal={signal} running={showsRunningRing(signal, row.session)} runningPaused={!!pause?.held?.length} badge={twoLines ? avatarBadge(signal, needs, unreadCount(mark)) : undefined} />
+        <StatusAvatar hostId={host} name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={avatar} signal={signal} running={ownerRunning && showsRunningRing(signal, row.session)} runningPaused={!!pause?.held?.length} badge={unreadBadge ?? (twoLines ? avatarBadge(signal, needs, unreadCount(mark)) : undefined)} />
       </AvatarCell>
       {twoLines ? (
         <div className="min-w-0 flex-1 leading-tight">
@@ -403,6 +421,37 @@ function RowBadge({ row, signal, needs, mark, compact, fit, openHost }: { row: A
   return null;
 }
 
+/**
+ * A runtime status this app does not know, in a row's tail: the code itself (a narrow sidebar has no room for words and
+ * code beside the name), the words with the code on hover; the two-line rows' second line says both (Preview).
+ */
+function UnknownRuntimeTail({ row }: { row: AgentRow }) {
+  const { t } = useI18n();
+  const code = unknownRuntimeCode(row);
+  if (code === null) return null;
+  return (
+    <span data-tail-tier="passive" data-runtime-code={code} data-tip={rowStatusWords(t, row)} className="inline-flex h-4 min-w-0 max-w-[45%] shrink items-center truncate text-caption/[inherit] leading-4 whitespace-nowrap text-subtle group-hover:hidden">
+      <span className="truncate">{code}</span>
+    </span>
+  );
+}
+
+/**
+ * An agent whose project is archived (or not in its host's project list) while the agent is not: listed under 独立智能体
+ * with this tag, the project named on hover (lib/sidebar leftProject; owner report 2026-12-06).
+ */
+function LeftProjectTag({ row }: { row: AgentRow }) {
+  const { t } = useI18n();
+  const left = row.leftProject;
+  if (!left) return null;
+  const archived = left.reason === "archived";
+  return (
+    <Tag fit tone="attention" className="flex-1 max-w-max" data-left-project={left.reason} data-tip={archived ? t("sidebar.leftProject.archivedTip", { name: left.name }) : t("sidebar.leftProject.unlistedTip", { name: left.name, id: left.id })}>
+      {archived ? t("sidebar.leftProject.archived") : t("sidebar.leftProject.unlisted")}
+    </Tag>
+  );
+}
+
 /** An offline agent as one compact dimmed line: small avatar, name, last activity; ⋯ / right-click = agent menu. */
 export const OfflineRow = memo(function OfflineRow({ row }: { row: AgentRow }) {
   const { t, locale } = useI18n();
@@ -429,13 +478,13 @@ export const OfflineRow = memo(function OfflineRow({ row }: { row: AgentRow }) {
       }}
       onContextMenu={contextMenu(menu)}
       data-row-selectable=""
+      data-row-key={rowKey(row)}
       data-row-selected={selected ? "" : undefined}
       className={`press group flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-px text-left ${selected ? "bg-background shadow-e1" : "hover:bg-hover"} ${unavailable ? "opacity-50" : ""}`}
     >
       <AvatarCell>
-        <span className={`flex grayscale ${selected ? "" : "opacity-55 group-hover:opacity-90"}`}>
-          <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="idle" />
-        </span>
+        {/* Offline (option 甲, owner 2026-12-10): the avatar draws it — a faded face in its model-coloured frame. */}
+        <StatusAvatar hostId={host} name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={20} signal="offline" />
       </AvatarCell>
       <div className="flex h-5 min-w-0 flex-1 items-center gap-1">
         {look && <HostMark host={look} dotOnly />}
@@ -448,12 +497,13 @@ export const OfflineRow = memo(function OfflineRow({ row }: { row: AgentRow }) {
         {row.isOperator && operator && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.operator")} data-operator-tag="">{operator}</Tag>}
         {assistant && assistantLabel && <Tag fit className="flex-1 max-w-max" data-tip={t("sidebar.assistant")} data-assistant-tag="">{assistantLabel}</Tag>}
       <CreatorAssistantMark hostId={host} row={row} />
-        <AgentPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
-      <ProjectPauseTag hostId={host} sessionId={row.session.cutexSessionId} />
+        <SidebarPauseTag hostId={host} session={row.session} />
+        <LeftProjectTag row={row} />
         {row.operatorRestartRequired && <Tag fit className="flex-1 max-w-max" data-operator-restart-required="" tone="attention" data-tip={t("sidebar.operatorRestartRequired")}>{t("sidebar.operatorRestartRequired")}</Tag>}
         {row.pinned && <PinMark />}
         <span className="ml-auto" />
-        <PassiveText text={relativeTime(lastSeen(row, previewAt))} className="group-hover:hidden" />
+        {/* A runtime status this app does not know: its code instead of the last activity (owner 2026-12-06). */}
+        {unknownRuntimeCode(row) !== null ? <UnknownRuntimeTail row={row} /> : <PassiveText text={rowRuntimeWarning(row) ? rowStatusWords(t, row) : relativeTime(lastSeen(row, previewAt))} className="group-hover:hidden" />}
         <button
           data-tip={t("menu.more")} aria-label={t("menu.more")}
           onClick={(e) => {
@@ -462,7 +512,7 @@ export const OfflineRow = memo(function OfflineRow({ row }: { row: AgentRow }) {
           }}
           className="press-icon hidden shrink-0 rounded px-0.5 text-subtle group-hover:block hover:bg-surface hover:text-foreground"
         >
-          <MoreHorizontal size={13} />
+          <Icon name="more" />
         </button>
       </div>
     </div>

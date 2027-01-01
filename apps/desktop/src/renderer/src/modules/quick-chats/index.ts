@@ -1,8 +1,8 @@
 // 新工作 (cutex human-create-session): the entry (right-click = the profile picker, lib/quickStartMenu) and the draft page —
 // nothing exists in cutex until the first message (store.pendingChat, lib/pendingChat.ts). Step 3.
 // The sidebar's 快速对话 list stays core (lib/sidebarView splits it by the same capability).
-import { MessageSquarePlus } from "lucide-react";
 import { pageTitle } from "../react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { defineModule } from "../slots";
 import { startQuickChat, useQuickChatLabel } from "./nav";
 import { PendingChat } from "./PendingChat";
@@ -18,7 +18,7 @@ export default defineModule({
       {
         id: "quick-chats.nav",
         order: 100,
-        icon: MessageSquarePlus,
+        icon: ICONS.quickChat,
         titleKey: "quick-chats.nav",
         useTitleKey: useQuickChatLabel,
         target: { run: startQuickChat },

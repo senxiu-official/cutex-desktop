@@ -103,6 +103,8 @@ export function deskGone(deskId: string, giveBack: (content: DeskContent, deskId
 
 /** Main's desk events: a closed window gives its content back; a focused one is the focused desk. */
 export function onDeskWindowEvent(event: DeskWindowEvent, giveBack: (content: DeskContent, deskId: string) => void): void {
+  // A message popout's (`p…`, lib/messagePopout) are not a desk's: its focus is not the focused desk.
+  if (!event.deskId.startsWith("d")) return;
   if (event.kind === "closed") deskGone(event.deskId, giveBack);
   else if (event.kind === "focus") useDesks.setState({ focused: event.deskId });
 }

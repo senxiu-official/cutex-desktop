@@ -2,10 +2,13 @@
 // delegations in two groups, 我发出的 and 发给我的. A row is one full-width button (opens the
 // delegation's detail on the right side; 跳到委托卡片 / 跳到处理轮次 in its right-click menu) with a sibling 停止; 已结束 · N expands to
 // the recent finished ones (same rows, time = when it ended), then a link to the 委托 page.
+import { rowPreview } from "../../lib/rowPreview";
+import { useSizeFlags, widthBelow } from "../../lib/sizeFlags";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useState } from "react";
-import { ArrowLeftRight } from "lucide-react";
 import type { AskSummary } from "../../../../shared/ipc";
-import { DelegationStatusMark, DelegationTag, useContinuationText, useWaitText } from "../../components/DelegationParts";
+import { DelegationGlyph, DelegationTag, useContinuationText, useWaitText } from "../../components/DelegationParts";
+import { DelegationStatusMarkFor } from "../../components/DelegationStatusMarkFor";
 import { FinishedFold } from "../../components/FinishedFold";
 import { StatusChip, StatusChipWords } from "../../components/StatusChip";
 import { useI18n, type Locale } from "../../i18n";
@@ -28,6 +31,7 @@ import { HiddenUndo } from "../../components/HiddenUndo";
 import { hiddenKey, useHiddenRows, visibleRows } from "../../lib/legacyDelivery/hiddenRows";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
+import { limitRows, MoreRows, useStatusListLimit } from "../../lib/statusListLimit";
 
 /** Time after a row's status: run time while running, since it stopped when interrupted, else how long it has waited. */
 function rowTime(d: AskSummary, ctx: DelegationContext, now: number, locale?: Locale): string | null {
@@ -45,16 +49,21 @@ function rowTime(d: AskSummary, ctx: DelegationContext, now: number, locale?: Lo
   return d.createdAt ? formatSpan(waitSeconds(d, now)) : null;
 }
 
-function Row({ d, sessionId, mine }: { d: AskSummary; sessionId: string; mine: boolean }) {
+function Row({ d, sessionId, mine, summary }: { d: AskSummary; sessionId: string; mine: boolean; summary?: boolean }) {
   const { t, locale } = useI18n();
   const nameOf = useAgentNames();
   const conv = useConvScope();
   const views = useApp((s) => hasDelegationViews(convFeaturesOf(conv, s)));
   const now = useNow(true);
   const ctx = useDelegationContext()(d);
+  const status = delegationStatus(d, ctx);
+  const word = useStatusWord();
+  const target = d.targetName ?? nameOf(d.target);
   const [armed, setArmed] = useArmed();
   const requester = requesterSession(d.requester);
   const other = mine ? (d.targetName ?? nameOf(d.target)) : isOwnerRequest(d.requester) ? t("delegation.you") : (requesterName(d.requester) ?? (requester ? nameOf(requester) : ""));
+  // The other party opens its agent (its own hit area in the capsule row; owner 2026-12-07).
+  const otherId = mine ? d.target : isOwnerRequest(d.requester) ? null : requester;
   // The open agent's status: `d` is its host's record.
   const host = useAgentHost();
   // users-p2-access: a non-owner stops a delegation only with send (lib/p2Access).
@@ -69,13 +78,19 @@ function Row({ d, sessionId, mine }: { d: AskSummary; sessionId: string; mine: b
       <button
         onClick={show}
         onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host, views }))}
-        data-tip={[d.title, other].filter(Boolean).join("\n")}
-        className={`${CAPSULE_ROW_MAIN} gap-1.5`}
+        data-tip={[d.title, other, summary && word(status, target)].filter(Boolean).join("\n")}
+        className={`${CAPSULE_ROW_MAIN} gap-1.5 group-data-[narrow]/delegations:flex-wrap group-data-[narrow]/delegations:gap-y-0.5 group-data-[narrow]/delegations:py-1`}
       >
         <DelegationTag askId={d.askId} />
-        <span className="min-w-0 flex-1 truncate">{d.title}</span>
-        <span className={`max-w-[5rem] shrink-0 truncate text-caption/[inherit] text-subtle ${swap}`}>{other}</span>
-        <DelegationStatusMark status={delegationStatus(d, ctx)} name={d.targetName ?? nameOf(d.target)} trailing={rowTime(d, ctx, now, locale)} className={`max-w-[40%] shrink-0 text-caption/[inherit] tabular-nums ${swap}`} />
+        <span className="min-w-0 flex-1 truncate group-data-[narrow]/delegations:basis-1/2">{rowPreview(d.title)}</span>
+        {summary ? (
+          <span className="shrink-0" role="img" aria-label={word(status, target)}><DelegationGlyph glyph={status.glyph} tone={status.tone} /></span>
+        ) : (
+          <>
+            <span className={`max-w-[5rem] shrink-0 truncate text-caption/[inherit] text-subtle ${swap}`}>{otherId && other ? <EntityMention plain entity={{ kind: "agent", id: otherId, name: other }} hostId={host}>{other}</EntityMention> : other}</span>
+            <DelegationStatusMarkFor status={status} name={target} trailing={rowTime(d, ctx, now, locale)} ask={{ hostId: host, askId: d.askId }} className={`max-w-[40%] shrink-0 text-caption/[inherit] tabular-nums group-data-[narrow]/delegations:max-w-full ${swap}`} />
+          </>
+        )}
       </button>
       {can.stop && (
         <span className={capsuleRowActions(armed)}>
@@ -94,8 +109,11 @@ function Row({ d, sessionId, mine }: { d: AskSummary; sessionId: string; mine: b
   );
 }
 
+const ROW_FLAGS = { narrow: widthBelow(21) };
+
 /** The two groups + the 已结束 fold (recent finished ones inline, then the page). */
 export function DelegationsBody({ sessionId, data }: { sessionId: string; data: AgentDelegations }) {
+  const [ref, flags] = useSizeFlags(ROW_FLAGS);
   const { t } = useI18n();
   // 隐藏 (lib/hiddenRows): finished rows the owner cleared leave this list (this desktop only; the 委托 page keeps them).
   const host = useAgentHost();
@@ -105,24 +123,29 @@ export function DelegationsBody({ sessionId, data }: { sessionId: string; data: 
   const done = visibleRows(data.done, keyOf, hiddenKeys);
   const finished = Math.max(0, data.finished - (data.done.length - done.length));
   const scope = `asks:${host}`;
-  const group = (key: "mine" | "toMe", rows: AskSummary[]) =>
+  // On the agent page's 进展: the first few across both groups, then 「还有 N 条 · 全部 ›」 (lib/statusListLimit).
+  const limit = useStatusListLimit();
+  const mine = limitRows(data.mine, limit);
+  const toMe = limitRows(data.toMe, limit, mine.shown.length);
+  const group = (key: "mine" | "toMe", rows: AskSummary[], total: number) =>
     rows.length > 0 && (
       <div key={key}>
         <div data-capsule-line="" className={`${CAPSULE_LINE} h-6`}>
-          {t(`delegations.${key}`)} <span className="tabular-nums">{rows.length}</span>
+          {t(`delegations.${key}`)} <span className="tabular-nums">{total}</span>
         </div>
         <ul>
           {rows.map((d) => (
-            <Row key={d.askId} d={d} sessionId={sessionId} mine={key === "mine"} />
+            <Row key={d.askId} d={d} sessionId={sessionId} mine={key === "mine"} summary={flags.narrow && limit?.compact} />
           ))}
         </ul>
       </div>
     );
   return (
-    <div>
-      {group("mine", data.mine)}
-      {group("toMe", data.toMe)}
-      <FinishedFold label={t("delegations.closed", { n: finished })} viewAll={t("delegations.viewAll")} onViewAll={() => services.ui.openPage("delegations.page", { agent: sessionId })}>
+    <div ref={ref} className="group/delegations" data-narrow={flags.narrow && !limit?.compact ? "" : undefined}>
+      {group("mine", mine.shown, data.mine.length)}
+      {group("toMe", toMe.shown, data.toMe.length)}
+      <MoreRows n={mine.hidden + toMe.hidden} />
+      {!limit?.compact && <FinishedFold label={t("delegations.closed", { n: finished })} viewAll={t("delegations.viewAll")} onViewAll={() => services.ui.openPage("delegations.page", { agent: sessionId })}>
         {done.length > 0 && (
           <>
             <ul>
@@ -136,7 +159,7 @@ export function DelegationsBody({ sessionId, data }: { sessionId: string; data: 
           </>
         )}
         {last?.scope === scope && <HiddenUndo scope={scope} n={last.keys.length} />}
-      </FinishedFold>
+      </FinishedFold>}
     </div>
   );
 }
@@ -181,7 +204,7 @@ export function DelegationLine({ data }: { data: AgentDelegations }) {
     const time = status.cont ? cont.trailing : status.wait ? waitText(status.wait) : rowTime(first, ctx, now);
     return (
       <>
-        <span className="text-subtle">{t("delegations.statusTitle")} ·</span> <span className="font-medium">{name}</span>{" "}
+        <span className="text-subtle">{t("delegations.statusTitle")} ·</span> <EntityMention entity={{ kind: "agent", id: first.target, name }}>{name}</EntityMention>{" "}
         <span className="text-subtle">
           {word(status, name)}
           {time && ` ${time}`}
@@ -224,7 +247,7 @@ export function DelegationsStatusBar({ sessionId, inline }: StatusBarProps) {
       title={t("delegations.count", { n })}
       label={
         <>
-          <ArrowLeftRight size={13} />
+          <Icon name="delegation" />
           {/* A narrow status row (lib/statusRow): icon + count. */}
           <StatusChipWords full={t("delegations.count", { n })} short={n} />
         </>

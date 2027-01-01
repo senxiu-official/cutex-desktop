@@ -2,9 +2,8 @@
 // browser_open (设置 → 浏览器 → 「{{agent}}自开页面审批」 = 每次审批) decided where the agent works, like a
 // claim, instead of only on 审批. Same decision as the 审批 page: approves this one opening intent.
 import { useState } from "react";
-import { Globe } from "lucide-react";
 import type { ApprovalRecord } from "../../../../shared/ipc";
-import { browserOwnerErrorKey } from "../../../../shared/browser";
+import { browserErrorText } from "../../lib/browserErrorText";
 import { bridge } from "../../bridge";
 import { useI18n, type MessageKey } from "../../i18n";
 import { approvalFacts } from "../../lib/approvals";
@@ -12,6 +11,7 @@ import { ApprovalSource } from "../../components/ApprovalSource";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { btn } from "../../components/Button";
 
 export function BrowserOpenCard({ hostId, approval }: { hostId: string; approval: ApprovalRecord }) {
   const { t } = useI18n();
@@ -23,14 +23,14 @@ export function BrowserOpenCard({ hostId, approval }: { hostId: string; approval
     return t(k) === k ? key : t(k);
   };
   const decide = async (decision: "approve" | "deny") => {
-    if (!bridge.apiFor) return setError(t(browserOwnerErrorKey("browser_unavailable")));
+    if (!bridge.apiFor) return setError(browserErrorText(t, "browser_unavailable"));
     setBusy(true);
     setError(null);
     try {
       const r = await bridge.apiFor(hostId).decideApproval(approval.approvalId, decision);
-      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : t(browserOwnerErrorKey(r.error.code)));
+      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : browserErrorText(t, r.error.code));
     } catch (e) {
-      setError(t(browserOwnerErrorKey(e)));
+      setError(browserErrorText(t, e));
     } finally {
       setBusy(false);
     }
@@ -38,7 +38,7 @@ export function BrowserOpenCard({ hostId, approval }: { hostId: string; approval
   return (
     <div data-browser-open-card>
       <div className="flex items-center gap-2 pr-5 text-sm font-medium">
-        <Globe size={14} className="shrink-0 text-accent" />
+        <Icon name="browser" className="shrink-0 text-accent" />
         <span className="min-w-0 truncate">{tNodes(t, "approvals.open.title", { name: <EntityMention entity={{ kind: "agent", id: approval.requesterCutexSessionId, name: approval.requesterName ?? "" }}>{approval.requesterName ?? ""}</EntityMention> })}</span>
         <ApprovalSource source="cutex" className="ml-auto" />
       </div>
@@ -53,10 +53,14 @@ export function BrowserOpenCard({ hostId, approval }: { hostId: string; approval
         </dl>
       )}
       <p className="mt-1.5 text-xs text-subtle">{t("approvals.browser.agentLogin")}</p>
+      <details className="mt-1 text-xs text-subtle">
+        <summary className="cursor-pointer text-accent">{t("onboarding.guide.browserIdentity.title")}</summary>
+        <p className="mt-1 whitespace-pre-line">{t("onboarding.guide.browserIdentity.text")}</p>
+      </details>
       <div className="mt-2 flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-caption/[inherit] text-subtle" title={t("approvals.open.skipHint")}>{t("approvals.open.skipHint")}</span>
-        <button type="button" disabled={busy} onClick={() => void decide("deny")} className="rounded-md border border-border px-3 py-1 text-xs hover:bg-hover disabled:opacity-40">{t("approvals.deny")}</button>
-        <button type="button" disabled={busy} onClick={() => void decide("approve")} title={t("approvals.browser.retryHint")} className="rounded-md bg-accent px-3 py-1 text-xs text-on-accent disabled:opacity-40">{t("approvals.browser.approveOpen")}</button>
+        <span className="min-w-0 flex-1 truncate text-caption/[inherit] text-subtle" data-tip={t("approvals.open.skipHint")}>{t("approvals.open.skipHint")}</span>
+        <button type="button" disabled={busy} onClick={() => void decide("deny")} className={btn({ size: "sm" })}>{t("approvals.deny")}</button>
+        <button type="button" disabled={busy} onClick={() => void decide("approve")} data-tip={t("approvals.browser.retryHint")} className={btn({ variant: "primary", size: "sm" })}>{t("approvals.browser.approveOpen")}</button>
       </div>
       {error && <p className="mt-1 truncate text-xs text-danger" title={error}>{error}</p>}
     </div>

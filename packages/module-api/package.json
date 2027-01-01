@@ -1,10 +1,10 @@
 {
   "name": "@cutex-desktop/module-api",
-  "version": "1.35.0",
-  "description": "The public API for writing Cutex desktop modules",
+  "version": "1.42.0",
+  "description": "The public API for writing TethysUNE modules",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/senxiu-official/cutex-desktop",
-  "repository": "github:senxiu-official/cutex-desktop",
+  "homepage": "https://github.com/senxiu-official/tethys-une",
+  "repository": "github:senxiu-official/tethys-une",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

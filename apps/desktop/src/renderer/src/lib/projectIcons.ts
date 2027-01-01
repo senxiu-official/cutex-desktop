@@ -42,6 +42,8 @@ import { hostKey, parseHostKey } from "./hostKeys";
 import type { SidebarGroup } from "./sidebar";
 
 export interface ProjectIconChoice {
+  /** Display / form only. Never serialize this into the old icon pref or the project presentation. */
+  picture?: import("./iconPacks").PictureRef;
   /** `emoji` = any pasted emoji, `icon` = a catalog lucide id, `text` = 1–2 letters / a single hanzi. */
   kind: "emoji" | "icon" | "text";
   value: string;

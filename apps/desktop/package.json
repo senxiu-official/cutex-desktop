@@ -1,10 +1,10 @@
 {
   "name": "@cutex-desktop/app",
   "productName": "Cutex",
-  "version": "0.2.11",
+  "version": "0.3.1",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/senxiu-official/cutex-desktop",
-  "repository": "github:senxiu-official/cutex-desktop",
+  "homepage": "https://github.com/senxiu-official/tethys-une",
+  "repository": "github:senxiu-official/tethys-une",
   "private": true,
   "type": "module",
   "main": "out/main/index.cjs",

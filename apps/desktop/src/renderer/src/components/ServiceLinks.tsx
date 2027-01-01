@@ -7,9 +7,10 @@
 //                       Never past the window (lib/servicesPopover): the list scrolls under a fixed header; many
 //                       services in a wide window are two columns of compact rows, paged (‹ 1/2 ›, PageUp / PageDown).
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { TAG_BUTTON } from "./Button";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Server, Link2, LocateFixed, PanelRightOpen, Unlink } from "lucide-react";
+import { Unlink } from "lucide-react";
 import type { ServiceView } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
 import { openMenuFrom, type MenuEntry } from "../lib/contextMenu";
@@ -26,6 +27,10 @@ import { pageOf, POP_W, ROW_H_COMPACT, serviceStatusLine, serviceWhere, services
 import { useOwnerWindow } from "../lib/ownerContext";
 import { EntityMention } from "./EntityIcon";
 import { tNodes } from "../lib/textNodes";
+import { useLongList } from "../lib/longList";
+import { FILTER_FROM } from "../lib/listFilter";
+import { SEARCH_FIELD } from "../lib/searchField";
+import { Toggle } from "./settings/Form";
 
 const TACT = "flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-meta/[inherit] text-muted hover:bg-hover hover:text-foreground";
 
@@ -67,9 +72,9 @@ export function ServicePaneLink({ hostId, instanceId, url, linked }: { hostId: s
             ])
           }
         >
-          {agent ? <Avatar name={agent.displayName} avatar={agent.avatar} seed={agent.cutexSessionId} size={16} /> : <Link2 size={13} className="shrink-0 text-subtle" />}
+          {agent ? <Avatar name={agent.displayName} avatar={agent.avatar} seed={agent.cutexSessionId} size={16} /> : <Icon name="linked" className="shrink-0 text-subtle" />}
           <span className="min-w-0 truncate">{t("svcLink.linked", { name: who })}</span>
-          <ChevronDown size={12} className="shrink-0" />
+          <Icon name="expand" size="xs" className="shrink-0" />
         </button>
       </span>
     );
@@ -86,7 +91,7 @@ export function ServicePaneLink({ hostId, instanceId, url, linked }: { hostId: s
       { label: t("svcLink.mode.project"), onSelect: () => inThisWorkspace("project") },
       { label: t("svcLink.mode.replace", { name: liveName }), onSelect: () => inThisWorkspace("replace") },
       "separator",
-      { label: t("svcLink.withAgent"), title: t("svcLink.withAgentHint"), icon: withAgent ? <Check size={14} /> : <span className="inline-block size-3.5" />, onSelect: () => setWithAgent(hostId, slug, !withAgent) },
+      { label: t("svcLink.withAgent"), title: t("svcLink.withAgentHint"), icon: withAgent ? <Icon name="checked" /> : <span className="inline-block size-3.5" />, onSelect: () => setWithAgent(hostId, slug, !withAgent) },
       { label: t("svcLink.menuNote"), note: true, disabled: true, onSelect: () => {} },
     ] satisfies MenuEntry[]);
   return (
@@ -102,7 +107,7 @@ export function ServicePaneLink({ hostId, instanceId, url, linked }: { hostId: s
         <span className="max-w-28 truncate">{t("svcLink.openOwner", { name: agent.displayName })}</span>
       </button>
       <button data-service-owner-menu="" className={`${TACT} rounded-l-none px-0.5`} data-tip={t("svcLink.ownerMenu", { name: agent.displayName })} aria-label={t("svcLink.ownerMenu", { name: agent.displayName })} aria-haspopup="menu" onClick={(e) => menu(e.currentTarget)}>
-        <ChevronDown size={12} />
+        <Icon name="expand" size="xs" />
       </button>
     </span>
   );
@@ -128,21 +133,29 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
   const [place, setPlace] = useState<ServicesPopoverLayout | null>(null);
   const [page, setPage] = useState(0);
   const count = mine.length;
+  // 长列表 (docs/ui/long-list.md): services are resources, already by name (lib/serviceLink agentServices); a filter row
+  // once there are more than a glance holds. The layout counts every service, so typing never resizes the popover.
+  // A query keeps its row even when the list shrinks under the threshold (review 988db6ac8): it can still be cleared.
+  const list = useLongList(mine, { page: Infinity, text: (s) => [s.displayName, s.slug, t(serviceHealthKey(s))] });
+  const filtering = count > FILTER_FROM || !!list.query;
   useLayoutEffect(() => {
     if (!open) return setPlace(null);
     const measure = () => {
       if (!anchor.current) return;
-      setPlace(servicesPopoverLayout(count, anchor.current.getBoundingClientRect(), { width: win.innerWidth, height: win.innerHeight }));
+      setPlace(servicesPopoverLayout(count, anchor.current.getBoundingClientRect(), { width: win.innerWidth, height: win.innerHeight }, { filter: filtering }));
     };
     measure();
     win.addEventListener("resize", measure);
     return () => win.removeEventListener("resize", measure);
-  }, [open, count, win]);
+  }, [open, count, filtering, win]);
   useEffect(() => {
-    if (open) setPage(0);
+    if (!open) return;
+    setPage(0);
+    list.setQuery("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per opening
   }, [open]);
   const pageSize = place?.pageSize ?? Infinity;
-  const shown = pageOf(mine, pageSize, page);
+  const shown = pageOf(list.matched, pageSize, page);
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => {
@@ -191,7 +204,7 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
         // Tag-shaped (design 040 §2, the header's 「● 1 个服务」): the services (server) icon and a health dot.
         className={`${TAG_BUTTON} ${open ? "bg-hover text-foreground" : "bg-surface-2 text-muted"}`}
       >
-        <Server size={12} aria-hidden />
+        <Icon name="service" size="xs" />
         <span aria-hidden data-svc-health={up ? "up" : "down"} className={`size-1.5 shrink-0 rounded-full ${up ? "bg-ok" : "bg-subtle"}`} />
         {compact ? mine.length : label}
       </button>
@@ -209,10 +222,18 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
             className="float fixed z-[160] flex flex-col p-2 text-xs"
           >
             <div className="flex shrink-0 items-center gap-1.5 px-1.5 pt-0.5 text-ui/[inherit] font-semibold text-foreground">
-              <Server size={13} />
+              <Icon name="service" />
               <span className="min-w-0 truncate">{tNodes(t, "svcLink.title", { name: <EntityMention entity={{ kind: "agent", id: sessionId, name: agentName }}>{agentName}</EntityMention> })}</span>
+              {count > 1 && <span className="ml-auto shrink-0 text-caption/[inherit] font-normal text-subtle" data-list-order="">{t("list.order.name")}</span>}
             </div>
             <p className="shrink-0 px-1.5 pt-0.5 pb-1.5 text-caption/[inherit] leading-snug text-subtle">{t("svcLink.sub")}</p>
+            {filtering && (
+              <div role="search" className="shrink-0 px-1.5 pb-1.5">
+                <input type="search" autoFocus data-agent-services-filter="" aria-label={t("settings.filter")} placeholder={t("settings.filter")} value={list.query}
+                  onChange={(e) => { list.setQuery(e.target.value); setPage(0); }} className={`w-full ${SEARCH_FIELD}`} />
+              </div>
+            )}
+            {list.matched.length === 0 && <p className="shrink-0 px-1.5 py-2 text-subtle" data-agent-services-filter-none="">{t("settings.filterNone")}</p>}
             <div data-agent-services-list="" style={shown.pages > 1 ? { minHeight: (pageSize / 2) * ROW_H_COMPACT } : undefined} className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${two ? "grid grid-cols-2 content-start gap-x-1" : ""}`}>
             {shown.rows.map((s) => {
               const worker = isWorker(s);
@@ -241,7 +262,7 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
                       onClick={() => setWithAgent(hostId, s.slug, !withAgent)}
                       className={`flex size-6 shrink-0 items-center justify-center rounded-md ${withAgent ? "bg-accent/15 text-accent" : "text-subtle hover:bg-hover hover:text-foreground"}`}
                     >
-                      <Link2 size={13} />
+                      <Icon name="linked" />
                     </button>
                     <button
                       type="button"
@@ -251,7 +272,7 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
                       onClick={openIt}
                       className={`flex size-6 shrink-0 items-center justify-center rounded-md ${there ? "border border-border text-muted hover:bg-hover hover:text-foreground" : "bg-accent text-on-accent hover:opacity-90"}`}
                     >
-                      {there ? <LocateFixed size={13} /> : <PanelRightOpen size={13} />}
+                      {there ? <Icon name="locate" /> : <Icon name="openSide" />}
                     </button>
                     </>}
                   </div>
@@ -271,12 +292,12 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
                       onClick={openIt}
                       className={`flex h-6 shrink-0 items-center gap-1 rounded-md px-2 text-meta/[inherit] ${there ? "border border-border text-muted hover:bg-hover hover:text-foreground" : "bg-accent text-on-accent hover:opacity-90"}`}
                     >
-                      {there && <Check size={12} />}
+                      {there && <Icon name="checked" size="xs" />}
                       {t(there ? "svcLink.locate" : "svcLink.open")}
                     </button>}
                   </div>
                   {!worker && <label className="mt-1 ml-4 flex cursor-pointer items-center gap-1.5 text-caption/[inherit] text-subtle" title={t("svcLink.withAgentHint")}>
-                    <input type="checkbox" data-agent-service-with={s.slug} checked={withAgent} onChange={(e) => setWithAgent(hostId, s.slug, e.target.checked)} className="size-3 accent-[var(--accent)]" />
+                    <Toggle size="sm" data-agent-service-with={s.slug} checked={withAgent} label={t("svcLink.withAgent")} onChange={(on) => setWithAgent(hostId, s.slug, on)} />
                     {t("svcLink.withAgent")}
                   </label>}
                 </div>
@@ -286,13 +307,13 @@ export function AgentServicesView({ paneId, hostId, sessionId, agentName, compac
             {shown.pages > 1 && (
               <div className="flex shrink-0 items-center justify-end gap-1 px-1.5 pt-1" data-agent-services-pager="" role="group" aria-label={t("svcLink.pages", { page: shown.page + 1, pages: shown.pages })}>
                 <button type="button" data-services-prev="" disabled={shown.page === 0} onClick={() => setPage(shown.page - 1)} title={t("svcLink.prevPage")} aria-label={t("svcLink.prevPage")} className="flex size-6 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent">
-                  <ChevronLeft size={14} />
+                  <Icon name="back" />
                 </button>
                 <span className="min-w-8 text-center text-caption/[inherit] text-muted tabular-nums" aria-hidden>
                   {shown.page + 1}/{shown.pages}
                 </span>
                 <button type="button" data-services-next="" disabled={shown.page === shown.pages - 1} onClick={() => setPage(shown.page + 1)} title={t("svcLink.nextPage")} aria-label={t("svcLink.nextPage")} className="flex size-6 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent">
-                  <ChevronRight size={14} />
+                  <Icon name="collapsed" />
                 </button>
               </div>
             )}

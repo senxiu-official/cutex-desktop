@@ -1,0 +1,11 @@
+{
+ "format": "cutex-bubble",
+ "formatVersion": 1,
+ "id": "test.bubble",
+ "name": "Test bubble",
+ "version": "1.0.0",
+ "private": false,
+ "density": 2,
+ "side": "right",
+ "mirror": "flip"
+}

@@ -2,11 +2,14 @@
 // with #tag · title, requester → target, model and status, then the timeline card's body
 // (DelegationDetailBody: brief, progress, questions, result, actions, ⋯ with 跳到委托卡片). The record
 // comes from the host-keyed store (live); one the store has not loaded comes from the detail.
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowLeftRight, ArrowRight, LoaderCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { AskAttemptView, AskDetail, AskSummary } from "../../../../shared/ipc";
 import { DelegationDetailBody } from "../../components/DelegationCard";
-import { DelegationHops, DelegationStatusMark, DelegationTag } from "../../components/DelegationParts";
+import { DelegationHops, DelegationTag } from "../../components/DelegationParts";
+import { DelegationStatusMarkFor } from "../../components/DelegationStatusMarkFor";
+import { DelegationWaitingOn } from "../../components/DelegationWaitingOn";
+import { childWaitOfDetail } from "../../lib/childWait";
 import { EndingBy, mayHaveEnding, useDelegationEnding } from "../../components/DelegationEnding";
 import { Who } from "../../components/Parties";
 import { PeerParty } from "../../components/PeerParty";
@@ -19,6 +22,8 @@ import { hasDelegationViews, loadDelegationDetail, useDelegation, useDelegations
 import { useAgentNames, useAgentProfile, useDelegationContext } from "../../lib/delegationsView";
 import { STATUS_TIP_WORD } from "../../lib/statusTip";
 import { hostKey } from "../../lib/hostKeys";
+import { useHostAccess } from "../../lib/hostAccess";
+import { cardReadsContinuation, useRowWithFacts } from "../../lib/continuationReads";
 import { rawIdTitle, useModelName } from "../../lib/modelDisplay";
 import { taskTag } from "../../lib/tasks";
 import { formatAbsolute, formatWhen, useNow } from "../../lib/time";
@@ -26,6 +31,7 @@ import { featuresOf, useApp } from "../../store";
 import type { SideBodyProps, SideTabInfo, SideTabProps } from "../slots";
 import { detailTabTitle, summaryFromDetail, type DetailState } from "./detail";
 import { services } from "../app";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 /** 「委托 #3 · title」 (the store's title once known, else the one it was opened with). */
 export function useDetailTab({ instance, hostId }: SideTabProps<DetailState>): SideTabInfo {
@@ -33,7 +39,7 @@ export function useDetailTab({ instance, hostId }: SideTabProps<DetailState>): S
   const { askId } = instance.state;
   const record = useDelegation(hostId ?? "", askId);
   const title = record?.title ?? instance.state.title ?? null;
-  return { title: detailTabTitle(t("delegation.label"), taskTag(askId).label, title), tooltip: title ? `${title}\n${askId}` : askId };
+  return { title: detailTabTitle(t("delegation.label"), taskTag(askId).label, title), tooltip: title ? `${title}\n${delegationDisplayId(askId)}` : delegationDisplayId(askId) };
 }
 
 /** The detail of `askId` on `hostId`: the store's when loaded (refreshed with the record), else fetched here. */
@@ -63,24 +69,36 @@ export function DetailBody({ instance, hostId, close }: SideBodyProps<DetailStat
         const returnTo = instance.state.returnTo;
         if (returnTo && returnTo !== instance.id) services.side.reveal({ instanceId: returnTo });
         close();
-      }}><ArrowLeft size={13} aria-hidden />{t("settings.back")}</button>
+      }}><Icon name="back" />{t("settings.back")}</button>
     </div>
     <div className="min-h-0 flex-1">{hostId ? <DelegationDetail hostId={hostId} askId={instance.state.askId} /> : <Note tone="danger">{t("gutter.reason.bad-ref")}</Note>}</div>
   </div>;
 }
 
-/** One delegation's detail (header + body): the side detail's content, also the project page's 委托 tab (modules/projects/pages). */
-export function DelegationDetail({ hostId, askId }: { hostId: string; askId: string }) {
+/**
+ * One delegation's detail (header + body): the side detail's content, also the project page's 委托 tab (modules/projects/pages).
+ * `onOpenDelegation`: how a child delegation it waits on opens (default: its own side detail).
+ */
+export function DelegationDetail({ hostId, askId, onOpenDelegation }: { hostId: string; askId: string; onOpenDelegation?: (askId: string) => void }) {
   const { t, locale } = useI18n();
   const record = useDelegation(hostId, askId);
   const detail = useAskDetail(hostId, askId, record?.revision ?? null);
-  const d = record ?? (detail ? summaryFromDetail(detail) : null);
+  const row = record ?? (detail ? summaryFromDetail(detail) : null);
+  // r357 (review 81a2d8fc6 P3-1): the header says what the body says — the tree node's facts (「75 分钟没有进展」, a lost
+  // condition's time). One read per row, shared (lib/continuationReads): a paused row the owner may continue is read by
+  // the body's 允许继续 card, which leaves its read there, so the header asks for none of its own.
+  const access = useHostAccess(hostId);
+  const cardReads = cardReadsContinuation(row, access.isOwner);
+  const d = useRowWithFacts(hostId, row, !cardReads);
   const nameOf = useAgentNames();
   const views = useApp((s) => hasDelegationViews(featuresOf(s, hostId)));
   const ctxOf = useDelegationContext();
-  const profile = useAgentProfile(d?.target || null);
+  const profile = useAgentProfile(d?.remote ? null : d?.target || null);
   const modelName = useModelName();
   const status = d ? delegationStatus(d, ctxOf(d)) : null;
+  // A yielded wait for child delegations (lib/childWait): which ones, from the full record; only while the row still waits.
+  const waitsOnChildren = !!d && openContinuationWait(d)?.kind === "children";
+  const childWait = useMemo(() => (waitsOnChildren ? childWaitOfDetail(detail) : null), [waitsOnChildren, detail]);
   const running = status?.key === "running" || status?.key === "question";
   const now = useNow(running);
   // A next step opened this detail (lib/activityOpen, r295 Z3): scroll to its part once the record is here.
@@ -104,38 +122,38 @@ export function DelegationDetail({ hostId, askId }: { hostId: string; askId: str
     if (detail === undefined)
       return (
         <Note>
-          <LoaderCircle size={12} className="animate-spin" />
+          <Icon name="loading" size="xs" className="animate-spin" />
           {t("delegations.loading")}
         </Note>
       );
     return <Note tone="danger">{t("delegations.detail.gone")}</Note>;
   }
-  const targetName = d.targetName ?? nameOf(d.target);
   const requester = requesterSession(d.requester);
   const peer = peerSideOf(d);
+  const targetName = peer?.side === "target" ? peer.name : d.targetName ?? nameOf(d.target);
   const model = d.attempt?.model ? modelName(d.attempt.model, null, profile) : profile;
   const took = running ? attemptSeconds(d.attempt, now) : null;
   const created = Date.parse(d.createdAt) / 1000;
   const from =
     peer?.side === "requester" ? (
-      <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={hostId} />
+      <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={hostId} />
     ) : isOwnerRequest(d.requester) ? (
       <span className="shrink-0 font-medium text-foreground">{t("delegation.you")}</span>
     ) : (
       <Who id={requester} name={requesterName(d.requester) ?? (requester ? nameOf(requester) : null)} size={16} strong />
     );
-  const to = peer?.side === "target" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={hostId} /> : <Who id={d.target || null} name={targetName} size={16} strong />;
+  const to = peer?.side === "target" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={hostId} /> : <Who id={d.target || null} name={targetName} size={16} strong />;
   return (
     <div className="message-body flex h-full min-h-0 min-w-0 max-w-full flex-col" data-testid="delegation-detail" data-ask-id={askId}>
       <div className="shrink-0 border-b border-border/60 px-3 py-2" onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host: hostId, views }))}>
         <div className="flex items-start gap-1.5 text-sm">
-          <ArrowLeftRight size={14} className="mt-0.5 shrink-0 text-accent" />
+          <Icon name="delegation" className="mt-0.5 shrink-0 text-accent" />
           <DelegationTag askId={askId} />
-          <span className="min-w-0 flex-1 font-medium">{d.title || askId}</span>
+          <span className="min-w-0 flex-1 font-medium">{d.title || delegationDisplayId(askId)}</span>
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
           {from}
-          <ArrowRight size={11} className="shrink-0 text-subtle" />
+          <Icon name="go" size="xs" className="shrink-0 text-subtle" />
           {to}
           {model && (
             <span className="min-w-0 max-w-[50%] truncate text-subtle" title={d.attempt?.model ? rawIdTitle(d.attempt.model, model) : undefined}>
@@ -143,9 +161,10 @@ export function DelegationDetail({ hostId, askId }: { hostId: string; askId: str
             </span>
           )}
           <DelegationHops hops={d.hops} />
-          <DelegationStatusMark status={status} name={targetName} trailing={took !== null ? formatSpan(took) : null} error={d.attempt?.lastError ?? d.remote?.lastError} className="ml-auto min-w-0 max-w-full" />
+          <DelegationStatusMarkFor status={status} name={targetName} trailing={took !== null ? formatSpan(took) : null} error={d.attempt?.lastError ?? d.remote?.lastError} ask={{ hostId, askId }} className="ml-auto min-w-0 max-w-full" />
           {mayHaveEnding(d) && <DetailEndingBy d={d} host={hostId} targetName={targetName} />}
         </div>
+        {childWait && <DelegationWaitingOn hostId={hostId} wait={childWait} onOpen={onOpenDelegation} className="mt-1.5" />}
         <div className="mt-0.5 text-caption/[inherit] text-subtle">
           {Number.isFinite(created) && <span title={formatAbsolute(created)}>{t("delegations.detail.created", { when: formatWhen(created, Date.now(), locale) })}</span>}
           {d.attempts > 0 && <span> · {t("delegations.detail.attempts", { n: d.attempts })}</span>}

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
 import { SidebarReadCache, SidebarRefresh } from "../src/main/sidebarReadCache";
+import { version as desktopBuild } from "../package.json";
 
 const f = vi.hoisted(() => ({ feeds: [] as any[], clients: [] as any[], host: vi.fn(), sessions: vi.fn(), session: vi.fn(), sessionPage: vi.fn(), sessionChanges: vi.fn(), hostSession: vi.fn(), projects: vi.fn(), project: vi.fn(), hostSessions: vi.fn(), capabilities: vi.fn(), request: vi.fn(), cutex: vi.fn(), operatorAction: vi.fn() }));
 vi.mock("electron", () => ({ BrowserWindow: { getFocusedWindow: () => null, getAllWindows: () => [] }, dialog: {}, shell: {} }));
@@ -32,7 +33,7 @@ const workspace = (operator = "member", authority = 2) => ({ project_id: "p", au
   active_agents: [], retired_agents: [], agent_operators: [{ grant: { project_id: "p", operator_cutex_session_id: operator }, member: { agent: { cutex_session_id: operator }, lifecycle: "active" } }] });
 let service: DaemonService;
 let emit: Mock<DaemonEmit>;
-const event = (method: string, params = {}) => f.feeds.at(-1).handlers.event({ cutex: { method, params } });
+const event = (method: string, params = {}, cutexSessionId?: string) => f.feeds.at(-1).handlers.event({ cutexSessionId, cutex: { method, params } });
 const sidebar = async () => {
   const pending = service.sidebar();
   await vi.advanceTimersByTimeAsync(2000);
@@ -58,7 +59,7 @@ afterEach(() => { service.stop(); vi.useRealTimers(); });
 
 it("opts into background scheduling and disposes the old connection", async () => {
   await open(); const old = f.clients[0];
-    expect(old.options).toEqual({ backgroundReads: true, fetch: expect.any(Function) });
+  expect(old.options).toEqual({ backgroundReads: true, desktopBuild, fetch: expect.any(Function) });
   await open(); expect(old.dispose).toHaveBeenCalledOnce();
 });
 
@@ -156,6 +157,39 @@ it("hands out a read overtaken by an invalidation burst at once, then asks once 
   await vi.advanceTimersByTimeAsync(0);
   expect(emit.mock.calls.filter(([name, value]) => name === "sidebarChanged" && (value as { reason: string }).reason === "project_operators")).toHaveLength(1);
   expect((await sidebar()).projectOperators).toEqual({ p: ["new"] });
+});
+
+it("returns the first sidebar while connecting and starts one roster after the live handshake", async () => {
+  await open(false);
+  const feed = f.feeds[0].handlers;
+  feed.status("connecting");
+  const first = await service.sidebar();
+  expect(first.projects?.projects).toHaveLength(1);
+  expect(first.projectOperators).toEqual({});
+  expect(f.project).not.toHaveBeenCalled();
+  feed.status("live");
+  await service.sidebar();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(emit).toHaveBeenCalledWith("hostResync", { reason: "session_status_reconnected" });
+  expect(f.project).toHaveBeenCalledOnce();
+  expect((await sidebar()).projectOperators).toEqual({ p: ["member"] });
+});
+
+it("starts rosters on a stalled handshake but stops assigning work to a superseded read", async () => {
+  await open(false);
+  const feed = f.feeds[0].handlers;
+  feed.status("connecting");
+  const pending = deferred();
+  f.projects.mockResolvedValue({ projects: Array.from({ length: 12 }, (_, n) => ({ ...project(), project_id: "p" + n })) });
+  f.project.mockReturnValue(pending.promise);
+  await service.sidebar();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(f.project).toHaveBeenCalledTimes(4);
+  feed.status("live");
+  pending.resolve(workspace());
+  await settle();
+  expect(f.project).toHaveBeenCalledTimes(4);
+  expect(emit.mock.calls.some(([name]) => name === "sidebarChanged")).toBe(false);
 });
 
 it("the first sidebar does not wait for Operator rosters; they follow at once, and later reads wait for them", async () => {
@@ -269,6 +303,37 @@ it("fences capability replies from the old grant and shares the replacement prob
   f.feeds[0].handlers.resync("access_changed"); await settle();
   old.resolve({ featureList: ["live-text-deltas"] }); await rejected;
   await Promise.all([service.capabilities(), service.capabilities()]); expect(f.capabilities).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, false])("joins the host capability probe for two early pane reads, bounded=%s", async bounded => {
+  const caps = deferred();
+  f.capabilities.mockReturnValueOnce(caps.promise);
+  await open(false);
+  const bootstrap = f.clients[0].bootstrap = vi.fn().mockResolvedValue({});
+  const reads = ["a", "b"].map(id => service.bootstrap(id, 4, { boundedBus: true }));
+  await service.bootstrap("verification", 1);
+  expect(bootstrap.mock.calls.map(c => c[0])).toEqual(["verification"]);
+  caps.resolve({ featureList: bounded ? ["bootstrap-bounded-bus"] : [] });
+  await Promise.all(reads);
+  expect(f.capabilities).toHaveBeenCalledOnce();
+  expect(bootstrap.mock.calls.slice(1)).toEqual(["a", "b"].map(id =>
+    [id, { turnLimit: 4, mediaRefs: false, ...(bounded ? { boundedBus: true } : {}) }]));
+});
+
+it("allows compatibility bootstrap after a stalled probe but never after a host switch", async () => {
+  const caps = deferred();
+  f.capabilities.mockReturnValueOnce(caps.promise);
+  await open(false);
+  const bootstrap = f.clients[0].bootstrap = vi.fn().mockResolvedValue({});
+  const first = service.bootstrap("a", 4, { boundedBus: true });
+  await vi.advanceTimersByTimeAsync(1500);
+  await first;
+  expect(bootstrap).toHaveBeenCalledWith("a", { turnLimit: 4, mediaRefs: false });
+  const next = expect(service.bootstrap("b", 4, { boundedBus: true })).rejects.toThrow("host switched");
+  await open(false);
+  caps.resolve({ featureList: ["bootstrap-bounded-bus"] });
+  await next;
+  expect(bootstrap).toHaveBeenCalledOnce();
 });
 
 it("does not let an abandoned capability subscription poison the shared cache", async () => {
@@ -440,6 +505,74 @@ it("negotiates owner deltas before the SSE tail and never reads whole session/ho
   expect(f.projects).toHaveBeenCalledOnce();
 });
 
+it("forwards host notices without looking up the host marker or refreshing every session on sidebar reads and polls", async () => {
+  deltaHost(); await open(false); await sidebar();
+  f.session.mockClear(); f.hostSession.mockClear(); f.sessionPage.mockClear(); f.sessionChanges.mockClear();
+  f.session.mockRejectedValue(new CutexApiError(404, "session_not_found", "missing"));
+  const approval = { approvalId: "approval-1", state: "pending" };
+  event("cutex/approvals/changed", { approval }, "cutex.host");
+  event("cutex/services/changed", { slug: "board" }, "cutex.host");
+  expect(emit).toHaveBeenCalledWith("hostEvent", expect.objectContaining({ cutex: { method: "cutex/approvals/changed", params: { approval } } }));
+  expect(emit).toHaveBeenCalledWith("hostEvent", expect.objectContaining({ cutex: { method: "cutex/services/changed", params: { slug: "board" } } }));
+  await sidebar();
+  expect(f.sessionChanges).toHaveBeenCalledOnce();
+  expect(f.session).not.toHaveBeenCalled();
+  f.sessionChanges.mockClear();
+  event("cutex/users/me/layoutChanged", {}, "cutex.host");
+  event("cutex/profiles/changed", { profileId: "p" }, "cutex.host");
+  event("cutex/runtime/changed", { cutexSessionId: "cutex.host" }, "cutex.host");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.sessionChanges).toHaveBeenCalledOnce();
+  expect(f.session).not.toHaveBeenCalled(); expect(f.hostSession).not.toHaveBeenCalled();
+  expect(f.sessionPage).not.toHaveBeenCalled(); expect(f.sessions).not.toHaveBeenCalled();
+});
+
+it("coalesces real session hints from host params and session envelopes, keeping the retired fallback", async () => {
+  deltaHost(); await open(false); await sidebar(); f.session.mockClear();
+  f.session.mockRejectedValueOnce(new CutexApiError(404, "session_not_found", "missing"));
+  for (let count = 0; count < 10; count++)
+    event("cutex/quotaAutoContinue/changed", { cutexSessionId: "a" }, "cutex.host");
+  const snapshot = await sidebar();
+  expect(f.session.mock.calls.map(args => args.slice(0, 2))).toEqual([["a", "active"], ["a", "retired"]]);
+  expect(snapshot.archivedPending).toEqual({ count: 1 });
+  f.session.mockClear();
+  event("cutex/session/created", {}, "b");
+  event("cutex/session/created", {}, "b");
+  await sidebar();
+  expect(f.session.mock.calls.map(args => args.slice(0, 2))).toEqual([["b", "active"]]);
+});
+
+it("still invalidates project membership and active rows for project events on the host envelope", async () => {
+  deltaHost(); await open(false); await sidebar(); f.session.mockClear(); f.projects.mockClear();
+  event("cutex/project/operatorsChanged", { projectId: "p" }, "cutex.host");
+  await sidebar();
+  expect(f.projects).toHaveBeenCalledOnce();
+  expect(f.session.mock.calls.map(args => args.slice(0, 2))).toEqual([["a", "active"]]);
+});
+
+it.each([true, false])("preserves active row failures with archives requested = %s", async (archived) => {
+  deltaHost();
+  f.sessionPage.mockImplementation(async ({ lifecycle }) => ({
+    sessions: lifecycle === "active" ? ["a", "b"].map(cutexSessionId => ({ cutexSessionId, revision: 1 })) : [],
+    changeCursor: "first", nextCursor: null, oversizeFirst: false,
+  }));
+  f.session.mockImplementation(async (id, lifecycle) => {
+    if (id === "b") throw new Error("busy");
+    return { cutexSessionId: id, lifecycle, visible: true, runtime: { status: "offline" } };
+  });
+  await open(archived);
+  const first = await sidebar();
+  expect(first.active.map(row => row.cutexSessionId)).toEqual(["a"]);
+  expect(first.partial).toBe(true);
+  expect(first.archivedPending).toEqual(archived ? undefined : { count: 0 });
+  expect(first.activeComplete).toBeUndefined();
+  deltaHost();
+  const recovered = await sidebar();
+  expect(recovered.active.map(row => row.cutexSessionId)).toEqual(["a", "b"]);
+  expect(recovered.partial).toBe(archived ? undefined : true);
+  expect(recovered.activeComplete).toBe(archived ? undefined : true);
+});
+
 it("reads the archived agents only once asked, as one list, on the catalog path", async () => {
   deltaHost(); f.sessions.mockResolvedValue({ sessions: [{ cutexSessionId: "r", lifecycle: "retired", displayName: "r", visible: true, runtime: { status: "offline" } }] });
   f.sessionPage.mockImplementation(async ({ lifecycle }) => ({ sessions: [{ cutexSessionId: lifecycle === "active" ? "a" : "r", revision: 1 }],
@@ -462,6 +595,7 @@ it("reads the archived agents only once asked on hosts without the session catal
   await open(false);
   const first = await sidebar();
   expect(first.retired).toEqual([]); expect(first.archivedPending).toEqual({ count: null }); expect(first.partial).toBe(true);
+  expect(first.activeComplete).toBe(true);
   expect(f.sessions.mock.calls.filter(([kind]) => kind === "retired")).toHaveLength(0);
   await service.sidebarLoadArchived(); await vi.advanceTimersByTimeAsync(0);
   const second = await sidebar();
@@ -485,6 +619,41 @@ it("emits paced progress during a first catalog read and peeks at the rows read 
   gate.resolve(); await vi.advanceTimersByTimeAsync(2000); await pending;
   expect(emit).toHaveBeenLastCalledWith("sidebarProgress", { loaded: 12, total: 12 });
   expect(await service.sidebarPeek()).toBeNull();
+});
+
+it("paces inline pages even when each known total is already loaded, then stops for archives", async () => {
+  deltaHost();
+  f.capabilities.mockResolvedValue({ featureList: ["session-deltas-v1", "session-deltas-host-v1", "session-deltas-resources-v1"], user: { isOwner: true } });
+  const last = deferred<void>();
+  f.sessionPage.mockImplementation(async ({ lifecycle, cursor }) => {
+    const n = Number(cursor ?? 0);
+    const active = lifecycle === "active";
+    const nextCursor = n + 1 < (active ? 20 : 100) ? String(n + 1) : null;
+    if (!active && !nextCursor) await last.promise;
+    const sessions = Array.from({ length: 50 }, (_, i) => {
+      const id = lifecycle + (50 * n + i);
+      const key = { cutexSessionId: id, revision: 1 };
+      return active ? { ...key, resource: { ...key, lifecycle, displayName: id, visible: true, runtime: { status: "offline" } }, hostRow: null } : key;
+    });
+    return { sessions, changeCursor: "first", nextCursor, oversizeFirst: false };
+  });
+  await open(false);
+  const projected: number[] = [];
+  emit.mockImplementation((name) => {
+    if (name === "sidebarProgress") void service.sidebarPeek().then(snapshot => projected.push(snapshot?.active.length ?? 0));
+  });
+  const pending = service.sidebar();
+  await vi.advanceTimersByTimeAsync(399);
+  expect(f.sessionPage).toHaveBeenCalledTimes(120);
+  expect(projected).toEqual([50]);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(projected).toEqual([50, 1000]);
+  last.resolve();
+  await vi.advanceTimersByTimeAsync(1000);
+  const whole = await pending;
+  expect(whole.active).toHaveLength(1000);
+  expect(whole.archivedPending).toEqual({ count: 5000 });
+  expect(projected).toEqual([50, 1000]);
 });
 
 it("keeps the authorized legacy behavior for grant users even when the owner capability is advertised", async () => {
@@ -515,7 +684,10 @@ it("drops a legacy hidden-list refusal marker after an in-place upgrade to autho
     if (options?.includeHidden) throw new CutexApiError(400, "invalid_query", "old host");
     return { sessions: [] };
   });
-  await open(); expect((await sidebar()).partial).toBe(true);
+  await open();
+  const refused = await sidebar();
+  expect(refused.partial).toBe(true);
+  expect(refused.activeComplete).toBeUndefined();
   deltaHost(); event("cutex/components/updated");
   const upgraded = await sidebar();
   expect(upgraded.active.map(row => row.cutexSessionId)).toEqual(["a"]); expect(upgraded.partial).toBeUndefined();

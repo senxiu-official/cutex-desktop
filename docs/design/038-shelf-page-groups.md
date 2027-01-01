@@ -1,5 +1,7 @@
 # Shelf page groups
 
-A Shelf page groups one or more panes; each pane holds tabs. The Rail shows the page and its pane-type icons. Drag actions can move, split or merge supported page groups, with a placement preview and undo. A group remains attached to its workspace unless explicitly moved.
+A Shelf page groups one or more panes stacked vertically (at most three per page); each pane holds tabs. The Rail shows a single-pane page as one button. A page with several panes appears as a capsule containing one icon per pane, in pane order, and no separate page icon. Each pane icon is the one chosen for that pane, or Auto: the site's icon, then an icon matching a word in the title, then the pane type's icon, so two panes of the same type remain distinguishable. In a page's name, icon and color popover, the Icon tab lists the panes so that each can take its own icon; the name and color belong to the page, and the color tints every pane icon. When a page gains a second pane, an icon chosen for the page moves to its first pane, and a pane split into its own page keeps its icon.
+
+Dragging the capsule frame moves the whole page; dragging a pane icon moves that pane. Dropping a page on the middle of another page merges them if the result has no more than three panes, while dropping near a page's top or bottom edge reorders it. The context menu can move a page up or down, split a pane into the next page, or merge the page into the previous one; unavailable actions are disabled. By default an opened page type joins an existing pane of the same kind as a new tab and switches to it; otherwise it opens in a new page of its own.
 
 See [Architecture](../DESIGN.md) and [Module contracts](../desktop-modules.md) for related interfaces.

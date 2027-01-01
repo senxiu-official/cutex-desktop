@@ -7,8 +7,9 @@
 // `claudeAccount`, the profile editor's 账户 select rebinds them (PATCH) and the 添加 profile form
 // sets it (POST `{kind:"claude", claudeAccount}`); an unknown id is a 400 like cutex.
 // Not under `?legacy` (the section and the selects are hidden without claude-accounts).
-import { CLAUDE_ACCOUNT_ID, CLAUDE_ACCOUNTS_FEATURE, DEFAULT_CLAUDE_ACCOUNT, type ClaudeAccount, type ClaudeAccountCreate, type ProfileQuotaDetail } from "../../../../shared/claudeAccounts";
-import type { CutexRefusal, QuotaGauge } from "../../../../shared/ipc";
+import { coreCommand } from "../../../../shared/brand";
+import { CLAUDE_ACCOUNT_ID, CLAUDE_ACCOUNTS_FEATURE, CLAUDE_QUOTA_LOGIN_REQUIRED, DEFAULT_CLAUDE_ACCOUNT, PROFILE_QUOTA_CACHE_ONLY_FEATURE, type ClaudeAccount, type ClaudeAccountCreate, type ProfileQuotaDetail } from "../../../../shared/claudeAccounts";
+import type { CutexRefusal, QuotaGauge, SidebarSnapshot } from "../../../../shared/ipc";
 import type { MockProfileRef, ModuleMock } from "../../dev/mockTypes";
 
 const ROOT = "C:\\Users\\owner\\.cutex\\claude-accounts";
@@ -17,7 +18,7 @@ const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOSt
 
 function loginCommand(id: string, home: string): ClaudeAccount["loginCommand"] {
   return {
-    cutex: `cutex human claude account login ${id}`,
+    cutex: `${coreCommand()} human claude account login ${id}`,
     powershell: `$env:CLAUDE_CONFIG_DIR = '${home}'; & '${CLI}' auth login --claudeai`,
     posix: `CLAUDE_CONFIG_DIR='${home}' '${CLI}' auth login --claudeai`,
     claudeConfigDir: home,
@@ -81,8 +82,43 @@ const totals = (turns: number, total: number, estimatedCost: number) => ({ turns
 
 const EXPIRING = typeof location !== "undefined" && new URLSearchParams(location.search).has("claudeDiag");
 
+/**
+ * `?claudePeer[=login|expired|partial|old]&profilelink&mh=1` (claude-peer-quota 2026-12-16): the `claude` profile cannot read its
+ * quota on this host and the workstation reads the same account. login (default): no access token here
+ * (`claude_quota_login_required`, the default account logged out); expired: an observed expiry; partial: 5h read
+ * here, 7d missing; old: the workstation does not offer `profile-quota-cache-only` (the card falls back to the workstation's full read).
+ */
+const CLAUDE_PEER = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("claudePeer");
+/** The core's `profileQuota` (dev/mockBridge) answers nothing for `claude` under `?claudePeer`, so the card relies on its own read. */
+const claudePeerNoLocalQuota = (profile: string): boolean => CLAUDE_PEER !== null && profile === "claude";
+if (CLAUDE_PEER === "" || CLAUDE_PEER === "login") accounts[0]!.status = { loggedIn: false, authMethod: "none", checkedAt: ago(3) };
+
+function claudePeerLocal(account: ClaudeAccount): ProfileQuotaDetail {
+  const claudeAccount = { id: account.id, label: account.label, kind: account.kind };
+  if (CLAUDE_PEER === "partial") return { source: "claude", gauges: [gauge(0, "5h", 38, 138)], nativeQuota: { claudeAccount, fetchedAt: now() - 120, stale: false, lastError: null, loginDiagnostic: null, source: "read" } };
+  if (CLAUDE_PEER === "expired") return { source: "claude", gauges: [], nativeQuota: { claudeAccount, fetchedAt: null, stale: true, lastError: "OAuth token expired", credentialsExpired: true, credentialsExpiredAt: now() - 3600, loginDiagnostic: "loginExpired", source: "read" } };
+  return { source: "claude", gauges: [], nativeQuota: { claudeAccount, fetchedAt: null, stale: true, lastError: "no Claude OAuth access token in the account home", lastErrorCode: CLAUDE_QUOTA_LOGIN_REQUIRED, loginDiagnostic: null, source: "read" } };
+}
+
+/** The workstation's snapshot of the same account: read 3 minutes ago, in the current cycle. */
+function claudePeerRemote(): ProfileQuotaDetail {
+  const at = now() - 180;
+  return { source: "claude", gauges: [{ ...gauge(0, "5h", 41, 135), observedAt: at }, { ...gauge(1, "7d", 23, 60 * 52), observedAt: at }], nativeQuota: { fetchedAt: at, stale: false, lastError: null, loginDiagnostic: null, source: "read" } };
+}
+
+/**
+ * `?claudeToken[=legacy]` (owner 2026-12-17): the default account is logged in but this host has no Claude access token,
+ * so its quota read fails (stale windows kept). cutex r337 sends `lastErrorCode`; `=legacy` is an older host's text only.
+ */
+const CLAUDE_TOKEN = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("claudeToken");
+
 function quotaFor(account: ClaudeAccount): ProfileQuotaDetail {
   const claudeAccount = { id: account.id, label: account.label, kind: account.kind };
+  if (CLAUDE_TOKEN !== null && account.isDefault) {
+    const gauges = [gauge(0, "5h", 0, 138, true), gauge(1, "7d", 2, 60 * 100, true)].map((g) => ({ ...g, observedAt: now() - 3 * 86_400 }));
+    const legacy = CLAUDE_TOKEN === "legacy";
+    return { source: "claude", gauges, nativeQuota: { claudeAccount, fetchedAt: now() - 3 * 86_400, stale: true, refreshing: false, consecutiveFailures: 4, lastError: legacy ? `read failed for Claude account ${account.id}: Claude OAuth access token missing` : "Claude OAuth access token missing. Check the account's Claude Code sign-in on this host.", ...(legacy ? {} : { lastErrorCode: CLAUDE_QUOTA_LOGIN_REQUIRED, loginDiagnostic: null }), source: "read" } };
+  }
   if (account.kind === "api") {
     return { source: "claudeApi", gauges: [], nativeQuota: { source: "usageLedger", claudeAccount, apiUsage: { today: totals(4, 61_200, 0.002948), last7Days: totals(37, 1_480_000, 0.41), last30Days: totals(121, 6_920_000, 1.83), currency: "USD" } } };
   }
@@ -122,8 +158,27 @@ const refusal = (code: string, message: string, sessions?: CutexRefusal["session
 const find = (id: string) => accounts.find((a) => a.id === id);
 const taken = (label: string, except?: string) => accounts.some((a) => a.id !== except && a.label === label);
 
+/**
+ * `?claudeSwitch&switchall` (cutex claude-account-switch): Claude agents on the default subscription account may move to
+ * another subscription account after the turn; Kai's 切换账号 then lists claude-work (account Work), and the popover reads
+ * the account kinds when it opens (`claudeAccounts`, 200 ms).
+ */
+const CLAUDE_SWITCH = typeof location !== "undefined" && new URLSearchParams(location.search).has("claudeSwitch");
+
 export const mock: ModuleMock = {
-  features: { new: [CLAUDE_ACCOUNTS_FEATURE] },
+  features: { new: [CLAUDE_ACCOUNTS_FEATURE, ...(CLAUDE_PEER !== null && CLAUDE_PEER !== "old" ? [PROFILE_QUOTA_CACHE_ONLY_FEATURE] : []), ...(CLAUDE_SWITCH ? ["claude-account-switch"] : [])] },
+  sidebar: (snapshot, core) => {
+    if (!CLAUDE_SWITCH || core.legacy) return snapshot;
+    const bind = (s: SidebarSnapshot["active"][number]) => (s.runtime as { backend?: string } | undefined)?.backend === "claude_subscription" ? { ...s, claudeAccount: { id: DEFAULT_CLAUDE_ACCOUNT, kind: "subscription" }, claudeAccountSwitch: true } : s;
+    return { ...snapshot, active: snapshot.active.map(bind), retired: snapshot.retired.map(bind) };
+  },
+  remote: () => (CLAUDE_PEER === null ? {} : {
+    async profileQuotaDetail(profile: string, options?: { cacheOnly?: boolean }) {
+      await wait(150);
+      if (profile !== "claude") return { source: null, gauges: [], nativeQuota: null, ...(options?.cacheOnly ? { cacheUnsupported: true } : {}) };
+      return CLAUDE_PEER === "old" && !options?.cacheOnly ? { source: "claude", gauges: [], nativeQuota: null } : claudePeerRemote();
+    },
+  }),
   // The profile → account binding (profile editor → 账户): `claudeAccount` on profiles, PATCH rebinds.
   profile: {
     fields: (profile, core) => (core.legacy ? {} : { claudeAccount: profile.cliKind === "claude" ? boundAccount(profile) : null }),
@@ -207,6 +262,7 @@ export const mock: ModuleMock = {
     async profileQuotaDetail(profile: string) {
       await wait(150);
       const account = accounts.find((a) => a.profiles.some((p) => p.id === profile || p.name === profile));
+      if (account && claudePeerNoLocalQuota(profile)) return claudePeerLocal(account);
       return account ? quotaFor(account) : { source: null, gauges: [], nativeQuota: null };
     },
   }),

@@ -29,6 +29,7 @@ import { showShelfToast } from "./shelves";
 import { trayPins, type TrayPinRef } from "./trayPins";
 import { SERVICE_COMPONENT } from "./sideKinds";
 import { isWorker, isWorkerOn, showWorker } from "./serviceWorker";
+import { byName } from "./longList";
 
 /** The in-app browser tab (module `browser`, opened by id — never imported). */
 export const SERVICE_TAB = SERVICE_COMPONENT;
@@ -106,7 +107,8 @@ export function servicePaneLook(input: { linked: string | null; owner: string | 
 
 /** The services an agent made on its host, by name. */
 export function agentServices(list: readonly ServiceView[] | null | undefined, sessionId: string): ServiceView[] {
-  return (list ?? []).filter((s) => s.ownerCutexSessionId === sessionId).sort((a, b) => (a.displayName || a.slug).localeCompare(b.displayName || b.slug));
+  // By name as a person reads it (「Tool 2」 before 「Tool 10」; docs/ui/long-list.md), the slug where there is no name.
+  return (list ?? []).filter((s) => s.ownerCutexSessionId === sessionId).sort(byName((s) => s.displayName || s.slug));
 }
 
 // ── 和它的智能体一起打开 (per service, this device) ──────────────────────────────────────────────────

@@ -119,8 +119,12 @@ export async function fetchWithRetry(fetchOnce: typeof fetch, url: string, init:
       void response.body?.cancel().catch(() => {});
       throw error;
     }
-    // The input-submit path already owns this separate capacity policy and its tracing.
-    if (!error || error.capacityExceeded || (response.status === 503 && !error.retryable) || (!read && !error.retryable)) return response;
+    // Submit owns the bounded capacity / ingress budget. Never stack transport retries
+    // or replay a malformed backlog refusal before submit can check the evidence.
+    if (!error || error.capacityExceeded || error.code === "owner_input_backlog_pending" || (response.status === 503 && !error.retryable) || (!read && !error.retryable)) return response;
+    // A retryable flag cannot make an unknown write safe to repeat, including on legacy hosts.
+    if (!read && (error.code === "request_outcome_unknown" || error.code === "outcome_unknown" || error.code === "user_input_outcome_unknown"
+      || error.code === "user_input_in_progress" || error.code === "request_in_progress")) return response;
     // A definite admission rejection can be cached against this wire requestId. The owner
     // operation must retry with unchanged consent/fences but a new wire ID, not replay this fetch.
     if (error.code === "admission_busy" && (error.details as { reason?: unknown } | null)?.reason === "hostBusy") return response;

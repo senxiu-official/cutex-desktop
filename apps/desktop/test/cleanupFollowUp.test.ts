@@ -56,16 +56,15 @@ describe("结束跟进 on a stuck message (S9, N8)", () => {
   });
 
   it("uses the approved words for the two buttons and the refusals (N6–N8)", () => {
-    expect(busZh["agent-bus.settlement.closeConfirmed"]).toBe("确认已结束并关闭");
-    // Next Up rows keep their own words (frozen registry).
-    expect(busZh["agent-bus.settlement.close"]).toBe("关闭卡住消息");
-    expect(busEn["agent-bus.settlement.closeConfirmed"]).toBe("Close (confirmed ended)");
+    expect(busZh["agent-bus.settlement.closeConfirmed"]).toBe("查看证据并结束跟进");
+    expect(busZh["agent-bus.settlement.close"]).toBe("结束消息跟进");
+    expect(busEn["agent-bus.settlement.closeConfirmed"]).toBe("Review evidence and end follow-up");
     expect(followZh["followUp.end"]).toBe("结束跟进");
     expect(followZh["followUp.endedMessage"]).toBe("已结束跟进 · 送达未确认");
-    expect(busZh["agent-bus.settlement.runtimeGone"]).toBe("{{agent}}已不在（已归档或删除），无法核对。可以结束跟进。");
-    expect(busEn["agent-bus.settlement.runtimeGone"]).toBe("The {{agent}} is gone (archived or deleted), so this can't be checked. You can end follow-up.");
-    expect(busZh["agent-bus.stuck.error.live_discard_capacity"]).toBe("没有撤下：主机记不下更多已撤下的消息，这条仍在队列里。");
-    expect(busEn["agent-bus.stuck.error.live_discard_capacity"]).toBe("Not withdrawn: the host can't record any more withdrawn messages, so this one is still queued.");
+    expect(busZh["agent-bus.settlement.runtimeGone"]).toBe("无法核对结果：{{agent}}已归档或删除。可结束跟进。");
+    expect(busEn["agent-bus.settlement.runtimeGone"]).toBe("Unable to verify the outcome because the {{agent}} was archived or deleted. You can end follow-up.");
+    expect(busZh["agent-bus.stuck.error.live_discard_capacity"]).toBe("消息未撤下，仍在队列中。主机无法记录更多撤下操作。");
+    expect(busEn["agent-bus.stuck.error.live_discard_capacity"]).toBe("The message was not removed and remains queued. The host cannot record any more removals.");
   });
 });
 

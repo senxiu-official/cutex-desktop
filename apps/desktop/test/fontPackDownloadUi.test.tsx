@@ -1,6 +1,6 @@
-// Settings → 外观 → 字体 → 中文字体包 (one row of the 字体 card, owner 2026-11-28) 下载并安装: the button, the progress
-// from main's pushes (bar, bytes, 取消), plain-word errors, 继续下载 after an interruption (not after a refused archive),
-// the button gone once everything is installed; and picking a pack font that is not downloaded: the download starts,
+// Settings → 外观 → 字体 → 中文字体包 (the 字体 card's last line, owner 2026-12-17; 管理 menu): no download entry for a pack
+// that is not downloaded (a font row downloads it), the progress from main's pushes (bar, bytes, 取消), plain-word errors,
+// 继续下载 after an interruption (not after a refused archive), 删除 once anything is installed; and picking a pack font that is not downloaded: the download starts,
 // the font in use stays, the row shows the progress, then switches by itself; a failure offers 重试, 取消 drops it.
 // @vitest-environment jsdom
 import { act, createElement as h } from "react";
@@ -58,15 +58,28 @@ const push = async (download: FontPackDownload | undefined, installed = 0) => {
   fake.installed = installed;
   await act(async () => fake.push!(state()));
 };
-const buttons = (host: HTMLElement) => [...host.querySelectorAll("button")].map((b) => b.textContent ?? "").filter((t) => t.startsWith("appearance.fontPack"));
+/** The 管理 menu's entries (opened, read, closed again) and the line's own buttons. */
+async function buttons(host: HTMLElement): Promise<string[]> {
+  const trigger = [...host.querySelectorAll("button")].find((b) => b.textContent === "appearance.fontPack.manage")!;
+  await act(async () => trigger.click());
+  const out = [...document.body.querySelectorAll("button")].map((b) => b.textContent ?? "");
+  await act(async () => trigger.click());
+  return out.filter((t) => t.startsWith("appearance.fontPack"));
+}
+/** A 管理 menu entry, the menu left open. */
+async function entry(host: HTMLElement, label: string): Promise<HTMLButtonElement> {
+  const trigger = [...host.querySelectorAll("button")].find((b) => b.textContent === "appearance.fontPack.manage")!;
+  await act(async () => trigger.click());
+  return [...document.body.querySelectorAll<HTMLButtonElement>("[data-popover] button")].find((b) => (b.textContent ?? "").startsWith(label))!;
+}
 
 describe("中文字体包 下载并安装", () => {
-  it("offers 下载并安装 first, with 导入字体包… as the fallback, and the pack size in the hint", async () => {
+  it("not downloaded: the line has the size and a 管理 menu with 导入字体包… and 打开文件夹 only (a font row downloads)", async () => {
     const host = await mount();
-    for (const b of ["appearance.fontPack.download", "appearance.fontPack.import", "appearance.fontPack.openFolder"]) expect(buttons(host)).toContain(b);
+    expect(await buttons(host)).toEqual(["appearance.fontPack.manage", "appearance.fontPack.import", "appearance.fontPack.openFolder"]);
     expect(host.querySelector("[data-font-pack-status]")!.textContent).toBe("appearance.fontPack.line.missing(83.8 MiB)");
-    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "appearance.fontPack.download")!.click());
-    expect(fake.downloads).toBe(1);
+    // No prominent button on the line itself.
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["", "appearance.fontPack.manage"]);
   });
 
   it("shows main's progress with a bar and 取消, then 核对 / 安装 without 取消", async () => {
@@ -76,34 +89,41 @@ describe("中文字体包 下载并安装", () => {
     expect(bar.getAttribute("aria-valuenow")).toBe("25");
     expect(host.textContent).toContain("appearance.fontPack.progress.downloading(20.9 MiB,83.8 MiB)");
     const cancel = [...host.querySelectorAll("button")].find((b) => b.textContent === "appearance.fontPack.cancel")!;
-    // While it runs, 下载 / 导入 wait.
-    expect([...host.querySelectorAll("button")].find((b) => b.textContent === "appearance.fontPack.download")!.disabled).toBe(true);
+    // While it runs, 导入 waits and says why.
+    const importing = await entry(host, "appearance.fontPack.import");
+    expect(importing.disabled).toBe(true);
+    expect(importing.getAttribute("data-tip")).toBe("appearance.fontPack.waitDownload");
     await act(async () => cancel.click());
     expect(fake.cancels).toBe(1);
     await push({ phase: "verifying", received: 87_826_432, total: 87_826_432 });
     expect(host.querySelector("[data-font-pack-download]")!.getAttribute("data-font-pack-download")).toBe("verifying");
-    expect(buttons(host)).not.toContain("appearance.fontPack.cancel");
+    expect(await buttons(host)).not.toContain("appearance.fontPack.cancel");
   });
 
   it("explains a failure in plain words; an interruption offers 继续下载, a refused archive a fresh download", async () => {
     const host = await mount();
     await push({ phase: "failed", received: 31_457_280, total: 87_826_432, error: "network" });
     expect(host.textContent).toContain("appearance.fontPack.error.network");
-    expect(buttons(host)).toContain("appearance.fontPack.resume");
+    expect(await buttons(host)).toContain("appearance.fontPack.resume");
+    await act(async () => (await entry(host, "appearance.fontPack.resume")).click());
+    expect(fake.downloads).toBeGreaterThan(0);
     await push({ phase: "failed", received: 87_826_432, total: 87_826_432, error: "mismatch" });
     expect(host.textContent).toContain("appearance.fontPack.error.mismatch");
-    expect(buttons(host)).toContain("appearance.fontPack.download");
-    expect(buttons(host)).not.toContain("appearance.fontPack.resume");
+    expect(await buttons(host)).toContain("appearance.fontPack.download");
+    expect(await buttons(host)).not.toContain("appearance.fontPack.resume");
     await push({ phase: "failed", received: 0, total: 87_826_432, error: "proxyAuth" });
     expect(host.textContent).toContain("appearance.fontPack.error.proxyAuth");
   });
 
-  it("drops the download button once every family is installed", async () => {
+  it("installed: no download entry; 删除 in the menu hides the pack until the undo toast goes", async () => {
     const host = await mount();
     await push(undefined, 1);
-    expect(buttons(host)).not.toContain("appearance.fontPack.download");
+    expect(await buttons(host)).not.toContain("appearance.fontPack.download");
     expect(host.querySelector("[data-font-pack-status]")!.getAttribute("data-font-pack-status")).toBe("imported");
-    expect(buttons(host)).toContain("appearance.fontPack.removeShort");
+    const remove = await entry(host, "appearance.fontPack.removeAll");
+    expect(remove.textContent).toContain("appearance.fontPack.removeNote");
+    await act(async () => remove.click());
+    expect(host.querySelector("[data-font-pack-status]")!.getAttribute("data-font-pack-status")).toBe("missing");
   });
 });
 

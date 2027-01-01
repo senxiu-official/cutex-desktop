@@ -13,9 +13,15 @@ import { TargetHostContext, useTargetApi, useTargetFeatures, useTargetHostId } f
 import { useApp } from "../../store";
 import type { ProjectTabProps } from "../slots";
 import { message, useUsers } from "./hooks";
-import { USERS_ANCHOR } from "./shared";
+import { openUser, USERS_ANCHOR } from "./shared";
 import { grantWithProject, projectAccess, refusalText, shownGrant, sortedUsers } from "./model";
 import { UserDot } from "./UserDot";
+import { ListPreview } from "../../components/ListPreview";
+import { ListSubPage, ListSubPageEmpty } from "../../components/ListSubPage";
+import { ListPager } from "../../components/ListPager";
+import { ON_PAGE, usePagedList } from "../../lib/listPages";
+import { failedAway, useUnreadLines, type FailedAwayNote } from "../../lib/failedAway";
+import { FailedAwayLines, FailedAwayNotes } from "../../components/FailedAwayNotes";
 
 export function ProjectUsersTab({ hostId, projectId }: ProjectTabProps) {
   return (
@@ -25,17 +31,19 @@ export function ProjectUsersTab({ hostId, projectId }: ProjectTabProps) {
   );
 }
 
-/** Settings → 用户 → 用户 list on the project's host (the settings host picker; reset when Settings closes). */
-function useOpenUsersSettings() {
+/** Settings → 用户 → 用户 list on the project's host (the settings host picker; reset when Settings closes); with a user,
+ *  that user opened there, on the card or on 全部 at their page (review e86a1cf04 P2-2). */
+function useOpenUsersSettings(user?: { users: readonly UserRecord[]; id: string }) {
   const hostId = useTargetHostId();
   return () => {
     if (hostId !== (useApp.getState().hosts?.active ?? "local")) setSettingsHost(hostId);
-    useApp.getState().openSettings("access", { anchor: USERS_ANCHOR });
+    if (user) openUser(user.users, user.id);
+    else useApp.getState().openSettings("access", { anchor: USERS_ANCHOR });
   };
 }
 
-function SettingsLink({ children }: { children: React.ReactNode }) {
-  const open = useOpenUsersSettings();
+function SettingsLink({ user, children }: { user?: { users: readonly UserRecord[]; id: string }; children: React.ReactNode }) {
+  const open = useOpenUsersSettings(user);
   return (
     <button onClick={open} className="text-accent hover:underline" data-testid="project-users-settings">
       {children}
@@ -54,11 +62,18 @@ function ProjectUsers({ projectId }: { projectId: string }) {
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
   /** Each user's grant as the last write returned it, until the listing has that revision. */
   const [fresh, setFresh] = useState<ReadonlyMap<string, { grant: UserGrant | null; revision: number }>>(new Map());
+  // Long lists batch 2 (owner 2026-12-19): five users by name and 「全部（M）›」, which lists them all in place (filter +
+  // pages, 返回).
+  const [all, setAll] = useState(false);
+  const users = list ? sortedUsers(list.users).filter((u) => !u.isOwner) : [];
+  const paged = usePagedList(users, { id: "project.users", text: (u) => [shownUserName(u), u.name] });
+  // Failures whose line under the row is drawn but not readable where it is (scrolled away, under the pager;
+  // readableInList, as Maid 的身份): said above the list too, on the card as in 全部 (reviews 5e8bb1fa5, 5d2720432 P2-1).
+  const unread = useUnreadLines(Object.keys(errors), "data-project-user-error");
   if (!owner || unsupported) return null;
   const title = t("users.project.title");
   if (error && !list) return <Section title={title}><ErrorNote>{error}</ErrorNote></Section>;
   if (!list) return <Section title={title}><Loading rows={2} /></Section>;
-  const users = sortedUsers(list.users).filter((u) => !u.isOwner);
 
   const setError = (userId: string, text: string | null) =>
     setErrors((e) => {
@@ -89,6 +104,41 @@ function ProjectUsers({ projectId }: { projectId: string }) {
     });
   };
 
+  const userRow = (user: UserRecord) => {
+    const access = projectAccess(shownGrant(user, list.revision, fresh), projectId);
+    const busy = pending.has(user.id);
+    const name = shownUserName(user);
+    return (
+      <ListRow
+        key={user.id}
+        leading={<UserDot user={user} />}
+        title={name}
+        detail={
+          access === "all" ? (
+            <span>
+              {t("users.summary.all")} · <SettingsLink user={{ users: list.users, id: user.id }}>{t("users.project.changeInSettings")}</SettingsLink>
+            </span>
+          ) : (
+            t(user.grant?.send ? "users.summary.send" : "users.summary.readOnly")
+          )
+        }
+        below={errors[user.id] ? <div className="mt-1" data-project-user-error={user.id}><ErrorNote>{errors[user.id]}</ErrorNote></div> : undefined}
+        actions={
+          <span title={access === "all" ? t("users.project.allHint") : undefined} data-testid={`project-user-${user.id}`}>
+            <Toggle checked={access !== "none"} disabled={busy || access === "all"} label={t("users.project.toggle", { name })} onChange={(on) => void toggle(user, on)} />
+          </span>
+        }
+      />
+    );
+  };
+  // A failed write whose row is not shown (another page, filtered out, past the card's five): said above the list with
+  // the user's name until dismissed, so a page turn never hides that access did not change (review e86a1cf04 P2-1).
+  const shownIds = new Set((all ? paged.rows : users.slice(0, ON_PAGE)).map((u) => u.id));
+  const notes: FailedAwayNote[] = failedAway(Object.entries(errors), shownIds, unread).map(([id, text]) => {
+    const user = users.find((u) => u.id === id);
+    return { id, name: t("users.project.failedNamed", { name: user ? shownUserName(user) : id }), text, dismiss: t("users.project.dismiss"), onDismiss: () => setError(id, null) };
+  });
+  const AWAY = "data-project-user-failed-away";
   return (
     <Section title={title} hint={t("users.project.hint")} actions={<RefreshButton label={t("users.refresh")} onClick={() => load()} />}>
       {error && <ErrorNote>{error}</ErrorNote>}
@@ -97,33 +147,27 @@ function ProjectUsers({ projectId }: { projectId: string }) {
           {t("users.project.none")} <SettingsLink>{t("users.project.openSettings")}</SettingsLink>
         </p>
       )}
-      {users.length > 0 && <SettingsGroup agents="access" source="host">{users.map((user) => {
-        const access = projectAccess(shownGrant(user, list.revision, fresh), projectId);
-        const busy = pending.has(user.id);
-        const name = shownUserName(user);
-        return (
-          <ListRow
-            key={user.id}
-            leading={<UserDot user={user} />}
-            title={name}
-            detail={
-              access === "all" ? (
-                <span>
-                  {t("users.summary.all")} · <SettingsLink>{t("users.project.changeInSettings")}</SettingsLink>
-                </span>
-              ) : (
-                t(user.grant?.send ? "users.summary.send" : "users.summary.readOnly")
-              )
-            }
-            below={errors[user.id] ? <div className="mt-1"><ErrorNote>{errors[user.id]}</ErrorNote></div> : undefined}
-            actions={
-              <span title={access === "all" ? t("users.project.allHint") : undefined} data-testid={`project-user-${user.id}`}>
-                <Toggle checked={access !== "none"} disabled={busy || access === "all"} label={t("users.project.toggle", { name })} onChange={(on) => void toggle(user, on)} />
-              </span>
-            }
-          />
-        );
-      })}</SettingsGroup>}
+      {users.length > 0 && all && (
+        // The in-place list with its 返回 above it, as InPlaceList draws it; opening it shows its start (review adabe3fc2 P3).
+        <div data-in-place-list="project-users">
+          <button type="button" className="mb-1 text-xs text-accent hover:underline" onClick={() => setAll(false)}>{t("settings.back")}</button>
+          <SettingsGroup agents="access" source="host">
+            <ListSubPage id="project-users-all" query={paged.query} onQuery={paged.setQuery} placeholder={t("users.filter")}
+              order={t("list.order.name")} view={paged.view} notice={notes.length ? <FailedAwayLines notes={notes} attr={AWAY} /> : undefined}
+              empty={paged.matched.length ? undefined : <ListSubPageEmpty filtered={!!paged.query.trim()}>{title}</ListSubPageEmpty>}
+              pager={<ListPager list={paged} />}>
+              {paged.rows.map(userRow)}
+            </ListSubPage>
+          </SettingsGroup>
+        </div>
+      )}
+      {users.length > 0 && !all && (
+        <ListPreview total={users.length} shown={Math.min(users.length, ON_PAGE)} effect={{ agents: "access", source: "host" }} basis={t("list.basis.name")} none={t("users.project.none")}
+          summary={t("users.project.summary", { n: users.length, on: users.filter((u) => projectAccess(shownGrant(u, list.revision, fresh), projectId) !== "none").length })} onAll={() => setAll(true)}
+          head={<FailedAwayNotes notes={notes} attr={AWAY} />}>
+          <SettingsGroup agents="access" source="host">{users.slice(0, ON_PAGE).map(userRow)}</SettingsGroup>
+        </ListPreview>
+      )}
     </Section>
   );
 }

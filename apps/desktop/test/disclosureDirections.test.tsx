@@ -19,7 +19,7 @@ vi.mock("../src/renderer/src/components/Markdown", () => ({ Markdown: ({ text }:
 vi.mock("../src/renderer/src/components/OwnerReplyBox", () => ({ OwnerReplyBox: ({ onClose }: { onClose(): void }) => h("button", { onClick: onClose }, "Close reply") }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/lib/resizeHub", () => ({ sharedResizeObserver: () => ({ observe() {}, disconnect() {} }) }));
-vi.mock("../src/renderer/src/lib/settingsSearchView", () => ({ useOnSettingsReveal: () => {} }));
+vi.mock("../src/renderer/src/lib/settingsSearchView", () => ({ useOnSettingsReveal: () => {}, useOnSettingsRevealPrefix: () => {} }));
 vi.mock("../src/renderer/src/lib/globalSettings", () => ({ useGlobalSettings: () => ({ settings: null }) }));
 vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetFeatures: () => new Set(), useTargetHostId: () => "local", useTargetApi: () => ({}), useTargetIsFocus: () => true }));
 vi.mock("../src/renderer/src/modules/agent-bus/CleanupSection", () => ({ CleanupSection: () => null }));

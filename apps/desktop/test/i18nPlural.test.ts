@@ -2,7 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { countKey } from "../src/renderer/src/i18n";
 import { en } from "../src/renderer/src/i18n/en";
+import { enAU } from "../src/renderer/src/i18n/en-AU";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
+import { applyTerms, DEFAULT_TERMS } from "../src/renderer/src/lib/terms";
 
 const fill = (template: string, n: number) => template.replace("{n}", String(n));
 
@@ -20,6 +22,27 @@ describe("countKey", () => {
     expect(countKey("x.hosts", { n: 1 }, catalog, fallback)).toBe("x.hosts.one");
     expect(countKey("x.none", { n: 1 }, catalog, fallback)).toBe("x.none");
   });
+  it("uses the configured singular and plural in every English restore heading", () => {
+    for (const locale of ["en", "en-AU"] as const) {
+      const messages = locale === "en" ? en : enAU;
+      for (const key of ["restore.prompt", "restore.promptBoot", "restore.promptReboot", "restore.waiting", "restore.failedSummary"] as const) {
+        const render = (n: number, agent = DEFAULT_TERMS[locale].agent) => {
+          const selected = countKey(key, { n }, messages, en) as keyof typeof en;
+          return applyTerms(messages[selected], { ...DEFAULT_TERMS[locale], agent }, locale).replace("{count}", String(n));
+        };
+        const custom = { one: "Mouse", many: "Mice" };
+        expect(render(1)).toMatch(/^1 agent /);
+        expect(render(2)).toMatch(/^2 agents /);
+        expect(render(1, custom)).toMatch(/^1 Mouse /);
+        expect(render(2, custom)).toMatch(/^2 Mice /);
+        if (key === "restore.prompt" || key === "restore.promptReboot") {
+          expect(render(1)).toContain(" was online ");
+          expect(render(2)).toContain(" were online ");
+        }
+        expect(zhCN[`${key}.one` as const]).toBe(zhCN[key]);
+      }
+    }
+  });
   it("fixes the English singulars of 用户 / 你 (no more “1 peers”)", () => {
     const keys = ["users.summary.devices", "users.summary.peers", "users.summary.projects", "users.summary.standalone", "me.access.standalone"] as const;
     for (const key of keys) {
@@ -29,7 +52,7 @@ describe("countKey", () => {
       // zh has no plural: its .one reads like the plural
       expect(fill(zhCN[one], 1)).toBe(fill(zhCN[key], 1));
     }
-    expect(en["users.summary.peers.one"]).toBe("1 linked host");
+    expect(en["users.summary.peers.one"]).toBe("1 paired host");
   });
   it("fixes the English singulars of 项目 (no more “1 members” on a project row)", () => {
     for (const key of ["projects.members", "projects.memoryCount", "projects.archiveConfirmMembers"] as const) {

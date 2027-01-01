@@ -1,9 +1,39 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBrowserChannel, parseBrowserRequest } from "../src/main/browser/channel";
-import { browserBridge } from "../src/preload/browser";
+import { browserBridge, observeSendApproval } from "../src/preload/browser";
 import { BROWSER_CHANNEL, BROWSER_OWNER_INPUT_KINDS, DEFAULT_BROWSER_CONTROL_SETTINGS, isBrowserControlSettings, normalizeBrowserControlSettings, type BrowserEvent, type BrowserRequest } from "../src/shared/browser";
 import { HOST_TAGGED_EVENTS, type DesktopEvents, type HostTag } from "../src/shared/ipc";
 import type { HostBinding } from "../src/shared/hosts";
+
+it("isolated preload accepts only a live trusted click on this card's Allow button, once", () => {
+  const addEventListener = vi.fn();
+  const consume = observeSendApproval({ addEventListener });
+  const click = addEventListener.mock.calls[0]![1];
+  const target = { closest: (selector: string) => selector === "button[data-browser-send-allow]:enabled"
+    ? { closest: () => ({ getAttribute: () => "card" }) } : null };
+  const event = { target, button: 0, isTrusted: true, eventPhase: 3 };
+  for (const other of [{ isTrusted: false }, { button: 2 }, { eventPhase: 0 }, { target: null }]) {
+    click({ ...event, ...other }); expect(consume("card")).toBe(false);
+  }
+  click(event); expect(consume("other")).toBe(false);
+  click(event); expect(consume("card")).toBe(true);
+  expect(consume("card")).toBe(false);
+});
+
+it("observes a trusted Allow click in an about:blank desk opened by this window only", () => {
+  const view = { addEventListener: vi.fn() };
+  const consume = observeSendApproval(view);
+  const ready = view.addEventListener.mock.calls.find(([type]) => type === "cutex-desk-ready")![1];
+  const desk = { opener: view, location: { href: "about:blank" }, addEventListener: vi.fn() };
+  ready({ view: { ...desk, opener: {} } });
+  ready({ view: { ...desk, location: { href: "https://example.test/" } } });
+  expect(desk.addEventListener).not.toHaveBeenCalled();
+  ready({ view: desk });
+  const click = desk.addEventListener.mock.calls[0]![1];
+  click({ target: { closest: () => ({ closest: () => ({ getAttribute: () => "desk-card" }) }) }, button: 0, isTrusted: true, eventPhase: 3 });
+  expect(consume("desk-card")).toBe(true);
+  expect(consume("desk-card")).toBe(false);
+});
 
 function fixture(initiallyEnabled = true) {
   let enabled = initiallyEnabled;
@@ -19,6 +49,13 @@ function fixture(initiallyEnabled = true) {
     getHosts: () => hosts, isEnabled: () => enabled, setEnabled, resetOrigins, execute });
   return { connections, execute, setEnabled, resetOrigins, handle };
 }
+describe("openRefused codes (owner 2026-12-12)", () => {
+  it("accepts the honest refusals and nothing else", () => {
+    for (const code of ["lease_limit", "scope_invalid", "scope_unsupported", "target_closed", "stale_connection", "browser_disabled", "invalid_request", "unsupported_operation", "browser_unavailable"])
+      expect(parseBrowserRequest({ op: "openRefused", requestId: "call-1", code })).toEqual({ op: "openRefused", requestId: "call-1", code });
+    for (const code of ["module_disabled", "permission_denied", "anything"]) expect(() => parseBrowserRequest({ op: "openRefused", requestId: "call-1", code })).toThrow("invalid_browser_request");
+  });
+});
 describe("browser narrow channel parsing", () => {
   it.each([
     { op: "list" }, { op: "setEnabled", enabled: false }, { op: "resetOrigins" }, { op: "reserveOwnerTab" },

@@ -3,7 +3,7 @@
 #
 #   scripts/install-portable.sh [--base <dir>] [--source <base>/src] [--channel main|release]
 #
-# --base defaults to $CUTEX_DESKTOP_PORTABLE_BASE, else ~/Applications/cutex-desktop.
+# --base defaults to $TETHYS_UNE_DESKTOP_PORTABLE_BASE, then $CUTEX_DESKTOP_PORTABLE_BASE, else ~/Applications/cutex-desktop.
 # --channel writes <base>/channel (main = 开发版, release = 正式版; Settings → 更新与诊断 can switch later);
 # without it an existing <base>/channel is kept and a new install follows main.
 #
@@ -13,20 +13,21 @@
 # `node scripts/package-portable.mjs <base>/releases/<short-hash[-N]>`, then point the <base>/current
 # symlink at the new release. Linux: launch <base>/current/cutex. macOS: open ~/Applications/Cutex.app,
 # a clone of <base>/current/Cutex.app that this script and the app keep current (release dirs are
-# named <hash>.noindex so Spotlight lists only that one); set CUTEX_DESKTOP_CODESIGN_IDENTITY to sign
+# named <hash>.noindex so Spotlight lists only that one); set TETHYS_UNE_DESKTOP_CODESIGN_IDENTITY to sign
 # with a local identity, see docs/install/AGENT-INSTALL.md section 10.
 # Then, like the app after an update, every release but the new one and the previous one is moved to
 # <base>/old-releases (scripts/archive-releases.mjs; never deleted here).
 # Does not pull: update the checkout first (git -C <source> pull --ff-only origin <branch>).
 #
-# Node: CUTEX_DEV_NODE_DIR=<dir with the node binary> is put first on PATH (as on Windows), e.g.
+# Node: TETHYS_UNE_DEV_NODE_DIR=<dir with the node binary> is put first on PATH (as on Windows), e.g.
 # when nvm cannot switch because ~/.npmrc sets a prefix.
 # Linux with kernel.apparmor_restrict_unprivileged_userns=1 (Ubuntu 23.10+): if no AppArmor profile
-# allows user namespaces for <base>/releases/*/cutex, one is written to <base>/apparmor-cutex-desktop
+# allows user namespaces for <base>/releases/*/{cutex,tethys-une}, one is written to <base>/apparmor-cutex-desktop
 # and the two sudo commands that install it are printed (scripts/lib/linux-apparmor.sh).
 set -euo pipefail
 
-base="${CUTEX_DESKTOP_PORTABLE_BASE:-$HOME/Applications/cutex-desktop}"
+base="${TETHYS_UNE_DESKTOP_PORTABLE_BASE-${CUTEX_DESKTOP_PORTABLE_BASE:-}}"
+base="${base:-$HOME/Applications/cutex-desktop}"
 source=""
 channel=""
 while [ $# -gt 0 ]; do
@@ -41,16 +42,17 @@ case "$channel" in ""|main|release) ;; *) echo "--channel must be main or releas
 [ -n "$source" ] || source="$base/src"
 echo "base $base | source $source"
 
-if [ -n "${CUTEX_DEV_NODE_DIR:-}" ]; then
-  [ -x "$CUTEX_DEV_NODE_DIR/node" ] || { echo "CUTEX_DEV_NODE_DIR has no node binary: $CUTEX_DEV_NODE_DIR" >&2; exit 1; }
-  export PATH="$CUTEX_DEV_NODE_DIR:$PATH"
+node_dir="${TETHYS_UNE_DEV_NODE_DIR-${CUTEX_DEV_NODE_DIR:-}}"
+if [ -n "$node_dir" ]; then
+  [ -x "$node_dir/node" ] || { echo "Node directory has no node binary: $node_dir" >&2; exit 1; }
+  export PATH="$node_dir:$PATH"
 fi
 node_major="$(node --version 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/' || true)"
 if [ "$node_major" != "24" ]; then
   echo "Node 24 required on PATH (found: $(node --version 2>/dev/null || echo none) at $(command -v node || echo -))" >&2
   if [ -z "$node_major" ] || [ "$node_major" -lt 24 ] 2>/dev/null; then
-    echo "hint: install Node 24 (e.g. nvm install 24) and rerun with CUTEX_DEV_NODE_DIR=<dir containing node>," >&2
-    echo "      e.g. CUTEX_DEV_NODE_DIR=\$HOME/.nvm/versions/node/v24.x.y/bin (needed when ~/.npmrc sets a prefix nvm refuses)" >&2
+    echo "hint: install Node 24 (e.g. nvm install 24) and rerun with TETHYS_UNE_DEV_NODE_DIR=<dir containing node>," >&2
+    echo "      e.g. TETHYS_UNE_DEV_NODE_DIR=\$HOME/.nvm/versions/node/v24.x.y/bin (needed when ~/.npmrc sets a prefix nvm refuses)" >&2
   fi
   exit 1
 fi
@@ -111,15 +113,12 @@ echo "current -> $dest"
 node "$(dirname -- "${BASH_SOURCE[0]}")/archive-releases.mjs" --base "$base" ${previous:+--previous "$previous"} ||
   echo "old releases were not tidied up (the app retries at its next start)" >&2
 if [ "$(uname -s)" = "Darwin" ]; then
-  if [ -d "${CUTEX_DESKTOP_SHORTCUT_ROOT:-$HOME/Applications}/Cutex.app" ]; then
-    echo "open \"${CUTEX_DESKTOP_SHORTCUT_ROOT:-$HOME/Applications}/Cutex.app\""
-  else
-    echo "open \"$base/current/Cutex.app\""
-  fi
+  # archive-releases reports whether the shared launcher belongs to this install.
+  echo "open \"$base/current/Cutex.app\""
 else
   echo "launch $base/current/cutex"
   # The build succeeded either way; the note says what is still needed before the first start.
   # shellcheck source=lib/linux-apparmor.sh
   . "$(dirname -- "${BASH_SOURCE[0]}")/lib/linux-apparmor.sh"
-  apparmor_userns_check "$base" "$base/apparmor-cutex-desktop" || true
+  apparmor_userns_check "$base" || true
 fi

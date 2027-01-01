@@ -293,7 +293,7 @@ describe("versions pinned only by archived agents", () => {
     ({ release, version: release, sha256Prefix: null, path: null, selected: false, missing: false, agentCount: active + archived, agents: [], activeAgentCount: active, archivedAgentCount: archived, ...extra });
   const list = [entry("r71", 121, 40, { selected: true }), entry("r70", 2, 5), entry("r69", 0, 3), entry("r68", 0, 1), entry("r40", 0, 0)];
 
-  it("fold into one closed row; the current version and those active agents use stay rows", async () => {
+  it("fold into one closed row; the current version stays a row, those active agents use are their own open group", async () => {
     env.get.mockResolvedValue(plan(version("r69", { release: "r69", canPrune: false, blockedReasons: ["pinned"] }), version("r70", { release: "r70", canPrune: false, blockedReasons: ["pinned"] })));
     await act(async () => root.render(h(RuntimeGroup, { kind: "native", hostId: "a", title: "cute-codex", list })));
     const folded = node.querySelector<HTMLDetailsElement>("[data-archived-only-runtimes]")!;
@@ -302,7 +302,11 @@ describe("versions pinned only by archived agents", () => {
     expect(folded.querySelector("[role=tooltip]")!.textContent).toBe("runtimes.archivedOnlyInfo");
     expect([...folded.querySelectorAll("li")].map(li => li.textContent!.split("runtimes.")[0])).toEqual(["r69", "r68"]);
     const rows = [...node.querySelectorAll("[data-runtime-group] > ul > li")].map(li => li.textContent!.split("runtimes.")[0]);
-    expect(rows).toEqual(["r71", "r70"]);
+    expect(rows).toEqual(["r71"]);
+    const inUse = node.querySelector<HTMLDetailsElement>("[data-in-use-runtimes]")!;
+    expect(inUse.open).toBe(true);
+    expect(inUse.querySelector("summary")!.textContent).toContain('runtimes.oldInUse{"n":1}');
+    expect([...inUse.querySelectorAll("li")].map(li => li.textContent!.split("runtimes.")[0])).toEqual(["r70"]);
     expect(node.querySelector("[data-unused-runtimes] summary")!.textContent).toContain('"n":1');
     // In the plan: r69 (archived only) is kept for archived agents, r70 stays 有…固定使用.
     const planRows = [...node.querySelectorAll("[data-runtime-cleanup] details li")].map(li => li.textContent);
@@ -356,7 +360,7 @@ describe("Claude display versions", () => {
     const head = node.querySelector("[data-runtime-group] p")!;
     expect(head.querySelector("strong")!.textContent).toBe("2.1.331-r64");
     expect(head.querySelector("[role=tooltip]")!.textContent).toBe('runtimes.claudeCliVersion{"version":"2.1.331"} · runtimes.claudeSdkVersion{"version":"0.2.188"} · runtimes.claudeReleaseDir{"release":"claude-r64"}');
-    const rows = [...node.querySelectorAll("[data-runtime-group] > ul > li")];
+    const rows = [...node.querySelectorAll("[data-runtime-group] > ul > li, [data-in-use-runtimes] li")];
     expect(rows.map((li) => li.querySelector(".font-mono")!.textContent)).toEqual(["2.1.331-r64", "2.1.330-r63"]);
     expect(rows[1]!.querySelector("[data-runtime-details]")!.getAttribute("data-tip")).toBe('runtimes.claudeReleaseDir{"release":"claude-r63"}');
     // The plan-only version (claude-r60) is a row by its display version; the plan names both by display version.

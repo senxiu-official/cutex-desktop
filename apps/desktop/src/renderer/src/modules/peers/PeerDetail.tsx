@@ -5,15 +5,18 @@
 // Every edit is one PATCH built by model.ts policyPatch (cutex merges per field, replaces exports /
 // assumedCaps whole) and the reply replaces the row.
 import { isImeComposing } from "../../lib/ime";
-import { useRef, useState } from "react";
-import { ArrowLeft, Plus } from "lucide-react";
+import { useOwnerWindow } from "../../lib/ownerContext";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { useEffect, useRef, useState } from "react";
+import type { PeerFocusRow } from "../../lib/peerLinksNav";
 import type { AskDetail } from "../../../../shared/ipc";
-import { CROSS_HOST_TELL_WAKE_FEATURE, PEER_LABEL, PEER_LIMITS, PEER_REVIEWS, PEER_URLS_MAX, peerTellWakeOf, type PeerExport, type PeerPolicy, type PeerRemoteAgent, type PeerReview, type PeerView } from "../../../../shared/peers";
+import { CROSS_HOST_TELL_WAKE_FEATURE, effectiveReviewOf, PEER_LABEL, PEER_LIMITS, PEER_REVIEWS, PEER_URLS_MAX, peerTellWakeOf, type PeerExport, type PeerPolicy, type PeerRemoteAgent, type PeerReview, type PeerView } from "../../../../shared/peers";
 import { MaskedText } from "../../components/MaskedText";
 import { ArmedHint } from "../../components/ArmedHint";
 import { PeerParty } from "../../components/PeerParty";
-import { PeerAgentFace, peerAgentPictureVersion } from "./PeerAgentFace";
-import { ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, IconButton, Loading, Notice, NumberField, RefreshButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextField, TextInput, Toggle } from "../../components/settings/Form";
+import { PeerDirectoryAvatar } from "../../components/PeerAvatar";
+import { Button, Checkbox, EmptyState, ErrorNote, IconButton, Loading, Notice, NumberField, RefreshButton, RemoveButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextField, TextInput, Toggle } from "../../components/settings/Form";
+import { offerUndo } from "../../lib/undoToast";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { summaryFromRecord } from "../../lib/delegations";
@@ -21,8 +24,11 @@ import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar } fr
 import { useOwnerLocalLock } from "../../components/settings/OwnerDevices";
 import { dataFlags, useSizeFlags, widthBelow } from "../../lib/sizeFlags";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
+import { formatDate } from "../../lib/dateText";
 import { usePeerResource, usePeerWrite, usePeerWrites } from "./hooks";
-import { exportChoices, exportMode, hasExport, inflightEffect, peerErrorText, policyPatch, toggleExport, withExportMode, type ExportChoice, type ExportMode } from "./model";
+import { exportChoices, exportMode, hasExport, inflightEffect, peerStateView, peerErrorText, policyPatch, toggleExport, withExportMode, type ExportChoice, type ExportMode } from "./model";
+import { PeerLimits } from "./PeerLimits";
+import { forgetCustomLimits } from "./limitPresets";
 import { StateBadge } from "./PeerParts";
 import { EntityIcon } from "../../components/EntityIcon";
 
@@ -48,13 +54,14 @@ function LastSeen({ iso }: { iso: string | null | undefined }) {
   return <span title={formatAbsolute(s)}>{t("peers.lastSeen", { t: formatWhen(s, now, locale) })}</span>;
 }
 
-function UrlsEditor({ urls, disabled, onCommit }: { urls: string[]; disabled: boolean; onCommit(urls: string[]): void }) {
+/** `onCommit` resolves whether the host took the list. */
+function UrlsEditor({ urls, disabled, onCommit }: { urls: string[]; disabled: boolean; onCommit(urls: string[]): Promise<boolean> }) {
   const { t } = useI18n();
   const [draft, setDraft] = useState("");
   const add = () => {
     const u = draft.trim();
     if (!u || urls.includes(u)) return;
-    onCommit([...urls, u]);
+    void onCommit([...urls, u]);
     setDraft("");
   };
   return (
@@ -64,14 +71,15 @@ function UrlsEditor({ urls, disabled, onCommit }: { urls: string[]; disabled: bo
           <span className="max-w-72 truncate font-mono text-caption/[inherit]" title={u}>
             {u}
           </span>
-          <ArmedRemove title={t("peers.detail.removeUrl", { url: u })} disabled={disabled || urls.length <= 1} onRemove={() => onCommit(urls.filter((x) => x !== u))} />
+          {/* Acts at once; 撤销 writes back the addresses as they were (lib/undoToast). */}
+          <RemoveButton title={t("peers.detail.removeUrl", { url: u })} disabled={disabled || urls.length <= 1} onRemove={() => void onCommit(urls.filter((x) => x !== u)).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: u }), () => onCommit(urls)); })} />
         </div>
       ))}
       {urls.length < PEER_URLS_MAX && (
         <div className="flex items-center gap-1">
           <TextInput value={draft} onChange={setDraft} placeholder={t("peers.detail.urlPlaceholder")} mono width="w-56" label={t("peers.detail.addUrl")} disabled={disabled} onKeyDown={(e) => !isImeComposing(e) && e.key === "Enter" && add()} />
           <IconButton label={t("peers.detail.addUrl")} disabled={disabled || !draft.trim()} onClick={add}>
-            <Plus size={13} />
+            <Icon name="add" />
           </IconButton>
         </div>
       )}
@@ -96,7 +104,7 @@ function ExportCheck({ choice: c, exports, disabled, onCommit }: { choice: Expor
   const hostId = useTargetHostId();
   return (
     <Check checked={hasExport(exports, c.item)} disabled={disabled} onChange={(on) => onCommit(toggleExport(exports, c.item, on))}>
-      {"project" in c.item ? <EntityIcon entity={{ kind: "project", id: c.item.project, hostId }} /> : "agent" in c.item ? <EntityIcon entity={{ kind: "agent", id: c.item.agent, name: c.name }} /> : null}
+      {"project" in c.item ? <EntityIcon entity={{ kind: "project", id: c.item.project, hostId }} /> : "agent" in c.item ? <EntityIcon entity={{ kind: "agent", id: c.item.agent, name: c.name, hostId }} /> : null}
       <span className="truncate">{c.name}</span>
       {c.members !== null && <span className="shrink-0 text-xs text-subtle">{t("peers.policy.export.members", { n: c.members })}</span>}
     </Check>
@@ -119,7 +127,7 @@ function ExportsEditor({ exports, disabled, onCommit }: { exports: PeerExport[];
   };
   return (
     <>
-      <SettingRow agents="access" source="host" label={t("peers.policy.exports")} hint={mode === "all" ? t("peers.policy.export.allHint") : t("peers.policy.exportsHint")}>
+      <SettingRow agents="access" source="host" label={t("peers.policy.exports")} hint={mode === "all" ? t("peers.policy.export.allHint") : t("peers.policy.exportsHint")} anchorId={peerRowAnchor("exports")}>
         <Segmented<ExportMode>
           value={mode}
           disabled={disabled}
@@ -153,7 +161,21 @@ function ExportsEditor({ exports, disabled, onCommit }: { exports: PeerExport[];
   );
 }
 
-function PolicySections({ peer, disabled, save }: { peer: PeerView; disabled: boolean; save(next: PeerPolicy): void }) {
+/** The id of a details row a link lands on (lib/peerLinksNav PeerFocusRow). */
+export const peerRowAnchor = (row: PeerFocusRow): string => `peer-row-${row}`;
+
+/** The (i) beside 审批: where the mode in force comes from (cutex R6 `effectiveReview.source`; none on an older host). */
+const REVIEW_SOURCE: Record<string, MessageKey> = {
+  explicit: "peers.policy.reviewSource.explicit",
+  sameOwnerDefault: "peers.policy.reviewSource.sameOwnerDefault",
+  pairingDefault: "peers.policy.reviewSource.pairingDefault",
+};
+
+/**
+ * `save`: the other policy fields (only what changed, never review). `saveReview`: the owner's review choice, always sent —
+ * also when it equals the mode in force — so a default becomes the owner's own (cutex R6: a PATCH with review is explicit).
+ */
+function PolicySections({ peer, disabled, save, saveReview }: { peer: PeerView; disabled: boolean; save(next: PeerPolicy): void; saveReview(review: PeerReview): void }) {
   const { t } = useI18n();
   const p = peer.policy;
   const set = (inbound: Partial<PeerPolicy["inbound"]>, outbound?: Partial<PeerPolicy["outbound"]>) => save({ inbound: { ...p.inbound, ...inbound }, outbound: { ...p.outbound, ...outbound } });
@@ -162,17 +184,22 @@ function PolicySections({ peer, disabled, save }: { peer: PeerView; disabled: bo
   const wakeSupported = useTargetFeatures().has(CROSS_HOST_TELL_WAKE_FEATURE);
   const wake = peerTellWakeOf(p);
   const sandboxKnown = SANDBOXES.some((s) => s.value === caps.sandbox);
+  const review = effectiveReviewOf(peer);
+  const reviewSource = review.source === null ? null : (REVIEW_SOURCE[review.source] ? t(REVIEW_SOURCE[review.source]!) : t("peers.policy.reviewSource.unknown", { code: review.source }));
   return (
     <>
       <Section title={t("peers.policy.inbound")}>
-        <SettingRow agents="access" source="host" label={t("peers.policy.accept")} hint={t("peers.policy.acceptHint")}>
+        <SettingRow agents="access" source="host" label={t("peers.policy.accept")} hint={t("peers.policy.acceptHint")} anchorId={peerRowAnchor("accept")}>
           <Toggle checked={p.inbound.accept} disabled={disabled} label={t("peers.policy.accept")} onChange={(accept) => set({ accept })} />
         </SettingRow>
         <ExportsEditor exports={p.inbound.exports} disabled={disabled} onCommit={(exports) => set({ exports })} />
-        <SettingRow agents="access" source="host" label={t("peers.policy.review")} hint={t("peers.policy.reviewHintLine", { mode: t(`peers.policy.review.${p.inbound.review}Hint` as MessageKey), all: t("peers.policy.reviewHint") })}>
-          <Segmented<PeerReview> value={p.inbound.review} disabled={disabled} label={t("peers.policy.review")} options={PEER_REVIEWS.map((r) => ({ value: r, label: t(`peers.policy.review.${r}` as MessageKey) }))} onChange={(review) => set({ review })} />
+        <SettingRow agents="access" source="host" label={t("peers.policy.review")} anchorId={peerRowAnchor("review")} info={reviewSource ?? undefined} hint={t("peers.policy.reviewHintLine", { mode: t(`peers.policy.review.${review.review}Hint` as MessageKey), all: t("peers.policy.reviewHint") })}>
+          <span className="flex items-center gap-2" data-peer-review-source={review.source ?? ""}>
+            {review.source && review.source !== "explicit" && <span className="text-xs text-subtle">{t("peers.policy.reviewDefaultTag")}</span>}
+            <Segmented<PeerReview> value={review.review} disabled={disabled} label={t("peers.policy.review")} options={PEER_REVIEWS.map((r) => ({ value: r, label: t(`peers.policy.review.${r}` as MessageKey) }))} onChange={saveReview} />
+          </span>
         </SettingRow>
-        <SettingRow agents="access" source="host" label={t("peers.policy.assumedCaps")} hint={t("peers.policy.assumedCapsHint")}>
+        <SettingRow agents="access" source="host" label={t("peers.policy.assumedCaps")} hint={t("peers.policy.assumedCapsHint")} anchorId={peerRowAnchor("caps")}>
           <Select<string>
             value={caps.sandbox ?? ""}
             disabled={disabled}
@@ -187,23 +214,13 @@ function PolicySections({ peer, disabled, save }: { peer: PeerView; disabled: bo
         <SettingRow agents="access" source="host" label={t("peers.policy.services")}>
           <Toggle checked={caps.unrestrictedServices} disabled={disabled} label={t("peers.policy.services")} onChange={(unrestrictedServices) => set({ assumedCaps: { ...caps, unrestrictedServices } })} />
         </SettingRow>
-        <SettingRow agents="access" source="host" label={t("peers.policy.maxOpenAsks")}>
+        <SettingRow agents="access" source="host" label={t("peers.policy.maxOpenAsks")} anchorId={peerRowAnchor("maxOpenAsks")}>
           <NumberField value={p.inbound.maxOpenAsks} range={PEER_LIMITS.maxOpenAsks} disabled={disabled} label={t("peers.policy.maxOpenAsks")} onCommit={(v) => v !== null && set({ maxOpenAsks: v })} />
         </SettingRow>
-        <SettingRow agents="access" source="host" label={t("peers.policy.asksPerHour")}>
-          <NumberField value={p.inbound.asksPerHour} range={PEER_LIMITS.asksPerHour} disabled={disabled} label={t("peers.policy.asksPerHour")} onCommit={(v) => v !== null && set({ asksPerHour: v })} />
-        </SettingRow>
         {wakeSupported && (
-          <>
-            <SettingRow agents="access" source="host" label={t("peers.policy.tellWake")} hint={t("peers.policy.tellWakeHint", { label: peer.label })}>
-              <Toggle checked={wake.tellWake} disabled={disabled} label={t("peers.policy.tellWake")} onChange={(tellWake) => set({ tellWake })} />
-            </SettingRow>
-            {wake.tellWake && (
-              <SettingRow agents="access" source="host" label={t("peers.policy.tellWakesPerHour")} hint={t("peers.policy.tellWakesPerHourHint")}>
-                <NumberField value={wake.tellWakesPerHour} range={PEER_LIMITS.tellWakesPerHour} disabled={disabled} label={t("peers.policy.tellWakesPerHour")} onCommit={(v) => v !== null && set({ tellWakesPerHour: v })} />
-              </SettingRow>
-            )}
-          </>
+          <SettingRow agents="access" source="host" label={t("peers.policy.tellWake")} hint={t("peers.policy.tellWakeHint", { label: peer.label })} anchorId={peerRowAnchor("wake")}>
+            <Toggle checked={wake.tellWake} disabled={disabled} label={t("peers.policy.tellWake")} onChange={(tellWake) => set({ tellWake })} />
+          </SettingRow>
         )}
       </Section>
       <Section title={t("peers.policy.outbound")}>
@@ -216,29 +233,45 @@ function PolicySections({ peer, disabled, save }: { peer: PeerView; disabled: bo
 }
 
 function AgentsSection({ peer }: { peer: PeerView }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const now = useClock();
   const api = useTargetApi();
-  const r = usePeerResource(peer.id, (id) => api.peerAgents(id), false);
-  const fetched = r.value?.fetchedAt ?? null;
-  const stale = peer.state !== "online" && !!r.value;
+  const visibility = peer.policy?.outbound?.visibility;
+  // Outbound visibility controls agent_list, not the owner's directory.
+  // Keep it in scope so a settings change still invalidates pending reads.
+  const allowed = peer.enabled && (peer.state === "online" || peer.state === "unreachable");
+  const scope = JSON.stringify([peer.enabled, peer.state, visibility, peer.policyRevision, peer.userId,
+    peer.ownerPairEpoch, peer.ownerPairConfirmed, [...(peer.features?.negotiated ?? [])].sort()]);
+  const r = usePeerResource(peer.id, (id) => api.peerAgents(id), { allowed, scope });
+  const fetched = r.value?.fetchedAt ? Date.parse(r.value.fetchedAt) : NaN;
+  const hasTime = Number.isFinite(fetched);
+  const stale = !!r.value && (r.value.stale || peer.state !== "online" || !!r.error || !hasTime);
+  const time = hasTime ? formatWhen(fetched / 1000, now, locale) : "—";
+  const fullTime = hasTime ? formatDate(fetched, locale, { dateStyle: "medium", timeStyle: "medium" }) : undefined;
+  const state = peerStateView(peer).key;
+  const blocked = r.canLoad ? undefined
+    : allowed ? [t("host.status.disconnected"), t("host.reconnect")].join(" · ")
+    : state === "disabled" ? [t("peers.state.disabled"), t("peers.enable") + " → " + t("menu.on")].join(" · ")
+    : state === "pending" ? t("peers.stateHint.pending")
+    : state === "credentialRejected" ? t("peers.stateHint.credentialRejected")
+    : state === "identityChanged" ? t("peers.stateHint.identityChanged")
+    : state === "versionMismatch" ? t("peers.stateHint.versionMismatch")
+    : state === "removedByPeer" ? t("peers.stateHint.removedByPeer")
+    : t("peers.refusal.peer_unreachable");
+  const needsRead = !r.value && !r.error && !r.loading && r.canLoad;
   return (
-    <Section title={t("peers.agents")} hint={t("peers.agentsHint")} actions={<RefreshButton onClick={() => r.load()} pending={r.loading} />}>
+    <Section title={t("peers.agents")} hint={t("peers.agentsHint")} actions={needsRead ? undefined : <RefreshButton onClick={() => r.load()} pending={r.loading} reason={blocked} />}>
       {r.error && <ErrorNote>{r.error}</ErrorNote>}
-      {!r.value && !r.error && <Loading rows={1} />}
-      {r.value && (
-        <p className={`pt-2 text-xs ${stale ? "text-warn" : "text-subtle"}`}>
-          {stale ? (
-            t("peers.agentsCached", { t: fetched ?? "—" })
-          ) : (
-            <>
-              {t("peers.agentsFetched", { t: "" })}
-              <When iso={fetched} />
-            </>
-          )}
+      {!r.value && !r.error && r.loading && <Loading rows={1} />}
+      {needsRead && <div className="py-2"><Button type="button" size="sm" onClick={() => void r.load()}>{t("settings.reload")}</Button></div>}
+      {blocked && <EmptyState>{blocked}</EmptyState>}
+      {r.value && hasTime && (
+        <p className={`pt-2 text-xs ${stale ? "text-warn" : "text-subtle"}`} title={fullTime}>
+          {t(stale ? "peers.agentsCached" : "peers.agentsFetched", { t: time })}
         </p>
       )}
-      {r.value && r.value.agents.length === 0 && <EmptyState>{t("peers.agentsNone")}</EmptyState>}
-      {r.value && r.value.agents.length > 0 && <PeerAgentList peer={peer} agents={r.value.agents} />}
+      {(r.value?.agents.length === 0) && <EmptyState>{t("peers.agentsNone")}</EmptyState>}
+      {r.value && r.value.agents.length > 0 && <PeerAgentList peer={peer} agents={r.value.agents} showAppearance={!stale} />}
     </Section>
   );
 }
@@ -249,12 +282,12 @@ const STATUS_ORDER: Record<string, number> = { busy: 0, idle: 1, offline: 2 };
 type AgentFilter = "all" | "busy" | "idle" | "offline";
 
 /** The peer's exported agents: busy first, in a scroll box; searchable past AGENTS_FILTER_FROM. */
-function PeerAgentList({ peer, agents }: { peer: PeerView; agents: readonly PeerRemoteAgent[] }) {
+function PeerAgentList({ peer, agents, showAppearance }: { peer: PeerView; agents: readonly PeerRemoteAgent[]; showAppearance: boolean }) {
   const host = useTargetHostId();
-  const features = useTargetFeatures();
   const faceOf = (a: PeerRemoteAgent) => {
-    const version = peerAgentPictureVersion(features, a);
-    return version ? <PeerAgentFace host={host} version={version} peerId={peer.id} agent={a} size={16} /> : null;
+    if (!showAppearance || (!a.avatar && !a.avatarPicture && !a.presentation)) return null;
+    const name = a.name || a.short || a.cutexSessionId;
+    return <PeerDirectoryAvatar hostId={host} peerId={peer.id} agent={a} name={name} size={16} />;
   };
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -373,6 +406,7 @@ function DeleteSection({ peer, disabled, onDeleted }: { peer: PeerView; disabled
   const { t } = useI18n();
   const api = useTargetApi();
   const write = usePeerWrite();
+  const hostId = useTargetHostId();
   const inflight = usePeerResource(peer.id, (id) => api.peerInflight(id));
   const [armed, setArmed] = useArmed(peer.id);
   const [error, setError] = useState<string | null>(null);
@@ -384,6 +418,7 @@ function DeleteSection({ peer, disabled, onDeleted }: { peer: PeerView; disabled
     setError(null);
     const r = await write(() => api.deletePeer(peer.id), setError);
     setBusy(false);
+    if (r?.removed) forgetCustomLimits(hostId, peer.id);
     if (r) onDeleted();
   };
   const asks = inflight.value ?? [];
@@ -413,7 +448,13 @@ function DeleteSection({ peer, disabled, onDeleted }: { peer: PeerView; disabled
   );
 }
 
-export function PeerDetail({ peer, onBack, onChanged, onDeleted }: { peer: PeerView; onBack(): void; onChanged(peer: PeerView): void; onDeleted(peer: PeerView): void }) {
+export function PeerDetail({ peer, focusRow, focusNonce, senderSessionId, onBack, onChanged, onDeleted }: { peer: PeerView; /** The row a link asked for: scrolled into view and flashed once. */ focusRow?: PeerFocusRow | null; focusNonce?: number; senderSessionId?: string; onBack(): void; onChanged(peer: PeerView): void; onDeleted(peer: PeerView): void }) {
+  const win = useOwnerWindow();
+  useEffect(() => {
+    if (!focusRow) return;
+    const id = win.requestAnimationFrame(() => win.document.getElementById(peerRowAnchor(focusRow))?.scrollIntoView?.({ block: "center" }));
+    return () => win.cancelAnimationFrame(id);
+  }, [win, focusRow, focusNonce, peer.id]);
   const { t } = useI18n();
   const api = useTargetApi();
   const write = usePeerWrite();
@@ -430,25 +471,30 @@ export function PeerDetail({ peer, onBack, onChanged, onDeleted }: { peer: PeerV
     setSaved(null);
     const next = await write(() => api.patchPeer(peer.id, body), setError);
     setBusy(false);
-    if (!next) return;
+    if (!next) return false;
     onChanged(next);
     if (!quiet && body.policy) setSaved(t("peers.policy.saved", { n: next.policyRevision ?? 0 }));
+    return true;
   };
   const savePolicy = (next: PeerPolicy) => {
-    const policy = policyPatch(peer.policy, next);
+    // Never review here: the row's own save sends it (policyPatch compares stored values; review is the owner's choice).
+    const policy = policyPatch(peer.policy, { ...next, inbound: { ...next.inbound, review: peer.policy.inbound.review } });
     if (policy) void patch({ policy });
   };
+  const saveReview = (review: PeerReview) => void patch({ policy: { inbound: { review } } });
   const err = peerErrorText(peer.lastError, (key, vars) => t(key as MessageKey, vars));
   const negotiated = peer.features?.negotiated ?? [];
   const declared = peer.features?.declared ?? [];
   return (
     <>
       <button onClick={onBack} className="mb-3 flex items-center gap-1 text-xs text-muted hover:text-foreground" data-testid="peer-back">
-        <ArrowLeft size={13} />
+        <Icon name="back" />
         {t("peers.back")}
       </button>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {/* A second click from the same conversation reselects its sender even after a manual change. */}
+      <PeerLimits key={focusRow === "limits" ? focusNonce : senderSessionId} peer={peer} disabled={disabled} sender={senderSessionId} anchor={peerRowAnchor("limits")} save={inbound => void patch({ policy: { inbound } })} />
       <Section title={`${t("peers.detail.identity")} · ${peer.label}`} actions={<StateBadge peer={peer} />}>
-        {error && <ErrorNote>{error}</ErrorNote>}
         <SettingRow agents="now" source="host" label={t("peers.detail.label")} info={t("peers.detail.labelHint")}>
           <TextField
             value={peer.label}
@@ -466,7 +512,7 @@ export function PeerDetail({ peer, onBack, onChanged, onDeleted }: { peer: PeerV
           <Toggle checked={peer.enabled} disabled={disabled || peer.state === "removedByPeer" || (lock.locked && !peer.enabled)} label={t("peers.enable")} onChange={(enabled) => void patch({ enabled }, true)} />
         </SettingRow>
         <SettingRow agents="now" source="host" label={t("peers.detail.urls")} info={t("peers.detail.urlsHint")}>
-          <UrlsEditor urls={peer.urls} disabled={disabled} onCommit={(urls) => void patch({ urls }, true)} />
+          <UrlsEditor urls={peer.urls} disabled={disabled} onCommit={(urls) => patch({ urls }, true)} />
         </SettingRow>
         <SettingRow readOnly agents="none" source="host" label={t("peers.detail.host")}>
           <span className="flex min-w-0 items-center gap-1 truncate text-xs text-muted">
@@ -499,7 +545,7 @@ export function PeerDetail({ peer, onBack, onChanged, onDeleted }: { peer: PeerV
         </SettingRow>
       </Section>
       {saved && <Notice tone="info">{saved}</Notice>}
-      <PolicySections peer={peer} disabled={disabled} save={savePolicy} />
+      <PolicySections peer={peer} disabled={disabled} save={savePolicy} saveReview={saveReview} />
       <AgentsSection peer={peer} />
       <AuditSection peer={peer} />
       <DeleteSection peer={peer} disabled={readOnly} onDeleted={() => onDeleted(peer)} />

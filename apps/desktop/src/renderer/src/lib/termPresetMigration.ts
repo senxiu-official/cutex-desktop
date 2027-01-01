@@ -35,3 +35,19 @@ export function migrateAssistantTerm(overrides: TermOverrides): TermOverrides {
   }
   return result;
 }
+
+/**
+ * The Chinese "agent" preset said "operator" until 2026-12-31 ("deputy" since, owner). Wording saved as that complete
+ * preset follows it; a lone custom "operator" is the owner's own word and stays.
+ */
+export function migrateDeputyTerm(overrides: TermOverrides): TermOverrides {
+  let result = overrides;
+  const old = { agent: "agent", subagent: "subagent", parentagent: "parent agent", operator: "operator" };
+  for (const [locale, saved] of Object.entries(overrides)) {
+    if (!saved || !locale.startsWith("zh")) continue;
+    if (!Object.entries(old).every(([id, word]) => saved[id as TermId]?.one === word && saved[id as TermId]?.many === word)) continue;
+    if (result === overrides) result = { ...overrides };
+    result[locale as keyof TermOverrides] = { ...saved, operator: { ...saved.operator, one: "deputy", many: "deputy" } };
+  }
+  return result;
+}

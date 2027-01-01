@@ -1,3 +1,4 @@
+import { coreCommand } from "./brand";
 // r269 component contract, FROZEN by Wren on 2026-10-29 (cutex feat/r269-component-index cefe571a,
 // docs/contracts/component-index-v1.md "Desktop capability and GET contract" / "Owner actions and progress"): the
 // daemon-verified external-install readiness of an adapter component (DSH / Kimi installed by the user) and the
@@ -294,12 +295,12 @@ const CONFIGURE_FLAG = { externalRoot: "external-root", node: "node", rg: "rg" }
  * "Implemented desktop integration clarifications" 1): `cutex component configure <name> --external-root … --node … --rg …`.
  */
 export function componentConfigureCli(name: string, flags: readonly [flag: "externalRoot" | "node" | "rg", value: string][]): string {
-  return [`cutex component configure ${name}`, ...flags.map(([f, v]) => `--${CONFIGURE_FLAG[f]} ${v}`)].join(" ");
+  return [`${coreCommand()} component configure ${name}`, ...flags.map(([f, v]) => `--${CONFIGURE_FLAG[f]} ${v}`)].join(" ");
 }
 
 /** The same CLI clearing stored paths (`--clear-*` = API null: back to cutex's default / environment discovery). */
 export function componentClearCli(name: string, flags: readonly ("externalRoot" | "node" | "rg")[]): string {
-  return [`cutex component configure ${name}`, ...flags.map((f) => `--clear-${CONFIGURE_FLAG[f]}`)].join(" ");
+  return [`${coreCommand()} component configure ${name}`, ...flags.map((f) => `--clear-${CONFIGURE_FLAG[f]}`)].join(" ");
 }
 
 /**

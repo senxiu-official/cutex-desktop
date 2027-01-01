@@ -13,7 +13,7 @@ import {
 import { writeFileAtomic } from "../../fileWrites";
 import type { BrowserIdentityService, EmitBrowserIdentityEvent } from "./contract";
 import type { BrowserIdentityImages } from "./images";
-import { browserIdentityHostId, diskEntry, parseIdentityPartition, partitionBytes, partitionDirectory, partitionInventory } from "./disk";
+import { browserIdentityHostId, diskEntry, parseIdentityPartition, partitionBytes, partitionDirectory, partitionInventory, retirePartition } from "./disk";
 
 /** A mark other than the initial, as the identity file keeps it (a picture by the hash of its stored version, ./images.ts). */
 type StoredLook = { kind: "icon"; icon: BrowserIdentityIcon } | { kind: "image"; hash: string };
@@ -125,6 +125,7 @@ class IdentityStorage {
   private readonly file: string;
   readonly available: boolean;
   data: IdentityFile;
+  accessRevision = 0;
   constructor(private readonly userData: string) {
     this.file = join(userData, FILE);
     this.data = blank();
@@ -180,6 +181,7 @@ class IdentityStorage {
     else if (!directory.isDirectory()) throw Error("browser_identity_storage_unavailable");
     diskEntry(this.file); // A file swapped for a junction/symlink never becomes authoritative.
     writeFileAtomic(this.file, text);
+    if (data.identities !== this.data.identities || data.legacy !== this.data.legacy) this.accessRevision++;
     this.data = data;
   }
 }
@@ -237,16 +239,7 @@ export function cleanDeletedBrowserPartitions(userData: string, sessionData: str
   const remaining = pending.filter(partition => {
     const cell = parseIdentityPartition(partition)!;
     try {
-      for (const directory of [sessionData, join(sessionData, "Partitions")]) {
-        const info = diskEntry(directory);
-        if (!info) return false;
-        if (!info.isDirectory()) return true;
-      }
-      const directory = partitionDirectory(sessionData, cell.identityId, cell.hostId);
-      const info = diskEntry(directory);
-      if (!info) return false;
-      if (!info.isDirectory()) return true;
-      rmSync(directory, { recursive: true });
+      retirePartition(sessionData, partitionDirectory(sessionData, cell.identityId, cell.hostId));
       return false;
     } catch { return true; }
   });
@@ -292,6 +285,7 @@ export class BrowserIdentities implements BrowserIdentityService {
     this.now = options.now ?? Date.now;
   }
 
+  storageAvailable(): boolean { return this.storageFile.available; }
   has(id: string): boolean { return this.storageFile.data.identities.some(identity => identity.id === id); }
   current(): string { return this.storageFile.data.current; }
   preferences(): BrowserIdentityPrefs { return { ...this.storageFile.data.prefs }; }
@@ -375,6 +369,9 @@ export class BrowserIdentities implements BrowserIdentityService {
     return { identities, current: this.current() };
   }
 
+  /** Changes synchronously when a saved directory can affect relay identity visibility. */
+  get accessRevision(): number { return this.storageFile.accessRevision; }
+
   /** An owner identity's (or 「智能体共用（旧）」's) name and access, for main's admission of agents. */
   accessOf(id: string): { id: string; name: string; access: BrowserIdentityAccess; legacy: boolean } | undefined {
     if (id === LEGACY_ID) return this.legacyAvailable() ? { id, name: this.legacyRecord().name, access: this.legacyRecord().access, legacy: true } : undefined;
@@ -402,7 +399,7 @@ export class BrowserIdentities implements BrowserIdentityService {
   }
 
   changed(): void {
-    if (this.publishing) return;
+    if (this.publishing || !this.storageAvailable()) return;
     this.publishing = true;
     queueMicrotask(() => {
       this.publishing = false;
@@ -411,6 +408,7 @@ export class BrowserIdentities implements BrowserIdentityService {
   }
 
   partition(identityId: string, hostId: string): string {
+    if (identityId !== DEFAULT_ID && !this.storageAvailable()) throw Error("browser_identity_storage_unavailable");
     if (identityId === LEGACY_ID) {
       if (!this.legacyAvailable()) throw Error("browser_identity_unavailable");
       if (!this.options.hostIds().includes(hostId)) throw Error("stale_connection");
@@ -830,7 +828,12 @@ export class BrowserIdentities implements BrowserIdentityService {
 
   reconcileHosts(hostIds: readonly string[]): void {
     const data = this.storageFile.data;
-    const configured = new Set(hostIds.filter(browserIdentityHostId));
+    // A delayed publication can omit a host whose login partition already exists.
+    // Only a fresh configuration read may authorize queuing that data for deletion.
+    let configured = new Set(hostIds.filter(browserIdentityHostId));
+    if (data.knownHosts.some(id => id !== "local" && !configured.has(id))) {
+      configured = new Set(this.options.hostIds().filter(browserIdentityHostId));
+    }
     // The built-in local host has no remove action. A temporarily absent local
     // connection still retires its guests, but must not erase its login data.
     if (data.knownHosts.includes("local")) configured.add("local");

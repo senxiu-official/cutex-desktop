@@ -20,8 +20,9 @@ const ROWS = [
 ];
 // Another host's row: its step comes from the session resource's activity projection.
 (ROWS[1]!.session as Record<string, unknown>).activity = { lastToolCall: { displayText: "$ cargo test", updatedAt: new Date(NOW - 60000).toISOString() } };
+const marks = vi.hoisted(() => ({ scope: {} as Record<string, unknown> }));
 vi.mock("../src/renderer/src/lib/scopedSidebarView", () => ({
-  useScopedSidebar: () => ({ scope: { focus: "local" }, model: { groups: [{ online: ROWS }], chats: [] } }),
+  useScopedSidebar: () => ({ scope: { focus: "local", ...marks.scope }, model: { groups: [{ online: ROWS }], chats: [] } }),
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -96,6 +97,19 @@ describe("running agents: render", () => {
     expect(line("d")).toBe("turn.activity.working");
     act(() => root.unmount());
     act(() => useApp.setState({ activity: {} }));
+  });
+  // UI audit P1-13 (identity §2): with host marks on, each row shows its host as a dot; none in a single-host scope.
+  it("marks each row's host when the scope shows host marks", () => {
+    const look = (id: string) => ({ id, label: id.toUpperCase(), color: "#4a90d9", indicator: { status: "online" } });
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    act(() => root.render(h(RunningAgentsWidget, props())));
+    expect(host.querySelector("[data-running-agent-host]")).toBeNull();
+    marks.scope = { showHostMarks: true, host: look };
+    act(() => root.render(h(RunningAgentsWidget, props({ settings: { maxRows: 4, scope: "all" } }))));
+    expect(host.querySelector("[data-running-agent='b'] [data-running-agent-host]")!.getAttribute("data-running-agent-host")).toBe("remote");
+    marks.scope = {};
+    act(() => root.unmount());
   });
   it("keeps room for the 「还有 N 个」 line when rows overflow", () => {
     const host = document.createElement("div");

@@ -2,35 +2,19 @@
 // revoke the assistant asks for waits for the owner's card (kind personal_assistant_project_roles). Independent of
 // 建项目's 自动批准. Saved at once as `{kind:"projectRoles", autoConfirm}` at the shown revision; a host without
 // `projectRoleAdministration` in the assistant's capabilities shows nothing.
-import { useState } from "react";
 import { useI18n } from "../../i18n";
 import { Section, SettingRow, Toggle } from "../../components/settings/Form";
 import type { PaView } from "../../../../shared/personalAssistants";
-import { paErrorCode, STALE_CODES } from "../../lib/personalAssistants";
-import { refreshAssistant, updateAssistant } from "../../lib/personalAssistantStore";
-import { paErrorText } from "./paHooks";
+import { updateAssistant } from "../../lib/personalAssistantStore";
+import { useAssistantSave } from "./useAssistantSave";
 
 export function ProjectRolesPolicyCard({ hostId, view, readOnly }: { hostId: string; view: PaView; readOnly: boolean }) {
   const { t } = useI18n();
   const a = view.assistant;
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "warn" | "error"; text: string } | null>(null);
+  const { busy, run, note } = useAssistantSave(hostId, a.id);
   if (view.capabilities.projectRoleAdministration !== true) return null;
   const on = a.autoConfirmProjectRoleChanges === true;
-  const save = async (autoConfirm: boolean) => {
-    setBusy(true);
-    setNote(null);
-    try {
-      await updateAssistant(hostId, a, { kind: "projectRoles", autoConfirm });
-    } catch (e) {
-      if (STALE_CODES.has(paErrorCode(e) ?? "")) {
-        await refreshAssistant(hostId, a.id).catch(() => {});
-        setNote({ tone: "warn", text: t("personal-assistants.form.stale") });
-      } else setNote({ tone: "error", text: paErrorText(e, t) });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const save = (autoConfirm: boolean) => run(() => updateAssistant(hostId, a, { kind: "projectRoles", autoConfirm }));
   return (
     <div data-pa-project-roles={on ? "auto" : "confirm"}>
       <Section title={t("personal-assistants.projectRoles.title")}>

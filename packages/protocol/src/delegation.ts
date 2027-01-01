@@ -6,6 +6,9 @@ export const DELEGATION_CAPABILITIES = {
   continuationApproval: "delegation-continuation-approval-v1",
   /** Stall / quota pause replaces the fixed 32-wake / 24 h cap (cutex feat/continuation-stall-detect). */
   continuationStall: "delegation-continuation-stall-v1",
+  /** r357 conditional wakes and stall notices (cutex rush/357 A): tree nodes carry the continuation's public facts
+   *  (waitKind / deadlineAt / lastProgressAt / pausedAt / notification / canResume). */
+  continuationConditions: "delegation-continuation-conditions-v1",
 } as const;
 export type DelegationCapability = typeof DELEGATION_CAPABILITIES[keyof typeof DELEGATION_CAPABILITIES];
 export interface DelegationRef { hostId: string; id: string }
@@ -88,7 +91,9 @@ export type DelegationControlRequest =
  | { kind: "policy"; projectId: string; body: { actionId: string; expectedRevision: number; memberMode: DelegationMemberMode } }
  | { kind: "grant"; projectId: string; body: { actionId: string; requesterRef: DelegationRef; targetRefs: DelegationRef[]; rootDelegationRef: DelegationRef; purpose: "review"; maxUses: number; expiresAt: string | null } }
  | { kind: "revoke"; grantId: string; body: { actionId: string; expectedRevision: number } }
- | { kind: "decision"; approvalId: string; body: { actionId: string; decision: "approve" | "deny"; expectedDigest: string; expectedRevision: number; decisionNote: string | null } }
+ | { kind: "decision"; approvalId: string; body: { actionId: string; decision: "approve" | "deny"; expectedDigest: string; expectedRevision: number; decisionNote: string | null;
+    /** project-agendas-v1: on 批准 only, the agenda to file the delegation under (an id or "none"); omitted = keep the inherited one. */
+    agenda?: string; expectedBindingRevision?: number } }
  | { kind: "stop"; delegationId: string; body: { actionId: string; cascade: "descendants" | "none"; stopJobs: boolean; expectedRevision: number } }
  | { kind: "pause"; projectId: string; body: { actionId: string; expectedEpoch: number; mode: "afterTurn" | "interrupt"; scope: "members" | "all" } }
  | { kind: "resume"; projectId: string; body: { actionId: string; pauseId: string; expectedEpoch: number } }

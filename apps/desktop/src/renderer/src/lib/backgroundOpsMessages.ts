@@ -45,27 +45,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "jobs.followUp.failed": "Couldn't end follow-up: {error}",
   "jobs.followUp.changed": "This job just changed (it may have finished); the list was refreshed: {error}",
 };
-
-// zh-Hant-CN: OpenCC s2t of zhCN (mainland terms kept).
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "operations.state.unconfirmed": "結果未確認",
-  "operations.state.trackingStopped": "已結束跟進 · 結果未確認",
-  "operations.unconfirmed.deadlineTip": "{time} 前沒有等到這一項的結果。動作可能已經生效，也可能沒有；去對應的{{agent}}那裏覈對。",
-  "operations.unconfirmed.restartTip": "桌面重啓時這一項還沒有結果，重啓後無法再等它。動作可能已經生效，也可能沒有；去對應的{{agent}}那裏覈對。",
-  "operations.trackingStoppedTip": "你已結束跟進：不再等這一項的結果。已經發送的操作沒有撤回，它可能仍會生效。",
-  "operations.waitingTip": "正在等這一項的結果，最晚等到 {time}；到時還沒有結果會記爲「結果未確認」。",
-  "operations.clearItem": "清除",
-  "operations.clearItemTip": "從列表裏清除這一項（不影響動作本身）",
-  "services.health.reachable.workerTip": "進程在運行；不代表功能正常。",
-  "services.health.reachable.webTip": "端口能連上；不代表功能正常。",
-  "jobs.status.unconfirmed": "結果未確認",
-  "jobs.status.unconfirmed.tip": "作業服務沒有確認這個作業的結果：進程可能仍在運行，也可能已經結束。",
-  "jobs.status.unrecognized.tip": "作業服務報告了這臺桌面無法識別的狀態「{state}」，結果未確認。可以結束跟進。",
-  "jobs.status.followUpEnded": "已結束跟進 · 進程可能仍在運行",
-  "jobs.status.followUpEnded.tip": "你已結束跟進：作業服務不再等它的結果，也沒有向進程發送任何信號。",
-  "jobs.status.localEnded": "結果未確認（僅本機）",
-  "jobs.status.localEnded.tip": "這臺主機的作業服務較舊，不能記下結束跟進，所以只在這臺電腦上不再跟進。作業服務仍在跟蹤這個作業，進程可能仍在運行；它有了結果會在這裏顯示。",
-  "jobs.followUp.localInfo": "這臺主機的作業服務較舊，不能記下結束跟進：只會在這臺電腦上把它記爲「結果未確認」。不會停止進程，進程可能仍在運行。",
-  "jobs.followUp.failed": "結束跟進失敗：{error}",
-  "jobs.followUp.changed": "這個作業剛剛有了變化（可能已經結束），列表已刷新：{error}",
-};

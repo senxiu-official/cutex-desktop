@@ -1,18 +1,20 @@
 // Presentation only: the store applies every delta immediately. A conversation's structure ignores
 // agent/plan text, while the matching live row reads the latest entry at most every 50 ms. Finishing
-// an item, approvals, history, queue changes and reasoning retain their immediate render path.
+// an item, approvals, history, queue changes and visible reasoning keep their immediate render path.
 import { createContext, useContext, useMemo, useSyncExternalStore } from "react";
 import { useApp, viewOf, type SessionView } from "../store";
 import type { TimelineEntry } from "./timeline";
+import { turnById } from "./timelineEntries";
 
 export const STREAM_RENDER_MS = 50;
 
-function rowStructure(view: SessionView | undefined): unknown[] {
+function rowStructure(view: SessionView | undefined, showReasoning: boolean): unknown[] {
   if (!view) return [];
-  const turn = view.timeline.turns.find((turn) => turn.id === view.timeline.activeTurnId);
+  const turn = turnById(view.timeline.turns, view.timeline.activeTurnId);
   return [view.timeline.entries.size, view.timeline.turns.length, view.timeline.activeTurnId, ...(turn?.entryIds ?? []).flatMap((id) => {
     const entry = view.timeline.entries.get(id);
-    return entry?.kind === "reasoning" ? [id, entry] : [id];
+    // A hidden step still affects activity and the live preview, but text alone is local to that preview.
+    return entry?.kind === "reasoning" ? [id, showReasoning ? entry : entry.streaming] : [id];
   })];
 }
 
@@ -26,13 +28,13 @@ function textOnly(previous: SessionView | undefined, next: SessionView | undefin
     key === "version" || key === "textVersion" || Object.is(previous[key], next[key]));
 }
 
-export function conversationStructureSelector(): (view: SessionView | undefined) => SessionView | undefined {
+export function conversationStructureSelector(showReasoning = true): (view: SessionView | undefined) => SessionView | undefined {
   let last: SessionView | undefined;
   let shown: SessionView | undefined;
   let structure: unknown[] = [];
   return (next) => {
     if (next === last) return shown;
-    const nextStructure = rowStructure(next);
+    const nextStructure = rowStructure(next, showReasoning);
     const onlyText = textOnly(last, next) && structure.length === nextStructure.length &&
       structure.every((entry, index) => entry === nextStructure[index]);
     last = next;
@@ -42,8 +44,8 @@ export function conversationStructureSelector(): (view: SessionView | undefined)
   };
 }
 
-export function useConversationStructure(hostId: string, sessionId: string | null): SessionView | undefined {
-  const select = useMemo(conversationStructureSelector, [hostId, sessionId]);
+export function useConversationStructure(hostId: string, sessionId: string | null, showReasoning = true): SessionView | undefined {
+  const select = useMemo(() => conversationStructureSelector(showReasoning), [hostId, sessionId, showReasoning]);
   return useApp((state) => select(sessionId ? viewOf(state, hostId, sessionId) : undefined));
 }
 
@@ -99,9 +101,14 @@ export const StreamRenderContext = createContext<{ sessionId: string; source: St
 const noSubscribe = () => () => {};
 
 export function useStreamedEntry<T extends TimelineEntry>(sessionId: string, fallback: T): T {
+  const live = (fallback.kind === "agent" || fallback.kind === "plan") && fallback.streaming;
+  return useLiveEntry(live ? sessionId : null, fallback);
+}
+
+/** Only raw entries (a live reply, plan or tail preview), never merged reasoning rows. */
+export function useLiveEntry<T extends TimelineEntry>(sessionId: string | null, fallback: T): T {
   const context = useContext(StreamRenderContext);
-  const source = context?.sessionId === sessionId &&
-    (fallback.kind === "agent" || fallback.kind === "plan") && fallback.streaming ? context.source : null;
+  const source = context?.sessionId === sessionId ? context.source : null;
   const snapshot = useMemo(() => {
     let seen = -1;
     let entry = fallback;

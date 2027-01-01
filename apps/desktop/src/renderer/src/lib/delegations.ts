@@ -5,11 +5,13 @@
 // kept by lib/delegationStore. Wire names (askId, AskSummary, …) are kept as cutex sends them.
 import type { AskAttemptView, AskClosed, AskDetail, AskExecution, AskHold, AskLateAnswer, AskQuestion, AskRemote, AskRequester, AskReview, AskSummary, ContinuationWait } from "../../../shared/ipc";
 import { askReviewFields } from "../../../shared/delegationReviews";
+import { agentActionHistory } from "./agentActionHistory";
 import { asCrossHost } from "../../../shared/crossHost";
+import { cutPreview } from "./cutPreview";
 import { isSessionRef, parseIdRef, sameId } from "./shortIds";
 import { resultDelegationId, toolArgs, toolResult } from "./taskRows";
 import { isNormalAnswer, parseTerminalNotice, type TerminalNotice } from "./delegationTerminal";
-import { pauseReasonOf, STALL_WAKES } from "./continuationWait";
+import { pauseReasonOf, providerLimitWait, STALL_WAKES } from "./continuationWait";
 import type { ExternalMessage, RawItem, TimelineEntry, TimelineState, TurnView } from "./timeline";
 
 export type { AskSummary } from "../../../shared/ipc";
@@ -51,11 +53,11 @@ export function peerPartyText(name: string | null | undefined, remoteId: string 
  * `instanceId`: the peer's cutex instance id from the record's receipt (peer-delivery-receipts-v1), null on older
  * records — PeerParty then keeps the record's label, as before.
  */
-export function peerSideOf(d: Pick<AskSummary, "requester" | "remote" | "target" | "targetName"> & { crossHost?: unknown }): { side: "requester" | "target"; peerId: string; label: string; name: string; instanceId: string | null } | null {
+export function peerSideOf(d: Pick<AskSummary, "requester" | "remote" | "target" | "targetName"> & { crossHost?: unknown }): { side: "requester" | "target"; peerId: string; sessionId: string; label: string; name: string; instanceId: string | null } | null {
   const instanceId = asCrossHost(d.crossHost)?.peer.instanceId ?? null;
   const r = requesterPeer(d.requester);
-  if (r) return { side: "requester", peerId: r.peerId, label: r.label, name: peerPartyText(r.name ?? null, r.cutexSessionId, r.label), instanceId };
-  if (d.remote) return { side: "target", peerId: d.remote.peerId, label: d.remote.label, name: peerPartyText(d.remote.targetName || d.targetName || null, d.target, d.remote.label), instanceId };
+  if (r) return { side: "requester", peerId: r.peerId, sessionId: r.cutexSessionId, label: r.label, name: peerPartyText(r.name ?? null, r.cutexSessionId, r.label), instanceId };
+  if (d.remote) return { side: "target", peerId: d.remote.peerId, sessionId: d.target, label: d.remote.label, name: peerPartyText(d.remote.targetName || d.targetName || null, d.target, d.remote.label), instanceId };
   return null;
 }
 
@@ -118,10 +120,11 @@ export type DelegationStatusKey =
   | "continuationWait"
   | "continuationReady"
   | "continuationLimited"
-  // delegation-continuation-stall-v1 (owner 2026-11-28): paused after wakes without progress / on low quota; resume or stop
+  // delegation-continuation-stall-v1 (owner 2026-11-28): paused after wakes without progress or a legacy usage pause
   | "continuationPaused"
   | "continuationPausedStall"
   | "continuationPausedQuota"
+  | "providerLimit"
   | "pendingReview"
   // peers-v2: an outgoing mirror whose destination waits for its own owner's review (「等 <host> 的主人审核」)
   | "remoteReview"
@@ -195,6 +198,9 @@ export interface DelegationStatus {
   cont?: ContinuationWait;
   /** The hover explanation (a `delegation.statusHint.*` key and its values): why it waits, what it needs, its deadline. */
   hint?: StatusHint;
+  /** A value a newer cutex sent that this app has no words for (an execution, a hold reason, a blocker): shown on the
+   *  line next to the status words (「状态未知（code）」, owner 2026-12-06), not only in the hover. */
+  code?: string;
 }
 
 /** A hover explanation of a status; `at` values are ISO times the view formats. */
@@ -295,7 +301,8 @@ function holdStatus(hold: AskHold | null | undefined, queuePosition: number | nu
     case "blocked":
       if (hold.by === "quota") return s("quota");
       if (hold.by === "runtimeDown") return s("offline", { dangerText: true });
-      return needsAction(hold.by === "login" || hold.by === "budget" ? `blocked.${hold.by}` : "blocked.other", { by: String(hold.by ?? "") });
+      if (hold.by === "login" || hold.by === "budget") return needsAction(`blocked.${hold.by}`, { by: hold.by });
+      return { ...needsAction("blocked.other", { by: String(hold.by ?? "") }), ...(hold.by ? { code: String(hold.by) } : {}) };
     case "heldByRuntime":
       if (hold.native === "gate_closed") return s("waitingResume");
       // The runtime cannot take it at all: that will not clear by itself.
@@ -319,7 +326,7 @@ function holdStatus(hold: AskHold | null | undefined, queuePosition: number | nu
       return s("peerUnknown");
     default:
       // A hold this desktop does not know (newer cutex): it may not clear by itself.
-      return needsAction("other", { reason: String((hold as { reason?: unknown }).reason ?? "") });
+      return { ...needsAction("other", { reason: String((hold as { reason?: unknown }).reason ?? "") }), code: String((hold as { reason?: unknown }).reason ?? "") };
   }
 }
 
@@ -406,6 +413,7 @@ export function delegationStatus(d: StatusInput, ctx: DelegationContext = {}): D
     const legacy = d.hold?.reason === "waitingForEvent" ? { wait: delegationWait(d) } : {};
     if (cont.state === "limited") return { key: "continuationLimited", tone: "warn", glyph: "hollow", cont, ...legacy };
     if (cont.state === "paused") {
+      if (providerLimitWait(cont)) return { key: "providerLimit", tone: "warn", glyph: "hollow", cont };
       const why = pauseReasonOf(cont);
       return why === "stall" ? { key: "continuationPausedStall", tone: "warn", glyph: "hollow", n: STALL_WAKES, cont, ...legacy }
         : { key: why === "quota" ? "continuationPausedQuota" : "continuationPaused", tone: "warn", glyph: "hollow", cont, ...legacy };
@@ -457,7 +465,7 @@ export function delegationStatus(d: StatusInput, ctx: DelegationContext = {}): D
     }
     default:
       // A newer cutex's execution value: say so, keep the raw value for the hover.
-      return { key: "unknown", tone: "warn", glyph: "hollow", hint: { key: "delegation.statusHint.unknown", vars: { raw: String(d.execution ?? "") } } };
+      return { key: "unknown", tone: "warn", glyph: "hollow", hint: { key: "delegation.statusHint.unknown", vars: { raw: String(d.execution ?? "") } }, code: String(d.execution ?? "") };
   }
 }
 
@@ -616,12 +624,28 @@ const NOT_STARTED = new Set<AskExecution>(["pendingReview", "queued", "admitted"
 
 /**
  * The queue panel's 待处理委托: delegations to this agent that have not started (review, queued,
- * admitted), by queue position, then oldest first.
+ * admitted) or are waiting for a provider reset, by queue position, then oldest first.
  */
 export function pendingForAgent(byId: Record<string, AskSummary>, sessionId: string): AskSummary[] {
   return Object.values(byId)
-    .filter((d) => d.target === sessionId && !d.closed && NOT_STARTED.has(d.execution))
+    .filter((d) => d.target === sessionId && !d.closed && (NOT_STARTED.has(d.execution)
+      || (d.execution === "running" && !d.followUpEnded && providerLimitWait(openContinuationWait(d)))))
     .sort((a, b) => (a.queuePosition ?? Infinity) - (b.queuePosition ?? Infinity) || ms(a.createdAt) - ms(b.createdAt));
+}
+
+/**
+ * r357 (registry 2.24, Alice 2026-12-28 Q6): this agent's running delegations paused by a stall (not a provider limit,
+ * which pendingForAgent already lists). They join 接下来 only where the viewer may continue them: the caller checks the
+ * tree node (canResume) and the card (approve) first (lib/delegationsView usePendingDelegations).
+ */
+export function stalledForAgent(byId: Record<string, AskSummary>, sessionId: string): AskSummary[] {
+  return Object.values(byId)
+    .filter((d) => {
+      if (d.target !== sessionId || d.closed || d.execution !== "running" || d.followUpEnded || stopPending(d)) return false;
+      const cont = openContinuationWait(d);
+      return cont?.state === "paused" && !providerLimitWait(cont);
+    })
+    .sort((a, b) => ms(a.createdAt) - ms(b.createdAt));
 }
 
 export interface DelegationActions {
@@ -657,12 +681,11 @@ export function delegationActions(d: StatusInput & { closed?: AskClosed | null }
   };
 }
 
-/**
- * The handler's wait can be ended from here: only when the requester's own tool result offered it
- * (`waiting.can_resume`, absent on older hosts), and the record still says it waits for an event.
- */
-export function delegationCanResume(d: StatusInput & Pick<AskSummary, "canResume"> & { closed?: AskClosed | null }): boolean {
-  return !!d.canResume && !d.closed && !TERMINAL.has(d.execution) && d.execution === "running" && d.hold?.reason === "waitingForEvent" && !d.remote;
+/** Event waits and provider pauses carry separate permissions. A failure's resumesAt grants neither. */
+export function delegationCanResume(d: StatusInput & Pick<AskSummary, "canResume">): boolean {
+  if (d.closed || d.followUpEnded || d.execution !== "running" || d.remote || stopPending(d)) return false;
+  if (providerLimitWait(d.continuationWait)) return openContinuationWait(d)?.canResume === true;
+  return d.canResume === true && d.hold?.reason === "waitingForEvent";
 }
 
 /**
@@ -700,7 +723,13 @@ export function continuationWaitOf(raw: unknown): ContinuationWait | null {
   const state = str(w?.state), kind = str(w?.kind);
   if (!w || !state || !kind) return null;
   const blockedReason = str(w.blockedReason);
-  return { state, kind, since: str(w.since), nextWakeAt: str(w.nextWakeAt), ...(blockedReason ? { blockedReason } : {}) };
+  const pauseReason = str(w.pauseReason);
+  return {
+    state, kind, since: str(w.since), nextWakeAt: str(w.nextWakeAt),
+    ...(blockedReason ? { blockedReason } : {}),
+    ...(pauseReason ? { pauseReason } : {}),
+    ...(typeof w.canResume === "boolean" ? { canResume: w.canResume } : {}),
+  };
 }
 
 /** A stored ask record (`cutex/ask/created`, `GET /v2/asks/{id}`) as a list row. */
@@ -865,6 +894,25 @@ export interface DelegateCall {
   created: boolean | null;
   /** The delegation's state when the call returned. */
   snapshot: Partial<AskSummary>;
+  /**
+   * agent_create with a task (agent-create-task-delegation): the agent it created, the task delegated to it. The card says
+   * 新建并委托 (owner 2026-12-18: 「创建 agent 可能发任务…会」被折叠). null: an agent_delegate call.
+   */
+  createdAgent?: { id: string | null; name: string | null } | null;
+}
+
+/**
+ * An agent_create call with a `task` (cutex agent-create-task-delegation): how the task went to the new agent. `delegation`
+ * (the default): a tracked delegation from the caller, its reply at `outcome.receipt.result.delegation` (the same reply as
+ * agent_delegate's). `message`: a plain first message (`task_mode: "message"`; also how an older cutex sent a task). null:
+ * no task (the agent starts idle) or another tool.
+ */
+export function createTaskOf(item: RawItem): { task: string; mode: "delegation" | "message" } | null {
+  if (item.type !== "mcpToolCall" || item.server !== "cutex" || item.tool !== "agent_create") return null;
+  const a = toolArgs(item);
+  const task = typeof a.task === "string" ? a.task.trim() : "";
+  if (!task) return null;
+  return { task, mode: a.task_mode === "message" ? "message" : "delegation" };
 }
 
 /** A session id (full or the short `cutex.…3f9a1c` of tool results) or an agent name. */
@@ -887,23 +935,44 @@ function fromRequesterView(r: Record<string, unknown>): Partial<AskSummary> {
   return out;
 }
 
-/** A cutex delegate call (agent_delegate / old agent_ask): cheap and pure, for renderer matching. */
+/** A cutex delegate call (agent_delegate / old agent_ask, or agent_create delegating its task): cheap and pure, for renderer matching. */
 export function isDelegateTool(item: RawItem): boolean {
-  return item.type === "mcpToolCall" && item.server === "cutex" && DELEGATE_TOOLS.has(String(item.tool ?? ""));
+  return (item.type === "mcpToolCall" && item.server === "cutex" && DELEGATE_TOOLS.has(String(item.tool ?? ""))) || createTaskOf(item)?.mode === "delegation";
 }
 
 export function delegateCallOf(item: RawItem): DelegateCall | null {
   if (!isDelegateTool(item)) return null;
   const a = toolArgs(item);
-  const r = toolResult(item);
-  const refused = r?.ok === false || obj(item.result)?.isError === true || item.status === "failed";
+  const history = agentActionHistory(item);
+  const r = history ? history.reply : toolResult(item);
+  const refused = history ? !history.delegationId : r?.ok === false || obj(item.result)?.isError === true || item.status === "failed";
+  const create = createTaskOf(item);
+  if (create) {
+    // The create's receipt (outcome.receipt.result): the agent, and the delegation of its task (ok: false — the agent
+    // exists but never got it; absent — no agent was created, or an older cutex).
+    const created = obj(obj(obj(r?.outcome)?.receipt)?.result);
+    const agent = { id: str(obj(created?.agent)?.cutex_session_id) ?? str(r?.cutex_session_id), name: str(a.name) ?? str(obj(a.spec)?.name) };
+    const d = obj(created?.delegation);
+    const ok = !refused && !!d && d.ok !== false;
+    return {
+      askId: ok ? history?.delegationId ?? resultDelegationId(d) : null,
+      title: str(d?.title),
+      brief: create.task,
+      targetId: str(d?.target_id) ?? agent.id,
+      targetName: agent.name ?? str(d?.target),
+      created: typeof d?.created === "boolean" ? d.created : null,
+      snapshot: ok ? fromRequesterView(d!) : {},
+      createdAgent: agent,
+    };
+  }
   const target = asParty(str(a.target));
   return {
-    askId: refused ? null : resultDelegationId(r),
+    // A peer uses the receipt row and its delegation link. The card's name fallback looks up local agents.
+    askId: refused || history?.crossHost ? null : history?.delegationId ?? resultDelegationId(r),
     title: str(a.title) ?? str(r?.title),
     brief: str(a.text),
-    targetId: str(r?.target_id) ?? target.id,
-    targetName: str(r?.target) ?? target.name,
+    targetId: history ? history.targetId : str(r?.target_id) ?? target.id,
+    targetName: history ? history.target : str(r?.target) ?? target.name,
     created: typeof r?.created === "boolean" ? r.created : null,
     snapshot: r && !refused ? fromRequesterView(r) : {},
   };
@@ -911,7 +980,7 @@ export function delegateCallOf(item: RawItem): DelegateCall | null {
 
 const isRunning = (item: RawItem) => item.status === "inProgress" || item.status === "running";
 
-/** A finished `agent_delegate` call with a delegation id: shown as a card, never folded into a work group. */
+/** A finished `agent_delegate` call (or agent_create delegating its task) with a delegation id: shown as a card, never folded into a work group. */
 export function isStandalone(entry: TimelineEntry): boolean {
   if (entry.kind !== "tool" || isRunning(entry.item)) return false;
   return !!delegateCallOf(entry.item)?.askId;
@@ -935,18 +1004,40 @@ export type InferredDelegation = Partial<AskSummary> & { askId: string };
  */
 export function inferDelegations(entries: Iterable<TimelineEntry>): Map<string, InferredDelegation> {
   const out = new Map<string, InferredDelegation>();
+  const full = new Map<string, Set<string>>();
+  const short = new Set<string>();
   // Rows of one delegation may spell its id differently (full from an older daemon, a short
   // `ask-123456` that grows after a collision, an agent-written prefix): one entry, keyed by the
   // most complete spelling seen.
   const merge = (ref: string, patch: Partial<AskSummary>) => {
     let key = ref;
     if (!out.has(ref)) {
-      const known = [...out.keys()].filter((k) => sameId(k, ref));
-      if (known.length === 1) key = known[0]!;
+      // Distinct full ids cannot match. A short id can still match either end of a full one.
+      const parsed = parseIdRef(ref);
+      const candidates = parsed?.mode === "full" ? [...(full.get(parsed.hex) ?? []), ...short] : out.keys();
+      let match: string | null = null;
+      for (const candidate of candidates) {
+        if (!sameId(candidate, ref)) continue;
+        if (match !== null) { match = null; break; }
+        match = candidate;
+      }
+      if (match !== null) key = match;
     }
     const prev = out.get(key);
     const askId = moreComplete(key, ref);
-    if (askId !== key) out.delete(key);
+    if (askId !== key) {
+      // moreComplete only replaces an abbreviation, never a full id.
+      out.delete(key);
+      short.delete(key);
+    }
+    if (!out.has(askId)) {
+      const parsed = parseIdRef(askId);
+      if (parsed?.mode === "full") {
+        let aliases = full.get(parsed.hex);
+        if (!aliases) full.set(parsed.hex, (aliases = new Set()));
+        aliases.add(askId);
+      } else if (parsed) short.add(askId);
+    }
     out.set(askId, { ...(prev ?? { askId }), ...patch, askId });
   };
   for (const e of entries) {
@@ -957,6 +1048,7 @@ export function inferDelegations(entries: Iterable<TimelineEntry>): Map<string, 
       merge(call.askId, { title: call.title ?? call.brief ?? "", target: call.targetId ?? undefined, targetName: call.targetName, ...call.snapshot });
       continue;
     }
+    if (!WAIT_TOOLS.has(tool) && tool !== "delegation_read" && !CLOSE_TOOLS.has(tool)) continue;
     const r = toolResult(e.item);
     if (WAIT_TOOLS.has(tool) && r) {
       for (const v of Array.isArray(r.delegations) ? r.delegations : Array.isArray(r.asks) ? r.asks : []) {
@@ -978,7 +1070,8 @@ export function inferDelegations(entries: Iterable<TimelineEntry>): Map<string, 
         merge(id, {
           execution: item.status === "failed" ? "failed" : item.status === "interrupted" ? "interrupted" : "answered",
           ...(item.awaiting_acceptance === true ? { review: "awaitingAcceptance" as const } : {}),
-          ...(answer ? { answerPreview: answer.slice(0, 300) } : {}),
+          // The preview as cutex cuts it (by Unicode scalar, with its 「…」), so the result knows it was cut.
+          ...(answer ? { answerPreview: cutPreview(answer) } : {}),
         });
       }
     } else if (tool === "delegation_read" && r && r.view === "details" && r.ok !== false) {
@@ -1038,6 +1131,8 @@ export interface DelegationAskRow {
   owner: boolean;
   /** peers-v2: the requester is an agent on this paired host (label); `requesterName` is then 「name @ label」. */
   peerLabel?: string | null;
+  peerId?: string | null;
+  peerSessionId?: string | null;
   title: string;
   followUpOf: string | null;
   gated: boolean;
@@ -1055,7 +1150,7 @@ export function delegationAskRow(message: ExternalMessage): DelegationAskRow | n
     requesterId: requesterSession(requester),
     requesterName: requesterName(requester),
     owner: requester?.kind === "owner",
-    ...(requester?.kind === "peer" ? { peerLabel: requester.label } : {}),
+    ...(requester?.kind === "peer" ? { peerLabel: requester.label, peerId: str(requester.peerId), peerSessionId: str(requester.cutexSessionId) } : {}),
     title: str(d.title) ?? "",
     followUpOf: str(d.followUpOf),
     gated: d.gated === true,
@@ -1071,6 +1166,8 @@ export interface DelegationResultItem {
   title: string;
   targetId: string | null;
   targetName: string | null;
+  /** The remote handler from the sending host's outbound receipt. */
+  peerTarget?: { peerId: string; label: string };
   status: string | null;
   state: string | null;
   questionId: string | null;
@@ -1106,6 +1203,8 @@ export function delegationResultItems(message: ExternalMessage): DelegationResul
     if (!i || !askId) return [];
     const kind = i.kind === "question" || i.kind === "state" ? i.kind : "answer";
     const target = obj(i.target);
+    const receipt = asCrossHost(i.crossHost);
+    const peerTarget = receipt?.direction === "outbound" ? { peerId: receipt.peer.instanceId, label: receipt.peer.label } : null;
     // A normal answer's closure snapshot (cutex also sends one for an accepted answer) is not an ending.
     const parsed = kind === "state" ? parseTerminalNotice(i.notice) : null;
     const notice = parsed && !isNormalAnswer(parsed) ? parsed : null;
@@ -1114,7 +1213,7 @@ export function delegationResultItems(message: ExternalMessage): DelegationResul
       if (seen.has(once)) return [];
       seen.add(once);
     }
-    return [{ kind, askId, title: str(i.title) ?? "", targetId: str(target?.id), targetName: str(target?.name), status: str(i.status), state: str(i.state), questionId: str(i.questionId), preview: str(i.preview), notice, decidedBy: kind === "state" ? continuationActor(i.decidedBy) : null }];
+    return [{ kind, askId, title: str(i.title) ?? "", targetId: str(target?.id), targetName: str(target?.name), ...(peerTarget ? { peerTarget } : {}), status: str(i.status), state: str(i.state), questionId: str(i.questionId), preview: str(i.preview), notice, decidedBy: kind === "state" ? continuationActor(i.decidedBy) : null }];
   });
 }
 

@@ -8,8 +8,9 @@ import type { BrowserEvent, BrowserOperationResult, BrowserPageNode, BrowserResu
 
 const route = { protocolVersion: 1 as const, hostId: 'host-1', deviceId: 'device-1', providerId: 'inApp' as const, connectionGeneration: 1 };
 const event: BrowserEvent = { ...route, type: 'event', eventSeq: 1, guestId: 'guest-1', pageGeneration: 1, event: 'navigated' };
-const success = (result: BrowserOperationResult): BrowserResult => ({ ...route, type: 'result', requestId: 'r1', status: 'succeeded', result });
-const snapshot = (nodes: BrowserPageNode[] = [], truncated = false): BrowserOperationResult => ({
+type ProviderResult = Extract<BrowserResult, { status: 'succeeded' }>['result'];
+const success = (result: ProviderResult): BrowserResult => ({ ...route, type: 'result', requestId: 'r1', status: 'succeeded', result });
+const snapshot = (nodes: BrowserPageNode[] = [], truncated = false): ProviderResult => ({
   kind: 'tab.snapshot', pageGeneration: 1, snapshotId: 1, url: 'about:blank', nodes, truncated,
 });
 function invalid(value: unknown): void {

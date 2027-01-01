@@ -10,7 +10,15 @@ const rules = new Map<string, { revision: number; updatedAt: string | null; allo
 
 const RULE = /^[A-Za-z][A-Za-z0-9_.-]*(\(.+\))?$/;
 
+/** `?claudeRules=empty|many` (the 规则 popover's Claude tab, owner 2026-12-11): every working directory starts with none / five rules. */
+const SCENE = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("claudeRules");
+const SCENE_RULES = ["Bash(git status:*)", "Bash(git diff:*)", "Bash(pnpm -s typecheck)", "Edit(apps/desktop/src/**)", "Read(docs/**)"];
+
 export function mockClaudeRules(sessionId: string, cwd: string): ClaudePermissionRules {
+  if (SCENE && !rules.has(`scene:${cwd}`)) {
+    rules.set(cwd, { revision: 1, updatedAt: null, allow: SCENE === "many" ? [...SCENE_RULES] : [] });
+    rules.set(`scene:${cwd}`, { revision: 0, updatedAt: null, allow: [] });
+  }
   const entry = rules.get(cwd) ?? { revision: 0, updatedAt: null, allow: [] };
   return { cutexSessionId: sessionId, workspace: cwd, supported: true, ...entry };
 }

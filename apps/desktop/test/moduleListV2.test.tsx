@@ -4,7 +4,7 @@
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const fx = vi.hoisted(() => ({ none: [] as never[], modules: [] as any[], on: new Set<string>(), enable: vi.fn() }));
+const fx = vi.hoisted(() => ({ view: null as import("../src/shared/modulePacks").ModulePacksView | null, none: [] as never[], modules: [] as any[], on: new Set<string>(), enable: vi.fn(), statuses: new Map<string, unknown>() }));
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, apiFor: () => ({}), bridge: { on: () => () => {} }, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 vi.mock("../src/renderer/src/modules/app", () => ({
   appModules: () => ({
@@ -14,8 +14,8 @@ vi.mock("../src/renderer/src/modules/app", () => ({
     retry: vi.fn(), statuses: () => new Map(), subscribe: () => () => {}, snapshot: () => fx.none,
   }),
 }));
-vi.mock("../src/renderer/src/modules/react", async (original) => ({ ...(await original<object>()), useModuleStatuses: () => new Map() }));
-vi.mock("../src/renderer/src/modules/packs", async (original) => ({ ...(await original<object>()), usePackRuntime: () => ({ view: null, active: {}, decisions: {}, bundled: {} }) }));
+vi.mock("../src/renderer/src/modules/react", async (original) => ({ ...(await original<object>()), useModuleStatuses: () => fx.statuses }));
+vi.mock("../src/renderer/src/modules/packs", async (original) => ({ ...(await original<object>()), usePackRuntime: () => ({ view: fx.view, active: {}, decisions: {}, bundled: {} }) }));
 vi.mock("../src/renderer/src/modules/devModules", () => ({ useModuleDevView: () => null }));
 vi.mock("../src/renderer/src/lib/update", () => ({ useUpdateStatus: () => ({ current: { version: "0.2.4" } }) }));
 vi.mock("../src/renderer/src/modules/shell/DevModules", () => ({ DevModulesGroup: () => null }));
@@ -23,15 +23,19 @@ vi.mock("../src/renderer/src/modules/shell/ModuleData", () => ({ ModuleDataGroup
 vi.mock("../src/renderer/src/modules/shell/ModulePacks", async (original) => ({ ...(await original<object>()), PackIndexHeader: () => null, LocalPacksGroup: () => null }));
 import { I18nProvider } from "../src/renderer/src/i18n";
 import { ModulesPage } from "../src/renderer/src/modules/shell/ModulesPage";
+import { useApp } from "../src/renderer/src/store";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root, host: HTMLDivElement;
 const def = (id: string, extra: Record<string, unknown> = {}) => ({ id, displayName: id, titleKey: "modules.section.all", ...extra });
 beforeEach(() => {
+  useApp.setState({ features: new Set(), featuresKnown: false, byHost: {}, daemon: { kind: "connected", baseUrl: "x", hostId: "local" } });
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
   localStorage.clear();
+  fx.view = null;
   fx.enable.mockClear();
+  fx.statuses = new Map();
   // Registry order on purpose not the list's: the list orders by shared/moduleGroups.
   fx.modules = [
     def("about", { required: true }),
@@ -79,12 +83,13 @@ it("says where a module shows up, its default and that you changed it", async ()
   expect(host.querySelector('[id="settings-module-jobs"] [data-module-places]')!.getAttribute("data-module-places")).toBe("nav page");
 });
 
-it("shows an optional built-in module as 可选 · 随应用提供 in place of 内置, with its switch", async () => {
+it("keeps the optional tag and a working switch on the same module row", async () => {
   await render();
   const row = host.querySelector('[id="settings-module-whatsapp"]')!;
   expect(row.querySelector("[data-module-tag=bundled]")).toBeNull();
   expect(row.querySelector<HTMLElement>("[data-module-tag=optional]")!.dataset.moduleOptional).toBe("shipped");
-  expect(row.querySelector("[role=switch]")).not.toBeNull();
+  click(row.querySelector("[role=switch]"));
+  expect(fx.enable).toHaveBeenCalledWith("whatsapp", false);
 });
 
 it("asks before a preset, changes only what it said, leaves optional modules alone and can be undone", async () => {
@@ -100,6 +105,7 @@ it("asks before a preset, changes only what it said, leaves optional modules alo
   await render();
   expect(presetButton(/精简|Lean/).getAttribute("aria-checked")).toBe("true");
   const note = host.querySelector<HTMLElement>("[data-module-preset-note=applied]")!;
+  fx.view = null;
   fx.enable.mockClear();
   click([...note.querySelectorAll("button")].find((b) => /撤销|Undo/.test(b.textContent ?? "")) ?? null);
   expect(fx.enable.mock.calls.sort()).toEqual([["jobs", true], ["side-chat", true]]);
@@ -133,7 +139,7 @@ it("lists a required module only in 核心: a 必需 one first, with a lock, why
 });
 
 it("asks before turning off a module that modules on need, and turns on what a module needs", async () => {
-  fx.modules = [...fx.modules, def("browser"), def("claude-science", { defaultEnabled: false, requires: { modules: ["browser"] } })];
+  fx.modules = [...fx.modules, def("browser"), def("lab-notes", { defaultEnabled: false, requires: { modules: ["browser"] } })];
   fx.modules = fx.modules.map((m) => (m.id === "whatsapp" ? { ...m, requires: { modules: ["browser"] } } : m));
   fx.on.add("browser");
   await render();
@@ -145,11 +151,12 @@ it("asks before turning off a module that modules on need, and turns on what a m
   expect(ask.textContent).toMatch(/whatsapp/);
   click([...ask.querySelectorAll("button")].find((b) => /一起关掉|Turn all off/.test(b.textContent ?? "")) ?? null);
   expect(fx.enable.mock.calls.sort()).toEqual([["browser", false], ["whatsapp", false]]);
+  fx.view = null;
   fx.enable.mockClear();
   await render();
-  click(host.querySelector('[id="settings-module-claude-science"] [role=switch]'));
-  expect(fx.enable.mock.calls.sort()).toEqual([["browser", true], ["claude-science", true]]);
-  expect(host.querySelector('[id="settings-module-claude-science"] [data-module-switch-note=turnedOn]')).not.toBeNull();
+  click(host.querySelector('[id="settings-module-lab-notes"] [role=switch]'));
+  expect(fx.enable.mock.calls.sort()).toEqual([["browser", true], ["lab-notes", true]]);
+  expect(host.querySelector('[id="settings-module-lab-notes"] [data-module-switch-note=turnedOn]')).not.toBeNull();
 });
 
 describe("child modules (owner 2026-11-26)", () => {
@@ -200,4 +207,85 @@ describe("child modules (owner 2026-11-26)", () => {
     click([...ask.querySelectorAll("button")].find((b) => /一起关掉|Turn all off/.test(b.textContent ?? "")) ?? null);
     expect(fx.enable.mock.calls.sort()).toEqual([["home", false], ["running-agents", false], ["world-clock", false]]);
   });
+});
+
+it("shows a module switched per project on its host (项目议程, contract 1.37 §34) as 按项目, without this desktop's switch", async () => {
+  fx.modules = [...fx.modules, def("agenda")];
+  fx.on.add("agenda");
+  await render();
+  const row = host.querySelector<HTMLElement>('[id="settings-module-agenda"]')!;
+  expect(row.querySelector("[role=switch]")).toBeNull();
+  expect(row.querySelector("[data-module-per-project]")?.textContent).toMatch(/按项目|Per project/);
+  expect(row.textContent).not.toMatch(/你改过|You changed/);
+});
+
+// Review 2026-12-19 (构筑 G1 P1): a module the owner cannot use on any host shows no row and no switch.
+it("构筑 is not listed while no host offers work-modes-v1; listed (with its switch) once one does", async () => {
+  const { default: workModes } = await import("../src/renderer/src/modules/work-modes");
+  fx.modules.push(workModes);
+  fx.on.add("work-modes");
+  fx.statuses = new Map([["work-modes", { state: { kind: "unavailable", missing: { capabilities: ["work-modes-v1"], modules: [], hostKind: false, waiting: false } } }]]);
+  await render();
+  expect(host.querySelector("#settings-module-work-modes")).toBeNull();
+  fx.statuses = new Map();
+  await render();
+  expect(host.querySelector("#settings-module-work-modes")).toBeNull();
+  // Turned off while a host offers it: listed with its switch (to turn it back on).
+  fx.statuses = new Map([["work-modes", { state: { kind: "disabled" } }]]);
+  useApp.setState({ features: new Set(["work-modes-v1"]), featuresKnown: true });
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await render();
+  expect(host.querySelector("#settings-module-work-modes [role=switch]")).not.toBeNull();
+  // Review 707e1546c (P2-1): still turned off, and the last host offering it goes: not listed any more.
+  await act(async () => useApp.setState({ features: new Set(), featuresKnown: true }));
+  expect(host.querySelector("#settings-module-work-modes")).toBeNull();
+  // Another connected host offering it lists it again.
+  const remote = (kind: string) => ({ remote: { features: new Set(["work-modes-v1"]), featuresKnown: true, daemon: { kind, baseUrl: "x", hostId: "remote", message: "" } } as never });
+  await act(async () => useApp.setState({ byHost: remote("connected") }));
+  expect(host.querySelector("#settings-module-work-modes [role=switch]")).not.toBeNull();
+  // Review 8dfcf4e2b (P3): a host that went unreachable keeps its last capabilities; it does not list the module.
+  await act(async () => useApp.setState({ byHost: remote("unreachable") }));
+  expect(host.querySelector("#settings-module-work-modes")).toBeNull();
+  await act(async () => useApp.setState({ byHost: {}, features: new Set(["work-modes-v1"]), daemon: { kind: "unreachable", baseUrl: "x", message: "" } }));
+  expect(host.querySelector("#settings-module-work-modes")).toBeNull();
+  await act(async () => useApp.setState({ daemon: { kind: "connected", baseUrl: "x", hostId: "local" } }));
+  expect(host.querySelector("#settings-module-work-modes [role=switch]")).not.toBeNull();
+  await act(async () => useApp.setState({ byHost: {} }));
+});
+
+it("moduleListed: disabled is listed only while a host offers the capability; running is listed; others are not affected", async () => {
+  const { moduleListed } = await import("../src/renderer/src/modules/moduleListing");
+  const off = { state: { kind: "disabled" } } as never, on = { state: { kind: "active" } } as never;
+  expect(moduleListed("work-modes", off, new Set())).toBe(false);
+  expect(moduleListed("work-modes", off, new Set(["work-modes-v1"]))).toBe(true);
+  expect(moduleListed("work-modes", on, new Set())).toBe(true);
+  expect(moduleListed("home", off, new Set())).toBe(true);
+});
+
+it.each([
+  ["zh-CN", "暂时无法读取，稍后自动重试", "（EBUSY）"],
+  ["en", "Temporarily unreadable. Will retry automatically.", " (EBUSY)"],
+])("shows unreadable packs outside the registry until recovery in %s", async (locale, words, suffix) => {
+  localStorage.setItem("cutex-desktop.locale", locale);
+  fx.view = {
+    installed: [], broken: [], index: null, appModuleApi: "1", testKey: false,
+    checking: false, check: null, operation: null, lastError: null,
+    local: { allowed: false, internal: false, safeStart: null, held: [], error: null },
+    deferred: [
+      { id: "unlisted-addon", code: "EBUSY", retryAt: 3000 },
+      { id: "jobs", code: "/private/pack.json", retryAt: 3000 },
+      { id: "another-addon", retryAt: 3000 },
+    ],
+  };
+  await render();
+  const notices = () => [...host.querySelectorAll("[data-module-deferred]")].map(el => el.textContent);
+  expect(notices()).toEqual([
+    "unlisted-addon · " + words + suffix,
+    "jobs · " + words,
+    "another-addon · " + words,
+  ]);
+  fx.view = { ...fx.view, deferred: undefined };
+  await render();
+  expect(notices()).toEqual([]);
 });

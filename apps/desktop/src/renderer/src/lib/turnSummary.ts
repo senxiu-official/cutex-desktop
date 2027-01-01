@@ -90,20 +90,39 @@ export function changeRecords(item: RawItem): ChangeRecord[] {
   return out;
 }
 
+type CountLines = (change: ChangeRecord, item: RawItem, index: number) => ReturnType<typeof countChange>;
+
+/** Each window is a fresh array, but completed edits normally survive across renders.
+ *  Recheck the line count inputs even when a history refresh reused the item object. */
+export function createFileChangesByTurn(count = countChange) {
+  type Counted = Pick<ChangeRecord, "kind" | "diff"> & ReturnType<typeof countChange>;
+  const cache = new WeakMap<RawItem, Counted[]>();
+  const cached: CountLines = (change, item, index) => {
+    let counts = cache.get(item);
+    if (!counts) cache.set(item, (counts = []));
+    const prior = counts[index];
+    if (prior && prior.kind === change.kind && prior.diff === change.diff) return prior;
+    const next = { kind: change.kind, diff: change.diff, ...count(change) };
+    counts[index] = next;
+    return next;
+  };
+  return (entries: Iterable<TimelineEntry>) => fileChangesByTurn(entries, cached);
+}
+
 /**
  * Merge the completed `fileChange` items of one turn into one row per file: counts add up, a move
  * renames the row (later changes to the new path land on it), a file added and deleted again in the
  * same turn drops out. Failed / declined / running items are ignored.
  */
-export function summarizeFileChanges(items: readonly RawItem[]): TurnFileChange[] {
+export function summarizeFileChanges(items: readonly RawItem[], count: CountLines = countChange): TurnFileChange[] {
   const rows = new Map<string, TurnFileChange & { order: number }>();
   let order = 0;
   for (const item of items) {
     if (item.type !== "fileChange" || item.status !== "completed") continue;
-    for (const change of changeRecords(item)) {
+    for (const [index, change] of changeRecords(item).entries()) {
       const key = keyOf(change.path);
       const prev = rows.get(key);
-      const { added, deleted } = countChange(change);
+      const { added, deleted } = count(change, item, index);
       const row = prev ?? { path: change.path, from: null, status: "modified" as ChangeStatus, added: 0, deleted: 0, changes: [], order: order++ };
       row.added += added;
       row.deleted += deleted;
@@ -131,7 +150,7 @@ export function summarizeFileChanges(items: readonly RawItem[]): TurnFileChange[
 }
 
 /** File changes of every turn that has completed ones, keyed by turn id. */
-export function fileChangesByTurn(entries: Iterable<TimelineEntry>): Map<string, TurnChanges> {
+export function fileChangesByTurn(entries: Iterable<TimelineEntry>, count: CountLines = countChange): Map<string, TurnChanges> {
   const byTurn = new Map<string, RawItem[]>();
   for (const e of entries) {
     if (e.kind !== "tool" || e.item.type !== "fileChange" || !e.turnId) continue;
@@ -141,7 +160,7 @@ export function fileChangesByTurn(entries: Iterable<TimelineEntry>): Map<string,
   }
   const out = new Map<string, TurnChanges>();
   for (const [turnId, items] of byTurn) {
-    const files = summarizeFileChanges(items);
+    const files = summarizeFileChanges(items, count);
     if (!files.length) continue;
     const added = files.reduce((n, f) => n + f.added, 0);
     const deleted = files.reduce((n, f) => n + f.deleted, 0);
@@ -182,7 +201,7 @@ export function turnFileDiff(file: TurnFileChange, show: (path: string) => strin
 
 // ---- links of the final reply ----
 
-/** Document types worth a chip even when the turn did not change them (checked to exist first). */
+/** Document types worth a chip even when the turn did not change them. */
 const DOC_EXTS = new Set(["md", "markdown", "html", "htm", "pdf", "docx", "xlsx", "pptx", "png", "jpg", "jpeg", "gif", "webp", "svg"]);
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg"]);
 
@@ -198,15 +217,13 @@ export interface TurnLink {
   label: string | null;
   /** `[x](path "open")`: the agent asked for this to be opened; shown first. */
   pinned: boolean;
-  /** A file this turn changed (no existence check needed). */
+  /** A file this turn changed. */
   changed: boolean;
   /** Absolute host path (when known) and workspace-relative path (inside the root). */
   abs: string | null;
   rel: string | null;
   /** Lower-cased extension ("" for web links / none). */
   ext: string;
-  /** Exists-check through the host file read before showing (documents not changed this turn). */
-  verify: boolean;
 }
 
 const MD_LINK = /(!?)\[([^\]\n]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"([^"]*)"|'([^']*)'))?\s*\)/g;
@@ -239,14 +256,14 @@ export interface LinkPickOptions {
   root: string | null;
   /** The host's home directory (`~/…` links), when known. */
   home?: string | null;
-  /** cutex fs-file-read: documents the turn did not change may be checked for existence. */
+  /** Offer document links when the host supports fs-file-read. Never probe a candidate. */
   hostRead: boolean;
 }
 
 /**
  * Links of a turn's final reply worth a chip: Markdown links / bare URLs pointing at files changed
- * this turn; document files (md / html / pdf / office / images) that will be checked to exist (only
- * with the host file read); local web servers (`http://localhost`, `127.0.0.1`) and explicit
+ * this turn; document links (md / html / pdf / office / images) on hosts with fs-file-read;
+ * local web servers (`http://localhost`, `127.0.0.1`) and explicit
  * Markdown http(s) links. A code reference with a line (`[a.rs:42](src/a.rs:42)`) is not a result.
  * `[x](target "open")` links are always kept and come first. Deduped, at most [`MAX_LINKS`].
  */
@@ -284,7 +301,7 @@ export function pickTurnLinks(text: string, changed: readonly TurnFileChange[], 
     if (!href) continue;
     if (/^https?:\/\//i.test(href)) {
       const url = cleanUrl(href);
-      push({ kind: "web", target: url, label: label && label !== url ? label : null, pinned, changed: false, abs: null, rel: null, ext: "", verify: false }, m.index);
+      push({ kind: "web", target: url, label: label && label !== url ? label : null, pinned, changed: false, abs: null, rel: null, ext: "" }, m.index);
       continue;
     }
     const ref = resolveFileHref(href, opts.root, opts.home ?? null);
@@ -299,7 +316,7 @@ export function pickTurnLinks(text: string, changed: readonly TurnFileChange[], 
     if (!isChanged && !opts.hostRead && !pinned) continue;
     const name = ref.path.split(/[\\/]/).filter(Boolean).pop() ?? ref.path;
     push(
-      { kind: "file", target: ref.path, label: label && label !== name && label !== ref.path && label !== href ? label : null, pinned, changed: !!isChanged, abs: ref.abs, rel: ref.rel, ext, verify: !isChanged && opts.hostRead && !!ref.abs },
+      { kind: "file", target: ref.path, label: label && label !== name && label !== ref.path && label !== href ? label : null, pinned, changed: !!isChanged, abs: ref.abs, rel: ref.rel, ext },
       m.index,
     );
   }
@@ -308,7 +325,7 @@ export function pickTurnLinks(text: string, changed: readonly TurnFileChange[], 
     if (linkSpans.some(([a, b]) => m.index >= a && m.index < b)) continue;
     const url = cleanUrl(m[0]);
     if (!LOCAL_URL.test(url)) continue;
-    push({ kind: "web", target: url, label: null, pinned: false, changed: false, abs: null, rel: null, ext: "", verify: false }, m.index);
+    push({ kind: "web", target: url, label: null, pinned: false, changed: false, abs: null, rel: null, ext: "" }, m.index);
   }
   return found
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.at - b.at)

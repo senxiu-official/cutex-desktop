@@ -6,7 +6,7 @@
 // Portrait (lib/portrait, owner 2026-10-30): the sidebar never docks — Ctrl/⌘+B / the logo keep this overlay shown
 // instead (a portrait pref of the window, apart from landscape's); held, it does not retract, and its × hides it again.
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
-import { Pin, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { useMenuOwner } from "../lib/contextMenu";
 import { useOwnerWindow } from "../lib/ownerContext";
@@ -111,13 +111,13 @@ export function SidebarPeek({ children }: { children: ReactNode }) {
             {!held && (
               <button onClick={() => { close(); toggleSidebarRail(); }} data-tip={pinHint} aria-label={pinHint} data-sidebar-peek-pin=""
                 className="flex items-center gap-1 rounded px-1.5 py-0.5 text-caption text-muted hover:bg-surface-2 hover:text-foreground">
-                <Pin size={12} />
+                <Icon name="pin" size="xs" />
                 {t("sidebar.peek.pin")}
               </button>
             )}
             <button onClick={close} data-tip={`${t("sidebar.peek.close")} (Esc)`} aria-label={t("sidebar.peek.close")} data-sidebar-peek-close=""
               className="flex items-center rounded p-1 text-muted hover:bg-surface-2 hover:text-foreground">
-              <X size={13} />
+              <Icon name="close" />
             </button>
           </div>
           {children}

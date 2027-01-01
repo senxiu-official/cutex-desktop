@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`registry snapshot ↔ docs change log > the table matches its snapshot and REGISTRY_VERSION is the doc's newest change-log entry > registry 2.13 1`] = `
+exports[`registry snapshot ↔ docs change log > the table matches its snapshot and REGISTRY_VERSION is the doc's newest change-log entry > registry 2.26 1`] = `
 {
   "delegationEnding": {
     "approval": {
@@ -72,6 +72,16 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
           "delegation.cont.children",
         ],
       },
+      "command": {
+        "status": "delegation.status.continuationWait",
+        "text": {
+          "en": "Waiting · waiting for a command to finish",
+          "zh": "等待中 · 等待命令结束",
+        },
+        "trailing": [
+          "delegation.cont.wait.command",
+        ],
+      },
       "due": {
         "status": "delegation.status.continuationWait",
         "text": {
@@ -80,6 +90,38 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
         },
         "trailing": [
           "delegation.cont.overdue",
+        ],
+      },
+      "file": {
+        "status": "delegation.status.continuationWait",
+        "text": {
+          "en": "Waiting · waiting for a file to appear",
+          "zh": "等待中 · 等待文件出现",
+        },
+        "trailing": [
+          "delegation.cont.wait.file",
+        ],
+      },
+      "http": {
+        "status": "delegation.status.continuationWait",
+        "text": {
+          "en": "Waiting · waiting for a local service to respond",
+          "zh": "等待中 · 等待本机服务响应",
+        },
+        "trailing": [
+          "delegation.cont.wait.http",
+        ],
+      },
+      "interrupted": {
+        "status": "delegation.status.continuationWait",
+        "text": {
+          "en": "Waiting · wait condition lost; it will be interrupted and woken at {time}",
+          "zh": "等待中 · 等待条件已丢失，将在 {time} 中断并唤醒",
+        },
+        "trailing": [
+          "delegation.cont.wait.interruptedAt",
+          "delegation.cont.wait.interrupted",
+          "delegation.cont.wait.interruptedSoon",
         ],
       },
       "jobs": {
@@ -92,6 +134,16 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
           "delegation.cont.jobs",
         ],
       },
+      "other": {
+        "status": "delegation.status.continuationWait",
+        "text": {
+          "en": "Waiting · waiting for another condition",
+          "zh": "等待中 · 等待其他条件",
+        },
+        "trailing": [
+          "delegation.cont.wait.other",
+        ],
+      },
       "plain": {
         "status": "delegation.status.continuationWait",
         "text": {
@@ -99,6 +151,36 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
           "zh": "等待中",
         },
         "trailing": null,
+      },
+      "processExit": {
+        "status": "delegation.status.continuationWait",
+        "text": {
+          "en": "Waiting · waiting for a process to exit",
+          "zh": "等待中 · 等待进程退出",
+        },
+        "trailing": [
+          "delegation.cont.wait.processExit",
+        ],
+      },
+      "quotaAt": {
+        "status": "delegation.status.providerLimit",
+        "text": {
+          "en": "Provider usage limit reached · Expected to resume at {time}",
+          "zh": "已达到服务商用量上限 · 预计 {time} 恢复",
+        },
+        "trailing": [
+          "delegation.cont.quotaAt",
+        ],
+      },
+      "quotaUnknown": {
+        "status": "delegation.status.providerLimit",
+        "text": {
+          "en": "Provider usage limit reached · Reset time unknown",
+          "zh": "已达到服务商用量上限 · 恢复时间未知",
+        },
+        "trailing": [
+          "delegation.cont.quotaUnknown",
+        ],
       },
       "ready": {
         "status": "delegation.status.continuationReady",
@@ -119,6 +201,31 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
           "delegation.cont.inHours",
           "delegation.cont.at",
         ],
+      },
+    },
+    "retry": {
+      "action": "cutex/ask/resume",
+      "approval": {
+        "by": "owner via Director cutex-Alice-3",
+        "date": "2026-12-20",
+        "why": "Allow early retry after an actual provider usage limit",
+      },
+      "hint": "delegation.cont.retryHint",
+      "label": "delegation.cont.retryNow",
+    },
+    "stall": {
+      "approval": {
+        "by": "owner via Director cutex-Alice-3",
+        "date": "2026-12-28",
+        "why": "r357: say the stall in plain words and continue from the row",
+      },
+      "resume": {
+        "action": "POST /v2/delegations/{id}/resume-continuation",
+        "label": "delegation.cont.resume",
+      },
+      "text": {
+        "en": "No progress for {time}; paused · X was notified to decide",
+        "zh": "{时长}没有进展，已暂停 · 已通知 X 决定",
       },
     },
   },
@@ -275,6 +382,14 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
         "zh": "立即发送",
       },
     },
+    "skipWait": {
+      "action": null,
+      "disposal": false,
+      "label": {
+        "en": "Insert now",
+        "zh": "立即插入",
+      },
+    },
     "start": {
       "action": null,
       "disposal": false,
@@ -309,9 +424,13 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
     },
   },
   "labels": {
+    "inputLedger.record.failed": [
+      "未发送",
+      "Not sent",
+    ],
     "nextUp.state.afterWork.timed": [
-      "{time} 内发送",
-      "Sends within {time}",
+      "回合结束后发送，或在 {time} 后的下一次工具调用时插入",
+      "Sends after the turn ends or inserts at the next tool call after {time}",
     ],
     "nextUp.state.afterWork.untimed": [
       "本回合后发送",
@@ -322,8 +441,8 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
       "Sends when online",
     ],
     "nextUp.state.awaitingRead": [
-      "已送达，待读取",
-      "Delivered, unread",
+      "等待读入",
+      "Awaiting read",
     ],
     "nextUp.state.awaitingReconnect": [
       "重连后发送",
@@ -361,6 +480,10 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
       "正在发送",
       "Sending",
     ],
+    "nextUp.state.sending.received": [
+      "已接收",
+      "Received",
+    ],
     "nextUp.state.unconfirmed": [
       "送达未确认",
       "Delivery unconfirmed",
@@ -378,9 +501,41 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
           "zh": "继续这个{{agent}}",
         },
       ],
+      "duringRevertReview": {
+        "awaitResume": {
+          "en": "Still paused after the revert. Open Revert to resume.",
+          "zh": "回退后仍处于暂停状态，请在回退页恢复。",
+        },
+        "label": {
+          "en": "Open Revert",
+          "zh": "打开回退页",
+        },
+        "pausedForRevert": {
+          "en": "Paused for a revert. Open Revert to finish or cancel it.",
+          "zh": "因回退已暂停，请在回退页完成或取消回退。",
+        },
+        "tip": {
+          "en": "Finish or cancel the revert on the Revert page.",
+          "zh": "请在回退页完成或取消回退。",
+        },
+      },
       "label": {
         "en": "Agent paused",
         "zh": "智能体已暂停",
+      },
+      "withSendingPaused": {
+        "label": {
+          "en": "{{Agent}} paused · resuming also restarts message delivery",
+          "zh": "{{agent}}已暂停 · 继续后也会恢复消息发送",
+        },
+        "steps": [
+          "agentResume",
+          "queueResume",
+        ],
+        "tip": {
+          "en": "Resume this {{agent}}, then send the messages held by the interruption in queue order.",
+          "zh": "先继续这个{{agent}}，再按顺序发送因中断而暂停的消息。",
+        },
       },
     },
     "asksPaused": {
@@ -486,6 +641,7 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
     "afterWork": {
       "buttons": [
         "interruptSend",
+        "skipWait",
         "hold",
         "dismiss",
         "ignoreNotice",
@@ -713,6 +869,6 @@ exports[`registry snapshot ↔ docs change log > the table matches its snapshot 
       "tone": "warn",
     },
   },
-  "version": "2.13",
+  "version": "2.26",
 }
 `;

@@ -4,7 +4,7 @@ const { MODULES } = await import("../src/renderer/src/modules/registry");
 const { zhCN } = await import("../src/renderer/src/i18n/zh-CN");
 const { en } = await import("../src/renderer/src/i18n/en");
 const { settingsSearchDocs, settingsTermSearchTexts } = await import("../src/renderer/src/lib/settingsSearchView");
-const { searchSettings, cleanText } = await import("../src/renderer/src/lib/settingsSearch");
+const { searchSettings, cleanText, flattenResults, firstResult } = await import("../src/renderer/src/lib/settingsSearch");
 const { settingsNavGroups } = await import("../src/renderer/src/lib/settingsNav");
 const { profileSearchAnchor } = await import("../src/renderer/src/lib/settingsProfileSearch");
 type Key = import("../src/renderer/src/i18n").MessageKey;
@@ -30,6 +30,8 @@ describe.each(["zh-CN", "en"] as const)("settings IA search %s", (locale) => {
     ["压缩", "profiles", "profile-models"], ["context", "profiles", "profile-models"],
     ["图片裁剪", "profiles", "profile-images"], ["autoPick", "profiles", "profile-tools"],
     ["代理", "profiles", "profile-proxy"], ["头像底色", "appearance", "avatar"],
+    ["设备标识", "profiles", "profile-isolation"], ["安装 ID", "profiles", "profile-isolation"],
+    ["网络出口", "profiles", "profile-isolation"], ["遥测", "profiles", "profile-isolation"],
     ["侧栏布局", "sidebar", "agentRows"],
     ["网站权限", "browser", "site-permissions"], ["origin", "browser", "site-origins"],
     // 贴边显示 under its old name too (owner 2026-11-27 looked for 窗格铺满 and found nothing).
@@ -51,13 +53,19 @@ describe.each(["zh-CN", "en"] as const)("settings IA search %s", (locale) => {
     expect(profiles.length).toBeGreaterThan(1);
     expect(profiles.every((d) => d.disabled !== null)).toBe(true);
   });
-  it("disables image trimming and proxy results on hosts without the corresponding feature", () => {
+  it("selects the exact isolation title before broad login intents on Enter", () => {
+    const groups = searchSettings(index(locale), "账号隔离范围");
+    expect(groups[0]?.score).toBeGreaterThanOrEqual(100);
+    const rows = flattenResults(groups);
+    expect(rows[firstResult(rows)]).toMatchObject({ page: "profiles", anchor: "profile-isolation", disabled: null });
+  });
+  it("disables image trimming, isolation and proxy results on hosts without the corresponding feature", () => {
     const legacy = index(locale, true, new Set());
-    for (const anchor of ["profile-images", "profile-proxy"]) expect(legacy.find((d) => d.page === "profiles" && d.anchor === anchor)?.disabled).toBeTruthy();
+    for (const anchor of ["profile-images", "profile-proxy", "profile-isolation"]) expect(legacy.find((d) => d.page === "profiles" && d.anchor === anchor)?.disabled).toBeTruthy();
   });
 });
 it("keeps legacy Profile deep links and does not treat overview sections as detail", () => {
-  for (const anchor of ["account", "models", "tools", "images", "quota", "proxy", "appearance"]) {
+  for (const anchor of ["account", "models", "tools", "images", "quota", "proxy", "isolation", "appearance"]) {
     expect(profileSearchAnchor(anchor)).toBe(anchor);
     expect(profileSearchAnchor(`profile-${anchor}`)).toBe(anchor);
   }

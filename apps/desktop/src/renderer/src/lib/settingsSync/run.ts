@@ -12,6 +12,7 @@ import { syncCategories, useSyncRegistry } from "./registry";
 import { IDLE_SYNC_STATE, useSettingsSync } from "./view";
 export { pageSynced, useSettingsSync } from "./view";
 import type { SyncDoc } from "./model";
+import { settle } from "../resumeGate";
 
 /** How often this device's values are compared for categories without a change listener (and on focus). */
 export const SYNC_CHECK_MS = 5000;
@@ -46,7 +47,8 @@ export function startSettingsSync(): () => void {
   });
   const offResync = bridge.on("hostResync", () => void store.refresh());
   const timer = setInterval(() => store.check(), SYNC_CHECK_MS);
-  const onVisible = () => store.check();
+  // Coming back: after the first frame (lib/resumeGate).
+  const onVisible = () => settle("settingsSync", () => store.check());
   document.addEventListener("visibilitychange", onVisible);
   follow();
   return () => {

@@ -79,10 +79,12 @@ export function findMentionProfile<P extends { id?: unknown; name?: unknown }>(p
 /**
  * The chip's name and label: the profile's current name by ID (a rename shows the new name); not found, the name
  * written with the reference, else a short form of the reference, never a whole UUID. `label` adds model and effort
- * (`effortName`: how a level reads; default the id). A model-only reference has no name.
+ * (`effortName`: how a level reads; `modelName`: how a model id reads, e.g. the desktop's display names — "Opus 5.5",
+ * not "claude-opus-5-5"; both default to the id). A model-only reference has no name. The written / sent reference is
+ * never changed by this.
  */
 export function profileMentionLabel(token: Pick<ProfileMentionToken, "profile" | "name" | "model" | "effort">, profile: { id: string; name?: string | null } | null,
-  effortName: (effort: string) => string = e => e): { name: string | null; label: string } {
+  effortName: (effort: string) => string = e => e, modelName: (model: string) => string = m => m): { name: string | null; label: string } {
   const name = token.profile ? (profile ? profile.name || shortProfileRef(profile.id) : token.name ? shortProfileRef(token.name) : shortProfileRef(token.profile)) : null;
-  return { name, label: [name, token.model, token.effort ? effortName(token.effort) : null].filter(Boolean).join(" · ") };
+  return { name, label: [name, token.model ? modelName(token.model) || token.model : null, token.effort ? effortName(token.effort) : null].filter(Boolean).join(" · ") };
 }

@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import { useI18n } from "../../i18n";
 import { diffTotals, useSelectedWorkspace } from "../../lib/workspaceView";
+import { compactCount } from "../../lib/compactCount";
 import type { SideTabInfo, SideTabProps } from "../slots";
 import { baseOf, type PreviewState } from "./previewState";
 
@@ -11,10 +12,10 @@ export function useFilesTab(_props: SideTabProps<{ q: string }>): SideTabInfo {
 }
 
 export function useChangesTab(_props: SideTabProps<null>): SideTabInfo {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { git } = useSelectedWorkspace();
   const files = useMemo(() => diffTotals(git).files, [git]);
-  return { title: files ? t("workspace.changesCount", { n: files }) : t("workspace.changes"), tooltip: git?.branch ? `⎇ ${git.branch}` : undefined };
+  return { title: files ? t("workspace.changesCount", { n: compactCount(files, locale) }) : t("workspace.changes"), tooltip: git?.branch ? `⎇ ${git.branch}` : undefined };
 }
 
 export function usePreviewTab({ instance }: SideTabProps<PreviewState>): SideTabInfo {

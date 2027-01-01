@@ -27,12 +27,12 @@ const draw = (rename: { host: string; sessionId: string; revision: number } | nu
 it("a host without the capability shows the dialog exactly as before", () => {
   draw(null);
   expect(host.querySelector("[data-testid=own-name]")).toBeNull();
-  expect(host.querySelector("#agent-info-alias")).not.toBeNull();
+  expect(host.querySelector("[data-testid=agent-info-alias]")).not.toBeNull();
 });
 it("offers the own name next to the display name; a rename updates the display-name placeholder, not the alias", () => {
   draw({ host: "local", sessionId: "cutex.mira", revision: 3 });
   const own = host.querySelector<HTMLButtonElement>("[data-testid=own-name]")!;
-  const alias = host.querySelector<HTMLInputElement>("#agent-info-alias")!;
+  const alias = host.querySelector<HTMLInputElement>("[data-testid=agent-info-alias]")!;
   expect(alias.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(alias.placeholder).toBe("Mira");
   act(() => own.click());

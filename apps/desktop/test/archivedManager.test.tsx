@@ -2,6 +2,8 @@
 // 设置 → 归档 → 已归档的智能体 (owner 2026-11-24): filters, selection (全选 of the filtered rows, Shift range), batch restore
 // (medium: a second click in place) / permanent delete (high: typed confirmation naming count and size), progress and
 // per-item failures, and figures read once per agent (id@revision) from cutex's storage items and usage ledger.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,24 +16,32 @@ const fx = vi.hoisted(() => ({
   prompt: vi.fn(),
   restore: vi.fn(),
   deleteSession: vi.fn(),
+  sidebar: null as { archivedPending?: { count: number | null } } | null,
+  wantArchived: vi.fn(),
+  ensureArchived: vi.fn(async () => {}),
 }));
 vi.mock("../src/renderer/src/lib/sidebarView", () => ({ useSidebarModel: () => ({ archived: fx.archived }) }));
-vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetHostId: () => "local", useTargetFeatures: () => fx.features, useTargetSidebar: () => null, useTargetSelect: () => async () => {} }));
+vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetHostId: () => "local", useTargetFeatures: () => fx.features, useTargetSidebar: () => fx.sidebar, useTargetSelect: () => async () => {} }));
+vi.mock("../src/renderer/src/lib/useArchivedAgents", () => ({ useArchivedAgents: fx.wantArchived }));
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => fx.api }));
+// Projects, Profiles and agents with their icons (docs/ui/identity.md): the stubs record what each names.
+vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
+vi.mock("../src/renderer/src/components/Parties", () => ({ Who: ({ id, name }: { id: string; name: string }) => h("span", { "data-who": id }, name) }));
+
 vi.mock("../src/renderer/src/lib/agentLook", () => ({ agentFamilyNow: (id: string) => (id.endsWith("c") ? "claude" : "openai") }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ promptDialog: fx.prompt }));
 vi.mock("../src/renderer/src/lib/menus", () => ({ SESSION_FEATURES: { delete: "session-delete" }, deleteAgent: vi.fn(), restoreArchived: fx.restore }));
 vi.mock("../src/renderer/src/lib/projectArchive", () => ({ restoreWithDirector: vi.fn() }));
 vi.mock("../src/renderer/src/lib/settingsFocus", () => ({ useScrollToSettingsAnchor: () => {} }));
 vi.mock("../src/renderer/src/components/Avatar", () => ({ Avatar: () => null }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (s: unknown) => unknown) => select({}), { getState: () => ({ deleteSession: fx.deleteSession, refreshHostSidebar: async () => {} }) }) }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (s: unknown) => unknown) => select({}), { getState: () => ({ deleteSession: fx.deleteSession, refreshHostSidebar: async () => {}, ensureArchived: fx.ensureArchived }) }) }));
 vi.mock("../src/renderer/src/i18n", async () => {
   const { zhCN } = await import("../src/renderer/src/modules/archive/i18n");
   return { useI18n: () => ({ locale: "zh-CN", t: (key: string, vars: Record<string, unknown> = {}) => String((zhCN as Record<string, string>)[key] ?? key).replace(/\{(\w+)\}/g, (_, n) => String(vars[n] ?? "")) }) };
 });
 vi.mock("../src/renderer/src/components/settings/Form", () => ({
   Section: ({ title, children }: { title?: string; children: React.ReactNode }) => h("section", null, h("h2", null, title), children),
-  EmptyState: ({ children }: { children: React.ReactNode }) => h("p", { "data-empty": "" }, children),
+  EmptyState: ({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) => h("div", null, h("p", { "data-empty": "" }, children), action),
   ErrorNote: ({ children }: { children: React.ReactNode }) => h("p", { role: "alert" }, children),
   SettingsGroup: ({ children }: { children: React.ReactNode }) => children,
   Button: (props: object) => h("button", { type: "button", ...props }),
@@ -39,8 +49,8 @@ vi.mock("../src/renderer/src/components/settings/Form", () => ({
   TextLink: ({ children, onClick }: { children: React.ReactNode; onClick(): void }) => h("button", { "data-link": "", onClick }, children),
   ListRow: ({ leading, title, detail, actions, below }: Record<string, React.ReactNode>) => h("div", { "data-row": "" }, leading, h("span", null, title), h("span", { "data-detail": "" }, detail), actions, below),
   TextInput: ({ value, onChange, label }: { value: string; onChange(v: string): void; label?: string }) => h("input", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }),
-  Select: ({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange(v: string): void; label?: string }) =>
-    h("select", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }, options.map((o) => h("option", { key: o.value, value: o.value }, o.label))),
+  Select: ({ value, options, onChange, label }: { value: string; options: { value: string; label: string; entity?: { kind: string; id?: string; ref?: string } | null }[]; onChange(v: string): void; label?: string }) =>
+    h("select", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }, options.map((o) => h("option", { key: o.value, value: o.value, "data-entity": o.entity ? `${o.entity.kind}:${o.entity.id ?? o.entity.ref}` : "" }, o.label))),
 }));
 vi.mock("../src/renderer/src/lib/armedConfirm", async () => {
   const { useState } = await import("react");
@@ -51,6 +61,7 @@ const { ArchivedManager } = await import("../src/renderer/src/modules/archive/Ar
 const { matchesArchived, rangeIds, sortArchived, totalsOf, EMPTY_FILTER, NO_PROJECT } = await import("../src/renderer/src/modules/archive/archivedFilter");
 const { loadArchivedStats, readUsage, resetArchivedStats, runBounded, useArchivedStats } = await import("../src/renderer/src/modules/archive/archivedStats");
 const { zhCN } = await import("../src/renderer/src/modules/archive/i18n");
+const { useArchivedReadFailed } = await import("../src/renderer/src/lib/archivedRead");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const DAY = 86_400_000;
@@ -68,12 +79,16 @@ let unmount = () => {};
 let node: HTMLDivElement;
 beforeEach(() => {
   resetArchivedStats();
+  useArchivedReadFailed.setState({ failed: {} });
+  fx.ensureArchived.mockReset().mockResolvedValue(undefined);
   localStorage.clear();
   fx.features = new Set(["host-storage", "usage-ledger", "session-delete"]);
   fx.api.storageItems.mockReset().mockResolvedValue(page([{ id: "a1", bytes: 100 * 1024 ** 2 }, { id: "b2", bytes: 50 * 1024 ** 2 }, { id: "c3c", bytes: 10 * 1024 ** 2 }]));
   // The newest window has a1's usage; the older one nothing (an agent not asked for is ignored).
   fx.api.usage.mockReset().mockResolvedValueOnce({ rows: [{ key: { agent: "a1" }, total: 1000, turns: 4 }, { key: { agent: "zz" }, total: 9, turns: 1 }] }).mockResolvedValue({ rows: [] });
   fx.prompt.mockReset();
+  fx.sidebar = null;
+  fx.wantArchived.mockReset();
   fx.restore.mockReset().mockResolvedValue(undefined);
   fx.deleteSession.mockReset().mockResolvedValue({ ok: true });
   fx.archived = [session("a1", { daysAgo: 2, project: "p1" }), session("b2", { daysAgo: 40 }), session("c3c", { daysAgo: 120, project: "p1" }), session("d4", { daysAgo: 5, project: "p2" })].map(row);
@@ -183,21 +198,34 @@ describe("the page", () => {
     expect(node.querySelector("[data-archived-batch]")!.textContent).toContain("已选 2 个");
   });
 
-  it("batch restore: a second click in place, then every agent (three at a time); failures listed and kept selected", async () => {
+  it("skips permanently retired members in a mixed selection and explains why", async () => {
+    fx.archived = [row({ ...session("gone"), archiveKind: "permanent" }), row(session("legacy"))];
+    await mount();
+    check("gone");
+    const restore = button(zhCN["archive.manage.restore"]);
+    expect(restore.getAttribute("reason")).toBe("agentLifecycle.permanentlyRetiredHint");
+    expect(node.querySelector("[data-archived-batch]")!.textContent).toContain("跳过 1 个已永久退役的成员");
+    check("legacy");
+    await act(async () => restore.click());
+    await flush();
+    expect(fx.restore.mock.calls.map(([s]) => s.cutexSessionId)).toEqual(["legacy"]);
+  });
+
+  it("batch restore: the first click restores every agent (three at a time, no click-twice); failures listed and kept selected", async () => {
     fx.restore.mockImplementation(async (s: SessionResource) => { if (s.cutexSessionId === "d4") throw new Error("project_restore_conflict"); });
     await mount();
     check("a1"); check("d4");
-    act(() => button(zhCN["archive.manage.restore"]).click());
-    expect(fx.restore).not.toHaveBeenCalled();
-    const armed = node.querySelector<HTMLButtonElement>("[data-archived-restore-armed]")!;
-    expect(armed.textContent).toBe("再左键点击一次恢复 2 个");
-    await act(async () => armed.click());
+    const restore = button(zhCN["archive.manage.restore"]);
+    expect(restore.title).toContain("随项目归档的其他成员也可能一并恢复");
+    await act(async () => restore.click());
+    expect(node.querySelector("[data-archived-restore-armed]")).toBeNull();
     await flush();
     expect(fx.restore.mock.calls.map(([s, withProject, host]) => [s.cutexSessionId, withProject, host])).toEqual([["a1", true, "local"], ["d4", true, "local"]]);
     const progress = node.querySelector("[data-archived-progress]")!;
     expect(progress.getAttribute("data-archived-progress")).toBe("done");
     expect(progress.textContent).toContain("已恢复 1 / 2 个");
     expect(progress.querySelector("[data-archived-failures]")!.textContent).toContain("d4：project_restore_conflict");
+    expect(progress.querySelector("[data-archived-failures] [data-who]")?.getAttribute("data-who")).toBe("d4");
     expect(node.querySelector("[data-archived-batch]")!.textContent).toContain("已选 1 个");
   });
 
@@ -226,6 +254,87 @@ describe("the page", () => {
     expect(node.querySelector("[data-archived-figures]")).toBeNull();
     expect(fx.api.storageItems).not.toHaveBeenCalled();
     expect(node.querySelector("[data-archived-totals]")!.textContent).toBe("共 4 个");
+  });
+});
+
+// Owner report 2026-12-29: 「没有已归档的…」 although the host had archived agents — they are read on demand.
+describe("archived agents read on demand", () => {
+  it("asks for the settings host's archived agents and says it is reading until they arrive", async () => {
+    fx.archived = [];
+    fx.sidebar = { archivedPending: { count: 686 } };
+    await mount();
+    expect(fx.wantArchived).toHaveBeenCalledWith("local");
+    expect(node.querySelector("[data-empty]")!.textContent).toBe(zhCN["archive.reading"]);
+  });
+
+  it("a host with no archived agents shows 没有已归档 once read — not reading, not failed", async () => {
+    fx.archived = [];
+    fx.sidebar = {};
+    await mount();
+    expect(node.querySelector("[data-empty]")!.textContent).toBe(zhCN["archive.archiveEmpty"].replace(/\{(\w+)\}/g, "")); // the stub fills no {{agent}}
+  });
+
+  it("says the read failed, with 重试 asking again, instead of reading for good", async () => {
+    fx.archived = [];
+    fx.sidebar = { archivedPending: { count: 686 } };
+    useArchivedReadFailed.setState({ failed: { local: "refused" } });
+    await mount();
+    expect(node.querySelector("[data-empty]")!.textContent).toBe(zhCN["archive.readFailed"]);
+    const retry = node.querySelector<HTMLButtonElement>("[data-archived-retry]")!;
+    expect(retry.textContent).toBe("重试");
+    act(() => retry.click());
+    expect(fx.ensureArchived).toHaveBeenCalledWith("local");
+  });
+
+  // A slow host (a remote one) is not a failure: past the wait the line says it is still reading, with 重试.
+  it("a read that outlasted the wait says it is still reading, with 重试, not that it failed", async () => {
+    fx.archived = [];
+    fx.sidebar = { archivedPending: { count: 686 } };
+    useArchivedReadFailed.setState({ failed: { local: "slow" } });
+    await mount();
+    expect(node.querySelector("[data-archived-read]")!.getAttribute("data-archived-read")).toBe("slow");
+    expect(node.querySelector("[data-empty]")!.textContent).toBe(zhCN["archive.readSlow"]);
+    expect(node.querySelector("[data-archived-retry]")!.textContent).toBe("重试");
+  });
+
+  it("重试 keeps the keyboard focus: the line holds it while reading, a 重试 that comes back takes it", async () => {
+    fx.archived = [];
+    fx.sidebar = { archivedPending: { count: 686 } };
+    useArchivedReadFailed.setState({ failed: { local: "refused" } });
+    // The store clears the mark when the read starts (ensureArchived).
+    fx.ensureArchived.mockImplementation(async () => useArchivedReadFailed.setState({ failed: {} }));
+    await mount();
+    node.querySelector<HTMLButtonElement>("[data-archived-retry]")!.focus();
+    act(() => node.querySelector<HTMLButtonElement>("[data-archived-retry]")!.click());
+    expect(node.querySelector("[data-archived-retry]")).toBeNull();
+    expect(document.activeElement).toBe(node.querySelector("[data-archived-read-box]"));
+    expect(node.querySelector("[data-archived-read]")!.getAttribute("data-archived-read")).toBe("reading");
+    act(() => useArchivedReadFailed.setState({ failed: { local: "refused" } }));
+    expect(document.activeElement).toBe(node.querySelector("[data-archived-retry]"));
+  });
+
+  it("a mark that comes without a 重试 click leaves the focus where it is", async () => {
+    fx.archived = [];
+    fx.sidebar = { archivedPending: { count: 686 } };
+    await mount();
+    act(() => useArchivedReadFailed.setState({ failed: { local: "slow" } }));
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("a failure mark left from before does not show once they are listed", async () => {
+    fx.archived = [];
+    fx.sidebar = {};
+    useArchivedReadFailed.setState({ failed: { local: "refused" } });
+    await mount();
+    expect(node.querySelector("[data-archived-retry]")).toBeNull();
+  });
+
+  // The 归档 page's first rows (settings/AppSettings ArchivedList) were blank the same way (owner 2026-12-29).
+  it("the 归档 page's list reads them too and shows the same reading / failed / empty line", () => {
+    const src = readFileSync(join(__dirname, "../src/renderer/src/components/settings/AppSettings.tsx"), "utf8");
+    const list = src.slice(src.indexOf("function ArchivedList()"), src.indexOf("function ArchivedRow("));
+    expect(list).toMatch(/const hostId = useTargetHostId\(\);\s*useArchivedAgents\(hostId\);/);
+    expect(list).toMatch(/archivedPending[\s\S]*<ArchivedEmpty hostId=\{hostId\} pending=\{reading\} \/>/);
   });
 });
 
@@ -426,3 +535,14 @@ it("random pages join, change the list and leave, reads fail at random: settled 
     expect(afterStop, `seed ${seed}: reads after the worker stopped`).toBe(0);
   }
 }, 30_000); // 12 seeded runs with real timers (≈ 4 s alone)
+
+// Long lists batch 2 (owner 2026-12-19): the page is the list — 20 rows a page; 全选 still takes every match.
+it("25 archived agents: 20 on the first page, the rest on page 2; 全选 counts all 25", async () => {
+  fx.features = new Set(["session-delete"]);
+  fx.archived = Array.from({ length: 25 }, (_, i) => session(`z${String(i + 1).padStart(2, "0")}`, { daysAgo: i + 1 })).map(row);
+  await mount();
+  expect(rows()).toHaveLength(20);
+  act(() => node.querySelector<HTMLButtonElement>("[data-list-page-next]")!.click());
+  expect(rows()).toHaveLength(5);
+  expect(node.querySelector("[data-archived-batch]")!.textContent).toContain("25");
+});

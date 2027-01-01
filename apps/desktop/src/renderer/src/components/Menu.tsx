@@ -2,11 +2,24 @@ import { isImeComposing } from "../lib/ime";
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTrackOverlay } from "../lib/openOverlays";
-import { useOwnerWindow } from "../lib/ownerContext";
+import { OwnerDocumentContext, useOwnerWindow } from "../lib/ownerContext";
 import { resizeObserverFor } from "../lib/ownerWindow";
 import { FloatMore, useRowsBelow } from "./FloatMore";
 import { MenuLayersContext, menuLayerContains, useMenuLayer, useMenuLayers } from "../lib/menuLayers";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { menuRow } from "../lib/menuRow";
+import { MenuSection } from "./MenuParts";
+import { remPx, roomAboveCap } from "../lib/roomAbove";
+import { useNativeOverlay } from "../lib/nativeOverlayLayer";
+
+/** The modal dialog the trigger sits in (null: none): outside it the page is unreachable, so the list goes into it. */
+function modalDialogAround(el: Element | null): HTMLDialogElement | null {
+  const d = el?.closest("dialog[open]") as HTMLDialogElement | null;
+  if (!d) return null;
+  let modal = d.getAttribute("aria-modal") === "true";
+  try { modal ||= d.matches(":modal"); } catch { /* no :modal support */ }
+  return modal ? d : null;
+}
 
 /** Upward-opening popover anchored to a small trigger button (composer settings row). Stacks above
  * the slash / @ palettes (z-50): it was opened on purpose. Popovers are over the foretell / drop previews (styles.css 「Layers」). */
@@ -28,6 +41,8 @@ export function Popover({
   keepMounted = false,
   triggerProps,
   primaryAction,
+  panelScrolls = false,
+  fillAbove = false,
 }: {
   trigger: ReactNode;
   /** `dismiss`: close and put focus back on the trigger (Escape inside the panel; a select's pick). */
@@ -57,14 +72,29 @@ export function Popover({
    * the popover opens on right-click, Shift+F10 or the context-menu key (all `contextmenu`) and on `openSignal`.
    */
   primaryAction?(): void;
+  /**
+   * The panel scrolls inside itself (its own capped list / body; e.g. the 规则 popover, SearchablePicker): the popover
+   * does not scroll too. Two nested scroll boxes left the popover's bar showing for a few pixels the wheel could not
+   * reach (the inner box contains its overscroll; owner 2026-12-15). The popover becomes a flex column held to the
+   * viewport; the panel caps its own scrolling part (min-h-0).
+   */
+  panelScrolls?: boolean;
+  /**
+   * An information panel that may grow as tall as the room above its trigger (owner 2026-12-17, the composer's 账号 /
+   * 额度 popover: 「这个可以点开的东西是不是完全没必要限高」): no 24rem cap; it scrolls only when the window has no
+   * more room. Still one scroll box (the popover's own). Needs `fitViewport`.
+   */
+  fillAbove?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const below = useRowsBelow(panel);
   const [position, setPosition] = useState({ left: 0, top: 0 });
+  // The room between the trigger's top and the window's top edge, less the margins (px; null until measured): the panel
+  // grows into it and scrolls only past it (lib/roomAbove). Never below the old cap: 24rem, or 9rem with fillAbove.
+  const [room, setRoom] = useState<number | null>(null);
   const layers = useMenuLayers();
-  useMenuLayer(panel, layers, open);
   const close = () => setOpen(false);
   const dismiss = () => { setOpen(false); ref.current?.querySelector<HTMLButtonElement>(":scope > button")?.focus(); };
   useTrackOverlay(open);
@@ -78,7 +108,14 @@ export function Popover({
       const start = align === "right" ? anchor.right - box.width : anchor.left;
       const left = Math.max(16, Math.min(start, win.innerWidth - box.width - 16));
       const top = Math.max(16, Math.min(anchor.top - box.height - 6, win.innerHeight - box.height - 16));
+      // Placed in this frame too: a size change seen by the ResizeObserver lands before paint, but React renders the new
+      // position a frame later, so a popover that grew or shrank first stood off its trigger, then jumped (owner
+      // 2026-12-26, the quota popover). The state below keeps React's style in step with what is written here.
+      panel.current.style.left = `${left}px`;
+      panel.current.style.top = `${top}px`;
       setPosition((old) => old.left === left && old.top === top ? old : { left, top });
+      const next = roomAboveCap(anchor.top - 6, win.innerHeight, fillAbove ? 144 : 24 * remPx(win));
+      setRoom((old) => (old === next ? old : next));
     };
     // Scroll events are also emitted by timeline follow-output and browser
     // anchoring. Only an ancestor can move this trigger; unrelated streams
@@ -93,7 +130,11 @@ export function Popover({
     if (ref.current) observer?.observe(ref.current);
     if (panel.current) observer?.observe(panel.current);
     return () => { win.removeEventListener("resize", fit); win.removeEventListener("scroll", onScroll, true); observer?.disconnect(); };
-  }, [open, fitViewport, width, align, win, doc]);
+  }, [open, fitViewport, width, align, win, doc, fillAbove]);
+  useLayoutEffect(() => { if (!open) setRoom(null); }, [open]);
+  const portal = useNativeOverlay(open && !!fitViewport && room !== null && !modalDialogAround(ref.current), panel, "keyboard");
+  const contentDoc = portal?.layer.root.ownerDocument ?? doc;
+  useMenuLayer(panel, layers, open, portal?.layer.root);
   useEffect(() => {
     if (!openSignal) return;
     onOpen?.();
@@ -109,7 +150,12 @@ export function Popover({
     const onKeyDown = (e: KeyboardEvent) => {
       if (doc.querySelector("dialog[open]")) return;
       if (isImeComposing(e)) return;
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        // A panel that takes the focus is the innermost thing open: its Escape closes it alone, not also what listens on
+        // the window behind it (编辑主页 left its edit mode; review 2026-12-29).
+        if (focusContent) e.stopPropagation();
+        setOpen(false);
+      }
       else if (onKey?.(e, close)) e.preventDefault();
     };
     // Dismiss on the user's outside scroll gesture, never on a programmatic
@@ -119,17 +165,25 @@ export function Popover({
       if (!menuLayerContains(layers, event.target)) setOpen(false);
     };
     const scrollOptions = { capture: true, passive: true } as const;
-    doc.addEventListener("mousedown", onDown);
-    doc.addEventListener("keydown", onKeyDown);
-    doc.addEventListener("wheel", onUserScroll, scrollOptions);
-    doc.addEventListener("touchmove", onUserScroll, scrollOptions);
+    const documents = new Set([doc, contentDoc]);
+    for (const target of documents) {
+      target.addEventListener("mousedown", onDown);
+      target.addEventListener("keydown", onKeyDown);
+      target.addEventListener("wheel", onUserScroll, scrollOptions);
+      target.addEventListener("touchmove", onUserScroll, scrollOptions);
+    }
+    const onBlur = () => setOpen(false);
+    portal?.layer.win.addEventListener("blur", onBlur);
     return () => {
-      doc.removeEventListener("mousedown", onDown);
-      doc.removeEventListener("keydown", onKeyDown);
-      doc.removeEventListener("wheel", onUserScroll, scrollOptions);
-      doc.removeEventListener("touchmove", onUserScroll, scrollOptions);
+      for (const target of documents) {
+        target.removeEventListener("mousedown", onDown);
+        target.removeEventListener("keydown", onKeyDown);
+        target.removeEventListener("wheel", onUserScroll, scrollOptions);
+        target.removeEventListener("touchmove", onUserScroll, scrollOptions);
+      }
+      portal?.layer.win.removeEventListener("blur", onBlur);
     };
-  }, [open, onKey, doc, layers]);
+  }, [open, onKey, doc, contentDoc, layers, portal, focusContent]);
   useEffect(() => {
     if (!open || !focusContent) return;
     const triggerButton = ref.current?.querySelector("button");
@@ -139,8 +193,8 @@ export function Popover({
       if (isImeComposing(event) || event.key !== "Tab") return;
       const items = focusable();
       const first = items[0], last = items.at(-1);
-      if (event.shiftKey && doc.activeElement === first) { event.preventDefault(); last?.focus(); }
-      else if (!event.shiftKey && doc.activeElement === last) { event.preventDefault(); first?.focus(); }
+      if (event.shiftKey && contentDoc.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && contentDoc.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
     const element = panel.current;
     element?.addEventListener("keydown", onPanelKey);
@@ -148,14 +202,14 @@ export function Popover({
       element?.removeEventListener("keydown", onPanelKey);
       if (doc.activeElement === doc.body || element?.contains(doc.activeElement)) triggerButton?.focus();
     };
-  }, [open, focusContent, doc]);
+  }, [open, focusContent, doc, contentDoc]);
   const content = open || keepMounted ? <div
     ref={panel}
     hidden={!open}
-    style={{ ...(height ? { height, maxHeight: "calc(100dvh - 9rem)" } : { maxHeight: "min(24rem, calc(100dvh - 32px))" }), ...(fitViewport ? { position: "fixed", ...position, right: "auto", bottom: "auto", maxWidth: "calc(100vw - 32px)", minWidth: "min(14rem, calc(100vw - 32px))" } : {}) }}
+    style={{ ...(height ? { height, maxHeight: "calc(100dvh - 9rem)" } : { maxHeight: fitViewport && room !== null && !panelScrolls ? `${room}px` : fillAbove && fitViewport ? "calc(100dvh - 32px)" : panelScrolls ? "calc(100dvh - 32px)" : "min(24rem, calc(100dvh - 32px))" }), ...(fitViewport ? { position: "fixed", ...position, right: "auto", bottom: "auto", maxWidth: "calc(100vw - 32px)", minWidth: "min(14rem, calc(100vw - 32px))" } : {}) }}
     data-popover={open ? "" : undefined}
-    className={`float float-scroll absolute bottom-full z-[161] mb-1.5 max-h-96 overflow-y-auto p-1 ${width} ${align === "right" ? "right-0" : "left-0"}`}
-  ><MenuLayersContext.Provider value={layers}>{children(close, dismiss)}</MenuLayersContext.Provider><FloatMore n={below} list={panel} /></div> : null;
+    className={`float absolute bottom-full z-[161] mb-1.5 p-1 ${panelScrolls ? "flex flex-col overflow-hidden" : `float-scroll ${fitViewport ? "" : "max-h-96 "}overflow-y-auto`} ${width} ${align === "right" ? "right-0" : "left-0"}`}
+  ><MenuLayersContext.Provider value={layers}>{children(close, dismiss)}</MenuLayersContext.Provider>{!panelScrolls && <FloatMore n={below} list={panel} />}</div> : null;
   return (
     <div ref={ref} className="relative">
       <button
@@ -180,7 +234,10 @@ export function Popover({
       >
         {trigger}
       </button>
-      {fitViewport && content && doc ? createPortal(content, doc.body) : content}
+      {/* Into the modal dialog it sits in when there is one: outside it a native modal makes the list unreachable. A
+          non-modal dialog keeps it on the body (its own key handlers never see the list's keys). */}
+      {portal ? createPortal(<OwnerDocumentContext.Provider value={contentDoc}>{content}</OwnerDocumentContext.Provider>, portal.layer.root)
+        : fitViewport && content && doc ? createPortal(content, modalDialogAround(ref.current) ?? doc.body) : content}
     </div>
   );
 }
@@ -233,18 +290,18 @@ export function Menu<T>({
     >
       {(close) => (
         <>
-          {title && <div className="px-2.5 pt-1.5 pb-1 text-xs text-subtle">{title}</div>}
+          {title && <MenuSection>{title}</MenuSection>}
           {items.map((item, i) => (
             <button
               key={String(item.value)}
               disabled={item.disabled}
               data-tip={item.title}
               onClick={() => pick(item, close)}
-              className="press flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-surface-2 disabled:opacity-40 disabled:hover:bg-transparent"
+              className={menuRow({ hover: true })}
             >
               {item.icon && <span className="w-4 text-center text-muted">{item.icon}</span>}
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm">{item.labelNode ?? item.label}</span>
+                <span className="block truncate">{item.labelNode ?? item.label}</span>
                 {item.description && <span className="block text-xs text-subtle">{item.description}</span>}
               </span>
               <span className="flex w-3 justify-center text-accent">{item.value === selected && <Icon name="checked" size="xs" />}</span>

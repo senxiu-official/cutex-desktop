@@ -140,6 +140,7 @@ describe('transport-injected browser executor', () => {
   }
   it('fails closed on an iframe ref and drops detached frame refs', async () => {
     const { executor, transport } = setup();
+    expect((await executor.read()).coverage).toEqual({ status: 'partial', reason: 'embedded_frames' });
     const child = await ref(executor, 'OOP child');
     await expect(executor.act(child, 'click')).rejects.toMatchObject({ code: 'unsupported_frame' });
     transport.event('Page.frameDetached', { frameId: 'child-process' });
@@ -344,6 +345,26 @@ describe('transport-injected browser executor', () => {
     expect(transport.value).toBe('');
     expect(transport.inputCalls()[0]?.params.key).toBe('Backspace');
   });
+  it.each(['A', 'End', 'Alt+Enter', 'Shift+Alt+Return', '__proto__', 'constructor', 'toString'])('rejects unsupported %s before any input and lists the key choices', async key => {
+    const { executor, transport } = setup();
+    await expect(executor.act(await ref(executor), 'press', key)).rejects.toMatchObject({
+      code: 'invalid_request', reason: 'unsupported_key',
+      message: expect.stringMatching(/Tab, Backspace, Escape, ArrowLeft, ArrowUp, ArrowRight, ArrowDown, Enter\/Return.*Ctrl or Meta/),
+    });
+    expect(transport.inputCalls()).toHaveLength(0);
+  });
+  it.each(['Tab', 'Backspace', 'Escape', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Enter', 'return', 'Shift+Enter', 'Ctrl+Enter', 'Command+Return', 'Meta+Shift+Enter'])('accepts advertised key %s', async key => {
+    const { executor, transport } = setup();
+    transport.position.multiline = true;
+    await expect(executor.act(await ref(executor), 'press', key)).resolves.toMatchObject({ status: 'dispatched' });
+  });
+  it('explains why Shift+Enter cannot be used in a single-line field', async () => {
+    const { executor, transport } = setup();
+    await expect(executor.act(await ref(executor), 'press', 'Shift+Enter')).rejects.toMatchObject({
+      code: 'not_actionable', reason: 'multiline_required',
+    });
+    expect(transport.inputCalls()).toHaveLength(0);
+  });
   it('sends Enter text and virtual key code to the guest, with keyup', async () => {
     const { executor, transport } = setup();
     await executor.act(await ref(executor), 'press', 'Enter');
@@ -374,6 +395,46 @@ describe('transport-injected browser executor', () => {
     await expect(executor.act(target, 'click')).rejects.toMatchObject({ code: 'outcome_unknown' });
     expect(transport.inputCalls()).toHaveLength(1);
     await expect(executor.act(target, 'click')).rejects.toMatchObject({ code: 'stale_ref' });
+  });
+  it.each(['started', 'same_document', 'committed'] as const)('keeps an acknowledged release across %s main-frame navigation', async navigation => {
+    const { executor, transport } = setup();
+    const target = await ref(executor, 'Submit');
+    const before = executor.pageGeneration;
+    transport.handler = (method, params) => {
+      if (method !== 'Input.dispatchMouseEvent' || params.type !== 'mouseReleased') return;
+      transport.event('Page.frameStartedLoading', { frameId: 'main' });
+      if (navigation === 'same_document') transport.event('Page.navigatedWithinDocument', { frameId: 'main', url: 'http://127.0.0.1/route' });
+      if (navigation === 'committed') transport.event('Page.frameNavigated', { frame: { id: 'new-root', url: 'http://127.0.0.1/next' } });
+    };
+    const result = await executor.act(target, 'click');
+    expect(result).toEqual({ status: 'dispatched', navigation, pageGeneration: executor.pageGeneration });
+    expect(result.pageGeneration).toBeGreaterThan(before);
+    await expect(executor.act(target, 'click')).rejects.toMatchObject({ code: 'stale_ref' });
+    expect(transport.inputCalls()).toHaveLength(2);
+  });
+  it('navigation wakes a receipt waiting on an already destroyed document', async () => {
+    const { executor, transport } = setup();
+    const target = await ref(executor, 'Submit');
+    transport.handler = (method, params) => {
+      if (method === 'Runtime.callFunctionOn' && params.functionDeclaration.includes('return this.read()')) {
+        transport.event('Page.frameNavigated', { frame: { id: 'main', url: 'http://127.0.0.1/next' } });
+        return pending();
+      }
+    };
+    await expect(executor.act(target, 'click')).resolves.toMatchObject({ status: 'dispatched', navigation: 'committed' });
+  });
+  it.each(['lost-release', 'child-frame', 'context-only'] as const)('does not infer delivery from %s', async scenario => {
+    const { executor, transport } = setup();
+    const target = await ref(executor, 'Submit');
+    transport.deliver = false;
+    transport.handler = (method, params) => {
+      if (method !== 'Input.dispatchMouseEvent' || params.type !== 'mouseReleased') return;
+      if (scenario === 'context-only') transport.event('Runtime.executionContextsCleared', {});
+      else transport.event('Page.frameStartedLoading', { frameId: scenario === 'child-frame' ? 'child' : 'main' });
+      if (scenario === 'lost-release') throw new Error('transport disconnected');
+    };
+    await expect(executor.act(target, 'click')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    expect(transport.inputCalls()).toHaveLength(2);
   });
   it('main navigation between mousedown and mouseup prevents input into the new page', async () => {
     const { executor, transport } = setup();
@@ -816,6 +877,21 @@ describe('R1 unconditional bounded focus restoration', () => {
     await expect(executor.act(target, 'press', 'Enter')).resolves.toMatchObject({ observed: true });
     expect(focusCalls(transport, false)).toHaveLength(1);
   });
+  it('a failed reset preserves the original refusal before the first mouse input', async () => {
+    let visible = true;
+    const { executor, transport } = setup({ emulateFocusBeforeInput: true,
+      ensureVisible: () => { if (!visible) throw new ProtocolError('target_hidden', 'Hidden just before dispatch'); },
+    });
+    const target = await ref(executor);
+    transport.handler = (method, params) => {
+      if (method !== 'Emulation.setFocusEmulationEnabled') return;
+      if (params.enabled) visible = false;
+      else throw new Error('Reset failed');
+    };
+    await expect(executor.act(target, 'click')).rejects.toMatchObject({ code: 'target_hidden', message: 'Hidden just before dispatch' });
+    expect(transport.inputCalls()).toHaveLength(0);
+    expect(focusCalls(transport, false)).toHaveLength(1);
+  });
   it('failed reset is repaired before authorization or any ordinary work in the next run', async () => {
     const sequence: string[] = [];
     let failures = 1;
@@ -826,7 +902,7 @@ describe('R1 unconditional bounded focus restoration', () => {
       if (method === 'Emulation.setFocusEmulationEnabled' && params.enabled === false && failures-- > 0)
         return Promise.reject(new Error('Reset failed'));
     };
-    await expect(executor.act(target, 'press', 'Enter')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    await expect(executor.act(target, 'press', 'Enter')).resolves.toMatchObject({ observed: true });
     sequence.length = 0;
     await executor.read();
     expect(sequence[0]).toBe('Emulation.setFocusEmulationEnabled');
@@ -841,7 +917,7 @@ describe('R1 unconditional bounded focus restoration', () => {
       if (method === 'Emulation.setFocusEmulationEnabled' && params.enabled === false && failReset)
         throw new Error('Reset failed');
     };
-    await expect(executor.act(target, 'press', 'Enter')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    await expect(executor.act(target, 'press', 'Enter')).resolves.toMatchObject({ observed: true });
     const count = transport.calls.length;
     await expect(executor.read()).rejects.toMatchObject({ code: 'transport_error' });
     expect(transport.calls.slice(count).map(call => call.method)).toEqual(['Emulation.setFocusEmulationEnabled']);
@@ -878,10 +954,10 @@ describe('R1 unconditional bounded focus restoration', () => {
           return oldReset.promise;
       };
       const action = executor.act(target, 'press', 'Enter');
-      const rejection = expect(action).rejects.toMatchObject({ code: 'outcome_unknown' });
+      const receipt = expect(action).resolves.toMatchObject({ observed: true });
       await eventually(() => focusCalls(transport, false).length === 1);
       await vi.advanceTimersByTimeAsync(1001);
-      await rejection;
+      await receipt;
       const beforeRetry = transport.calls.length;
       await expect(executor.read()).rejects.toMatchObject({ code: 'transport_error' });
       expect(transport.calls).toHaveLength(beforeRetry); // Still one unresolved command, not two racing resets.
@@ -907,12 +983,12 @@ describe('R1 unconditional bounded focus restoration', () => {
       };
       let done = false;
       const action = executor.act(target, 'press', 'Enter').finally(() => { done = true; });
-      const rejected = expect(action).rejects.toMatchObject({ code: 'outcome_unknown' });
+      const receipt = expect(action).resolves.toMatchObject({ observed: true });
       await eventually(() => focusCalls(transport, false).length === 1);
       await vi.advanceTimersByTimeAsync(11);
       expect(done).toBe(false);
       await vi.advanceTimersByTimeAsync(990);
-      await rejected;
+      await receipt;
       expect(done).toBe(true);
       expect(focusCalls(transport, false)).toHaveLength(1);
       reset.reject(new Error('Late reset rejection is observed'));
@@ -931,5 +1007,73 @@ describe('R1 unconditional bounded focus restoration', () => {
     expect(focusCalls(transport, true)).toHaveLength(1);
     reset.resolve({});
     await expect(action).resolves.toMatchObject({ observed: true });
+  });
+});
+
+// Route B (owner 2026-12-08): a host keyboard for a <webview> guest without the app's focus. CDP keys would reach the
+// app's focused widget; the host's own path (Electron sendInputEvent / insertText) reaches the guest.
+describe('host keyboard (ExecutorOptions.keyboard)', () => {
+  function sink(transport: FakeTransport, delay = 0) {
+    const sent: unknown[] = [];
+    const deliver = (apply: () => void) => { if (delay) setTimeout(apply, delay); else apply(); };
+    return { sent, keyboard: {
+      key: vi.fn((spec: Json) => { sent.push({ key: spec }); deliver(() => { transport.receiptSeen = true; if (spec.key === 'Backspace') transport.value = ''; }); }),
+      insertText: vi.fn(async (text: string) => { sent.push({ text }); deliver(() => { transport.receiptSeen = true; transport.value = text; }); }),
+    } };
+  }
+  it('sends fill and press through the host keyboard after the page focus and checks, never CDP keys', async () => {
+    const { executor, transport } = setup();
+    const host = sink(transport), focusedFirst: boolean[] = [];
+    const keyboard = vi.fn(() => {
+      const before = transport.calls.length;
+      return { key: (spec: Json) => { focusedFirst.push(transport.calls.slice(before).some(call => call.method === 'DOM.focus')); return host.keyboard.key(spec); },
+        insertText: (text: string) => { focusedFirst.push(transport.calls.slice(before).some(call => call.method === 'DOM.focus')); return host.keyboard.insertText(text); } };
+    });
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = keyboard;
+    await expect(executor.act(await ref(executor), 'fill', '中文 hello')).resolves.toMatchObject({ status: 'dispatched', observed: true });
+    await expect(executor.act(await ref(executor), 'press', 'Enter')).resolves.toMatchObject({ observed: true });
+    await executor.act(await ref(executor), 'fill', '');
+    expect(host.sent).toEqual([{ text: '中文 hello' }, { key: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' } },
+      { key: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 } }]);
+    expect(transport.inputCalls()).toEqual([]);
+    // The target got the page's own focus (and its focus check) before every key.
+    expect(focusedFirst).toEqual([true, true, true]);
+    // Clicks stay CDP mouse input; the host keyboard is asked for keyboard actions only.
+    keyboard.mockClear();
+    await executor.act(await ref(executor, 'Submit'), 'click');
+    expect(keyboard).not.toHaveBeenCalled();
+    expect(transport.inputCalls().map(call => call.params.type)).toEqual(['mousePressed', 'mouseReleased']);
+  });
+  it('selects an email field with Ctrl+A through the host keyboard before inserting', async () => {
+    const { executor, transport } = setup();
+    const host = sink(transport);
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => host.keyboard;
+    transport.handler = (method, params) => method === 'Runtime.callFunctionOn' && String(params.functionDeclaration).includes("this.type === 'email'")
+      ? { result: { value: { keyboardSelect: true } } } : undefined;
+    await executor.act(await ref(executor), 'fill', 'a@b.c');
+    expect(host.sent).toEqual([{ key: { key: 'a', code: 'KeyA', windowsVirtualKeyCode: 65, modifiers: 2 } }, { text: 'a@b.c' }]);
+  });
+  it('waits briefly for the queued input to show in the page receipt, and still refuses an unobserved one', async () => {
+    const { executor, transport } = setup();
+    const late = sink(transport, 60);
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => late.keyboard;
+    await expect(executor.act(await ref(executor), 'press', 'ArrowUp')).resolves.toMatchObject({ observed: true });
+    const lost = { key: vi.fn(), insertText: vi.fn(async () => {}) };
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => lost;
+    await expect(executor.act(await ref(executor), 'press', 'ArrowUp')).rejects.toMatchObject({ code: 'outcome_unknown' });
+    expect(lost.key).toHaveBeenCalledOnce();
+  });
+  it('runs the side-effect gates before the host keyboard and maps its failure', async () => {
+    let visible = true;
+    const { executor, transport } = setup({ ensureVisible: () => { if (!visible) throw new ProtocolError('target_hidden', 'Hidden'); } });
+    const host = sink(transport);
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => { visible = false; return host.keyboard; };
+    await expect(executor.act(await ref(executor), 'press', 'Enter')).rejects.toMatchObject({ code: 'target_hidden' });
+    expect(host.keyboard.key).not.toHaveBeenCalled();
+    visible = true;
+    const broken = { key: () => { throw new Error('gone'); }, insertText: async () => {} };
+    (executor as unknown as { options: ExecutorOptions }).options.keyboard = () => broken;
+    // After the side-effect point: never replayed automatically (as a failed CDP key).
+    await expect(executor.act(await ref(executor), 'press', 'Enter')).rejects.toMatchObject({ code: 'outcome_unknown' });
   });
 });

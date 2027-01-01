@@ -9,7 +9,7 @@
 // (revision-checked, 409 retried). While it shows it is also the drop target of a tray avatar's drag (deskDrop): the
 // avatar becomes an icon where it is dropped.
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { Copy, LayoutGrid, Pencil, Plus, RotateCcw, Settings2, Trash2, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { create } from "zustand";
 import { useI18n, type MessageKey } from "../../i18n";
 import { contextMenu, openMenuAt, type MenuEntry } from "../../lib/contextMenu";
@@ -506,7 +506,7 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
       },
       {
         label: t(inst.owner && inst.kind.item.settings?.length ? "home.desk.settings" : "home.ink.widgetMenu"),
-        icon: <Settings2 size={14} />,
+        icon: <Icon name="settings" />,
         onSelect: () => openWidgetSettings(inst.id),
       },
       presets && layout?.cells[inst.id] && {
@@ -514,21 +514,21 @@ export function DeskSurface({ children }: { children?: ReactNode }) {
         submenu: Object.entries(unitSizesOf(inst.kind.item.size).presets ?? {}).map(([name, [w, h]]) => ({ label: `${name.toUpperCase()} · ${w}×${h}`, onSelect: () => commit(place(layout.cells, inst.id, sized(inst, layout.cells[inst.id]!, w, h), layout.cols).at) })),
         onSelect: () => {},
       },
-      inst.owner && inst.kind.item.multiple && { label: t("home.desk.duplicate"), icon: <Copy size={14} />, onSelect: () => addKind(inst.kind, inst.settings) },
+      inst.owner && inst.kind.item.multiple && { label: t("home.desk.duplicate"), icon: <Icon name="copy" />, onSelect: () => addKind(inst.kind, inst.settings) },
       "separator",
-      !arranging && { label: t("home.desk.arrange"), icon: <LayoutGrid size={14} />, onSelect: () => setHomeEditing(true, false) },
+      !arranging && { label: t("home.desk.arrange"), icon: <Icon name="overview" />, onSelect: () => setHomeEditing(true, false) },
       // A desktop icon leaves the desktop only (the tray keeps its pin): 从桌面移除, like the owner's widgets.
-      { label: t(inst.owner || inst.kind.item.id === TILE_WIDGET ? "home.desk.remove" : "home.desk.unpin"), icon: <Trash2 size={14} />, danger: true, onSelect: () => removeInstance(inst) },
+      { label: t(inst.owner || inst.kind.item.id === TILE_WIDGET ? "home.desk.remove" : "home.desk.unpin"), icon: <Icon name="delete" />, danger: true, onSelect: () => removeInstance(inst) },
     ];
   };
   deskMenu.build = (x: number, y: number): MenuEntry[] => [
-    !arranging && { label: t("home.desk.arrange"), icon: <LayoutGrid size={14} />, onSelect: () => setHomeEditing(true, false) },
-    { label: t("home.desk.add"), icon: <Plus size={14} />, submenu: addable.length ? addable.map((k) => ({ label: t(k.item.titleKey), onSelect: () => addKind(k) })) : [{ label: t("home.desk.addNone"), disabled: true, onSelect: () => {} }], onSelect: () => {} },
-    { label: t("home.desk.addIcon"), icon: <Plus size={14} />, onSelect: () => pin(x, y) },
-    { label: t("home.desk.reset"), icon: <RotateCcw size={14} />, onSelect: reset },
-    canRestoreOld && { label: t("home.desk.restoreOld"), icon: <RotateCcw size={14} />, onSelect: restoreOld },
+    !arranging && { label: t("home.desk.arrange"), icon: <Icon name="overview" />, onSelect: () => setHomeEditing(true, false) },
+    { label: t("home.desk.add"), icon: <Icon name="add" />, submenu: addable.length ? addable.map((k) => ({ label: t(k.item.titleKey), onSelect: () => addKind(k) })) : [{ label: t("home.desk.addNone"), disabled: true, onSelect: () => {} }], onSelect: () => {} },
+    { label: t("home.desk.addIcon"), icon: <Icon name="add" />, onSelect: () => pin(x, y) },
+    { label: t("home.desk.reset"), icon: <Icon name="retry" />, onSelect: reset },
+    canRestoreOld && { label: t("home.desk.restoreOld"), icon: <Icon name="retry" />, onSelect: restoreOld },
     "separator",
-    !arranging && { label: t("home.edit"), icon: <Pencil size={14} />, onSelect: () => setHomeEditing(true) },
+    !arranging && { label: t("home.edit"), icon: <Icon name="edit" />, onSelect: () => setHomeEditing(true) },
     panelSettingsItem("desktop"),
   ];
 
@@ -664,7 +664,7 @@ ${JSON.stringify(at)}`);
           <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/60 pr-1.5 pl-4">
             <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{t("home.desk.settingsOf", { name: t(popInst.kind.item.titleKey) })}</h3>
             <button onClick={() => openWidgetSettings(null)} title={t("home.desk.back")} aria-label={t("home.desk.back")} className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-foreground">
-              <X size={15} />
+              <Icon name="close" size="md" />
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4 text-ui/[inherit]">

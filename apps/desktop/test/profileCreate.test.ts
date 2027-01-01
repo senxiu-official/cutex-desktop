@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { copyName, createRequestOf, profileNameError, refusalText, switchTargets } from "../src/renderer/src/lib/profileCreate";
+import { CLAUDE_ACCOUNT_SWITCH_FEATURE, claudeAccountSwitchBlocked, sessionClaudeAccount } from "../src/renderer/src/lib/claudeAccounts";
 
 describe("createRequestOf", () => {
   const existing = ["deepseek", "GLM"];
@@ -57,5 +58,35 @@ describe("refusalText", () => {
   it("known codes → translated with the agent names; unknown → cutex message", () => {
     expect(refusalText({ code: "profile_in_use", message: "", sessions: [{ cutexSessionId: "a", displayName: "Eva" }, { cutexSessionId: "b", displayName: "Mika" }] }, t as never)).toBe("refusal.profile_in_use|Eva、Mika|2");
     expect(refusalText({ code: "weird", message: "nope" }, t as never)).toBe("nope (weird)");
+  });
+});
+
+describe("claudeAccountSwitchBlocked (owner 2026-12-16; cutex claude_account_mismatch / claude-account-switch)", () => {
+  const on = new Set(["claude-accounts"]);
+  const claude = (claudeAccount: string | null) => ({ cliKind: "claude", claudeAccount }) as never;
+  const none = sessionClaudeAccount(undefined);
+  it("greys a Claude target on another provider account than the conversation's", () => {
+    expect(claudeAccountSwitchBlocked(on, none, claude(null), claude("ca-2"))).toBe(true);
+    expect(claudeAccountSwitchBlocked(on, none, claude("ca-2"), claude("ca-2"))).toBe(false);
+    expect(claudeAccountSwitchBlocked(on, none, claude(null), claude("default"))).toBe(false);
+  });
+  it("the session's own account wins over the current account's binding", () => {
+    const s = sessionClaudeAccount({ claudeAccount: { id: "ca-1", kind: "subscription" } });
+    expect(claudeAccountSwitchBlocked(on, s, claude("ca-2"), claude("ca-1"))).toBe(false);
+    expect(claudeAccountSwitchBlocked(on, s, claude("ca-1"), claude("ca-2"))).toBe(true);
+  });
+  it("claude-account-switch with the session flag allows subscription → subscription only", () => {
+    const f = new Set([...on, CLAUDE_ACCOUNT_SWITCH_FEATURE]);
+    const sub = sessionClaudeAccount({ claudeAccount: { id: "ca-1", kind: "subscription" }, claudeAccountSwitch: true });
+    expect(claudeAccountSwitchBlocked(f, sub, claude("ca-1"), claude("ca-2"), "subscription")).toBe(false);
+    expect(claudeAccountSwitchBlocked(f, sub, claude("ca-1"), claude("ca-2"), "api")).toBe(true);
+    expect(claudeAccountSwitchBlocked(f, sub, claude("ca-1"), claude("ca-2"), null)).toBe(true);
+    expect(claudeAccountSwitchBlocked(f, { ...sub, switchable: false }, claude("ca-1"), claude("ca-2"), "subscription")).toBe(true);
+    expect(claudeAccountSwitchBlocked(on, sub, claude("ca-1"), claude("ca-2"), "subscription")).toBe(true);
+    expect(claudeAccountSwitchBlocked(f, { ...sub, kind: "api" }, claude("ca-1"), claude("ca-2"), "subscription")).toBe(true);
+  });
+  it("never without claude-accounts or off Claude", () => {
+    expect(claudeAccountSwitchBlocked(new Set(), none, claude(null), claude("ca-2"))).toBe(false);
+    expect(claudeAccountSwitchBlocked(on, none, { cliKind: "codex" } as never, { cliKind: "codex" } as never)).toBe(false);
   });
 });

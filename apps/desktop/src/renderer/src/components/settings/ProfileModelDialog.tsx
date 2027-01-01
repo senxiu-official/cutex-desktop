@@ -1,10 +1,11 @@
+import { modalitiesAllowImages } from "../../lib/modelModalities";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
 import type { CatalogModel, CatalogModelPatch, ProfileDetail, ProfileModelsView, ProfilePatch } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { entryNamePatch, modelDraft, modelNameTaken, modelVariantPatch, isClaudeModelsView, MODEL_EFFORTS } from "../../lib/profileModels";
-import { updateProfileModelNames, useModelName } from "../../lib/modelDisplay";
+import { modelLabel, updateProfileModelNames, useModelName } from "../../lib/modelDisplay";
 import { updateCachedProfile } from "../../lib/profileSnapshot";
 import { Button, FormFields, IconButton, SettingRow, Select, TextInput, Toggle } from "./Form";
 import { WindowInput } from "./ProfileContextInputs";
@@ -15,6 +16,7 @@ import { formatWindow } from "../../lib/contextPresets";
 import { MAX_COMPACTION_MODELS, sameCompaction, withModelCompaction, type ClaudeCompaction, type CompactionModels } from "../../../../shared/claudeCompaction";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
 import { useOverlayRoot } from "../../lib/ownerContext";
+import { dialogNative } from "../../lib/dialogShell";
 
 /** A Claude model's own compaction (cutex claude-compaction-models): its table entry for `ids` (the row and the aliases
  *  folded into it); `profile` is what it follows when unset; `window` the model's context. */
@@ -173,12 +175,12 @@ export function ProfileModelDialog({ model, profile, view, variant = false, cata
     }
   };
   return createPortal(
-    <FormFields><dialog ref={dialog} aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} className="fixed inset-0 m-auto max-h-[85vh] w-[580px] max-w-[95vw] overflow-y-auto rounded-2xl border border-border bg-surface p-5 text-foreground shadow-2xl backdrop:bg-black/40">
+    <FormFields><dialog ref={dialog} aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }} className={dialogNative({ width: "lg", className: "p-5" })}>
         <div className="mb-3 flex items-center">
           <h3 id={titleId} className="font-semibold">{variant ? t("agent-config.profile.addVariant") : model ? t("agent-config.profile.editModel") : t("agent-config.profile.addModel")}</h3>
           <span className="ml-auto">
             <IconButton label={t("settings.cancel")} disabled={busy} onClick={onClose}>
-              <X size={15} />
+              <Icon name="close" size="md" />
             </IconButton>
           </span>
         </div>
@@ -192,7 +194,7 @@ export function ProfileModelDialog({ model, profile, view, variant = false, cata
         </SettingRow>}
         {names ? (
           <SettingRow source="host" agents="none" label={t("agent-config.profile.displayName")} hint={t("agent-config.profile.entryNameHint")}>
-            <TextInput value={entryName} maxLength={80} onChange={setEntryName} placeholder={model?.displayName || model?.id || id || undefined} />
+            <TextInput value={entryName} maxLength={80} onChange={setEntryName} placeholder={modelLabel(model?.id ?? id, model?.displayName) || undefined} />
           </SettingRow>
         ) : !variant && catalog && <SettingRow source="host" agents="none" label={t("agent-config.profile.displayName")}>
           <TextInput value={draft.displayName ?? ""} onChange={(v) => setDraft({ ...draft, displayName: v || null })} />
@@ -246,7 +248,7 @@ export function ProfileModelDialog({ model, profile, view, variant = false, cata
         </SettingRow>
         <SettingRow source="host" agents="next" label={t("agent-config.profile.vision")}>
           <Toggle
-            checked={(draft.inputModalities ?? []).includes("image")}
+            checked={modalitiesAllowImages(draft.inputModalities)}
             onChange={(v) => setDraft({ ...draft, inputModalities: v ? ["text", "image"] : ["text"] })}
           />
         </SettingRow>

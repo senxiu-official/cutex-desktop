@@ -12,7 +12,7 @@ export interface OpenDeps {
   /** False: the page is gone. */
   openShelfPage(pageId: string): boolean;
   /** lib/workspaces openRef (beside for services / artifacts / pages); false = nothing opened. */
-  openRef(ref: WorkspaceRef, mode: WorkspaceOpenMode, opts: { pageParams?: Record<string, string> }): Promise<boolean>;
+  openRef(ref: WorkspaceRef, mode: WorkspaceOpenMode, opts: { pageParams?: Record<string, string>; paneId?: string }): Promise<boolean>;
 }
 
 /** Done, or why it could not open (a `side.reason.*` / ref reason id, "not-opened", or an error message). */
@@ -40,7 +40,9 @@ export async function runOpen(plan: OpenPlan, deps: OpenDeps): Promise<OpenOutco
       case "shelfPage":
         return deps.openShelfPage(plan.pageId) ? { ok: true } : { ok: false, reason: "gone" };
       case "workspace":
-        return (await deps.openRef(plan.ref, plan.mode, plan.pageParams ? { pageParams: plan.pageParams } : {})) ? { ok: true } : { ok: false, reason: "not-opened" };
+        return (await deps.openRef(plan.ref, plan.mode, { ...(plan.pageParams ? { pageParams: plan.pageParams } : {}), ...(plan.paneId ? { paneId: plan.paneId } : {}) })) ? { ok: true } : { ok: false, reason: "not-opened" };
+      case "fail":
+        return { ok: false, reason: plan.reason };
     }
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };

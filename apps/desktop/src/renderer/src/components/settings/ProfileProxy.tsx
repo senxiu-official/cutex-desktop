@@ -7,8 +7,9 @@ import { PROFILE_PROXY_FEATURE, type ProfileProxyMode, type ProfileProxyView } f
 import { useI18n } from "../../i18n";
 import { useHostPlatform } from "../../lib/codeBlockActions";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
-import { useApp } from "../../store";
-import { Section, TextLink } from "./Form";
+import { isAcpKind, profileKind } from "../../lib/profileKind";
+import { ProxyLinks } from "./ProxyLinks";
+import { Section } from "./Form";
 import { ProxyEditor } from "./ProxyEditor";
 import { useOwnerWindow } from "../../lib/ownerContext";
 
@@ -33,9 +34,11 @@ export function ProfileProxySummary({ detail }: { detail: ProfileDetail }) {
   const view: ProfileProxyView | undefined = detail.proxy;
   if (!features.has(PROFILE_PROXY_FEATURE) || !view) return null;
   const parts = [t(`proxy.mode.${view.mode}`)];
+  const unsupported = isAcpKind(profileKind(detail));
   if (view.mode === "manual" && view.url) parts.push(view.url);
   if (view.mode === "none" && view.url) parts.push(t("proxy.profile.remembered", { url: view.url }));
   if (view.mode !== "manual") parts.push(t("proxy.profile.effective", { value: effectiveText(view, t) }));
+  if (unsupported) parts.splice(0, parts.length, t("proxy.profile.unsupported"));
   return (
     <>
       <span className="text-subtle">{t("proxy.profile.title")}</span>
@@ -60,9 +63,15 @@ export function ProfileProxy({ profile, detail, onSaved }: { profile: string; de
   const hostId = useTargetHostId();
   const view: ProfileProxyView | undefined = detail.proxy;
   if (!features.has(PROFILE_PROXY_FEATURE) || !view) return null;
+  if (isAcpKind(profileKind(detail))) {
+    return <Section id="profile-proxy" title={t("proxy.profile.title")} hint={t("proxy.profile.unsupported")}>
+      <ProxyLinks from="account" />
+    </Section>;
+  }
   const effective = effectiveText(view, t);
   return (
-    <Section id="profile-proxy"  title={t("proxy.profile.title")} hint={<>{t("proxy.profile.hint")}<span className="block">{t("settings.profileTiming.proxy")}</span></>}>
+    <Section id="profile-proxy" title={t("proxy.profile.title")} hint={<>{t("proxy.profile.hint")}<span className="block">{t("settings.profileTiming.proxy")}</span></>}>
+      <p className="break-words py-1 text-ui">{t(view.mode === "inherit" ? "proxy.profile.fromHost" : "proxy.profile.override", { value: effective })}</p>
       <ProxyEditor<ProfileProxyMode> agents="hostNowRuntimeNext" source="host"
         label={t("proxy.modeLabel")}
         modes={[
@@ -79,12 +88,6 @@ export function ProfileProxy({ profile, detail, onSaved }: { profile: string; de
         memoryKey={`profile:${hostId}:${detail.id || profile}`}
         modeHint={(m) => (
           <>
-            {m === view.mode && <span className="font-mono text-xs">{t("proxy.profile.effective", { value: effective })}</span>}
-            {m === "inherit" && (
-              <span className="block">
-                <TextLink onClick={() => useApp.getState().openSettings("proxy", { anchor: "hostProxy" })}>{t("proxy.profile.openHost")}</TextLink>
-              </span>
-            )}
             {m === "none" && windowsHost && <span className="block">{t("proxy.host.windowsNone")}</span>}
             {!view.editable && <span className="block">{t("proxy.host.readOnly")}</span>}
           </>
@@ -98,6 +101,7 @@ export function ProfileProxy({ profile, detail, onSaved }: { profile: string; de
           }
         }}
       />
+      <ProxyLinks from="account" />
     </Section>
   );
 }

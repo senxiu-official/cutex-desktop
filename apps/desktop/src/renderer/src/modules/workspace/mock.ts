@@ -248,7 +248,12 @@ export const mock: ModuleMock = {
   api: () => ({
     async fsDir(_scope, path): Promise<FsDir> {
       broadRootRefusal();
-      if (!Object.hasOwn(tree, path)) throw new Error("not_a_directory: path is not a directory");
+      if (!Object.hasOwn(tree, path)) {
+        // A path the checkout does not have (a path written in a message that lives in another worktree): as cutex says.
+        const cut = path.lastIndexOf("/");
+        const listed = tree[cut < 0 ? "" : path.slice(0, cut)]?.some(([name]) => name === path.slice(cut + 1));
+        throw new Error(listed ? "not_a_directory: path is not a directory" : "path_not_found: no such file or directory");
+      }
       return {
         root: ROOT,
         path,

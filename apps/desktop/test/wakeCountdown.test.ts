@@ -95,6 +95,10 @@ describe("where the deadline comes from (wakeSourceOf)", () => {
     const frozen = wakeSourceOf({ createdAt: created, wakeSchedule: { ...ws, nextStepAt: null } }, null, false)!;
     expect(wakeScheduleOf(frozen.item, at(5), frozen.early)).toBeNull();
     expect(wakeSourceOf({ createdAt: created, wakeSchedule: { ...ws, held: "ownerStop" } }, null, false)?.held).toBe("ownerStop");
+    // A ride-along wait reason in `held` is not a hold (owner 12-31).
+    const carried = wakeSourceOf({ createdAt: created, wakeSchedule: { ...ws, held: "carriedByOwner" } }, null, false);
+    expect(carried?.held).toBeUndefined();
+    expect(carried?.waitReason).toBe("carriedByOwner");
   });
 
   it("2. else the admission ride-along, with the runtime rule, its hold and its native-receipt wait", () => {

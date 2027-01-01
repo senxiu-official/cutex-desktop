@@ -100,6 +100,17 @@ it("revalidates external artifacts and never substitutes cached content when the
   expect(changed).toMatchObject({ externalChanged: true, content: "" });
 });
 
+it("does not expose or cache a first window when the pinned digest is wrong", async () => {
+  const detail = (await daemon.artifactStoreGet(id))!;
+  vi.spyOn(daemon, "artifactStoreGet").mockResolvedValueOnce({
+    ...detail, versions: detail.versions.map(v => ({ ...v, sha256: "0".repeat(64) })),
+  });
+  await expect(daemon.artifactStoreContent(id, 1, { imagePreview: true, maxBytes: 4 })).rejects.toThrow("sha256");
+  const valid = await daemon.artifactStoreContent(id, 1, { imagePreview: true, maxBytes: 4 });
+  expect(valid).toMatchObject({ sha256: sha, content: bytes.subarray(0, 4).toString("base64") });
+  expect(artifactReads).toBe(2);
+});
+
 it("asks a pinned artifact version once whether it is an image, not on every window read", async () => {
   artifactMedia = "text/markdown";
   await daemon.artifactStoreContent(id, 1, { maxBytes: 4 }); await daemon.artifactStoreContent(id, 1, { offset: 4, maxBytes: 4 });

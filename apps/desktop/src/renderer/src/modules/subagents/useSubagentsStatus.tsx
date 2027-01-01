@@ -84,7 +84,7 @@ export function useFinishedSpanReads(sessionId: string, rows: FinishedSubAgent[]
     if (!online) return;
     for (const threadId of due) {
       spanReads.add(`${sessionId}:${threadId}`);
-      convApi(conv, sessionId).subAgentThread(sessionId, threadId, { includeTurns: false }).then(
+      convApi(conv, sessionId).subAgentThread(sessionId, threadId, { mode: "light" }).then(
         (result) => {
           recordSubAgentMeta(threadId, subAgentMetaFromThreadRead(result));
           recordSubAgentSpan(threadId, subAgentSpanFromThreadRead(result));

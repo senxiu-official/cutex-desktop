@@ -41,10 +41,13 @@ export interface TrayInput {
    * False (no such item, e.g. its module is off): only collapsed tool panes make a tray.
    */
   canPin?: boolean;
+  /** 托盘方式 off (lib/trayPrefs): no strip and no handle; only a reveal (Ctrl/⌘+J, the corner orb) shows it over the panes. */
+  off?: boolean;
 }
 
 export function trayPlacement(i: TrayInput): TrayPlacement {
   if (i.fullWindow || (i.items <= 0 && !i.canPin)) return "none";
+  if (i.off) return i.revealed ? "overlay" : "none";
   if (i.persistent || i.desktopOn) return "docked";
   return i.revealed ? "overlay" : "handle";
 }
@@ -63,7 +66,9 @@ export const TRAY_BAND_PX = TRAY_DOCK_PX + 8;
 export const TRAY_HANDLE_PX = 14;
 
 /** The band the tray takes from the work area at its edge (px); the panes get the rest — nothing overlaps them. */
-export function trayBand(placement: TrayPlacement, rows = 1): number {
+export function trayBand(placement: TrayPlacement, rows = 1, off = false): number {
+  // 托盘方式 off: revealed over the panes from the window edge, no band at all.
+  if (off) return 0;
   if (placement === "docked") return TRAY_BAND_PX + trayDockPx(rows) - TRAY_DOCK_PX;
   // Revealed over the panes: the handle's band stays (the panes do not move).
   if (placement === "handle" || placement === "overlay") return TRAY_HANDLE_PX;

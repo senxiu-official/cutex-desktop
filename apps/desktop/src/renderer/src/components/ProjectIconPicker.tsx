@@ -7,15 +7,20 @@
 // Controlled (`onIcon`): the 新建项目 form, before the project exists — the choice stays in the form
 // and is written to the pref once the project is created.
 import { useEffect, useRef, useState } from "react";
+import { MyIcons } from "./MyIcons";
+import { matchingIcons, useIconPacks } from "../lib/iconPacks";
 import { isImeComposing } from "../lib/ime";
 import { createPortal } from "react-dom";
 import { useI18n, type MessageKey } from "../i18n";
 import { parseCustomIcon, projectIcon, projectIconGroups, searchProjectEmoji, type ProjectIconChoice } from "../lib/projectIcons";
 import { ProjectColorPicker } from "./ProjectColorPicker";
-import { setProjectIconOn, useProjectIcons } from "../lib/projectIconSync";
+import { canWriteProjectPicture } from "../../../shared/users";
+import { useHostAccess } from "../lib/hostAccess";
+import { pictureScopeOf, restoreProjectPicture, setProjectIconOn, useProjectIcons } from "../lib/projectIconSync";
 import { useApp } from "../store";
 import { useTrackOverlay } from "../lib/openOverlays";
 import { ProjectBadge } from "./ProjectBadge";
+import { IconGroupGrid } from "./IconGroupGrid";
 import { btn } from "./Button";
 import { isNode, ownerWindowOf } from "../lib/ownerWindow";
 
@@ -26,15 +31,22 @@ type IconTarget =
   /** An existing project: the choice goes to its host (`project-icon`) or its device-local pref. */
   | { hostId: string; projectId: string; value?: undefined; onIcon?: undefined }
   /** Controlled (a project still being created): `value` is shown, `onIcon` receives the choice (null: reset). */
-  | { hostId?: undefined; projectId?: undefined; value: ProjectIconChoice | null; onIcon(icon: ProjectIconChoice | null): void };
+  | { hostId: string; projectId?: undefined; value: ProjectIconChoice | null; onIcon(icon: ProjectIconChoice | null): void };
 
 /** The badge button (the current icon) + its popover. */
 /** `colorHex`: the host has `project-color-hex` (components/ProjectColorPicker `hex`). */
-export function ProjectIconPicker({ badge, color, onColor, colorHex, disabled, ...target }: IconTarget & { badge: string; color: string; onColor(c: string): void; colorHex: boolean; disabled?: boolean }) {
+export function ProjectIconPicker({ canSyncPicture, badge, color, onColor, colorHex, disabled, ...target }: IconTarget & { canSyncPicture?: boolean; badge: string; color: string; onColor(c: string): void; colorHex: boolean; disabled?: boolean }) {
   const { t } = useI18n();
   const icons = useProjectIcons();
+  const access = useHostAccess(target.hostId);
+  const scope = useApp(s => pictureScopeOf(s, target.hostId));
   const current = target.onIcon ? target.value : projectIcon(icons, target.hostId, target.projectId);
-  const choose = (icon: ProjectIconChoice | null) => (target.onIcon ? target.onIcon(icon) : void setProjectIconOn(target.hostId, target.projectId, icon, () => useApp.getState().notify(t("projects.icon.saveFailed"), "error")));
+  const choose = (icon: ProjectIconChoice | null) => {
+    if (target.onIcon) return target.onIcon(icon);
+    const picture = icon?.picture;
+    const choice = icon && picture && "key" in picture ? { ...icon, picture: { ...picture, target: scope } } : icon;
+    void setProjectIconOn(target.hostId, target.projectId, choice, () => useApp.getState().notify(t("projects.icon.saveFailed"), "error"));
+  };
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   useTrackOverlay(open);
@@ -56,6 +68,8 @@ export function ProjectIconPicker({ badge, color, onColor, colorHex, disabled, .
       </button>
       {open && anchor.current && (
         <PickerPanel
+          key={JSON.stringify([scope, target.projectId])}
+          canSyncPicture={canSyncPicture && canWriteProjectPicture(access)}
           anchor={anchor.current}
           badge={badge}
           current={current}
@@ -68,7 +82,8 @@ export function ProjectIconPicker({ badge, color, onColor, colorHex, disabled, .
           colorHex={colorHex}
           onColor={onColor}
           onReset={() => {
-            choose(null);
+            if (!target.onIcon && current?.picture && "key" in current.picture) restoreProjectPicture(target.hostId, target.projectId);
+            else choose(null);
             close();
           }}
           onClose={close}
@@ -80,10 +95,15 @@ export function ProjectIconPicker({ badge, color, onColor, colorHex, disabled, .
 
 type Tab = "emoji" | "icon" | "custom";
 
-function PickerPanel({ anchor, badge, current, color, onPick, onColor, onReset, onClose, disabled, colorHex }: { disabled?: boolean; colorHex: boolean; anchor: HTMLElement; badge: string; current: ProjectIconChoice | null; color: string; onPick(icon: ProjectIconChoice): void; onColor(c: string): void; onReset(): void; onClose(): void }) {
+function PickerPanel({ canSyncPicture, anchor, badge, current, color, onPick, onColor, onReset, onClose, disabled, colorHex }: { canSyncPicture?: boolean; disabled?: boolean; colorHex: boolean; anchor: HTMLElement; badge: string; current: ProjectIconChoice | null; color: string; onPick(icon: ProjectIconChoice): void; onColor(c: string): void; onReset(): void; onClose(): void }) {
   const win = ownerWindowOf(anchor);
   const { t } = useI18n();
-  const [tab, setTab] = useState<Tab>(current?.kind === "icon" ? "icon" : current?.kind === "text" ? "custom" : "emoji");
+  const { index } = useIconPacks();
+  const selected = current?.picture;
+  // Only a draft can carry an explicit opt-in. A host image may have come from another device.
+  const [sync, setSync] = useState(!!canSyncPicture && !!selected && "key" in selected && !!selected.sync);
+  const ref = selected && ("key" in selected ? selected.key : Array.from(index.values()).find(i => i.images.image === selected.image.version)?.key);
+  const [tab, setTab] = useState<Tab>(selected || current?.kind === "icon" ? "icon" : current?.kind === "text" ? "custom" : "emoji");
   const [query, setQuery] = useState("");
   const panel = useRef<HTMLDivElement>(null);
   // Below the badge, clamped into the window; rows low on the screen open upwards instead.
@@ -163,35 +183,27 @@ function PickerPanel({ anchor, badge, current, color, onPick, onColor, onReset, 
               {e.value}
             </button>
           ))}
-          {groups?.map((g) => (
-            <section key={g.id} data-icon-group={g.id} className="w-full">
-              {g.id !== "current" && g.id !== "matched" && <p className="px-1 pt-1 text-caption text-subtle">{t(`section.iconGroup.${g.id}` as MessageKey)}</p>}
-              <div className="flex flex-wrap gap-0.5">
-                {g.icons.map((i) => (
-                  <button
-                    key={i.id}
-                    type="button"
-                    data-project-icon={i.id}
-                    title={i.id}
-                    aria-label={i.id}
-                    onClick={() => onPick({ kind: "icon", value: i.id })}
-                    aria-pressed={current?.kind === "icon" && current.value === i.id}
-                    className={`flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-foreground ${current?.kind === "icon" && current.value === i.id ? "bg-surface-2 text-foreground ring-1 ring-accent" : ""}`}
-                  >
-                    <i.Icon size={16} strokeWidth={2} />
-                  </button>
-                ))}
-              </div>
-            </section>
-          ))}
-          {(emoji ?? groups)!.length === 0 && <p className="w-full px-1 py-6 text-center text-xs text-subtle">{t("projects.icon.noMatch")}</p>}
+          {groups && <>
+            {!!index.size && <div className="flex w-full flex-wrap items-center gap-1 px-1 pb-1 text-caption">
+              {(canSyncPicture ? [true, false] : [false]).map(host => (
+                <button key={String(host)} type="button" aria-pressed={host === (!!canSyncPicture && sync)} onClick={() => setSync(host)}
+                  data-tip={t(host ? "iconPacks.syncHint" : "iconPacks.localHint")}
+                  className={`rounded-md px-1.5 py-1 hover:bg-surface-2 ${(!!canSyncPicture && sync) === host ? "bg-surface-2 text-foreground" : "text-muted"}`}>
+                  {t(host ? "iconPacks.sync" : "iconPacks.local")}
+                </button>
+              ))}
+            </div>}
+            <MyIcons query={query} selected={ref} onPick={item => onPick({ kind: "icon", value: "", picture: { key: item.key, sync: !!canSyncPicture && sync } })} />
+          </>}
+          {groups && (groups.length > 0 || !matchingIcons(index.values(), query).length) && <IconGroupGrid groups={groups} selected={!selected && current?.kind === "icon" ? current.value : null} onPick={(id) => onPick({ kind: "icon", value: id })} empty={t("projects.icon.noMatch")} data="data-project-icon" />}
+          {emoji?.length === 0 && <p className="w-full px-1 py-6 text-center text-xs text-subtle">{t("projects.icon.noMatch")}</p>}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-1.5 border-t border-border px-2 py-1.5">
         <ProjectColorPicker value={color} onChange={onColor} hex={colorHex} disabled={disabled} />
         {current && (
-          <button type="button" onClick={onReset} title={t("projects.icon.resetTitle")} className="ml-auto rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground">
-            {t("projects.icon.reset")}
+          <button type="button" onClick={onReset} title={t(selected && "key" in selected ? "iconPacks.restore" : "projects.icon.resetTitle")} className="ml-auto rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground">
+            {t(selected && "key" in selected ? "iconPacks.restore" : "projects.icon.reset")}
           </button>
         )}
       </div>

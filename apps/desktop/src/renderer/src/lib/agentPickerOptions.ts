@@ -125,10 +125,12 @@ export function agentPickerOptions(
     );
   // Each row names its agent's face (owner 2026-11-24: an agent shows its icon wherever it is named).
   const option = (r: AgentPickerRow, group: string, detail?: string | null): SearchablePickerOption => ({ value: r.value, label: r.name, group, searchText: r.searchText, entity: { kind: "agent", id: r.sessionId ?? r.value, name: r.name }, ...(detail ? { detail } : {}) });
+  // In 当前与最近 the agent's project is a second name: it keeps its own icon (docs/ui/identity.md, 已定 12-16).
+  const projectOf = (r: AgentPickerRow) => (r.projectId && r.hostId && !r.archived ? { detailEntity: { kind: "project" as const, id: r.projectId, hostId: r.hostId } } : {});
   return [
     ...topValues.map((v) => {
       const r = byValue.get(v)!;
-      return option(r, labels.top, r.archived ? labels.archived : (r.projectName ?? (r.quickChat ? labels.chats : labels.independent)) + (r.hostLabel ? ` · ${r.hostLabel}` : ""));
+      return { ...option(r, labels.top, r.archived ? labels.archived : (r.projectName ?? (r.quickChat ? labels.chats : labels.independent)) + (r.hostLabel ? ` · ${r.hostLabel}` : "")), ...projectOf(r) };
     }),
     ...rest.map((r) => (r.quickChat && !r.archived ? { ...option(r, groupOf(r)), hiddenUntilSearch: true }
       : r.projectId && r.hostId && !r.archived ? { ...option(r, groupOf(r)), groupEntity: { kind: "project" as const, id: r.projectId, hostId: r.hostId } }

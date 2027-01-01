@@ -260,7 +260,9 @@ export function keepRowsUp(el: HTMLElement, col: HTMLElement, prev: RowsAnchor |
   else if (prev) {
     // The row that went down the most (or up the least) since the last change.
     let moved = Number.NEGATIVE_INFINITY;
-    for (const [row, top] of prev.rows) if (row.parentElement === col) moved = Math.max(moved, row.getBoundingClientRect().top - top);
+    // Most rows were just measured for the new anchor. Only read the old ones that have left its visible tail.
+    const tops = new Map(now.rows);
+    for (const [row, top] of prev.rows) if (row.parentElement === col) moved = Math.max(moved, (tops.get(row) ?? row.getBoundingClientRect().top) - top);
     if (moved > Number.NEGATIVE_INFINITY) next = nextSlack(slack, moved);
   }
   if (next === slack) return now;

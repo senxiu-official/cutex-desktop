@@ -1,3 +1,4 @@
+import { candidateModels } from "../../../shared/firstChat";
 // API-key provider presets (cutex `GET /v2/profile-presets`, feature profile-create) and what a base
 // URL means against them: the provider's own API ("official") or anything else ("custom": third-party
 // relays, self-hosted servers). Decided by the URL's host, never by the provider name: a profile
@@ -5,6 +6,7 @@
 // either: an unknown host falls back to the provider id, so that relay is family "zhipu" there.)
 // Pure (no React / bridge) so it is unit-testable.
 import type { ProfilePreset } from "../../../shared/ipc";
+import { variantBaseUrl } from "../../../shared/profileVariants";
 
 const preset = (id: string, label: string, providerId: string, baseUrl: string | null, family: string | null, familyLabel: string | null, aliases: string[] = [], defaultModel: string | null = null): ProfilePreset => ({
   id,
@@ -51,6 +53,7 @@ export function presetsOf(raw: unknown): ProfilePreset[] | null {
       baseUrl,
       baseUrlRequired: item.baseUrlRequired === true || baseUrl === null,
       defaultModel: str(item.defaultModel),
+      ...(Array.isArray(item.candidateModels) ? { candidateModels: candidateModels(item.candidateModels) } : {}),
       providerFamily: str(item.providerFamily),
       providerFamilyLabel: str(item.providerFamilyLabel),
       ...(typeof item.autoQuota === "boolean" ? { autoQuota: item.autoQuota } : {}),
@@ -123,9 +126,20 @@ const OFFICIAL_DOMAINS: readonly [string, string][] = [
 
 const HTTP_URL = /^https?:\/\/[^\s/]+/i;
 
-/** The (trimmed) input looks like an http(s) URL — the check cutex makes again. */
+/** Use the same endpoint validation as main before a profile request is sent. */
 export function validBaseUrl(url: string | null | undefined): boolean {
-  return !!url && HTTP_URL.test(url.trim());
+  if (!url || !HTTP_URL.test(url.trim())) return false;
+  try {
+    variantBaseUrl(url);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Obscure credentials and query or fragment values while the owner corrects an address. */
+export function maskBaseUrlDraft(url: string): boolean {
+  return /[?#]|^[a-z][a-z\d+.-]*:\/\/[^/?#]*@/i.test(url.trim());
 }
 
 function parse(url: string | null | undefined): URL | null {

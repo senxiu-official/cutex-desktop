@@ -2,6 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 import type { CutexClient } from "@cutex-desktop/cutex-client";
 import { forkPreview, forkRequestParams, forkResult } from "../src/main/sessionFork";
 describe("fork bridge", () => {
+ it("forwards model, effort and the four reminder modes without changing omitted options",()=>{
+   for (const mode of ["off","first","always"] as const) {
+     const options = {model:"model-b",reasoningEffort:"medium",reminderPolicy:{mode}};
+     expect(forkRequestParams(options)).toEqual({afterTurnId:null,...options});
+   }
+   expect(forkRequestParams({reminderPolicy:{mode:"firstN"}})).toEqual({afterTurnId:null,reminderPolicy:{mode:"firstN",limit:3}});
+   expect(forkRequestParams({reminderPolicy:{mode:"firstN",limit:0xffffffff}}).reminderPolicy).toEqual({mode:"firstN",limit:0xffffffff});
+   for(const limit of [0,-3,1.5,0x100000000,NaN,"1",null]) {
+     expect(()=>forkRequestParams({reminderPolicy:{mode:"firstN",limit}} as never)).toThrow();
+   }
+   for(const bad of [{model:" "},{reasoningEffort:"bad\nname"},{reminderPolicy:{mode:"always",limit:1}},{reminderPolicy:{mode:"once"}}]) {
+     expect(()=>forkRequestParams(bad as never)).toThrow();
+   }
+ });
  it("keeps a committed fork with null size and structured warnings, ignoring malformed optional entries",()=>{
    const warning = {code:"claude_runtime_restart_failed",message:"Backend English",runtimeState:"failed",restartError:null};
    expect(forkResult({newCutexSessionId:"new",historyBytes:null,warnings:[warning, null, 4, {message:"no code"}]})).toEqual({cutexSessionId:"new",historyBytes:null,warnings:[warning]});

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from "vitest";
 import type { MenuAction } from "../src/renderer/src/lib/contextMenu";
+import { menuSnapshot } from "./menuStructure";
 const fx = vi.hoisted(() => ({
   platform: "win32", file: vi.fn(), copy: vi.fn(),
   state: { hosts: { hosts: [{ id: "local", kind: "local", label: "This computer" }, { id: "ssh", kind: "ssh", label: "remote" }] } },
@@ -16,10 +17,31 @@ beforeEach(() => { fx.platform = "win32"; fx.state.hosts.hosts[0]!.kind = "local
 it("offers local reveal/open, sends exact paths to main, and keeps copy separate", async () => {
   const rows = entries("local");
   // A name without a type: main decides (打开, or 打开 off + 运行… for a program); each row waits for its check.
-  expect(rows.map((row) => row.label)).toEqual(["menu.copyPath", "menu.revealExplorer", "menu.openFile", "menu.openFile", "menu.runFile"]);
-  await rows[1]!.onSelect(); await rows[2]!.onSelect(); await rows[0]!.onSelect();
+  expect(rows.map((row) => row.label)).toEqual(["menu.revealExplorer", "menu.openFile", "menu.openFile", "menu.copyPath", "menu.runFile"]);
+  await rows[0]!.onSelect(); await rows[1]!.onSelect(); await rows[3]!.onSelect();
   expect(fx.file.mock.calls).toEqual([["local", "/tmp/file", "reveal"], ["local", "/tmp/file", "open"]]);
   expect(fx.copy).toHaveBeenCalledWith("/tmp/file");
+});
+
+it("groups workspace actions, preserves line targets and keeps running last", async () => {
+  const action = vi.fn();
+  const context = {
+    hostId: "local", path: "/tmp/build.ps1", relativePath: "build.ps1",
+    preview: action, revealTree: action, diff: action, insert: action, viewText: action,
+  };
+  const rows = fileActions({ ...context, line: 14 }, t);
+  expect(menuSnapshot(rows)).toEqual([
+    "menu.preview, workspace.revealInTree, menu.showDiff",
+    "menu.revealExplorer, -menu.openFile, menu.openAsText",
+    "menu.copyPath [menu.copyRelPath, menu.copyAbsPath, menu.copyPathLine], menu.mention",
+    "!menu.runFile",
+  ]);
+  const parent = rows.find((entry): entry is MenuAction => !!entry && entry !== "separator" && !!entry.submenu);
+  for (const child of parent!.submenu as MenuAction[]) await child.onSelect();
+  expect(fx.copy.mock.calls).toEqual([["build.ps1"], ["/tmp/build.ps1"], ["/tmp/build.ps1:14"]]);
+  expect(menuSnapshot(fileActions({ ...context, isDir: true }, t))).toEqual([
+    "workspace.revealInTree", "menu.revealExplorer", "menu.copyPath [menu.copyRelPath, menu.copyAbsPath], menu.mention",
+  ]);
 });
 
 it("remote and unknown hosts only copy a path labelled with its host", async () => {
@@ -46,9 +68,9 @@ it("uses platform file-manager names and offers downloads only when supplied", (
   fx.platform = "linux"; expect(revealFileLabel(t as never)).toBe("menu.revealFileManager");
   expect(entries("local", "https://example.com/file")).toHaveLength(1);
   const download = vi.fn();
-  const rows = fileActions({ hostId: "ssh", path: "/tmp/file", download }, t as never).filter(Boolean) as MenuAction[];
-  expect(rows.map((row) => row.label)).toEqual(["menu.copyPath · remote", "menu.downloadToLocal"]);
-  rows[1]!.onSelect(); expect(download).toHaveBeenCalledOnce();
+  const rows = fileActions({ hostId: "ssh", path: "/tmp/file", download }, t);
+  expect(menuSnapshot(rows)).toEqual(["menu.downloadToLocal", "menu.copyPath · remote"]);
+  (rows[0] as MenuAction).onSelect(); expect(download).toHaveBeenCalledOnce();
 });
 
 it.each(["\\\\server\\share\\file.txt", "//server/share/file.txt", "\\\\?\\C:\\file.txt", "\\\\.\\C:\\file.txt"])("never offers local actions for network/device path %s", (path) => {

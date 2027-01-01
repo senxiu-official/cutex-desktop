@@ -3,7 +3,7 @@
 // jump's own notes: paging older history, and 「太早了：用参考卡片看这一轮」 when the turn is further back
 // than a jump pages.
 import { useEffect } from "react";
-import { CornerUpLeft, LoaderCircle, TextQuote, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { isEditableTarget } from "../../lib/escInterrupt";
 import { dismissMiss, goBack, useJump } from "../../lib/jump";
@@ -51,7 +51,7 @@ export function ReturnChip({ sessionId }: { sessionId: string }) {
     <>
       {busy && (
         <span className="pointer-events-auto flex h-7 items-center gap-1.5 rounded-full border border-border bg-background px-3 text-xs text-muted shadow-md">
-          <LoaderCircle size={13} className="animate-spin" />
+          <Icon name="loading" className="animate-spin" />
           {t("gutter.paging")}
         </span>
       )}
@@ -67,18 +67,18 @@ export function ReturnChip({ sessionId }: { sessionId: string }) {
               }}
               className="ml-1 flex items-center gap-1 rounded-full px-2 py-0.5 text-accent hover:bg-hover"
             >
-              <TextQuote size={12} />
+              <Icon name="turnPeek" size="xs" />
               {t("gutter.tooOldOpen")}
             </button>
           )}
           <button onClick={dismissMiss} title={t("gutter.dismiss")} aria-label={t("gutter.dismiss")} className="flex h-5 w-5 items-center justify-center rounded-full text-subtle hover:bg-hover hover:text-foreground">
-            <X size={12} />
+            <Icon name="close" size="xs" />
           </button>
         </span>
       )}
       {shown && label && (
         <button onClick={() => void goBack()} title={withKey(t("gutter.returnHint"), bindingLabel("jumpBack"))} className={CHIP}>
-          <CornerUpLeft size={13} className="text-accent" />
+          <Icon name="returnBack" className="text-accent" />
           {t(label.key, label.vars)}
         </button>
       )}

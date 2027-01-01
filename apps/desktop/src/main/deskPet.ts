@@ -11,8 +11,11 @@
 // Transparent pixels pass clicks by the window's shape (setShape from the frames' alpha), not by
 // setIgnoreMouseEvents(forward): that one installs a system-wide low-level mouse hook, paid on every mouse move even
 // when nothing happens here.
+import { APP_NAME } from "../shared/brand";
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { checkFolderOpen } from "./fileWrites";
+import { rendererFileAllowed } from "./devRenderer";
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, screen, session, type MenuItemConstructorOptions, type WebContents } from "electron";
 import { keepAboveOnKwin, releaseKwin } from "./kwinKeepAbove";
 import {
@@ -62,7 +65,7 @@ export interface DeskPetDeps {
   /** Is the renderer of the app window asking (main/index.ts isAppSender)? */
   isAppSender(event: Electron.IpcMainInvokeEvent): boolean;
   /** Art in the signed pack; null without an installed pack. */
-  packArt(): PackArt | null;
+  packArt(): PackArt | null | Promise<PackArt | null>;
   locale(): string;
   sendView(view: DeskPetView): void;
   /** 设置 in the pet's menu. */
@@ -80,7 +83,7 @@ const MAX_LOADED = 8;
 /** The app window's renderer reloaded or died: it did not say stop. Its module has this long to say start again. */
 const RENDERER_GONE_GRACE_MS = 20_000;
 /** The pet window's title: never shown, but on KDE Wayland the keep-above script finds the window by it (./kwinKeepAbove). */
-const WINDOW_TITLE = "Cutex desk pet";
+const WINDOW_TITLE = `${APP_NAME} desk pet`;
 const PREVIEW_SIDE = 192;
 
 /** Linux Wayland: the compositor places windows (same test as main/deskShell.ts). */
@@ -264,7 +267,7 @@ export class DeskPetService {
       case "openFolder": {
         const dir = this.artDir();
         await ensureArtDir(dir);
-        await this.deps.openPath(dir);
+        await checkFolderOpen(this.deps.openPath(dir));
         return;
       }
     }
@@ -414,7 +417,7 @@ export class DeskPetService {
 
   private async reloadArt(notify = true): Promise<void> {
     const generation = ++this.artGeneration;
-    const { listed, problems } = await listCharacters(this.artDir(), this.deps.packArt());
+    const { listed, problems } = await listCharacters(this.artDir(), await this.deps.packArt());
     if (generation !== this.artGeneration) return;
     this.listedCache = listed;
     this.loaded.clear();
@@ -473,6 +476,9 @@ export class DeskPetService {
       this.closeWindow();
       return;
     }
+    // No character yet: the art is still loading (or a newer load superseded this one). A display or focus change in
+    // that gap must not size a window from nothing; the load that sets the character applies when it finishes.
+    if (!this.current) return;
     if (!this.win || this.win.isDestroyed()) {
       this.createWindow();
       return;
@@ -639,8 +645,8 @@ export class DeskPetService {
       this.sessionReady = true;
       const dev = process.env.ELECTRON_RENDERER_URL;
       const devBase = dev && !app.isPackaged ? dev.replace(/\/$/, "") : null;
-      const allowed = (url: string) => url.startsWith("file://") || url.startsWith("data:") || (!!devBase && (url === devBase || url.startsWith(`${devBase}/`)));
-      locked.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowed(details.url) }));
+      const allowed = (url: string, type: string) => rendererFileAllowed(url, type, join(__dirname, "../renderer")) || url.startsWith("data:") || (!!devBase && (url === devBase || url.startsWith(`${devBase}/`)));
+      locked.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowed(details.url, details.resourceType) }));
       locked.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
       locked.setPermissionCheckHandler(() => false);
     }

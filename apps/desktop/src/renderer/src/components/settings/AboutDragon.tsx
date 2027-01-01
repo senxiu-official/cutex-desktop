@@ -2,6 +2,7 @@
 // it was the ink dragon, now 「旧版墨龙」) — wobbles and grows a little on every click until it fills the free space below
 // the page; it starts small again each time Settings is opened (lib/aboutDragon.ts keeps its old name).
 import { useLayoutEffect, useRef, useState } from "react";
+import wordmark from "../../assets/brand/tethys-une-wordmark.png";
 import { useAppLogoLarge } from "../../lib/appIcon";
 import { DRAGON_BASE as BASE, dragonSize, setDragonSize } from "../../lib/aboutDragon";
 import { useOwnerWindow } from "../../lib/ownerContext";
@@ -51,7 +52,7 @@ export function AboutDragon() {
   };
 
   return (
-    <div ref={box} className="flex w-full justify-center pt-8">
+    <div ref={box} className="flex w-full flex-wrap items-center justify-center gap-4 pt-8">
       <img
         ref={img}
         src={logo}
@@ -61,6 +62,7 @@ export function AboutDragon() {
         style={{ width: shown, height: shown }}
         className="cursor-pointer select-none drop-shadow-lg transition-[width,height] duration-300 ease-out"
       />
+      <img src={wordmark} alt="TethysUNE" draggable={false} className="h-auto w-60 max-w-full select-none" />
     </div>
   );
 }

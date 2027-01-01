@@ -7,6 +7,7 @@ import { changeAccountLinks, newManualAccountLink, undoAccountLinks, type Accoun
 import { Button, Checkbox, FormFields, SettingsGroup } from "./Form";
 import { isHTMLElement } from "../../lib/ownerWindow";
 import { useOwnerDocument } from "../../lib/ownerContext";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 export function ProfileAccountLinkDialog({ hostId, profile, unlink = false, onClose, onChanged }: { hostId: string; profile: ProfileItem; unlink?: boolean; onClose(): void; onChanged(): void }) {
   const doc = useOwnerDocument();
@@ -51,8 +52,8 @@ export function ProfileAccountLinkDialog({ hostId, profile, unlink = false, onCl
     setBusy(false);
     onChanged();
   };
-  return <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/30 p-4" onClick={() => !busy && onClose()}>
-    <section ref={panel} role="dialog" aria-modal="true" aria-labelledby="profile-link-title" className="w-full max-w-md rounded-xl border border-border bg-surface p-5 shadow-e2" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
+  return <div {...dialogScrim({ onDismiss: () => void (!busy && onClose()) })}>
+    <section ref={panel} role="dialog" aria-modal="true" aria-labelledby="profile-link-title" className={dialogPanel({ width: null, className: "w-[28rem] p-5" })} onKeyDown={(event) => {
       if (event.key === "Escape" && !busy) { event.stopPropagation(); onClose(); }
       if (event.key !== "Tab") return;
       const buttons = [...(panel.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? [])];

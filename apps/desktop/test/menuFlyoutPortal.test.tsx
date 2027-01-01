@@ -72,3 +72,14 @@ it("shows the existing timeout explanation for an armed action inside a portalle
     act(() => vi.advanceTimersByTime(ARMED_EXPIRED_MS + 400));
   } finally { vi.useRealTimers(); }
 });
+it("the menu mounts at the end of <body>, above a gutter popover already portaled there on the same float tier (要处理 ⋯ / right-click, 2026-12-21)", () => {
+  const popover = document.createElement("div");
+  popover.setAttribute("data-gutter-popover", "x");
+  document.body.appendChild(popover);
+  try {
+    act(() => openMenuAt(100, 100, [{ label: "Open", onSelect() {} }]));
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(menu.parentElement).toBe(document.body);
+    expect(popover.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  } finally { popover.remove(); }
+});

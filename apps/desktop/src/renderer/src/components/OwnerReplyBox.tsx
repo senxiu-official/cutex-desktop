@@ -3,7 +3,7 @@ import { isImeComposing } from "../lib/ime";
 // 发送. Shared by the timeline card (components/OwnerNotifyCard) and the open agent's 等你回复 row
 // above the composer (components/PendingOwnerNotes), so a reply from either place is the same
 // `ownerNotifyAct(…, "reply", text)` on the sender's session.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { OwnerNotification } from "@cutex-desktop/protocol";
 import { OWNER_REPLY_MAX } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
@@ -16,6 +16,8 @@ export function OwnerReplyBox({
   onClose,
   onBusy,
   rows = 3,
+  actions,
+  locked = false,
 }: {
   record: Pick<OwnerNotification, "agentId" | "notificationId">;
   /** The record's host (default: the focus host). */
@@ -25,6 +27,10 @@ export function OwnerReplyBox({
   /** Sending started / ended (the card disables its other buttons meanwhile). */
   onBusy?(busy: boolean): void;
   rows?: number;
+  /** The notice's other actions, at the left end of the controls, away from 发送 (the composer panel's 知道了 / 不回复). */
+  actions?: ReactNode;
+  /** One of those actions is running: 发送 waits. */
+  locked?: boolean;
 }) {
   const { t } = useI18n();
   const notify = useApp((s) => s.notify);
@@ -32,7 +38,7 @@ export function OwnerReplyBox({
   const [sending, setSending] = useState(false);
   const send = async () => {
     const text = draft.trim();
-    if (!text || sending) return;
+    if (!text || sending || locked) return;
     setSending(true);
     onBusy?.(true);
     try {
@@ -72,11 +78,12 @@ export function OwnerReplyBox({
         className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-accent"
       />
       <div className="mt-1 flex items-center justify-end gap-2">
+        {actions}
         <span className="mr-auto text-caption/[inherit] text-subtle">{t("ownerNotify.replyHint")}</span>
         <button onClick={() => onClose(false)} className="rounded-lg px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground">
           {t("ownerNotify.cancel")}
         </button>
-        <button onClick={() => void send()} disabled={!draft.trim() || sending} className="rounded-lg bg-accent px-3 py-1 text-sm text-on-accent disabled:opacity-40">
+        <button onClick={() => void send()} disabled={!draft.trim() || sending || locked} className="rounded-lg bg-accent px-3 py-1 text-sm text-on-accent disabled:opacity-40">
           {sending ? t("ownerNotify.sending") : t("ownerNotify.send")}
         </button>
       </div>

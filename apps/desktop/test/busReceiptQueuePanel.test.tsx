@@ -78,6 +78,11 @@ function render(items: AdmissionNextStep[], options: { host?: string; sid?: stri
 const query = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const count = () => query("queue-count")?.textContent;
 const rows = () => container.querySelectorAll('[data-testid="queue-next-step"]');
+/** The strip is gone (lib/steadyTray: an emptied tray goes at once). */
+const gone = () => {
+  const tray = query("queue-tray");
+  return tray === null;
+};
 const click = (id: string) => {
   if (id === "hide-native-receipt") {
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="menu.more"]')!.click());
@@ -105,8 +110,7 @@ describe("QueuePanel local receipt projection", () => {
     click("hide-native-receipt");
     expect(rows()).toHaveLength(0);
     expect(query("queue-count")).toBeNull();
-    expect(query("queue-header")).toBeNull();
-    expect(container.textContent).toBe("");
+    expect(gone()).toBe(true);
     expect(latestReceiptState("host-A", session, "last")).toBe("hidden");
     expect(transport.call).not.toHaveBeenCalled();
   });
@@ -114,7 +118,7 @@ describe("QueuePanel local receipt projection", () => {
   it("unhiding brings the strip back with the row", () => {
     render([receipt("back")]);
     click("hide-native-receipt");
-    expect(query("queue-header")).toBeNull();
+    expect(gone()).toBe(true);
     act(() => restoreReceipt("host-A", session, "back"));
     expect(query("queue-header")).not.toBeNull();
     expect(rows()).toHaveLength(1);
@@ -168,14 +172,14 @@ describe("QueuePanel local receipt projection", () => {
     const items = [receipt("shared-exact-id")];
     render(items, { omitSessionProp: true });
     click("hide-native-receipt");
-    expect(query("queue-header")).toBeNull();
+    expect(gone()).toBe(true);
     expect(latestReceiptState("host-A", session, "shared-exact-id")).toBe("hidden");
     render(items, { host: "host-B", omitSessionProp: true });
     expect(count()).toBe("1");
     render(items, { sid: `${session}-other`, omitSessionProp: true });
     expect(count()).toBe("1");
     render(items, { omitSessionProp: true });
-    expect(query("queue-header")).toBeNull();
+    expect(gone()).toBe(true);
   });
 
   it("does not consume a failed input after a later unrelated completed turn, but permits local hiding", () => {
@@ -191,7 +195,7 @@ describe("QueuePanel local receipt projection", () => {
     expect(localStorage.getItem("cutex-desktop.hiddenBusReceipts.v1:" + JSON.stringify(["host-A", session]))).toBeNull();
     click("hide-native-receipt");
     expect(latestReceiptState("host-A", session, "failed-task")).toBe("hidden");
-    expect(query("queue-header")).toBeNull();
+    expect(gone()).toBe(true);
     expect(transport.call).not.toHaveBeenCalled();
   });
 
@@ -208,7 +212,7 @@ describe("QueuePanel local receipt projection", () => {
     turn.entryIds.push("orphan");
     putTimeline("host-A", session, timeline, 2);
     expect(latestReceiptState("host-A", session, "orphan")).toBe("hidden");
-    expect(query("queue-header")).toBeNull();
+    expect(gone()).toBe(true);
     expect(transport.call).not.toHaveBeenCalled();
   });
 

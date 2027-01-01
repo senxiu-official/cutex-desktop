@@ -12,6 +12,7 @@ import type { MenuAction, MenuEntry } from "./contextMenu";
 import { useApp } from "../store";
 import { entryGateNow } from "./hostGatingView";
 import { refActionApplies } from "./refActionApplies";
+import { trayShownNow } from "./trayMode";
 
 type ActionEntry = AppSlotEntry<"ref.action">;
 
@@ -40,7 +41,7 @@ export function useHasRefActions(kind: string): boolean {
  * `skipInline`: leave out the `inline` items (a hover bar's 「⋯」: they are icons on that bar already). */
 export function refActionEntries(ref: CutexRef | null, lead = false, skipInline = false): MenuEntry[] {
   if (!ref) return [];
-  const actions = refActionsFor(ref.kind).filter((e) => entryGateNow(ref.hostId, e).ok && !(skipInline && e.item.inline));
+  const actions = refActionsFor(ref.kind).filter((e) => entryGateNow(ref.hostId, e).ok && !(skipInline && e.item.inline) && (e.item.id !== "home.pin" || trayShownNow()));
   if (!actions.length) return [];
   const rows: MenuEntry[] = actions.map((e) => refActionRow(e, ref));
   return lead ? ["separator", ...rows] : rows;
@@ -50,11 +51,12 @@ export function refActionEntries(ref: CutexRef | null, lead = false, skipInline 
 export function refActionRow(e: ActionEntry, ref: CutexRef): MenuAction {
   const Icon = e.item.icon;
   return {
+    actionKey: e.item.id,
     label: translate(e.item.titleKey),
     // v1.33 `infoKey`: the row's ⓘ (contextMenu MenuAction.info).
     info: e.item.infoKey ? translate(e.item.infoKey) : undefined,
     icon: createElement(Icon, { size: ICON }),
-    labelNode: e.item.useState ? createElement(RefActionLabel, { entry: e, cref: ref }) : undefined,
+    renderLive: e.item.useState ? render => createElement(RefActionLabel, { key: e.item.id, entry: e, cref: ref, render }) : undefined,
     submenu: e.item.submenu ? async () => {
       try { return await e.item.submenu!(ref); }
       catch (err) { useApp.getState().notify(err instanceof Error ? err.message : String(err), "error"); return []; }

@@ -1,0 +1,149 @@
+{
+  "source": "private Native r77 fixture (cutex r332 470ac451, native177-accept run maid-probe2-r77-01c73cb1); child running, its provider reply held",
+  "threadReadLight": {
+    "readState": null,
+    "thread": {
+      "agentNickname": "Laplace",
+      "agentRole": null,
+      "attachedToThreadId": null,
+      "canAcceptDirectInput": true,
+      "cliVersion": "0.177.3-r77",
+      "createdAt": 1797076623,
+      "cwd": "C:\\work",
+      "daybreakEnabled": null,
+      "daybreakProgramPropagationEnrolled": false,
+      "environments": [
+        {
+          "cwd": "C:\\work",
+          "environmentId": "local",
+          "runtimeWorkspaceRoots": [
+            "C:\\work"
+          ]
+        }
+      ],
+      "ephemeral": false,
+      "extra": null,
+      "forkedFromId": null,
+      "gitInfo": null,
+      "historyMode": "paginated",
+      "id": "12345678-1234-7234-8234-000000000007",
+      "model": "gpt-5.4",
+      "modelProvider": "custom",
+      "name": null,
+      "originator": "cutex",
+      "parentThreadId": "12345678-1234-7234-8234-000000000008",
+      "path": "C:\\work\\u\\.cutex\\runtime\\light\\agents\\12345678-1234-7234-8234-000000000008\\sessions\\2026\\12\\12\\rollout-2026-12-12T22-57-03-12345678-1234-7234-8234-000000000007.jsonl",
+      "preview": "Native child private fixture. Call agent_list once.",
+      "projectId": null,
+      "reasoningEffort": null,
+      "recencyAt": 1797076623,
+      "section": null,
+      "sectionEnteredAt": null,
+      "sessionId": "12345678-1234-7234-8234-000000000008",
+      "source": {
+        "subAgent": {
+          "thread_spawn": {
+            "agent_nickname": "Laplace",
+            "agent_path": null,
+            "agent_role": null,
+            "depth": 1,
+            "parent_thread_id": "12345678-1234-7234-8234-000000000008"
+          }
+        }
+      },
+      "status": {
+        "activeFlags": [],
+        "type": "active"
+      },
+      "threadSource": "subagent",
+      "turns": [],
+      "updatedAt": 1797076624
+    }
+  },
+  "turnsListFull": {
+    "backwardsCursor": "{\"requestedThreadId\":\"12345678-1234-7234-8234-000000000007\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+    "data": [
+      {
+        "clientTurnId": null,
+        "completedAt": null,
+        "durationMs": null,
+        "error": null,
+        "id": "12345678-1234-7234-8234-000000000009",
+        "items": [
+          {
+            "clientId": null,
+            "completedAtMs": 1797076623934,
+            "content": [
+              {
+                "text": "Native child private fixture. Call agent_list once.",
+                "text_elements": [],
+                "type": "text"
+              }
+            ],
+            "id": "12345678-1234-7234-8234-00000000000a",
+            "startedAtMs": 1797076623934,
+            "type": "userMessage"
+          },
+          {
+            "appContext": null,
+            "arguments": {
+              "sections": [
+                "directory"
+              ]
+            },
+            "completedAtMs": 1797076623986,
+            "durationMs": 24,
+            "environmentId": null,
+            "error": null,
+            "id": "call-fixture",
+            "mcpAppUi": null,
+            "pluginId": null,
+            "readOnlyHint": null,
+            "result": {
+              "_meta": null,
+              "content": [
+                {
+                  "text": "{\"agents\":[],\"agents_offline\":0,\"agents_total\":0,\"next_cursor\":null,\"ok\":true,\"otherHosts\":[],\"other_agents\":0,\"other_projects\":[],\"projects\":[]}",
+                  "type": "text"
+                }
+              ],
+              "structuredContent": null
+            },
+            "server": "cutex",
+            "startedAtMs": 1797076623962,
+            "status": "completed",
+            "tool": "agent_list",
+            "type": "mcpToolCall"
+          }
+        ],
+        "itemsView": "full",
+        "metadata": null,
+        "rootTurnId": "12345678-1234-7234-8234-00000000000b",
+        "startedAt": 1797076623,
+        "status": "inProgress"
+      }
+    ],
+    "nextCursor": null
+  },
+  "parentSpawnItem": {
+    "agentsStates": {
+      "12345678-1234-7234-8234-000000000007": {
+        "message": null,
+        "status": "pendingInit"
+      }
+    },
+    "completedAtMs": 1797076623868,
+    "id": "fixture-spawn",
+    "model": "gpt-5.4",
+    "prompt": "Native child private fixture. Call agent_list once.",
+    "reasoningEffort": "medium",
+    "receiverThreadIds": [
+      "12345678-1234-7234-8234-000000000007"
+    ],
+    "senderThreadId": "12345678-1234-7234-8234-000000000008",
+    "startedAtMs": 1797076623857,
+    "status": "completed",
+    "tool": "spawnAgent",
+    "type": "collabAgentToolCall"
+  }
+}

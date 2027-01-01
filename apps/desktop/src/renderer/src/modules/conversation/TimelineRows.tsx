@@ -1,4 +1,5 @@
 import { delegationAskRow, delegationResultItems } from "../../lib/delegations";
+import { managementHistory } from "../../lib/managementHistory";
 import { taskToolRow } from "../../lib/taskRows";
 import type { ExternalMessage, RawItem } from "../../lib/timeline";
 import { DelegationAskRow, DelegationResultsRow } from "../../components/DelegationRows";
@@ -11,6 +12,7 @@ import { TimelineRowFallback } from "../TimelineRowFallback";
  * baseline: only the 委托 card (modules/delegations) needs agent-asks.
  */
 export function AgentToolRow({ item }: { item: RawItem; sessionId: string }) {
+  if (managementHistory(item)) return <TimelineRowFallback />;
   const task = taskToolRow(item);
   return task ? <TaskToolRow item={item} task={task} /> : <TimelineRowFallback />;
 }

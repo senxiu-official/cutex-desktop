@@ -66,8 +66,10 @@ export function useDesktopShell(locale: Locale): void {
     const unsubscribeNotes = useOwnerNotify.subscribe((state, previous) => {
       if (state.byId !== previous.byId || state.others !== previous.others) schedule();
     });
-    const off = bridge.on("shellCommand", ({ command }) => {
+    const off = bridge.on("shellCommand", ({ command, target }) => {
       if (command === "newChat") void useApp.getState().newQuickChat();
+      // The 置顶提醒窗's 全部设置…: Settings › 通知 on the alert's host, at its event's row (lib/notifySettingsNav).
+      else if (command === "notifySettings") void import("./notifySettingsNav").then((m) => m.openNotifySettingsFromAlert(target));
     });
     return () => {
       if (timer) clearTimeout(timer);

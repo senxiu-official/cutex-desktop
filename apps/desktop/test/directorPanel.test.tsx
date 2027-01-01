@@ -589,7 +589,8 @@ describe("the 成员 page's 主管交接历史", () => {
     expect(panel.getAttribute("data-page")).toBe("");
     expect(panel.querySelector("h3")!.textContent).toContain(directorZh["projects.director.pageTitle"]);
     const asks = () => [...el.querySelectorAll("article b")].map((b) => b.textContent);
-    expect(asks()).toEqual(["ask-4", "ask-0", "ask-1"]);
+    // Shown as delegation-… (cutex fix/delegation-visible-terms); the records keep ask-….
+    expect(asks()).toEqual(["delegation-4", "delegation-0", "delegation-1"]);
     // Empty lists are not drawn on the page.
     expect(el.textContent).not.toContain(directorZh["projects.director.starts"]);
     await act(async () => (el.querySelector("[data-testid=director-panel-all]") as HTMLButtonElement).click());

@@ -8,6 +8,7 @@ import { appWindowAt, appWindowList, byRecency, onEveryAppWindow } from "./appWi
 import { setOtherWindowDrop } from "./workspaces";
 import { agentListed, dedupeAtStart, giveBackToMain, layoutAgents, moveToDesk, openInNewDesk, openInWindow, reopenDesks, takeRestoring } from "./deskActions";
 import { installDeskGuards } from "./deskGuards";
+import { installDeskResumeGate } from "./resumeGate";
 import { zoomShortcut } from "./appearance";
 import { deskGone, onDeskWindowEvent, openDesk, persistDesks, setDeskShownBy, useDesks, type DeskRecord } from "./deskStore";
 import { desksEnabled } from "./deskWindows";
@@ -68,6 +69,7 @@ export function startDesks(subscribeModules: (listener: () => void) => () => voi
   const off = bridge.on("deskWindow", (event) => onDeskWindowEvent(event, giveBackToMain));
   // Each desk document gets this document's guards (IME, selection scope, animation phase / rest, scrollbars).
   const offGuards = onEveryAppWindow(installDeskGuards);
+  const offResume = onEveryAppWindow(win => win === window ? () => {} : installDeskResumeGate(win));
   // Ctrl/Cmd + = / − / 0 in a desk too (the main window has its own, main.tsx); main zooms every app window alike.
   const offZoom = onEveryAppWindow((win) => {
     if (win === window) return () => {};
@@ -137,6 +139,7 @@ export function startDesks(subscribeModules: (listener: () => void) => () => voi
   return () => {
     off();
     offGuards();
+    offResume();
     offZoom();
     offRoute();
     setOtherWindowDrop(null);

@@ -1,7 +1,9 @@
 // lib/inputLedger/noteDelivery: the host's optional note-delivery facts, read strictly (cutex fix/nextup-delivery handoff).
 import { describe, expect, it } from "vitest";
 import { WAITING_FOR, calmWait, hasNoteDiagnostics, noteActionCode, noteDiagnostics, passiveNotesReport, readNowParams, readNowResult, readsSelectedNotes, releaseLiftsPauseOnly, reportsPreTurnNotes } from "../src/renderer/src/lib/inputLedger/noteDelivery";
-import { zhCN, en, zhHant } from "../src/renderer/src/lib/noteDeliveryMessages";
+import { zhCN, en } from "../src/renderer/src/lib/noteDeliveryMessages";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const zhHant = Object.fromEntries(Object.keys(zhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]])) as Record<keyof typeof zhCN, string>;
 
 describe("capabilities", () => {
   it("featureList names and the camelCase features names; absent = old host", () => {

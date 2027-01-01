@@ -8,6 +8,7 @@ import { canCancelJob, canEndJobFollowUp, hasLocalOutput, jobTitle } from "./job
 import { endJobFollowUp } from "./jobFollowUp";
 import { cancelJob, openJobOutput } from "./jobStore";
 import { openHostAgent } from "./hostLists";
+import { captureHostAction } from "./hostSwitch";
 import { copyText } from "./menus";
 import { useApp } from "../store";
 
@@ -38,15 +39,17 @@ export async function runEndJobFollowUp(job: JobRow, t: T, server: boolean, host
  */
 export function jobMenu(job: JobRow, t: T, nameOf: (id: string) => string, ops: { cancel: boolean; output: boolean; closeFollowUp?: boolean }, opts: { here?: string | null; hostId?: string | null; markExternal?: () => void; remote?: boolean } = {}): MenuEntry[] {
   const hostId = opts.hostId ?? useApp.getState().hosts?.active ?? "local";
+  const isCurrent = captureHostAction(hostId);
   return [
     opts.here !== job.sessionId && { label: t("jobs.openAgent", { name: job.agentName ?? nameOf(job.sessionId) }), onSelect: () => openHostAgent(hostId, job.sessionId) },
     ops.output && hasLocalOutput(job) && { label: t("jobs.viewOutput"), onSelect: () => openJobOutput(job.jobId, hostId) },
-    opts.markExternal && { label: t("jobs.markExternal"), onSelect: opts.markExternal },
+    opts.markExternal && { label: t("jobs.markExternal"), isCurrent, onSelect: opts.markExternal },
     (ops.cancel && canCancelJob(job)) || canEndJobFollowUp(job) ? "separator" : false,
-    ops.cancel && canCancelJob(job) && { label: t("jobs.cancel"), danger: true, confirm: t("jobs.cancelConfirm"), onSelect: () => runCancelJob(job, t, hostId) },
+    ops.cancel && canCancelJob(job) && { label: t("jobs.cancel"), danger: true, confirm: t("jobs.cancelConfirm"), isCurrent, onSelect: () => isCurrent() ? runCancelJob(job, t, hostId) : undefined },
     // Medium risk: confirmed in place. An older Job Service: a local mark only (said in the ⓘ).
     canEndJobFollowUp(job) && {
       label: t("followUp.end"),
+      isCurrent,
       armed: t("followUp.confirmButton"),
       info: ops.closeFollowUp ? t("followUp.confirm") : t("jobs.followUp.localInfo"),
       onSelect: () => runEndJobFollowUp(job, t, !!ops.closeFollowUp, hostId),

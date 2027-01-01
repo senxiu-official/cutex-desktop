@@ -16,6 +16,7 @@ import { openMenuFrom } from "../lib/contextMenu";
 import { hostKey } from "../lib/hostKeys";
 import { needFingerprint, useDismissals } from "../lib/needsYouDismiss";
 import { needItems } from "../lib/needItems";
+import { useOwnerNeed } from "../lib/ownerNeedFilter";
 import { useHostAttentionVersion } from "../lib/hostAttention";
 import { nowCards, stableOrder, type NowCard, type SinceMemo } from "../lib/nowCards";
 import { conversationPanes, paneBinding } from "../lib/paneLayout";
@@ -25,6 +26,8 @@ import { rowKey, type AgentRow } from "../lib/sidebar";
 import { turnMarksOn } from "../lib/turnUnread";
 import { useApp } from "../store";
 import { StatusAvatar } from "./AgentStatus";
+import { SidebarPauseTag } from "./SidebarPauseTag";
+import { useOwnerRunRing } from "../lib/ownerRunRing";
 import { btn } from "./Button";
 import { CountBadge, Tag } from "./Tag";
 import { EntityIcon } from "./EntityIcon";
@@ -65,6 +68,9 @@ function NowCardView({ card, row, attention, need, since, leaving, own, onActiva
   const preview = useApp((s) => (own ? s.activity?.[row.id]?.text : undefined));
   const now = useNow(30_000, since !== null);
   const signal = attention.signals.get(card.key) ?? "idle";
+  // The ring only for the owner's own running turn (方案一, docs/ui/sidebar-status.md).
+  const focus = useApp((s) => s.hosts?.active ?? "local");
+  const ring = useOwnerRunRing(row.hostId ?? focus, row.session.cutexSessionId) && signal === "running";
   const status = card.chip ? signalLabel(t, card.chip.signal, need) : null;
   const line = [status, preview].filter(Boolean).join(" · ");
   const name = row.name;
@@ -76,12 +82,13 @@ function NowCardView({ card, row, attention, need, since, leaving, own, onActiva
       onClick={onActivate}
       className="now-card group/now flex shrink-0 cursor-pointer items-center gap-2.5 rounded-card bg-surface p-2 hover:bg-hover"
     >
-      <StatusAvatar name={name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={32} signal={signal} />
+      <StatusAvatar hostId={row.hostId ?? focus} name={name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={32} signal={signal} running={ring} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
           <button type="button" tabIndex={leaving ? -1 : 0} onClick={(e) => (e.stopPropagation(), onActivate())} className="min-w-0 truncate text-left text-ui font-semibold text-foreground outline-none focus-visible:underline">
             {name}
           </button>
+          <SidebarPauseTag hostId={row.hostId ?? focus} session={row.session} />
           {card.column && <Tag data-now-column={card.column}>{t(card.column === "left" ? "sidebar.now.left" : "sidebar.now.right")}</Tag>}
           {since !== null && <span className="ml-auto shrink-0 text-caption text-subtle tabular-nums" data-tip={t("sidebar.now.waiting")}>{formatElapsed(now - since)}</span>}
         </div>
@@ -110,10 +117,11 @@ export function NowSection({ attention, focus, height, notice }: { attention: At
   const byHostKey = useMemo(() => new Map(rows.map((r) => [hostKey(r.hostId ?? focus, r.id), r])), [rows, focus]);
   const dismissals = useDismissals();
   const hostState = useHostAttentionVersion();
+  const ownerNeed = useOwnerNeed();
   const items = useMemo(() => {
     const markOf = (row: AgentRow) => ((row.hostId ?? focus) === focus ? marks[row.id] : turnMarksOn(row.hostId!)[row.id]);
-    return needItems({ rows, signals, needs, markOf, focus, dismissals });
-  }, [rows, signals, needs, marks, focus, dismissals, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
+    return needItems({ rows, signals, needs, markOf, focus, dismissals, ownerNeed });
+  }, [rows, signals, needs, marks, focus, dismissals, ownerNeed, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
   const chips = useMemo(() => items.map((i) => i.chip), [items]);
   // A host with cross-device read state words a card from its own items (lib/needItems); others from the row's needs.
   const needs2 = useMemo(() => {

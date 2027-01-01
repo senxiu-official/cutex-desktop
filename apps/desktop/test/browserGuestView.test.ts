@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BROWSER_ZOOM_STEPS, BrowserZoomStore, browserGuestMenu, browserOpenableImage, browserZoomKey, browserZoomShortcut,
+import { BROWSER_ZOOM_STEPS, BrowserZoomStore, browserGuestMenu, browserOpenableImage, browserSideButton, browserZoomKey, browserZoomShortcut,
   createBrowserWheelGate, nextBrowserZoom, WHEEL_GATE_MS } from "../src/main/browser/guestView";
 
 describe("guest page zoom steps", () => {
@@ -111,33 +111,64 @@ describe("browser zoom store (userData/browser-zoom.json)", () => {
 
 describe("the guest right-click menu", () => {
   const editFlags = { canUndo: true, canRedo: false, canCut: true, canCopy: true, canPaste: false, canSelectAll: true };
-  const params = { mediaType: "image", srcURL: "https://example.test/pic.png", hasImageContents: true, isEditable: false, selectionText: "", editFlags };
-  it("offers image actions for a web image, then edit actions in a field", () => {
+  const params = { mediaType: "image", srcURL: "https://example.test/pic.png", hasImageContents: true, isEditable: false, selectionText: "", editFlags, canGoBack: true, canGoForward: false, hostConnected: true };
+  const shape = (items: ReturnType<typeof browserGuestMenu>) => items.map(item => "separator" in item ? "|" : `${item.action}:${item.enabled ? 1 : 0}`);
+  const label = (items: ReturnType<typeof browserGuestMenu>, action: string) => (items.find(item => "action" in item && item.action === action) as { label: string } | undefined)?.label;
+  it("always starts with 后退 / 前进 / 重新加载, then image actions for a web image, then edit actions in a field", () => {
     const items = browserGuestMenu({ ...params, isEditable: true }, "zh-CN");
-    expect(items.map(item => "separator" in item ? "|" : `${item.action}:${item.enabled ? 1 : 0}`)).toEqual([
-      "openImage:1", "copyImage:1", "saveImage:1", "|", "undo:1", "redo:0", "|", "cut:1", "copy:1", "paste:0", "selectAll:1",
+    expect(shape(items)).toEqual([
+      "back:1", "forward:0", "reload:1", "|", "openImage:1", "copyImage:1", "saveImage:1", "|", "undo:1", "redo:0", "|", "cut:1", "copy:1", "paste:0", "selectAll:1",
     ]);
-    expect((items[0] as { label: string }).label).toContain("图片");
+    expect(items.slice(0, 3).map(item => (item as { label: string }).label)).toEqual(["后退", "前进", "重新加载"]);
+    expect(label(items, "openImage")).toContain("图片");
+  });
+  it("greys 后退 / 前进 where the tab's history has nowhere to go; a plain click is the history rows alone", () => {
+    const plain = { ...params, mediaType: "none", srcURL: "" };
+    expect(shape(browserGuestMenu({ ...plain, canGoBack: false, canGoForward: false }, "en"))).toEqual(["back:0", "forward:0", "reload:1"]);
+    expect(shape(browserGuestMenu({ ...plain, canGoBack: false, canGoForward: true }, "en"))).toEqual(["back:0", "forward:1", "reload:1"]);
+    expect(browserGuestMenu(plain, "en").slice(0, 3).map(item => (item as { label: string }).label)).toEqual(["Back", "Forward", "Reload"]);
+    // The tab's host not connected (the tab bar's check): all three greyed, whatever the history.
+    expect(shape(browserGuestMenu({ ...plain, canGoBack: true, canGoForward: true, hostConnected: false }, "en"))).toEqual(["back:0", "forward:0", "reload:0"]);
   });
   it("a page's own data: / blob: image is copyable and savable but not a new-tab target", () => {
     for (const srcURL of ["data:image/png;base64,AA==", "blob:https://example.test/img"]) {
       const items = browserGuestMenu({ ...params, srcURL }, "en");
-      expect(items.filter(item => !("separator" in item)).map(item => (item as { action: string }).action)).toEqual(["copyImage", "saveImage"]);
+      expect(items.filter(item => !("separator" in item)).map(item => (item as { action: string }).action)).toEqual(["back", "forward", "reload", "copyImage", "saveImage"]);
     }
     const broken = browserGuestMenu({ ...params, srcURL: "https://example.test/broken.png", hasImageContents: false }, "en");
-    expect(broken.filter(item => !("separator" in item)).map(item => { const entry = item as { action: string; enabled: boolean }; return `${entry.action}:${entry.enabled ? 1 : 0}`; })).toEqual(["openImage:1", "copyImage:0", "saveImage:1"]);
+    expect(broken.filter(item => !("separator" in item)).map(item => { const entry = item as { action: string; enabled: boolean }; return `${entry.action}:${entry.enabled ? 1 : 0}`; })).toEqual(["back:1", "forward:0", "reload:1", "openImage:1", "copyImage:0", "saveImage:1"]);
   });
-  it("a selection offers copy; a plain click offers nothing; credentials in an image URL are not a new tab", () => {
+  it("a selection adds copy below the history rows; credentials in an image URL are not a new tab", () => {
     const selection = browserGuestMenu({ ...params, mediaType: "none", srcURL: "", selectionText: "hello" }, "zh-CN");
-    expect(selection.filter(item => !("separator" in item)).map(item => (item as { action: string }).action)).toEqual(["copy"]);
-    expect(browserGuestMenu({ ...params, mediaType: "none", srcURL: "", selectionText: "" }, "zh-CN")).toEqual([]);
+    expect(shape(selection)).toEqual(["back:1", "forward:0", "reload:1", "|", "copy:1"]);
     expect(browserOpenableImage("https://user:pass@example.test/pic.png")).toBe(false);
     expect(browserOpenableImage("http://127.0.0.1:5173/logo.svg")).toBe(true);
   });
   it("labels follow the owner's locale variants", () => {
-    expect((browserGuestMenu(params, "zh-CN")[0] as { label: string }).label).toBe("在新标签页中打开图片");
-    expect((browserGuestMenu(params, "zh-Hant-CN")[0] as { label: string }).label).toBe("在新標籤頁中打開圖片");
-    expect((browserGuestMenu(params, "zh-Hant-TW")[0] as { label: string }).label).toBe("在新分頁中開啟圖片");
-    expect((browserGuestMenu(params, "en-AU")[0] as { label: string }).label).toBe("Open image in new tab");
+    expect(label(browserGuestMenu(params, "zh-CN"), "openImage")).toBe("在新标签页中打开图片");
+    expect(label(browserGuestMenu(params, "zh-Hant-CN"), "openImage")).toBe("在新標籤頁中打開圖片");
+    expect(label(browserGuestMenu(params, "zh-Hant-TW"), "openImage")).toBe("在新分頁中開啟圖片");
+    expect(label(browserGuestMenu(params, "en-AU"), "openImage")).toBe("Open image in new tab");
+    // Every app locale (shared/shell.ts tables, as the text-field menu); HK / MO inherit Taiwan; unknown → en.
+    expect(label(browserGuestMenu(params, "zh-Hant-HK"), "openImage")).toBe("在新分頁中開啟圖片");
+    expect(label(browserGuestMenu(params, "ja-JP"), "openImage")).toBe("新しいタブで画像を開く");
+    expect(label(browserGuestMenu(params, "de-DE"), "openImage")).toBe("Bild in neuem Tab öffnen");
+    expect(label(browserGuestMenu(params, "xx-YY"), "openImage")).toBe("Open image in new tab");
+    const edit = browserGuestMenu({ ...params, mediaType: "none", srcURL: "", isEditable: true }, "fr-FR");
+    expect(edit.flatMap(item => "label" in item ? [item.label] : [])).toEqual(["Retour", "Avancer", "Recharger", "Annuler", "Rétablir", "Couper", "Copier", "Coller", "Tout sélectionner"]);
+    expect(browserGuestMenu(params, "zh-Hant-TW").slice(0, 3).map(item => (item as { label: string }).label)).toEqual(["後退", "前進", "重新載入"]);
+    // Hong Kong keeps its own 重新加載 (the tab bar's i18n/zh-Hant-HK), not Taiwan's 重新載入.
+    expect(browserGuestMenu(params, "zh-Hant-HK").slice(0, 3).map(item => (item as { label: string }).label)).toEqual(["後退", "前進", "重新加載"]);
+    expect(browserGuestMenu(params, "ja-JP").slice(0, 3).map(item => (item as { label: string }).label)).toEqual(["戻る", "進む", "再読み込み"]);
+  });
+});
+
+describe("the mouse's back / forward side buttons in a guest", () => {
+  it("names the step for a side button's press and release; anything else is not one", () => {
+    expect(browserSideButton({ type: "mouseDown", button: "back" })).toEqual({ step: "back", release: false });
+    expect(browserSideButton({ type: "mouseUp", button: "back" })).toEqual({ step: "back", release: true });
+    expect(browserSideButton({ type: "mouseUp", button: "forward" })).toEqual({ step: "forward", release: true });
+    for (const value of [{ type: "mouseUp", button: "left" }, { type: "mouseDown", button: "middle" }, { type: "mouseUp", button: "right" },
+      { type: "mouseMove", button: "back" }, { type: "mouseWheel" }, { type: "mouseUp" }]) expect(browserSideButton(value)).toBeNull();
   });
 });

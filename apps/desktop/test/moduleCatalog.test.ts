@@ -4,6 +4,8 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { DESKTOP_INSTALL_TIERS, DESKTOP_REQUIREMENTS } from "../src/shared/desktopInstall";
+import { RETIRED_MODULE_IDS } from "../src/shared/modulePacks";
 
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: {}, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 
@@ -35,6 +37,38 @@ const packOnly = await Promise.all(
     })),
 );
 const contributes = (def: { contributes?: unknown }) => def.contributes as Readonly<Record<string, readonly unknown[] | undefined>> | undefined;
+
+it("keeps the new-install inventory complete and separate from the installed-module switches", () => {
+  const definitions = [...MODULES, ...packOnly.map(({ def }) => def)];
+  const sections = readFileSync(join(DOCS, "slim-install.md"), "utf8").split(/^## /m);
+  const inventory = sections.find(section => section.startsWith("桌面目录"));
+  const rows = (inventory ?? "").split(/\r?\n/).filter(line => line.startsWith("| `")).map(line => {
+    const [, key = "", title, tier, owner, prerequisite, scope] = line.split("|").map(value => value.trim());
+    expect(key).toMatch(/^`[a-z][a-z0-9-]*`$/);
+    expect(title && scope, key).toBeTruthy();
+    expect(owner, key).toMatch(/^[ABCD]$/);
+    const id = key.slice(1, -1);
+    const requires = definitions.find(def => def.id === id)?.requires?.modules ?? [];
+    expect(DESKTOP_REQUIREMENTS.get(id) ?? [], id).toEqual(requires);
+    expect(prerequisite, id).toBe(requires.map(item => `\`${item}\``).join(", ") || "—");
+    return { id, tier, owner };
+  });
+  const ids = (tier: string) => rows.filter(row => row.tier === tier).map(row => row.id);
+  expect(DESKTOP_INSTALL_TIERS).toEqual({
+    core: ids("核心"), integrated: ids("合入"), retired: ids("退役"),
+    standard: ids("标准"), optional: ids("选装"), diagnostics: ids("诊断"),
+  });
+  // A retired row stays in the inventory as a record; its module is gone (shared/modulePacks RETIRED_MODULE_IDS).
+  expect(rows.filter(row => row.tier !== "退役").map(row => row.id).sort()).toEqual(definitions.map(def => def.id).sort());
+  for (const id of ids("退役")) expect(RETIRED_MODULE_IDS, id).toContain(id);
+  expect(ids("核心")).toEqual(["projects", "approvals", "runtimes", "backend-upgrade", "updater", "shell", "conversation", "connection", "agent-config", "start", "archive", "storage"]);
+  expect(ids("标准")).toEqual(["delegations", "subagents", "goal", "plan", "background-terminals", "alarms", "workspace", "diff", "terminal", "artifacts", "agent-bus", "owner-notify", "usage"]);
+  expect(ids("退役")).toEqual(["project-board"]);
+  expect(ids("合入")).toHaveLength(7);
+  expect(ids("选装")).toHaveLength(44);
+  expect(ids("诊断")).toEqual(["perf-log"]);
+  expect(rows.find(row => row.id === "alarms")?.owner).toBe("B");
+});
 
 it("every settings action names a page some module registers (Settings can show it)", () => {
   const settingsPages = new Set(MODULES.flatMap((module) => (module.contributes?.["settings.page"] ?? []).map(({ page }) => page)));
@@ -151,7 +185,6 @@ describe("presets", () => {
 
   it("declares the hard dependencies the study found", () => {
     const req = (id: string) => [...MODULES, ...packOnly.map((p) => p.def)].find((m) => m.id === id)?.requires?.modules ?? [];
-    expect(req("claude-science")).toEqual(["browser"]);
     expect(req("whatsapp")).toEqual(["browser"]);
     expect(req("nci")).toEqual(["jobs"]);
     expect(req("world-clock")).toEqual(["home"]);

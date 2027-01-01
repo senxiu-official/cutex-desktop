@@ -22,7 +22,7 @@ describe("parsing", () => {
     expect(parseTerminalActor({ kind: "unknown" })).toEqual({ kind: "unknown" });
     expect(parseTerminalActor(undefined)).toEqual({ kind: "unknown" });
     expect(parseTerminalActor({ kind: "agent" })).toEqual({ kind: "unknown" });
-    expect(parseTerminalActor({ kind: "peerOwner", host: "x" })).toEqual({ kind: "unknown" });
+    expect(parseTerminalActor({ kind: "peerOwner", host: "x" })).toEqual({ kind: "unknown", code: "peerOwner" });
   });
   it("a notice needs its ref and time", () => {
     expect(parseTerminalNotice({ at: "2026-11-25T05:00:00Z" })).toBeNull();

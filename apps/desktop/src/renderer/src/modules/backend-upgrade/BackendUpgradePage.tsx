@@ -5,24 +5,32 @@
 // typed confirmation) / cancel / roll back (dry-run preview first); the run by phase; history; the
 // automatic-update settings. cutex does all the work (`cutex upgrade …` runner, docs/backend-upgrade.md);
 // this page only reads its state and triggers it. A hand-deployed host (managed: false) is read-only.
+import { coreCommand } from "../../../../shared/brand";
 import { useSettingsCard } from "../../lib/settingsDrafts";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { UPGRADE_CHECK_INTERVAL_MAX, UPGRADE_PACKAGE_RUN_BATCH_MAX, UPGRADE_PACKAGE_RUNS, upgradeNoteText, type HostServiceInfo, type UpgradeAvailable, type UpgradeMigration, type UpgradeMode, type UpgradePackageRun, type UpgradeRollbackPreview, type UpgradeSettings, type UpgradeSettingsPatch, type UpgradeStatus } from "../../../../shared/backendUpgrade";
 import { readCutexBuild } from "@cutex-desktop/cutex-client";
-import { Button, EmptyState, ErrorNote, Loading, Notice, NumberField, Section, Segmented, Select, SettingRow, TextInput, Toggle } from "../../components/settings/Form";
+import { Button, EmptyState, ErrorNote, HintAction, Loading, Notice, NumberField, Section, Segmented, Select, SettingRow, TextInput, Toggle } from "../../components/settings/Form";
 import { formatWhen } from "../../lib/time";
 import { nativeVersionText } from "../../lib/runtimeVersion";
 import { useI18n, type MessageKey } from "../../i18n";
 import { confirmDialog } from "../../lib/contextMenu";
+import { captureHostAction } from "../../lib/hostSwitch";
 import { cutexBuildText, settingsAnchorId } from "../../lib/settingsNav";
+import { requestSettingsReveal } from "../../lib/settingsSearchView";
 import { useTargetApi, useTargetHostId } from "../../lib/targetHost";
+import { SettingsSections } from "../Outlet";
 import { useHostServiceInfo, useUpgradeAction } from "./hooks";
-import { applyRequest, intervalChoices, intervalWords, minutesOf, modeKeys, releaseNative, runActive, runDisplay, unixOf } from "./model";
+import { applyRequest, intervalChoices, intervalWords, minutesOf, modeKeys, oldBootstrapEntry, releaseNative, runActive, runDisplay, unixOf, upgradeAttention } from "./model";
 import { installedReleaseNotes } from "./releaseNotes";
 import { CommandLine, HistorySection, RunNote, RunSection, When } from "./RunView";
 import { needsOwnerHandled, readHandled, writeHandled } from "./handled";
-import { loadUpgradeRuns, loadUpgradeStatus, putUpgradeStatus, useHostUpgrade } from "./store";
+import { hostUpgrade, loadUpgradeRuns, loadUpgradeStatus, putUpgradeStatus, useHostUpgrade } from "./store";
+import { HOST_UPGRADE_FEATURE } from "../../../../shared/hostUpgrade";
+import { useHostData } from "../../lib/useHostScope";
+import { BootstrapEntry } from "./BootstrapEntry";
+import { HostUpgradeCard } from "./HostUpgradeCard";
 
 // The run whose "just finished" note the owner dismissed, per host (a per-viewer convenience: an
 // unavailable storage only means the note shows again).
@@ -92,13 +100,16 @@ function Migrations({ list }: { list: readonly UpgradeMigration[] }) {
 // ---------- status ----------
 
 /** The host's update state in one sentence (the 已安装版本 row's hint). `handled`: the owner put the needs-owner card away. */
-function useStateLine(status: UpgradeStatus, handled = false): { text: string; tone?: "accent" | "warn" } {
+function useStateLine(status: UpgradeStatus, handled = false, unified = false): { text: string; tone?: "accent" | "warn" } {
   const { t, locale } = useI18n();
   const installed = status.installed?.release ?? null;
   const phase = status.run?.phase ?? null;
   if (phase === "needs-owner") return handled ? { text: t("backend-upgrade.state.needsOwnerHandled") } : { text: t("backend-upgrade.state.needsOwner"), tone: "warn" };
   if (!status.managed) return { text: t("backend-upgrade.state.unmanaged") };
   if (status.run && runActive(status.run)) return { text: t("backend-upgrade.state.running", { release: status.run.toRelease }), tone: "accent" };
+  // 升级主机 replaces 下载 / 安装: one sentence pointing at it.
+  const offered = status.staged && status.staged.release !== installed ? status.staged.release : status.available && status.available.release !== installed ? status.available.release : null;
+  if (unified && offered) return { text: t("backend-upgrade.state.availableUnified", { release: offered }), tone: "accent" };
   if (status.staged && status.staged.release !== installed) return { text: t("backend-upgrade.state.staged", { release: status.staged.release }), tone: "accent" };
   if (status.available && status.available.release !== installed) return { text: t("backend-upgrade.state.available", { release: status.available.release }), tone: "accent" };
   const at = unixOf(status.lastCheckAt);
@@ -106,7 +117,7 @@ function useStateLine(status: UpgradeStatus, handled = false): { text: string; t
   return { text: t("backend-upgrade.state.upToDateAt", { time: formatWhen(at, Date.now(), locale) }) };
 }
 
-function StatusSection({ status, info, onCheck, checking, checkError, installedNotes, handled = false }: { status: UpgradeStatus; info: HostServiceInfo | null; onCheck?(): void; checking: boolean; checkError: string | null; installedNotes: boolean; handled?: boolean }) {
+function StatusSection({ status, info, onCheck, checking, checkError, installedNotes, handled = false, unified = false }: { status: UpgradeStatus; info: HostServiceInfo | null; onCheck?(): void; checking: boolean; checkError: string | null; installedNotes: boolean; handled?: boolean; unified?: boolean }) {
   const { t, locale } = useI18n();
   const intervalText = useIntervalText();
   const build = readCutexBuild({ cutexBuild: status.build });
@@ -117,7 +128,7 @@ function StatusSection({ status, info, onCheck, checking, checkError, installedN
   const nativeLabel = native ? native.selected || (native.selectedSha256Prefix ? nativeVersionText(null, native.selectedSha256Prefix, t("runtimes.unknownVersion")) : t("runtimes.noCurrent")) : null;
   const claude = info?.runtimes?.claude;
   const olderNative = native ? native.inUse.filter((u) => !u.selected).reduce((n, u) => n + u.agents, 0) : 0;
-  const state = useStateLine(status, handled);
+  const state = useStateLine(status, handled, unified);
   // What the installed release brought: cutex's own `installed.notes` (capability
   // upgrade-installed-notes), else the notes this desktop saw while it was on offer (./releaseNotes.ts);
   // nothing when neither knows them.
@@ -165,7 +176,7 @@ function StatusSection({ status, info, onCheck, checking, checkError, installedN
             </Value>
           </SettingRow>
         )}
-        <SettingRow readOnly agents="none" source="host" label={t("backend-upgrade.status.install")} hint={status.managed ? t("backend-upgrade.status.managedHint", { base: status.base ?? "—" }) : t("backend-upgrade.status.unmanagedHint")}>
+        <SettingRow readOnly agents="none" source="host" label={t("backend-upgrade.status.install")} hint={status.managed ? t("backend-upgrade.status.managedHint", { command: coreCommand(), base: status.base ?? "—" }) : t("backend-upgrade.status.unmanagedHint")}>
           <Tag tone={status.managed ? "ok" : "warn"}>{t(status.managed ? "backend-upgrade.status.managed" : "backend-upgrade.status.unmanaged")}</Tag>
         </SettingRow>
         <SettingRow readOnly agents="none" source="host" label={t("backend-upgrade.status.serviceManager")} hint={sm?.unit ?? undefined}>
@@ -189,10 +200,10 @@ function UnmanagedSection() {
   return (
     <Section id={settingsAnchorId("unmanaged")} title={t("backend-upgrade.unmanaged.title")}>
       <div className="space-y-2 py-2.5">
-        <p className="text-sm">{t("backend-upgrade.unmanaged.body")}</p>
+        <p className="text-sm">{t("backend-upgrade.unmanaged.body", { command: coreCommand() })}</p>
         <p className="text-xs text-subtle">{t("backend-upgrade.unmanaged.convert")}</p>
-        <CommandLine text="cutex service install --dry-run" />
-        <CommandLine text="cutex service install" />
+        <CommandLine text={`${coreCommand()} service install --dry-run`} />
+        <CommandLine text={`${coreCommand()} service install`} />
         <p className="text-xs text-subtle">{t("backend-upgrade.unmanaged.after")}</p>
       </div>
     </Section>
@@ -206,12 +217,32 @@ function UnmanagedSection() {
  * dialog's button names the action (「确认更新到 0.1.5」). Not click-twice: an update is too easy to
  * read as failed when the armed state runs out.
  */
-function ConfirmButton({ label, message, ok, disabled, onConfirm, primary }: { label: string; message: string; ok: string; disabled?: boolean; onConfirm(): void; primary?: boolean }) {
+function ConfirmButton({ hostId, label, message, ok, disabled, onConfirm, primary }: { hostId: string; label: string; message: string; ok: string; disabled?: boolean; onConfirm(): void; primary?: boolean }) {
   const { t } = useI18n();
+  const confirm = async () => {
+    const sameConnection = captureHostAction(hostId);
+    const allowed = () => {
+      const { status, event } = hostUpgrade(hostId);
+      const attention = upgradeAttention(status, event);
+      return sameConnection() && !!status?.managed && attention !== "running" && attention !== "needsOwner";
+    };
+    const yes = await confirmDialog(message, true, { ok, cancel: t("backend-upgrade.confirm.back") }, undefined, allowed);
+    if (yes && allowed()) onConfirm();
+  };
   return (
-    <Button primary={primary} disabled={disabled} onClick={() => void confirmDialog(message, true, { ok, cancel: t("backend-upgrade.confirm.back") }).then((yes) => yes && onConfirm())}>
+    <Button primary={primary} disabled={disabled} onClick={() => void confirm()}>
       {label}
     </Button>
+  );
+}
+
+function RecoveryNotice({ onShow }: { onShow?(): void }) {
+  const { t } = useI18n();
+  return (
+    <Notice>
+      {t("backend-upgrade.recovery.blocked")}
+      {onShow && <HintAction onClick={onShow}>{t("backend-upgrade.recovery.show")}</HintAction>}
+    </Notice>
   );
 }
 
@@ -252,7 +283,9 @@ function ReleaseFacts({ available }: { available: UpgradeAvailable }) {
   );
 }
 
-function UpdateSection({ hostId, status, busyRun }: { hostId: string; status: UpgradeStatus; busyRun: boolean }) {
+type UpgradeActionsProps = { hostId: string; status: UpgradeStatus; busyRun: boolean; needsOwner: boolean; onShowRecovery?(): void };
+
+function UpdateSection({ hostId, status, busyRun, needsOwner, onShowRecovery }: UpgradeActionsProps) {
   const { t } = useI18n();
   const api = useTargetApi();
   const action = useUpgradeAction();
@@ -360,7 +393,7 @@ function UpdateSection({ hostId, status, busyRun }: { hostId: string; status: Up
           )}
           <div ref={card.inSection} className="border-b border-border/60 py-2">
             <button type="button" className="flex items-center gap-1 text-xs text-muted hover:text-foreground" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
-              {advanced ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+              {advanced ? <Icon name="expand" /> : <Icon name="collapsed" />}
               {t("backend-upgrade.advanced")}
             </button>
           </div>
@@ -388,13 +421,15 @@ function UpdateSection({ hostId, status, busyRun }: { hostId: string; status: Up
               )}
             </>
           )}
+          {needsOwner && <RecoveryNotice onShow={onShowRecovery} />}
           <SettingRow agents="newAgents" source="host" label={t("backend-upgrade.apply.label", { release: target.release })} hint={t(modeKeys(effectiveMode, releaseNative(status, target.release)).impact)}>
             <ConfirmButton
+              hostId={hostId}
               primary
               label={t("backend-upgrade.apply.button")}
               message={t(oneWay ? "backend-upgrade.apply.confirmOneWay" : "backend-upgrade.apply.confirm", { release: target.release, wait: waitMin })}
               ok={t("backend-upgrade.apply.confirmOk", { release: target.release })}
-              disabled={action.busy || busyRun || !typedOk}
+              disabled={action.busy || busyRun || needsOwner || !typedOk}
               onConfirm={() => void apply()}
             />
           </SettingRow>
@@ -407,7 +442,7 @@ function UpdateSection({ hostId, status, busyRun }: { hostId: string; status: Up
 
 // ---------- rollback ----------
 
-function RollbackSection({ hostId, status, busyRun }: { hostId: string; status: UpgradeStatus; busyRun: boolean }) {
+function RollbackSection({ hostId, status, busyRun, needsOwner, onShowRecovery }: UpgradeActionsProps) {
   const { t } = useI18n();
   const api = useTargetApi();
   const action = useUpgradeAction();
@@ -462,8 +497,9 @@ function RollbackSection({ hostId, status, busyRun }: { hostId: string; status: 
           )}
           <p className="text-xs text-subtle">{preview.selectionBackup ? t("backend-upgrade.rollback.selectionRestored") : t("backend-upgrade.rollback.selectionKept")}</p>
           <p className="text-xs text-warn">{t("backend-upgrade.rollback.sessionsKept")}</p>
+          {needsOwner && <RecoveryNotice onShow={onShowRecovery} />}
           <div className="flex justify-end pb-1">
-            <ConfirmButton label={t("backend-upgrade.rollback.button", { release: preview.to })} message={t("backend-upgrade.rollback.confirm", { release: preview.to })} ok={t("backend-upgrade.rollback.confirmOk", { release: preview.to })} disabled={action.busy || busyRun} onConfirm={() => void rollback()} />
+            <ConfirmButton hostId={hostId} label={t("backend-upgrade.rollback.button", { release: preview.to })} message={t("backend-upgrade.rollback.confirm", { release: preview.to })} ok={t("backend-upgrade.rollback.confirmOk", { release: preview.to })} disabled={action.busy || busyRun || needsOwner} onConfirm={() => void rollback()} />
           </div>
         </div>
       )}
@@ -522,7 +558,7 @@ function SettingsSection({ hostId, settings }: { hostId: string; settings: Upgra
             <>
               {t("backend-upgrade.settings.sourceHint")}
               <span className="mt-1 block">
-                <CommandLine text="cutex upgrade config --source <url>" />
+                <CommandLine text={`${coreCommand()} upgrade config --source <url>`} />
               </span>
             </>
           }
@@ -537,11 +573,30 @@ function SettingsSection({ hostId, settings }: { hostId: string; settings: Upgra
 
 // ---------- page ----------
 
+/**
+ * The page: 升级主机 first on a host with host-upgrade-v1 (it renders nothing elsewhere; it stays visible from its last
+ * read while the services restart), then the module cards (维护升级 stays visible while the daemon restarts), then the
+ * update cards.
+ */
 export function BackendUpgradePage() {
+  const hostId = useTargetHostId();
+  return (
+    <>
+      <HostUpgradeCard hostId={hostId} />
+      <SettingsSections page="backend" />
+      <BackendUpgradeBody />
+    </>
+  );
+}
+
+function BackendUpgradeBody() {
   const { t } = useI18n();
   const hostId = useTargetHostId();
   const api = useTargetApi();
   const u = useHostUpgrade(hostId);
+  // 升级主机 (Everflow U4): a host with host-upgrade-v1 gets the one-confirmation card in place of 下载 / 更新 (and the
+  // run card: the operation shows its own steps); older managed hosts keep those plus the signed bootstrap installer.
+  const unified = !!useHostData(hostId)?.features?.has(HOST_UPGRADE_FEATURE);
   const check = useUpgradeAction();
   const status = u.status;
   const run = status?.run ?? null;
@@ -590,7 +645,17 @@ export function BackendUpgradePage() {
       </Section>
     );
   }
-  const busyRun = runActive(run);
+  const attention = upgradeAttention(status, u.event);
+  const oldEntry = oldBootstrapEntry(status);
+  const busyRun = runActive(run) || attention === "running";
+  const needsOwner = attention === "needsOwner";
+  const onShowRecovery = !unified && run?.phase === "needs-owner" ? () => {
+    if (handled) {
+      writeHandled(hostId, null);
+      setHandledRun(null);
+    }
+    requestSettingsReveal("run");
+  } : undefined;
   const doCheck = async () => {
     const r = await check.run(() => api.upgradeCheck());
     if (r) putUpgradeStatus(hostId, r);
@@ -598,16 +663,23 @@ export function BackendUpgradePage() {
   return (
     <>
       {u.error && <ErrorNote>{u.error}</ErrorNote>}
-      {run && display === "card" && <RunSection hostId={hostId} run={run} native={releaseNative(status, run.toRelease)} onHandled={() => markHandled(run.runId)} />}
-      {run && display === "note" && <RunNote run={run} onDismiss={() => dismiss(run.runId)} />}
-      <StatusSection status={status} info={info} onCheck={status.managed ? () => void doCheck() : undefined} checking={check.busy} checkError={check.error} installedNotes={u.installedNotes} handled={handled} />
+      {run && !unified && display === "card" && <RunSection hostId={hostId} run={run} native={releaseNative(status, run.toRelease)} onHandled={() => markHandled(run.runId)} />}
+      {run && !unified && display === "note" && <RunNote run={run} onDismiss={() => dismiss(run.runId)} />}
+      <StatusSection unified={unified} status={status} info={info} onCheck={status.managed && !unified ? () => void doCheck() : undefined} checking={check.busy} checkError={check.error} installedNotes={u.installedNotes} handled={handled} />
       {!status.managed ? (
-        <UnmanagedSection />
+        <>
+          <UnmanagedSection />
+          <BootstrapEntry hostId={hostId} kind="unmanaged" />
+        </>
       ) : (
         <>
-          <UpdateSection hostId={hostId} status={status} busyRun={busyRun} />
+          {!unified && <UpdateSection hostId={hostId} status={status} busyRun={busyRun} needsOwner={needsOwner} onShowRecovery={onShowRecovery} />}
+          {/* Secondary (review P2-6): open only when the update above cannot be used or the last run failed; not
+              offered for a one-way update, which the launcher refuses on an existing install, nor on a host in a lower
+              minor series than the bootstrap release (every 0.2.x host in 0.3.1; model oldBootstrapEntry). */}
+          {!unified && oldEntry !== "hidden" && <BootstrapEntry hostId={hostId} kind="old" open={oldEntry === "open"} />}
           {status.followUp && !status.followUp.done && <FollowUpNote count={status.followUp.packageRunIds?.length ?? 0} />}
-          <RollbackSection hostId={hostId} status={status} busyRun={busyRun} />
+          <RollbackSection hostId={hostId} status={status} busyRun={busyRun} needsOwner={needsOwner} onShowRecovery={onShowRecovery} />
         </>
       )}
       {showHistory && <HistorySection runs={u.runs} error={u.runsError} onReload={() => void loadUpgradeRuns(hostId)} />}

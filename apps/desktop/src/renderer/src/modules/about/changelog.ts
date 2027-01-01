@@ -2,7 +2,7 @@
 // (shared/changelog.ts; regenerate with `node apps/desktop/scripts/bundle-changelog.mjs`,
 // test/changelog.test.ts fails when the copy is stale). Released sections only, newest first.
 import bundledJson from "./changelog.bundled.json";
-import { readChangelogDoc, type ChangelogDoc, type ChangelogRelease } from "../../../../shared/changelog";
+import { readChangelogDoc, releaseVersion, type ChangelogDoc, type ChangelogRelease } from "../../../../shared/changelog";
 import { compareVersions, parseVersion } from "../../../../shared/binaryUpdate";
 
 export const BUNDLED_CHANGELOG: ChangelogDoc = readChangelogDoc(bundledJson);
@@ -43,20 +43,22 @@ export function newSince(releases: readonly ChangelogRelease[], seen: string | n
 
 /**
  * The listed release this build is (marked 当前版本), or null. The running build's version comes from its
- * package (`status.current.version`, e.g. `0.2.11-r308` on our own builds, `0.2.11` on public ones) and
- * must be listed exactly. This list is bundled into the same build, so a listed release newer than that
- * version means the code is past it and the version label lags (builds after 0.2.4 still said 0.2.4):
- * then nothing is marked rather than an older release.
+ * package (`status.current.version`, e.g. `0.2.13-r338` on our own builds, `0.2.13` on public ones); both are
+ * the `0.2.13` section (one section per public desktop version, owner 2026-12-18; releaseVersion). This list is
+ * bundled into the same build, so a listed release newer than that version means the code is past it and the
+ * version label lags (builds after 0.2.4 still said 0.2.4): then nothing is marked rather than an older release.
  */
-export function installedRelease(releases: readonly ChangelogRelease[], installed: string | null | undefined): string | null {
-  if (!installed || !releases.some((r) => r.version === installed)) return null;
+export function installedRelease(releases: readonly ChangelogRelease[], build: string | null | undefined): string | null {
+  const installed = build ? releaseVersion(build) : null;
+  const listed = installed ? releases.find((r) => releaseVersion(r.version) === installed)?.version : undefined;
+  if (!installed || !listed) return null;
   const own = parseVersion(installed);
-  if (!own) return installed;
+  if (!own) return listed;
   const newer = releases.some((r) => {
-    const v = parseVersion(r.version);
+    const v = parseVersion(releaseVersion(r.version));
     return !!v && compareVersions(v, own) > 0;
   });
-  return newer ? null : installed;
+  return newer ? null : listed;
 }
 
 /** The release to open first: the installed one (see installedRelease), else the newest. */

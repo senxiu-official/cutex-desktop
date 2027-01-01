@@ -1,4 +1,4 @@
-// Small status glyphs (Linear-style circles, used by the Services list), plus the status cell.
+// Small status glyphs (one circle family, StatusShape; used by Services, projects and delegations), plus the status cell.
 import type { StatusKind } from "../lib/status";
 import type { ProjectIconChoice } from "../lib/projectIcons";
 import { ProjectBadge } from "./ProjectBadge";
@@ -14,45 +14,47 @@ const TONE: Record<StatusKind, string> = {
   stopped: "text-subtle",
 };
 
-export function StatusIcon({ kind, size = 14 }: { kind: StatusKind; size?: number }) {
+/**
+ * One status family (owner 2026-12-16, icon page §5: all as recommended): a circle of radius 5.5 at the icon stroke (2)
+ * with a mark inside, for services, projects, delegations and jobs alike. Colour stays with the caller.
+ */
+export type StatusShapeKind = "running" | "waiting" | "starting" | "done" | "failed" | "error" | "stopped" | "blocked" | "review" | "active";
+
+export function StatusShape({ shape, size, className }: { shape: StatusShapeKind; size: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} className={`shrink-0 ${TONE[kind]}`} aria-hidden>
-      {kind === "blocked" && (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`shrink-0 ${className ?? ""}`} aria-hidden data-status-shape={shape}>
+      {shape === "running" ? <circle cx="8" cy="8" r="5.5" fill="currentColor" stroke="none" />
+        : shape === "starting" ? <circle cx="8" cy="8" r="5.5" strokeDasharray="2.6 2.4" className="origin-center animate-spin [animation-duration:3s]" />
+        : <circle cx="8" cy="8" r="5.5" />}
+      {shape === "done" && <path d="m5.6 8.2 1.7 1.7 3.1-3.4" />}
+      {shape === "failed" && <path d="m6 6 4 4m0-4-4 4" />}
+      {shape === "error" && (
         <>
-          <circle cx="8" cy="8" r="6" />
-          <path d="M4 12 12 4" />
+          <path d="M8 5.4v3" />
+          <circle cx="8" cy="10.6" r="0.5" fill="currentColor" />
         </>
       )}
-      {kind === "review" && (
-        <>
-          <circle cx="8" cy="8" r="6" />
-          <path d="M8 2a6 6 0 0 1 0 12Z" fill="currentColor" stroke="none" />
-        </>
-      )}
-      {kind === "active" && (
-        <>
-          <circle cx="8" cy="8" r="6" />
-          <path d="M8 8V2a6 6 0 0 1 6 6Z" fill="currentColor" stroke="none" />
-        </>
-      )}
-      {kind === "closed" && (
-        <>
-          <circle cx="8" cy="8" r="6" />
-          <path d="m5.3 8.2 1.9 1.9 3.6-3.8" />
-        </>
-      )}
-      {kind === "error" && (
-        <>
-          <circle cx="8" cy="8" r="6" />
-          <path d="M8 4.8v3.6" />
-          <circle cx="8" cy="11" r="0.6" fill="currentColor" />
-        </>
-      )}
-      {kind === "starting" && <circle cx="8" cy="8" r="6" strokeDasharray="2.4 2.2" className="origin-center animate-spin [animation-duration:3s]" />}
-      {kind === "running" && <circle cx="8" cy="8" r="4" fill="currentColor" stroke="none" />}
-      {kind === "stopped" && <circle cx="8" cy="8" r="4.5" />}
+      {shape === "stopped" && <rect x="6.2" y="6.2" width="3.6" height="3.6" rx="0.5" fill="currentColor" stroke="none" />}
+      {shape === "blocked" && <path d="M4.2 11.8 11.8 4.2" />}
+      {shape === "review" && <path d="M8 2.5a5.5 5.5 0 0 1 0 11Z" fill="currentColor" stroke="none" />}
+      {shape === "active" && <path d="M8 8V2.5a5.5 5.5 0 0 1 5.5 5.5Z" fill="currentColor" stroke="none" />}
     </svg>
   );
+}
+
+const SHAPE: Record<StatusKind, StatusShapeKind> = {
+  blocked: "blocked",
+  review: "review",
+  active: "active",
+  closed: "done",
+  error: "error",
+  starting: "starting",
+  running: "running",
+  stopped: "stopped",
+};
+
+export function StatusIcon({ kind, size = 14 }: { kind: StatusKind; size?: number }) {
+  return <StatusShape shape={SHAPE[kind]} size={size} className={TONE[kind]} />;
 }
 
 export function StatusCell({ kind, label, title }: { kind: StatusKind; label: string; title?: string }) {

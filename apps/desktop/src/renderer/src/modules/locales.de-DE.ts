@@ -1,4 +1,5 @@
 // Module overrides for de-DE. English module defaults are applied by the app catalog.
+import { hostUpgradedeDE } from "./backend-upgrade/locales.de-DE";
 import { deDE as onboarding } from "./onboarding/locales.de-DE";
 import type { en } from "../lib/kimiMessages";
 
@@ -119,13 +120,13 @@ const runtimes = {
   "runtimes.prune.timeout": "Bereinigungsplan gerade nicht lesbar",
   "runtimes.prune.retry": "Erneut versuchen",
   "runtimes.verificationPending": "noch nicht geprüft",
-  "runtimes.verificationPendingHint": "cutex prüft die Dateien dieser Version noch im Hintergrund; bis dahin wird kein SHA gezeigt und nicht beurteilt, ob sie registriert ist.",
+  "runtimes.verificationPendingHint": "{{core}} prüft die Dateien dieser Version noch im Hintergrund; bis dahin wird kein SHA gezeigt und nicht beurteilt, ob sie registriert ist.",
   "runtimes.prune.sizeUnknown": "nicht berechnet",
   "runtimes.prune.totalUnknown": "Größe nicht berechnet",
   "runtimes.prune.atLeast": "mindestens {size}",
   "runtimes.unregistered": "Nicht registrierter Build",
   "runtimes.unregisteredIn": "Nicht registrierter Build (Ordner {dir})",
-  "runtimes.unregisteredHint": "Die Versionsliste von cutex kennt den SHA-256 dieser Datei nicht, daher ist die Version unbekannt; der Name ist ihr Ordner.",
+  "runtimes.unregisteredHint": "Die Versionsliste von {{core}} kennt den SHA-256 dieser Datei nicht, daher ist die Version unbekannt; der Name ist ihr Ordner.",
   "runtimes.prune.pending": "Wird bereinigt…",
   "runtimes.prune.confirm": "{n} Versionen ({size}) auf diesem Host löschen? Der Host prüft jede Version erneut.",
   "runtimes.prune.delete": "Löschen",
@@ -140,7 +141,7 @@ const runtimes = {
   "runtimes.prune.pinned": "Von {{agents}} festgelegt",
   "runtimes.prune.rollback": "Für Rückkehr aufbewahrt",
   "runtimes.prune.running": "Wird ausgeführt",
-  "runtimes.prune.unmanaged": "Nicht von cutex verwaltet",
+  "runtimes.prune.unmanaged": "Nicht von {{core}} verwaltet",
   "runtimes.prune.inspection_failed": "Sicherheitsprüfung fehlgeschlagen",
   "runtimes.prune.not_found": "Version nicht gefunden",
   "runtimes.prune.io_error": "Dateivorgang fehlgeschlagen",
@@ -157,15 +158,15 @@ const runtimes = {
   "runtimes.cliBundledUnregistered": "Mit der Runtime gelieferte Claude CLI (Version nicht registriert)",
   "runtimes.bundled": "Enthalten",
   "runtimes.system": "System",
-  "runtimes.dshUsage": "Für {{agents}} mit einem DSH-Profile (DeepSeek)",
-  "runtimes.dshProfile": "Einstellungen → Profile → Neu → Typ DSH wählen",
+  "runtimes.dshUsage": "Für {{agents}} mit einem DSH-Konto (DeepSeek)",
+  "runtimes.dshProfile": "Einstellungen → Konten → Neu → Typ DSH wählen",
   "runtimes.node": "Node ≥ {minimum} · aktuell {version}",
   "runtimes.nodeUnknown": "Node-Anforderungen und Erkennung meldet die Host-Komponente",
   };
 
 export const services = {
   "services.worker.badge": "Hintergrund-App",
-  "services.worker.hint": "Hintergrund-App: ein Programm, das cutex auf dem Host ausführt, ohne Port und ohne Webseite.",
+  "services.worker.hint": "Hintergrund-App: ein Programm, das {{core}} auf dem Host ausführt, ohne Port und ohne Webseite.",
   "services.worker.health.restarting": "Wartet auf Neustart",
   "services.worker.noPage": "{tag} · keine Webseite",
   "services.worker.nameHint": "Eine Hintergrund-App hat keine Webseite; klicken, um ihre Logs zu zeigen",
@@ -187,7 +188,7 @@ export const services = {
   "services.idleWakeFailed": "Letzter Start fehlgeschlagen; zum Wiederholen aufwecken",
   "services.temporary.confirm": "Diesen Dienst temporär machen und verschieben? Der Host kann ihn bei Inaktivität oder Ablauf entfernen.",
   "services.temporary.confirmAction": "Temporär machen und verschieben",
-  "services.organize.upgrade": "{host} braucht ein neueres cutex, um Bereiche, Gruppen und Reihenfolge der Dienste zu speichern",
+  "services.organize.upgrade": "{host} braucht ein neueres {{core}}, um Bereiche, Gruppen und Reihenfolge der Dienste zu speichern",
   "services.organize.offline": "{host} ist nicht verbunden; seine Dienste lassen sich nach dem erneuten Verbinden verschieben",
 };
 
@@ -199,7 +200,21 @@ export const shell = {
     "shell.perf.smoothHint": "Laufende Animationen bleiben aktiv. Selten genutzte Seiten laden nach dem Start im Hintergrund und öffnen ohne Wartezeit. Braucht etwas mehr CPU und Arbeitsspeicher."
   };
 
-export const moduleLocale = { ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
+const artifactStore = {
+  "storage.artifacts.title": "Artefakt-Speicher",
+  "storage.artifacts.info": "Alle Projekte auf diesem Host teilen sich einen Artefakt-Speicher, das Limit gilt also für alle Artefakte des Hosts. Eine Änderung gilt ab der nächsten Veröffentlichung, ohne Neustart. Dateien über „Große Dateien per Pfad registrieren“ werden nicht in den Speicher kopiert und zählen nicht mit.",
+  "storage.artifacts.usage": "{used} von {quota} belegt",
+  "storage.artifacts.usageUnknown": "Die Belegung kann gerade nicht gelesen werden",
+  "storage.artifacts.percent": "{n} %",
+  "storage.artifacts.counts": "{artifacts} Artefakte, {versions} Versionen",
+  "storage.artifacts.quota": "Größenlimit",
+  "storage.artifacts.quotaHint": "{min} bis {max}",
+  "storage.artifacts.maxBlob": "Große Dateien per Pfad registrieren",
+  "storage.artifacts.maxBlobHint": "Größere Dateien werden nur per Pfad erfasst, nicht kopiert",
+  "storage.artifacts.maxBlobInfo": "Eine per Pfad erfasste Datei zählt nicht zum Speicher, muss aber an ihrem Ort bleiben: Wird sie verschoben oder geändert, lässt sich diese Version nicht mehr öffnen. Ein größerer Wert kopiert mehr Dateien in den Speicher.",
+};
+
+export const moduleLocale = { ...hostUpgradedeDE, ...artifactStore, ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
 
 export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "modules.component.kimi-runtime.name": "Kimi-Code-Laufzeit",
@@ -218,18 +233,18 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.iface.kimiNative": "Kimi nativ",
   "variants.iface.kimiAccount": "Kimi-Konto",
   "variants.credential.source.kimiAccount": "Kimi-Konto",
-  "variants.credential.kimiNote": "Die Anmeldeinformation ist das gewählte Kimi-Konto (eine Kimi-Mitgliedschaftsanmeldung), angemeldet und verwaltet unter Kimi-Konten; ein solches Profil kann nur Kimi Code verwenden",
+  "variants.credential.kimiNote": "Die Anmeldeinformation ist die gewählte Kimi-Anmeldung (eine Kimi-Mitgliedschaft), angemeldet und verwaltet unter Kimi-Konten; ein solches Konto kann nur Kimi Code verwenden",
   "variants.credential.kimiAccount": "Kimi-Konto",
   "variants.credential.kimiPick": "Ein Kimi-Konto wählen",
   "variants.credential.kimiMissing": "{id} (nicht mehr auf dem Host)",
   "variants.credential.kimiNotLoggedIn": "{label} (nicht angemeldet)",
   "variants.credential.kimiNone": "Dieser Host hat noch kein Kimi-Konto: zuerst unter Kimi-Konten eines hinzufügen und anmelden",
-  "variants.credential.kimiLoginFirst": "Dieses Konto ist nicht angemeldet: Du kannst das Profil jetzt erstellen; seine {{agents}} starten, sobald es angemeldet ist",
+  "variants.credential.kimiLoginFirst": "Diese Kimi-Anmeldung ist noch nicht angemeldet: Du kannst das Konto jetzt erstellen; seine {{agents}} starten, sobald die Anmeldung erfolgt ist",
   "variants.credential.kimiHint": "An- und Abmelden unter Kimi-Konten; der Desktop berührt nie ein Token",
   "variants.credential.kimiManage": "Kimi-Konten verwalten",
   "variants.credential.kimiReload": "Neu lesen",
-  "variants.credential.kimiAffects": "Die Anmeldeinformation ist das Kimi-Konto „{account}“: An- oder Abmelden unter Kimi-Konten erreicht jeden {{agent}} darauf bei seiner nächsten Anfrage. Andere Profile, die es teilen: {profiles}",
-  "variants.credential.kimiChanged": "Geändert: Ab jetzt erstellte {{agents}} verwenden dieses Konto; bestehende behalten ihres",
+  "variants.credential.kimiAffects": "Die Anmeldeinformation ist die Kimi-Anmeldung „{account}“: An- oder Abmelden unter Kimi-Konten erreicht jeden {{agent}} darauf bei seiner nächsten Anfrage. Andere Konten, die sie teilen: {profiles}",
+  "variants.credential.kimiChanged": "Geändert: Ab jetzt erstellte {{agents}} verwenden dieses Kimi-Konto; bestehende behalten ihres",
   "variants.defaults.modelRuntimeDefault": "Standard (Kimi entscheidet)",
   "variants.defaults.modelKimiPlaceholder": "Leer = das Modell der Anbietervorlage (z. B. kimi-for-coding)",
   "variants.defaults.kimiAccountModelHint": "Die Modelle stammen aus dem Katalog, den Kimi dem Konto bei der Anmeldung gibt; bis dahin leer lassen",
@@ -237,5 +252,5 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.error.step.defaults": "Standardmodell festlegen",
   "variants.credential.kimiSignedIn": "Angemeldet",
   "variants.credential.kimiSignedOut": "Nicht angemeldet",
-  "variants.kimiDefaultsAbove": "Standardmodell und Reasoning dieses Profils werden oben in der Kimi-Zeile der Laufzeitvarianten festgelegt",
+  "variants.kimiDefaultsAbove": "Standardmodell und Reasoning dieses Kontos werden oben in der Kimi-Zeile der Laufzeitvarianten festgelegt",
 };

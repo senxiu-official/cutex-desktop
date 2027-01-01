@@ -5,6 +5,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { requestGroup } from "../../lib/personalAssistants";
 import { usePa, type HostPa } from "../../lib/personalAssistantStore";
+import { agentHost, useApp } from "../../store";
 import type { PaAssistant } from "../../../../shared/personalAssistants";
 import type { Json } from "../types";
 import type { PaneTitle, SideTabProps } from "../slots";
@@ -55,6 +56,32 @@ export function todayTarget(byHost: Record<string, HostPa>, hostId: string | nul
   if (own && hostId) return { hostId, assistant: own, own: true };
   const d = defaultRow(allAssistants(byHost), stored);
   return d ? { ...d, own: false } : null;
+}
+
+/** The 「{{agent}}」 page (modules/conversation/agentViewItem), opened by its pane kind id. */
+export const AGENT_PAGE_KIND = "conversation.agentView";
+
+/**
+ * Where this surface opens on the right now (owner 2026-12-17): beside an assistant's own conversation the 「{{agent}}」
+ * page is it (`agent.layout`); beside any other conversation, the 个人助理 pane (the default assistant).
+ */
+export function rightKindNow(): string {
+  const s = useApp.getState();
+  const hostId = agentHost(s);
+  const sessionId = s.selectedId;
+  const own = !!sessionId && !!usePa.getState().byHost[hostId]?.assistants.some((a) => a.sessionId === sessionId);
+  return own ? AGENT_PAGE_KIND : TODAY_KIND;
+}
+
+/** The selected conversation's key (./alauneScope convKey), for an ask applied without the pane. */
+export function selectedConvNow(): { hostId: string; sessionId: string | null } {
+  const s = useApp.getState();
+  return { hostId: agentHost(s), sessionId: s.selectedId };
+}
+
+/** `agent.layout`'s match (owner 2026-12-17): the agent is an assistant's own conversation on that host. */
+export function useIsAssistantAgent(hostId: string, sessionId: string): boolean {
+  return usePa((s) => !!hostId && !!sessionId && !!s.byHost[hostId]?.assistants.some((a) => a.sessionId === sessionId));
 }
 
 export function useTodayTarget(hostId: string | null, sessionId: string | null): TodayTarget | null {

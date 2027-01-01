@@ -1,7 +1,7 @@
 // Decisions of Codex's automatic approval reviewer (「自动」 mode): a line under the tool row it
 // reviewed, or a notice row for a review without a tool item (network access) / a reviewer warning.
 import { useState } from "react";
-import { LoaderCircle, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import type { AutoReview } from "../lib/timeline";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
@@ -22,10 +22,10 @@ const RISK_KEY: Record<NonNullable<AutoReview["riskLevel"]>, MessageKey> = {
 };
 
 function ReviewIcon({ status }: { status: AutoReview["status"] }) {
-  if (status === "inProgress") return <LoaderCircle size={12} className="shrink-0 animate-spin text-accent" />;
-  if (status === "approved") return <ShieldCheck size={12} className="shrink-0 text-ok" />;
-  if (status === "denied") return <ShieldAlert size={12} className="shrink-0 text-danger" />;
-  return <ShieldQuestion size={12} className="shrink-0 text-warn" />;
+  if (status === "inProgress") return <Icon name="loading" size="xs" className="shrink-0 animate-spin text-accent" />;
+  if (status === "approved") return <Icon name="secure" size="xs" className="shrink-0 text-ok" />;
+  if (status === "denied") return <Icon name="insecure" size="xs" className="shrink-0 text-danger" />;
+  return <Icon name="approvalPending" size="xs" className="shrink-0 text-warn" />;
 }
 
 /** What a review without a tool row was about (network: the host). */
@@ -71,7 +71,7 @@ export function AutoReviewNotice({ review, text }: { review?: AutoReview; text?:
   if (!text) return null;
   return (
     <div className="my-0.5 flex max-w-full items-start gap-1 text-xs text-subtle" title={t("autoReview.hint")}>
-      <ShieldQuestion size={12} className="mt-0.5 shrink-0 text-warn" />
+      <Icon name="approvalPending" size="xs" className="mt-0.5 shrink-0 text-warn" />
       <span className="shrink-0">{t("autoReview.notice")}</span>
       <span className="min-w-0 break-words">{text}</span>
     </div>

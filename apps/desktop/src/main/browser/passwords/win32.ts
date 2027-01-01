@@ -41,6 +41,7 @@ interface Api {
   k: Koffi;
   GetLastError(): number;
   CredWriteW: Fn; CredReadW: Fn; CredDeleteW: Fn; CredEnumerateW: Fn; CredFree: Fn;
+  memcpy: Fn; memset: Fn;
   CREDENTIALW: unknown;
   NCryptOpenStorageProvider: Fn; NCryptOpenKey: Fn; NCryptCreatePersistedKey: Fn; NCryptSetPropertyU32: Fn; NCryptSetPropertyPtr: Fn;
   NCryptSetPropertyBytes: Fn; NCryptGetProperty: Fn; NCryptFinalizeKey: Fn; NCryptExportKey: Fn; NCryptDecrypt: Fn; NCryptFreeObject: Fn;
@@ -59,6 +60,7 @@ async function load(): Promise<Api> {
   const mod = (await import("koffi")) as unknown as { default?: Koffi } & Koffi;
   const k: Koffi = (mod.default ?? mod) as Koffi;
   const kernel32 = k.load("kernel32.dll"), advapi32 = k.load("advapi32.dll"), ncrypt = k.load("ncrypt.dll"), combase = k.load("combase.dll");
+  const msvcrt = k.load("msvcrt.dll");
   const f = (lib: { func(def: string): unknown }, def: string) => lib.func(def) as Fn;
   const CREDENTIALW = k.struct("CUTEX_CREDENTIALW", {
     Flags: "uint32", Type: "uint32", TargetName: "str16", Comment: "str16", LastWritten: "uint64", CredentialBlobSize: "uint32",
@@ -72,6 +74,8 @@ async function load(): Promise<Api> {
     CredDeleteW: f(advapi32, "bool __stdcall CredDeleteW(str16 target, uint32 type, uint32 flags)"),
     CredEnumerateW: f(advapi32, "bool __stdcall CredEnumerateW(str16 filter, uint32 flags, _Out_ uint32 *count, _Out_ void **creds)"),
     CredFree: f(advapi32, "void __stdcall CredFree(void *buffer)"),
+    memcpy: f(msvcrt, "void *memcpy(void *dest, const void *src, size_t count)"),
+    memset: f(msvcrt, "void *memset(void *dest, int value, size_t count)"),
     NCryptOpenStorageProvider: f(ncrypt, "int32 __stdcall NCryptOpenStorageProvider(_Out_ uintptr *provider, str16 name, uint32 flags)"),
     NCryptOpenKey: f(ncrypt, "int32 __stdcall NCryptOpenKey(uintptr provider, _Out_ uintptr *key, str16 name, uint32 spec, uint32 flags)"),
     NCryptCreatePersistedKey: f(ncrypt, "int32 __stdcall NCryptCreatePersistedKey(uintptr provider, _Out_ uintptr *key, str16 alg, str16 name, uint32 spec, uint32 flags)"),
@@ -136,10 +140,17 @@ export async function credRead(target: string): Promise<Buffer | null> {
   try {
     const cred = a.k.decode(out[0], a.CREDENTIALW as never) as { CredentialBlobSize: number; CredentialBlob: unknown };
     if (!cred.CredentialBlobSize || !cred.CredentialBlob) return Buffer.alloc(0);
-    const view = new Uint8Array(a.k.view(cred.CredentialBlob, cred.CredentialBlobSize));
-    const copy = Buffer.from(view);
-    view.fill(0);
-    return copy;
+    // Electron's V8 memory cage cannot expose Credential Manager memory as an external ArrayBuffer.
+    const copy = Buffer.alloc(cred.CredentialBlobSize);
+    try {
+      a.memcpy(copy, cred.CredentialBlob, copy.length);
+      return copy;
+    } catch (error) {
+      copy.fill(0);
+      throw error;
+    } finally {
+      a.memset(cred.CredentialBlob, 0, cred.CredentialBlobSize);
+    }
   } finally { a.CredFree(out[0]); }
 }
 
@@ -166,7 +177,7 @@ export async function credList(prefix: string): Promise<CredentialSummary[]> {
     const pointers = a.k.decode(out[0], "void *", count[0]!) as unknown[];
     for (const pointer of pointers) {
       const cred = a.k.decode(pointer, a.CREDENTIALW as never) as { Type: number; TargetName: string; UserName: string | null; Comment: string | null; CredentialBlobSize: number; CredentialBlob: unknown };
-      if (cred.CredentialBlobSize && cred.CredentialBlob) new Uint8Array(a.k.view(cred.CredentialBlob, cred.CredentialBlobSize)).fill(0);
+      if (cred.CredentialBlobSize && cred.CredentialBlob) a.memset(cred.CredentialBlob, 0, cred.CredentialBlobSize);
       if (cred.Type === CRED_TYPE_GENERIC && cred.TargetName.startsWith(prefix)) list.push({ target: cred.TargetName, username: cred.UserName ?? "", comment: cred.Comment ?? "" });
     }
     return list;
@@ -270,10 +281,16 @@ function requireAuthMandatory(a: Api, key: bigint | number): void {
   if (value !== null && value !== NGC_AUTH_MANDATORY) throw new Win32Error("NgcCacheType", NTE_NOT_SUPPORTED);
 }
 
-function setPromptContext(a: Api, key: bigint | number, hwnd: bigint | null, message: string): void {
-  if (hwnd) a.NCryptSetPropertyPtr(key, "HWND Handle", [hwnd], 8, 0);
+type PromptContextFailure = (error: Win32Error) => void;
+
+function setPromptContext(a: Api, key: bigint | number, hwnd: bigint | null, message: string, onFailure?: PromptContextFailure): void {
+  if (hwnd) {
+    const status = a.NCryptSetPropertyPtr(key, "HWND Handle", [hwnd], 8, 0) as number;
+    if (status < 0) onFailure?.(new Win32Error("NCryptSetProperty.HWND", status));
+  }
   const text = Buffer.from(`${message}\0`, "utf16le");
-  a.NCryptSetPropertyBytes(key, "Use Context", text, text.length, 0);
+  const status = a.NCryptSetPropertyBytes(key, "Use Context", text, text.length, 0) as number;
+  if (status < 0) onFailure?.(new Win32Error("NCryptSetProperty.UseContext", status));
 }
 
 function callAsync(fn: Fn, ...args: unknown[]): Promise<number> {
@@ -284,7 +301,7 @@ function callAsync(fn: Fn, ...args: unknown[]): Promise<number> {
  * Creates (or replaces) the Hello key: Windows prompts once. Returns its public key (SPKI DER).
  * Cache type "auth mandatory": every decrypt asks again; the 5-minute grace is the app's own, in memory.
  */
-export async function helloKeyCreate(name: string, hwnd: bigint | null, message: string): Promise<Buffer> {
+export async function helloKeyCreate(name: string, hwnd: bigint | null, message: string, onFailure?: PromptContextFailure): Promise<Buffer> {
   return withProvider(async (a, provider) => {
     const key = [0];
     check("NCryptCreatePersistedKey", a.NCryptCreatePersistedKey(provider, key, "RSA", helloKeyName(a.sid, name), 0, NCRYPT_OVERWRITE_KEY_FLAG) as number);
@@ -296,7 +313,7 @@ export async function helloKeyCreate(name: string, hwnd: bigint | null, message:
       let cache = a.NCryptSetPropertyU32(key[0], NGC_CACHE[0], [NGC_AUTH_MANDATORY], 4, 0) as number;
       if (cache < 0) cache = a.NCryptSetPropertyU32(key[0], NGC_CACHE[1], [NGC_AUTH_MANDATORY], 4, 0) as number;
       if (cache < 0) throw new Win32Error("NgcCacheType", cache);
-      setPromptContext(a, key[0]!, hwnd, message);
+      setPromptContext(a, key[0]!, hwnd, message, onFailure);
       const status = await callAsync(a.NCryptFinalizeKey, key[0], 0);
       if (status < 0) throw new Win32Error("NCryptFinalizeKey", status);
       requireAuthMandatory(a, key[0]!);
@@ -332,10 +349,10 @@ export function helloWrap(spki: Buffer, secret: Buffer): Buffer {
 }
 
 /** Windows shows Hello over `hwnd`; resolves with the plaintext (caller zeroes it). */
-export async function helloUnwrap(name: string, wrapped: Buffer, hwnd: bigint | null, message: string): Promise<Buffer> {
+export async function helloUnwrap(name: string, wrapped: Buffer, hwnd: bigint | null, message: string, onFailure?: PromptContextFailure): Promise<Buffer> {
   return withKey(name, async (a, key) => {
     requireAuthMandatory(a, key);
-    setPromptContext(a, key, hwnd, message);
+    setPromptContext(a, key, hwnd, message, onFailure);
     // Buffers (not out-parameter arrays) for the worker-thread call: written in place.
     const out = Buffer.alloc(512), size = Buffer.alloc(4);
     const status = await new Promise<number>((resolve, reject) =>

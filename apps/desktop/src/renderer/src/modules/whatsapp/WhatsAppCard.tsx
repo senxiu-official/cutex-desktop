@@ -2,11 +2,12 @@
 // one owner browser tab on this desktop. Moved from 服务通知 (owner 2026-11-26: not everyone uses WhatsApp).
 import { useEffect, useState } from "react";
 import { LOCAL_HOST_ID } from "../../../../shared/hosts";
+import { bridge } from "../../bridge";
 import { Button, ErrorNote, Notice, Section, SettingRow, Toggle } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { services as moduleServices } from "../app";
-import { WHATSAPP_TONE, whatsAppState } from "./model";
+import { WHATSAPP_TONE, whatsAppErrorText, whatsAppState } from "./model";
 import { canUnbindWhatsApp, openWhatsApp, setWhatsAppEnabled, setWhatsAppPreview, unbindWhatsApp, useWhatsApp, watchWhatsApp } from "./whatsapp";
 
 const TONE_DOT: Record<(typeof WHATSAPP_TONE)[keyof typeof WHATSAPP_TONE], string> = {
@@ -46,7 +47,9 @@ export function WhatsAppCard({ hostId }: { hostId: string }) {
         </Button>
       }
     >
-      <SettingRow agents="none" source="local" readOnly label={t("whatsapp.status")} hint={t(`whatsapp.detail.${state}` as const)}>
+      <SettingRow agents="none" source="local" readOnly label={t("whatsapp.status")} hint={
+        state === "keyring" ? whatsAppErrorText({ key: "credential.keyringUnavailable" }, t, bridge?.platform) : t(`whatsapp.detail.${state}`)
+      }>
         <span className="inline-flex items-center gap-1.5 text-sm" role="status" data-whatsapp-state={state}>
           <span aria-hidden className={`size-2 rounded-full ${TONE_DOT[WHATSAPP_TONE[state]]}`} />
           {t(`whatsapp.state.${state}` as const)}
@@ -67,8 +70,10 @@ export function WhatsAppCard({ hostId }: { hostId: string }) {
           )}
         </>
       )}
-      {openFailed && <ErrorNote>{t("whatsapp.openFailed")}</ErrorNote>}
-      {error === "timeout" ? <Notice tone="info">{t("whatsapp.bindTimeout")}</Notice> : error ? <ErrorNote>{error}</ErrorNote> : null}
+      {openFailed && !error && <ErrorNote>{t("whatsapp.openFailed")}</ErrorNote>}
+      {error?.key === "whatsapp.bindTimeout" ? <Notice tone="info">{t(error.key)}</Notice> : error && (
+        <ErrorNote>{whatsAppErrorText(error, t, bridge?.platform)}</ErrorNote>
+      )}
       <Notice tone="info">
         {t("whatsapp.keepAwake")} {t("whatsapp.noAgents")}
       </Notice>

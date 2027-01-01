@@ -3,7 +3,7 @@
 // takes exactly { messageId, actionId, intent }; a host that cannot name a remote resource answers its id as the label.
 import { describe, expect, it, vi } from "vitest";
 import { createMentionGrants, grantResourceKey, mentionGrantsApi, type GrantPreview, type MentionGrantHostApi } from "@cutex-desktop/cutex-client/mentions";
-import { CutexApiError } from "@cutex-desktop/cutex-client";
+import { CutexApiError, CutexClient } from "@cutex-desktop/cutex-client";
 
 const EVA = "host-eva-identity", REMOTE = "host-remote-identity";
 const ALICE = { hostId: "local", sessionId: "cutex.alice" };
@@ -77,6 +77,50 @@ describe("resolve actionId (cutex 2c932914, optional) and an older host", () => 
     expect(await api.mentionGrantResolve({ ...intent, actionId: "resolve-1" })).toEqual({ ok: false, error: { code: "invalidIntent", retryable: false, status: 400, reasonCode: "targetHostMismatch" } });
     expect(request).toHaveBeenCalledTimes(1);
   });
+});
+
+it.each(["grantNotFound", "input_not_found", "http_404"])("retains HTTP 404 across IPC to stop a scoped receipt read for %s", async code => {
+  const request = vi.fn().mockRejectedValue(new CutexApiError(404, code, "no submission"));
+  const grants = createMentionGrants({ api: () => mentionGrantsApi(() => ({ request }) as never) });
+  await expect(grants.readReceipt("local", "m", "s")).resolves.toBe("notFound");
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("accepts only sessionId on the submission route, including an escaped session id", async () => {
+  const sessionId = "cutex.a+b&x=1";
+  const receipt = { messageId: "m", state: "accepted", grantIds: ["grant-1"] };
+  const fetch = vi.fn(async (url: URL | RequestInfo, init?: RequestInit) => {
+    const { pathname, searchParams } = new URL(String(url));
+    expect(init?.method).toBe("GET");
+    expect(pathname).toBe("/v2/mention-grants/submissions/m");
+    // The host removes sessionId, then refuses any remaining query fields.
+    const session = searchParams.get("sessionId");
+    searchParams.delete("sessionId");
+    if (session !== sessionId || searchParams.toString()) return Response.json({ code: "invalidIntent" }, { status: 400 });
+    return Response.json(receipt);
+  });
+  const client = new CutexClient({ baseUrl: "http://private.invalid", token: null }, { fetch });
+  const api = mentionGrantsApi(() => client);
+  await expect(api.mentionGrantSubmission("m", sessionId)).resolves.toMatchObject({ ok: true, value: receipt });
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+it("looks up pending grants in the recipient session until the matching receipt is terminal", async () => {
+  const pending = { messageId: "m", state: "pending" as const, grantIds: [] };
+  const request = vi.fn().mockResolvedValueOnce(pending).mockResolvedValueOnce({ ...pending, messageId: "other", state: "failed" })
+    .mockResolvedValueOnce({ ...pending, state: "accepted", grantIds: ["grant-1"] }).mockResolvedValueOnce(null);
+  const grants = createMentionGrants({ api: () => mentionGrantsApi(() => ({ request }) as never) });
+  grants.noteSent({ hostId: "local", messageId: "m", recipientSessionId: "s/1", receipt: pending, items: [] });
+  const read = () => grants.readReceipt("local", "m", "s/1");
+  const receipt = () => grants.store.getState().sent["local\nm"]?.receipt;
+  await Promise.all([read(), read()]);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith("GET", "/v2/mention-grants/submissions/m?sessionId=s%2F1", {});
+  expect(receipt()).toEqual(pending);
+  await read();
+  expect(receipt()).toEqual(pending);
+  await read();
+  expect(receipt()).toMatchObject({ state: "accepted", grantIds: ["grant-1"] });
 });
 
 describe("store: a cross-host send and the chip's name", () => {

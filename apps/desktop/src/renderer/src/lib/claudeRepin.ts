@@ -76,10 +76,12 @@ export function repinMenuOffer(
   hostId: string,
   session: Pick<SessionResource, "cutexSessionId" | "runtime">,
   hostClaude: HostClaudeRuntime | null | undefined,
+  /** false: the cached view only (a caller that loads it once itself). */
+  load = true,
 ): { from: string; to: string; fromLabel: string; toLabel: string } | null {
   const known = sessionRepinOffer(session.runtime.claudeRuntime, hostClaude);
   if (known !== undefined) return known;
-  void loadClaudeRuntime(api(), hostId, session.cutexSessionId);
+  if (load) void loadClaudeRuntime(api(), hostId, session.cutexSessionId);
   return repinOfferNow(hostId, session.cutexSessionId);
 }
 

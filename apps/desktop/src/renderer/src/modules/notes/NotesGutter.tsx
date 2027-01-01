@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ArrowLeft, NotebookPen, Plus, StickyNote, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { Note } from "../../../../shared/notes";
+import { GutterChipTrigger } from "../../components/gutter/GutterChipTrigger";
 import { Button, IconButton } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
@@ -18,9 +19,7 @@ import { newDraft, setNoteDraft, useHostSidebar, useNote, useNoteDrafts, useNote
 export function NotesTrigger({ hostId, sessionId, open, toggle }: GutterTriggerProps) {
   const { t } = useI18n();
   const result = useNotesQuery(hostId, { scope: "session", id: sessionId }, true);
-  return <button onClick={toggle} aria-expanded={open} aria-label={t("notes.title")} title={t("notes.title")} className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs ${open ? "bg-accent/10 text-accent" : "text-subtle hover:bg-hover"}`}>
-    <NotebookPen size={15} /><span>{t("notes.title")}</span>{!!result.notes.length && <span>{result.notes.length}</span>}
-  </button>;
+  return <GutterChipTrigger open={open} toggle={toggle} label={t("notes.title")} icon={<Icon name="notes" size="sm" />} count={result.notes.length} />;
 }
 
 function NoteRows({ notes, onPick }: { notes: Note[]; onPick(id: string): void }) {
@@ -29,7 +28,7 @@ function NoteRows({ notes, onPick }: { notes: Note[]; onPick(id: string): void }
   return <>{notes.map((note) => {
     const updated = Date.parse(note.updatedAt) / 1000;
     return <button key={note.id} data-note-row={note.id} onClick={() => onPick(note.id)} className="flex w-full min-w-0 items-start gap-2 rounded-lg px-2 py-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
-      <StickyNote size={13} className={`mt-0.5 shrink-0 ${note.anchor?.turnId ? "text-accent" : "text-subtle"}`} />
+      <Icon name="note" className={`mt-0.5 shrink-0 ${note.anchor?.turnId ? "text-accent" : "text-subtle"}`} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-2"><span className="min-w-0 flex-1 truncate text-xs font-medium">{note.title || t("notes.untitled")}</span>{Number.isFinite(updated) && <span className="shrink-0 text-caption/[inherit] text-subtle" title={formatAbsolute(updated)}>{formatWhen(updated, now, locale)}</span>}</span>
         <span className="mt-0.5 line-clamp-2 text-caption/[inherit] [overflow-wrap:anywhere] text-subtle">{note.body.slice(0, 200)}</span>
@@ -57,17 +56,17 @@ function NotesGutterBody({ hostId, sessionId, close }: GutterBodyProps) {
   const draft = useNoteDrafts((s) => s.drafts[draftKey]);
   return <div className="flex min-h-0 flex-col" data-notes-gutter>
     <div className="flex items-center gap-1 border-b border-border px-2 py-1.5">
-      {(all || noteId) && <IconButton label={t("notes.backToConversation")} onClick={() => { setNoteId(null); setAll(false); }}><ArrowLeft size={13} /></IconButton>}
+      {(all || noteId) && <IconButton label={t("notes.backToConversation")} onClick={() => { setNoteId(null); setAll(false); }}><Icon name="back" /></IconButton>}
       <h3 className="min-w-0 flex-1 truncate text-xs font-medium">{t(all ? "notes.list" : noteId ? "notes.note" : "notes.conversation")}</h3>
       {!all && !noteId && <button className="text-xs text-accent hover:underline" onClick={() => setAll(true)}>{t("notes.browseAll")}</button>}
-      <IconButton label={t("notes.closeList")} onClick={close}><X size={13} /></IconButton>
+      <IconButton label={t("notes.closeList")} onClick={close}><Icon name="close" /></IconButton>
     </div>
     {all ? <NotesListBody hostId={hostId} state={list} setState={setList} /> : noteId ? <div className="p-1"><NoteDetail hostId={hostId} noteId={noteId} projectId={projectId} /></div> : <div className="space-y-1 p-1">
-      <div className="px-1 py-1"><Button onClick={() => { if (!draft) setNoteDraft(draftKey, newDraft({ kind: "session", id: sessionId })); }}><Plus size={12} className="mr-1 inline" />{t("notes.new")}</Button></div>
+      <div className="px-1 py-1"><Button onClick={() => { if (!draft) setNoteDraft(draftKey, newDraft({ kind: "session", id: sessionId })); }}><Icon name="add" size="xs" className="mr-1 inline" />{t("notes.new")}</Button></div>
       {draft && <NoteEditor hostId={hostId} draftKey={draftKey} />}
       {current.error && <p role="alert" className="break-words p-2 text-xs text-danger">{noteErrorText(current.error, t)}</p>}
       {!groups.current.length && (current.loading ? <p className="p-2 text-xs text-subtle">{t("notes.loading")}</p> : <div className="flex flex-col items-center gap-1.5 px-4 py-5 text-center">
-        <NotebookPen size={18} className="text-subtle" aria-hidden />
+        <Icon name="notes" size="lg" className="text-subtle" />
         <p className="text-xs text-muted">{t("notes.empty")}</p>
         <p className="text-caption/[inherit] text-subtle">{t("notes.emptyHint")}</p>
       </div>)}

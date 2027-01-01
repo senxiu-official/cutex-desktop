@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AskDetail, AskSummary } from "../src/shared/ipc";
 import { ownerSteeredOf } from "../src/renderer/src/lib/delegations";
-import { delegationJoinIntent, currentDelegationTurn, delegationKeyAction, delegationSendChoices, delegationTurnSeconds, sendHowFor } from "../src/renderer/src/lib/delegationTurn";
+import { delegationJoinIntent, delegationTurnUnconfirmed, deliveryTurnIsAsk, currentDelegationTurn, delegationKeyAction, delegationSendChoices, delegationTurnSeconds, sendHowFor } from "../src/renderer/src/lib/delegationTurn";
 import { emptyTimeline, type ExternalMessage, type TimelineEntry, type TimelineState } from "../src/renderer/src/lib/timeline";
 
 const NOW = Date.parse("2026-10-08T12:00:00Z");
@@ -116,5 +116,71 @@ describe("explicit owner join identity", () => {
     expect(delegationJoinIntent(turn, null, 7, new Set(["owner-join-delegation"]))).toBeUndefined();
     expect(delegationJoinIntent(turn, "t2", 0, new Set(["owner-join-delegation"]))).toBeUndefined();
     expect(delegationJoinIntent(null, "t2", 7, new Set(["owner-join-delegation"]))).toBeUndefined();
+  });
+});
+
+// Owner 2026-12-10: 插入 during a resumed delegation was refused (delegationTurn) without the 加入此委托 confirmation.
+// cutex r327 puts the lease's input id in delivery.turn.askId: `ask-X::input-N` after a re-admission, null before the
+// lease is bound to the turn.
+describe("deliveryTurnIsAsk", () => {
+  const turn = (askId: string | null, kind = "ask") => ({ turnId: "t2", kind, askId, startedAt: null, inputIds: [] });
+  it("matches the first admission and later occurrences of the same delegation", () => {
+    expect(deliveryTurnIsAsk(turn("ask-3"), "ask-3")).toBe(true);
+    expect(deliveryTurnIsAsk(turn("ask-3::input-1"), "ask-3")).toBe(true);
+    expect(deliveryTurnIsAsk(turn("ask-3::input-12"), "ask-3")).toBe(true);
+  });
+  it("matches a delegation turn whose lease is not bound yet (askId null)", () => {
+    expect(deliveryTurnIsAsk(turn(null), "ask-3")).toBe(true);
+  });
+  it("rejects another delegation, an owner / delivery turn and a missing ASK row", () => {
+    expect(deliveryTurnIsAsk(turn("ask-9::input-1"), "ask-3")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-691b5d2903684015b25d04167b75f007::input-2"), "ask-77aa5d2903684015b25d04167b75f007")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-691b5d2903684015b25d04167b75f007::input-2"), "ask-691b5d2903684015b25d04167b75f007")).toBe(true);
+    expect(deliveryTurnIsAsk(turn(null, "owner"), "ask-3")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-3", "delivery"), "ask-3")).toBe(false);
+    expect(deliveryTurnIsAsk(turn("ask-3"), undefined)).toBe(false);
+    expect(deliveryTurnIsAsk(null, "ask-3")).toBe(false);
+  });
+});
+
+// Owner 2026-12-17 (「这是第几次回退了」): with the input ledger the host's running turn decides, not the timeline's ASK
+// row. The 12-10 fix (ce6af7abe) only loosened deliveryTurnIsAsk; the composer still needed the ASK row in the running
+// turn, and its tests always had one — after a context compaction (or a partial history load) there was none.
+describe("host turn (input ledger)", () => {
+  const JOIN = new Set(["agent-asks", "owner-join-delegation"]);
+  const hostTurn = (over: Record<string, unknown> = {}) => ({ turnId: "t2", kind: "ask", askId: "ask-3", startedAt: new Date(NOW - 90_000).toISOString(), inputIds: [], ...over });
+  const live = { "ask-3": record({ attempt: { n: 2, startedAt: new Date(NOW - 60_000).toISOString() } }) };
+
+  it("after a context compaction (no ASK row in the running turn) the host's ask turn is still a delegation turn", () => {
+    const turn = currentDelegationTurn(running(null), live, JOIN, hostTurn(), "cutex.helper");
+    expect(turn).toMatchObject({ askId: "ask-3", attempt: 2, title: "Parser review (record)", requesterId: "cutex.lead", requesterName: "Lead" });
+    expect(delegationJoinIntent(turn, "t2", 3, JOIN)).toEqual({ askId: "ask-3", attempt: 2, expectedTurnId: "t2", runtimeGeneration: 3 });
+    expect(delegationTurnUnconfirmed({ turn: hostTurn() }, turn)).toBe(false);
+  });
+
+  it("askId::input-N (a later admission) names the same delegation", () => {
+    expect(currentDelegationTurn(running(null), live, JOIN, hostTurn({ askId: "ask-3::input-4" }), "cutex.helper")?.askId).toBe("ask-3");
+    expect(currentDelegationTurn(running(), {}, JOIN, hostTurn({ askId: "ask-3::input-2" }))).toMatchObject({ askId: "ask-3", attempt: 1 });
+  });
+
+  it("askId null (lease not bound yet): the ASK row, else this agent's running delegation", () => {
+    expect(currentDelegationTurn(running(), {}, JOIN, hostTurn({ askId: null }))?.askId).toBe("ask-3");
+    expect(currentDelegationTurn(running(null), live, JOIN, hostTurn({ askId: null }), "cutex.helper")?.askId).toBe("ask-3");
+  });
+
+  it("the host's word wins: an ASK row in a turn the host says is not a delegation turn is not one; no running turn = none", () => {
+    expect(currentDelegationTurn(running(), live, JOIN, hostTurn({ kind: "owner", askId: null }))).toBeNull();
+    expect(currentDelegationTurn(running(), live, JOIN, null)).toBeNull();
+  });
+
+  it("the unconfirmed window: an ask turn whose delegation is not loaded, or the delegation lease held by a turn not marked yet", () => {
+    const unknownAsk = currentDelegationTurn(running(null), {}, JOIN, hostTurn(), "cutex.helper");
+    expect(unknownAsk?.attempt).toBe(0);
+    expect(delegationJoinIntent(unknownAsk, "t2", 3, JOIN)).toBeUndefined();
+    expect(delegationTurnUnconfirmed({ turn: hostTurn() }, unknownAsk)).toBe(true);
+    expect(delegationTurnUnconfirmed({ turn: hostTurn({ askId: null }) }, null)).toBe(true);
+    expect(delegationTurnUnconfirmed({ turn: hostTurn({ kind: "unknown", askId: null }), lease: { holder: "ask" } }, null)).toBe(true);
+    expect(delegationTurnUnconfirmed({ turn: hostTurn({ kind: "owner", askId: null }), lease: { holder: "owner" } }, null)).toBe(false);
+    expect(delegationTurnUnconfirmed({ turn: null }, null)).toBe(false);
   });
 });

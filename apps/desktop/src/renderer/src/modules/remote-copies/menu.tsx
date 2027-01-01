@@ -1,7 +1,7 @@
 // One copy's actions, shared by the card buttons, the list row's hover buttons and its right-click / ⋯ menu so
 // the three never diverge (same enabled rules, same armed confirm before deleting).
-import { ExternalLink, FolderOpen, Pin, PinOff, RefreshCw, Server, Trash2, X } from "lucide-react";
 import type { RemoteCopy } from "../../../../shared/remoteCopies";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { canOpenCopy } from "../../../../shared/remoteCopyRequests";
 import type { HostView } from "../../../../shared/hosts";
 import type { MenuEntry } from "../../lib/contextMenu";
@@ -49,16 +49,16 @@ export const downloadAgain = (copy: RemoteCopy) => void requestCopy(copy.source.
 export function copyMenu(copy: RemoteCopy, caps: CopyCaps, t: T): MenuEntry[] {
   const offline = !caps.remote ? t("remote-copies.offline") : undefined;
   return [
-    { label: t("remote-copies.open"), icon: <ExternalLink size={14} />, disabled: !caps.openable, title: openRefusedTitle(caps, t), onSelect: () => openCopy(copy) },
-    { label: t("remote-copies.reveal"), icon: <FolderOpen size={14} />, disabled: !caps.local, onSelect: () => revealCopy(copy) },
+    { label: t("remote-copies.open"), icon: <Icon name="openExternal" />, disabled: !caps.openable, title: openRefusedTitle(caps, t), onSelect: () => openCopy(copy) },
+    { label: t("remote-copies.reveal"), icon: <Icon name="folderOpen" />, disabled: !caps.local, onSelect: () => revealCopy(copy) },
     "separator",
-    { label: t("remote-copies.original"), icon: <Server size={14} />, disabled: !caps.remote, title: offline, onSelect: () => openOriginal(copy) },
+    { label: t("remote-copies.original"), icon: <Icon name="service" />, disabled: !caps.remote, title: offline, onSelect: () => openOriginal(copy) },
     caps.active
-      ? { label: t("remote-copies.cancel"), icon: <X size={14} />, onSelect: () => cancelCopy(copy) }
-      : { label: t("remote-copies.refresh"), icon: <RefreshCw size={14} />, disabled: !caps.remote, title: offline, onSelect: () => downloadAgain(copy) },
+      ? { label: t("remote-copies.cancel"), icon: <Icon name="close" />, onSelect: () => cancelCopy(copy) }
+      : { label: t("remote-copies.refresh"), icon: <Icon name="refresh" />, disabled: !caps.remote, title: offline, onSelect: () => downloadAgain(copy) },
     // An artifact saved to this computer is always kept (main remoteCopies): no keep toggle.
-    ...(copy.source.artifact ? [] : [{ label: t(copy.kept ? "remote-copies.unkeep" : "remote-copies.keep"), icon: copy.kept ? <PinOff size={14} /> : <Pin size={14} />, disabled: !caps.local, onSelect: () => keepCopy(copy) }]),
+    ...(copy.source.artifact ? [] : [{ label: t(copy.kept ? "remote-copies.unkeep" : "remote-copies.keep"), icon: copy.kept ? <Icon name="unpin" /> : <Icon name="pin" />, disabled: !caps.local, onSelect: () => keepCopy(copy) }]),
     "separator",
-    { label: t("remote-copies.remove"), icon: <Trash2 size={14} />, danger: true, disabled: caps.active, armed: t("remote-copies.removeConfirm"), onSelect: () => removeCopy(copy) },
+    { label: t("remote-copies.remove"), icon: <Icon name="delete" />, danger: true, disabled: caps.active, armed: t("remote-copies.removeConfirm"), onSelect: () => removeCopy(copy) },
   ];
 }

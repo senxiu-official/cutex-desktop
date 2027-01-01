@@ -105,6 +105,34 @@ export function measureComposerInput(main: HTMLElement): ComposerInputMeasure | 
   return { input: el.offsetHeight, floor };
 }
 
+/** One observer can deliver the viewport, input and timeline together. The full pass already fits the input.
+ * Only a change outside the composer can require a new bottom anchor. */
+export function paneResizePlan(entries: readonly Pick<ResizeObserverEntry, "target">[], column: Element, block: Element | null | undefined) {
+  let fit: "none" | "input" | "pane" = "none";
+  let follow = false;
+  for (const { target } of entries) {
+    if (target === block) fit = "input";
+    else if (target === column) follow = true;
+    else return { fit: "pane", follow: true } as const;
+  }
+  return { fit, follow };
+}
+
+/** After a fold, take a single layout snapshot before changing either inherited variable. Keep both writes
+ * off the timeline, even if its composer has already unmounted. */
+export function fitPaneCaps(main: HTMLElement, scroller: HTMLElement, includeOverlay: boolean): void {
+  const block = main.querySelector<HTMLElement>(":scope > [data-composer-block]");
+  if (!block) return;
+  const input = measureComposerInput(main);
+  const history = scroller.clientHeight;
+  const cap = input && `${composerInputMax(main.clientHeight, history, input)}px`;
+  if (includeOverlay) {
+    const max = `${overlayMax(history)}px`;
+    if (block.style.getPropertyValue("--short-pane-overlay-max") !== max) block.style.setProperty("--short-pane-overlay-max", max);
+  }
+  if (cap && block.style.getPropertyValue("--composer-input-max") !== cap) block.style.setProperty("--composer-input-max", cap);
+}
+
 /** The DOM reads for one pane: `main` the conversation pane, `scroller` the history's viewport. */
 export function measureShortPane(main: HTMLElement, scroller: HTMLElement): ShortPaneMeasure | null {
   const pane = main.clientHeight;

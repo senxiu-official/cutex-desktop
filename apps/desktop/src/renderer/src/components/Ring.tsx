@@ -3,11 +3,13 @@
 // colour warns when little is left (lib/quota fillColor).
 import { fillColor, type QuotaView } from "../lib/quota";
 
-export function Ring({ ratio, size = 14, view = "used", segments }: {
+export function Ring({ ratio, size = 14, view = "used", color, segments }: {
   ratio: number;
   size?: number;
   view?: QuotaView;
-  segments?: readonly { id: string; ratio: number; label: string; stale?: boolean }[];
+  /** The arc's colour when the caller knows more than the level (a quota's forecast); default fillColor. */
+  color?: string;
+  segments?: readonly { id: string; ratio: number; label: string; stale?: boolean; color?: string }[];
 }) {
   if (segments && segments.length > 1) {
     // Shared position, distinct radii: a fuller window must not cover another
@@ -23,7 +25,7 @@ export function Ring({ ratio, size = 14, view = "used", segments }: {
             <g key={segment.id} opacity={segment.stale ? 0.5 : undefined}>
               <title>{segment.label}</title>
               <circle cx={mid} cy={mid} r={r} fill="none" stroke="var(--border)" strokeWidth="1.5" />
-              <circle cx={mid} cy={mid} r={r} fill="none" stroke={fillColor(segment.ratio, view)} strokeWidth="1.5"
+              <circle cx={mid} cy={mid} r={r} fill="none" stroke={segment.color ?? fillColor(segment.ratio, view)} strokeWidth="1.5"
                 strokeDasharray={`${c * Math.max(0, Math.min(1, segment.ratio))} ${c}`} transform={`rotate(-90 ${mid} ${mid})`} strokeLinecap="round" />
             </g>
           );
@@ -45,7 +47,7 @@ export function Ring({ ratio, size = 14, view = "used", segments }: {
         cy={mid}
         r={r}
         fill="none"
-        stroke={fillColor(ratio, view)}
+        stroke={color ?? fillColor(ratio, view)}
         strokeWidth="2"
         strokeDasharray={`${c * Math.min(1, ratio)} ${c}`}
         transform={`rotate(-90 ${mid} ${mid})`}

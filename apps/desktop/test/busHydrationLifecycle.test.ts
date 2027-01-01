@@ -186,6 +186,56 @@ function configureBus() {
 }
 const response = (messages: unknown[] = []) => ({ contractVersion: 2, cutexSessionId: "a1", direction: "received", messages, page: { limit: 200, hasMore: false, nextCursor: null } });
 
+it("isolates live failures, bootstrap rows and dismissals for the same recipient on two hosts", async () => {
+  const { agentMessagesOn, loadDismissed } = await import("../src/renderer/src/lib/agentMessageStore");
+  const { pendingMessagesFor } = await import("../src/renderer/src/lib/legacyDelivery/agentMessages");
+  mock.responses.set(`${WORKSTATION}:sidebar`, sidebarOf([["a1", "Remote Alpha"]]));
+  configureBus();
+  const bootstrap = mock.responses.get("bootstrap")!;
+  mock.responses.set(`${WORKSTATION}:bootstrap`, () => {
+    const boot = bootstrap() as { cutexState: { agentBusMessages: unknown[] } };
+    boot.cutexState.agentBusMessages = [{ messageId: "boot", body: "remote bootstrap", state: "inbox_accepted" }];
+    return boot;
+  });
+  await start();
+  fire("hostsState", { ...hostsState("local"), scope: { kind: "all" } });
+  await settle();
+  await store.getState().select("a1", WORKSTATION);
+  await settle();
+  expect(store.getState().hosts?.active).toBe("local");
+  expect(store.getState().selectedHost).toBe(WORKSTATION);
+  const pending = (host: string) => {
+    const { byId, dismissed } = agentMessagesOn(host).getState();
+    return pendingMessagesFor(byId, "a1", () => false, dismissed).map(row => row.body).sort();
+  };
+  const failure = (messageId: string, body: string) => cutex("a1", "cutex/agentBus/messageFailed", {
+    messageId, body, fromCutexSessionId: "sender", toCutexSessionId: "a1",
+  });
+  transport.host("local", failure("only-local", "local only"));
+  transport.host("local", failure("same", "local failure"));
+  fire("sessionEvent", { hostId: WORKSTATION, epoch: "ssh-t-1", sessionId: "a1", envelope: failure("same", "remote failure") });
+  expect(pending("local")).toEqual(["local failure", "local only"]);
+  expect(pending(WORKSTATION)).toEqual(["remote bootstrap", "remote failure"]);
+  agentMessagesOn(WORKSTATION).getState().dismiss("same");
+  expect(pending(WORKSTATION)).toEqual(["remote bootstrap"]);
+  expect(pending("local")).toEqual(["local failure", "local only"]);
+  expect([...loadDismissed(WORKSTATION)]).toEqual(["same"]);
+  expect([...loadDismissed("local")]).toEqual([]);
+  epochs[WORKSTATION] = 2;
+  fire("hostsState", { ...hostsState("local"), scope: { kind: "all" } });
+  await settle();
+  await store.getState().select("a1", WORKSTATION);
+  await settle();
+  expect(store.getState().selectedHost).toBe(WORKSTATION);
+  fire("sessionEvent", { hostId: WORKSTATION, epoch: "ssh-t-1", sessionId: "a1", envelope: failure("old", "stale") });
+  fire("hostEvent", { hostId: WORKSTATION, epoch: "ssh-t-1", envelope: failure("old-host", "stale host feed") });
+  transport.host(WORKSTATION, failure("same", "replayed"));
+  expect(agentMessagesOn(WORKSTATION).getState().byId.old).toBeUndefined();
+  transport.host(WORKSTATION, failure("fresh", "new failure"));
+  expect(pending(WORKSTATION)).toEqual(["new failure", "remote bootstrap"]);
+  expect(pending("local")).toEqual(["local failure", "local only"]);
+});
+
 it("keeps the incomplete indicator when a concurrent hydration finishes successfully", async () => {
   configureBus();
   let rejectFirst!: (error: Error) => void;

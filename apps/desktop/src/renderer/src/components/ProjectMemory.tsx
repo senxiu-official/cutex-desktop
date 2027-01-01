@@ -5,7 +5,6 @@
 // PUT / DELETE with the revision the edit started from (lib/projectMemoryEdit); 删除 is medium risk, so a
 // click-twice button. Without it the list stays read-only.
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import type { ProjectMemoryView } from "../../../shared/ipc";
 import { hostApi, useApp } from "../store";
 import { useI18n, type MessageKey } from "../i18n";
@@ -13,7 +12,7 @@ import { Markdown } from "./Markdown";
 import { Tag } from "./Tag";
 import { Button, btnFace, btnShape } from "./Button";
 import { ArmedButton } from "./ArmedButton";
-import { InfoTip } from "./settings/Form";
+import { InfoTip, Select } from "./settings/Form";
 import { areaLabel, shownBody, type MemoryIndexV2 } from "../lib/projectMemoryView";
 import { Icon } from "@cutex-desktop/ui-icons";
 import {
@@ -49,7 +48,7 @@ const TYPE_KEY: Record<string, MessageKey> = {
   project: "projects.memoryTypeProject",
   reference: "projects.memoryTypeReference",
 };
-const FIELD = "w-full rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent";
+const FIELD = "w-full rounded-md border border-border bg-background px-2 py-1 text-ui outline-none focus:border-accent";
 
 /** What the editor needs besides the draft: where it saves and what it started from. */
 export type EditTarget = { file: string | null; loaded: Loaded | null };
@@ -142,12 +141,8 @@ export function MemoryEditor({
         )}
         {label(
           "projects.memoryType",
-          <select aria-label={t("projects.memoryType")} value={draft.type} className={FIELD} onChange={(e) => set({ type: e.target.value })}>
-            {!(MEMORY_TYPES as readonly string[]).includes(draft.type) && <option value={draft.type}>{draft.type || "—"}</option>}
-            {MEMORY_TYPES.map((ty) => (
-              <option key={ty} value={ty}>{t(TYPE_KEY[ty]!)} · {ty}</option>
-            ))}
-          </select>,
+          <Select width="w-full" label={t("projects.memoryType")} value={draft.type} onChange={(type) => set({ type })}
+            options={[...((MEMORY_TYPES as readonly string[]).includes(draft.type) ? [] : [{ value: draft.type, label: draft.type || "—" }]), ...MEMORY_TYPES.map((ty) => ({ value: ty as string, label: `${t(TYPE_KEY[ty]!)} · ${ty}` }))]} />,
           ["type"],
           "block w-40 flex-none",
         )}
@@ -283,7 +278,7 @@ function MemoryEntry({
   return (
     <div data-memory-file={entry.file} className="border-b border-border last:border-b-0">
       <button onClick={toggle} className="flex w-full items-center gap-2 py-2 text-left">
-        {open ? <ChevronDown size={13} className="shrink-0 text-subtle" /> : <ChevronRight size={13} className="shrink-0 text-subtle" />}
+        {open ? <Icon name="expand" className="shrink-0 text-subtle" /> : <Icon name="collapsed" className="shrink-0 text-subtle" />}
         <span className="shrink-0 text-sm">{entry.name}</span>
         {entry.type && <Tag>{entry.type}</Tag>}
         <span className="min-w-0 flex-1 truncate text-xs text-subtle">{entry.description}</span>
@@ -375,7 +370,7 @@ export function ProjectMemoryList({
       {memory?.index && (
         <div className="border-b border-border">
           <button onClick={() => setIndexOpen(!indexOpen)} className="flex w-full items-center gap-2 py-2 text-left">
-            {indexOpen ? <ChevronDown size={13} className="text-subtle" /> : <ChevronRight size={13} className="text-subtle" />}
+            {indexOpen ? <Icon name="expand" className="text-subtle" /> : <Icon name="collapsed" className="text-subtle" />}
             <span className="font-mono text-sm">MEMORY.md</span>
             <span className="text-xs text-subtle">{t("projects.memoryIndex")}</span>
           </button>

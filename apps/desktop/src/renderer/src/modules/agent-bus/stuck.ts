@@ -1,7 +1,7 @@
 // Stuck Agent Bus messages (Settings → 协作 → 消息总线 → 卡住的消息): the pure parts — age filter
 // choices, labels, what a discard's answer means, and the one-by-one 全部丢弃. The state lives in
 // useStuckMessages.ts, the section in StuckMessagesSection.tsx.
-import { DEFAULT_MIN_AGE_SECS } from "../../../../shared/agentBusStuck";
+import { DEFAULT_MIN_AGE_SECS, withdrawUnconfirmed } from "../../../../shared/agentBusStuck";
 import type { CutexRefusal, StuckBusDiscardRequest, StuckBusDiscardResult, StuckBusMessage, StuckBusParty } from "../../../../shared/ipc";
 
 /** Choices of the age filter (seconds; 0 = every undelivered message). cutex's own default is one hour. */
@@ -90,8 +90,13 @@ export function discardRequest(m: StuckBusMessage): StuckBusDiscardRequest {
 
 // ---------- what a discard's answer means ----------
 
+/**
+ * `discarded` with what is known of the live queue (copy audit §11, owner 2026-12-07): `liveWarning` — a durable record
+ * is terminal but the live bus was not told (the runtime drops it on its next poll); `unconfirmed` — the message was only
+ * in memory and its withdrawal failed, so nothing yet shows it will not be delivered. Neither counts as a plain discard.
+ */
 export type DiscardOutcome =
-  | { kind: "discarded"; liveWithdrawError: string | null }
+  | { kind: "discarded"; liveWithdrawError: string | null; unconfirmed: boolean }
   /** Already gone: delivered, failed or discarded since the list was read. The refresh drops the row. */
   | { kind: "gone" }
   | { kind: "failed"; code: string; message: string };
@@ -117,8 +122,11 @@ export function discardWords(m: Pick<StuckBusMessage, "durable" | "protectedCont
     : { label: "agent-bus.stuck.withdrawMayRequeue", armed: m.protectedControl ? "agent-bus.cleanup.discardProtectedArmed" : "agent-bus.stuck.withdrawArmed", tip: "agent-bus.stuck.withdrawMayRequeueTip" };
 }
 
-export function discardOutcome(result: StuckBusDiscardResult): DiscardOutcome {
-  if (result.ok) return { kind: "discarded", liveWithdrawError: result.discarded.liveWithdrawError };
+/** `rowDurable`: the listed row's `durable`, for a reply that does not say (an older host). */
+export function discardOutcome(result: StuckBusDiscardResult, rowDurable = true): DiscardOutcome {
+  if (result.ok) {
+    return { kind: "discarded", liveWithdrawError: result.discarded.liveWithdrawError, unconfirmed: withdrawUnconfirmed(result.discarded, rowDurable) };
+  }
   return GONE_CODES.includes(result.error.code) ? { kind: "gone" } : { kind: "failed", code: result.error.code, message: result.error.message };
 }
 
@@ -133,16 +141,31 @@ export function refusalText(error: Pick<CutexRefusal, "code" | "message">, known
 // ---------- 全部丢弃 ----------
 
 export interface BulkSummary {
+  /** Discarded with nothing left to confirm. */
   discarded: number;
   gone: number;
-  /** Discards whose live-bus withdrawal failed (the record is terminal; the runtime drops it on its next poll). */
+  /** Durable record terminal, live-bus withdrawal failed (the runtime drops it on its next poll). */
   liveWarnings: number;
+  /** In-memory only and the withdrawal failed: removal unconfirmed (not counted as discarded). */
+  unconfirmed: number;
   failed: { messageId: string; code: string; message: string }[];
   /** Left undone because the connection failed (a non-refusal error stops the run). */
   notAttempted: number;
 }
 
-export const emptySummary = (): BulkSummary => ({ discarded: 0, gone: 0, liveWarnings: 0, failed: [], notAttempted: 0 });
+export const emptySummary = (): BulkSummary => ({ discarded: 0, gone: 0, liveWarnings: 0, unconfirmed: 0, failed: [], notAttempted: 0 });
+
+/** Adds one message's outcome to a summary (the row button and 全部丢弃 count alike). */
+export function countOutcome(summary: BulkSummary, messageId: string, outcome: DiscardOutcome): void {
+  if (outcome.kind === "discarded") {
+    if (outcome.unconfirmed) summary.unconfirmed += 1;
+    else {
+      summary.discarded += 1;
+      if (outcome.liveWithdrawError) summary.liveWarnings += 1;
+    }
+  } else if (outcome.kind === "gone") summary.gone += 1;
+  else summary.failed.push({ messageId, code: outcome.code, message: outcome.message });
+}
 
 /**
  * Discard `messages` one by one (cutex discards one message per call). A refusal is counted and the run
@@ -158,18 +181,14 @@ export async function discardAll(
   for (const [i, m] of messages.entries()) {
     let outcome: DiscardOutcome;
     try {
-      outcome = discardOutcome(await discard(discardRequest(m)));
+      outcome = discardOutcome(await discard(discardRequest(m)), m.durable);
     } catch (error) {
       summary.failed.push({ messageId: m.messageId, ...failure(error) });
       summary.notAttempted = messages.length - i - 1;
       onProgress?.(messages.length, messages.length);
       return summary;
     }
-    if (outcome.kind === "discarded") {
-      summary.discarded += 1;
-      if (outcome.liveWithdrawError) summary.liveWarnings += 1;
-    } else if (outcome.kind === "gone") summary.gone += 1;
-    else summary.failed.push({ messageId: m.messageId, code: outcome.code, message: outcome.message });
+    countOutcome(summary, m.messageId, outcome);
     onProgress?.(i + 1, messages.length);
   }
   return summary;

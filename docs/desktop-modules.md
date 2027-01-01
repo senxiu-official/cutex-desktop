@@ -1,22 +1,38 @@
-# Desktop module contract (v1.31)
+# Desktop module contract (v1.42)
 
 This document describes the module host, its trust boundaries and the public API.
 For a complete authoring guide and generated API reference, see
 [Writing a module](module-authoring.md). The API version is `MODULE_API_VERSION`;
 it is independent of the desktop release version.
 
-The built-in browser uses optional app-side `side.component` controls: a fixed shared
-page, tab-row leading controls and new-tab menus, additional tab-menu items, tab tint
-and a trailing marker. These do not change the public experimental slot identifier,
-declaration snapshots or module API version. WhatsApp is a separate default-off module;
-service notifications remain the general channel for all services.
+The built-in browser and other built-in modules use optional app-side
+`side.component` fields: a fixed shared page, tab-row leading controls and new-tab
+menus, additional tab-menu items, tab tint, a trailing marker, and a `HeadLead`
+control in the card's title bar that mirrors the trailing `Actions`. Closing a tab
+removes it from the Shelf at once; `onClose` then runs in the background as cleanup
+only and can no longer keep the tab. Cleanups run in parallel with a time limit, and
+failed ones are collected in a notice that offers Retry. A component that should hide
+instead of closing declares `hideOnClose(instance)`. A close that ends nothing can be
+undone for seven seconds. These fields do not change the public experimental slot
+identifier, declaration snapshots or module API version. WhatsApp is a separate
+default-off module; service notifications remain the general channel for all
+services.
 
-Settings labels distinguish source (core, built-in, downloaded or local), version,
-publisher verification and any reason a module is unused. A folder build counts as
-running only while the host's registered definition is the one it loaded. If another
-source takes that ID, the loader withdraws its running record and styles, waits for
-the ID to become free, and reloads after the host becomes idle. Failed rebuilds keep
-the last working definition; asynchronous loads recheck ownership after each await.
+Settings → Modules groups modules by purpose: self-installed modules come first and
+core modules are folded at the bottom. Each row shows where the module appears,
+derived from the slots it contributes to, and a fixed sequence of labels: source
+(core, built-in, downloaded, local or available), version, publisher verification,
+use of internal or experimental interfaces, and any reason a module is unused. A
+toolbar offers search, filters and sorting. Turning off a module that another enabled
+module requires offers to turn both off; turning a module on also turns on the
+modules it requires. A row's Settings button opens the settings page the module
+contributes, or its first titled settings section.
+
+A folder build counts as running only while the host's registered definition is the
+one it loaded. If another source takes that ID, the loader withdraws its running
+record and styles, waits for the ID to become free, and reloads after the host
+becomes idle. Failed rebuilds keep the last working definition; asynchronous loads
+recheck ownership after each await.
 
 ## 1. Scope and trust
 
@@ -44,7 +60,9 @@ unique in its slot. Static items belong in `contributes`; dynamic items use
 `ctx.contribute(slot, item)`, which returns a disposer.
 
 The public package has three entries: `@cutex-desktop/module-api`, `/ui` and
-`/experimental`. React and React DOM are supplied by the app. Ordinary bundled
+`/experimental`. Since 1.42 each one also has a `@tethysune/module-api` alias with the same
+subpath and the same names; new templates use the alias and declare `^1.42`. React and React DOM
+are supplied by the app. Ordinary bundled
 libraries are allowed. The third-party builder rejects app internals, unsupported
 host imports, a second React copy and files outside the module directory unless
 they belong to `node_modules`.
@@ -53,13 +71,43 @@ they belong to `node_modules`.
 
 Stable slots are `nav.primary`, `main.page`, `settings.page`, `settings.section`,
 `conversation.status`, `timeline.codeBlockAction`, `ref.action`, `notify.method`,
-`tray.entry`, `identity.menu` and `desktop.widget`. Their full item types and
-component props are in the [authoring reference](module-authoring.md).
+`tray.entry`, `identity.menu`, `desktop.widget`, `project.page` and
+`project.overviewCard`. Their full item types and component props are in the
+[authoring reference](module-authoring.md).
 
 The tray is the avatar strip beside a conversation or on the home screen, distinct
 from the operating system tray. A contribution may be rendered in several places
 and app windows. New navigation entries start in More; the owner chooses pins.
 Pages follow the owner's page-opening preference and must work at Shelf width.
+
+Version 1.35 added `project.page` and `project.overviewCard` (§32). Optional fields
+added since 1.31 are `infoKey` on `ref.action` items (1.33: one sentence shown as the
+small ⓘ on the item's menu row), `useShown` on `project.overviewCard` items (1.37)
+and `shelfRail` on `tray.entry` items (1.40: while the tray is turned off, the button
+is drawn at the bottom of one Shelf Rail of the window instead, never in both
+places). Older apps ignore these fields.
+
+The status capsule is an optional module and is off by default on new installations.
+While it is off or removed, `conversation.status` items saved to show only in the
+capsule appear in the status row instead when they support it; the saved choice is
+kept and applies again when the capsule returns. Built-in items that used to default
+to the capsule now default to both places.
+
+### 3.1 App-internal slots
+
+The application also has slots that only modules built into the app can use.
+`@cutex-desktop/module-api` does not export them. Adding one raises the minor version
+of the contract without changing the public declarations.
+
+| Slot | Version | Purpose |
+|---|---|---|
+| `project.tab` | 1.12; 1.34 adds `segment` | A page or settings section of a project page. It stays internal because its component receives a host it can call |
+| `composer.action` | 1.32 | Buttons, rebindable commands and an overlay panel in the message composer (§31) |
+| `timeline.bubbleSkin`, `assistant.settingsCard` | 1.36 | Chat bubble skins and cards on a personal assistant's settings (§33) |
+| `delegation.context`, `approval.routingField` | 1.37 | A line on delegation cards and rows, and a field on routing approval cards (§34) |
+| `timeline.workingIndicator` | 1.38; 1.39 adds `detail` and `step` | The look of the timeline's working line (§35) |
+| `agent.layout` | 1.41 | A full-page layout of the Agent page for the agents a module manages. The first item whose `useMatch` hook matches draws the page; otherwise the app draws its standard layout |
+| `sidebar.banner` | no version change | A banner at the top of the sidebar, used by the Get started checklist |
 
 ## 4. Capabilities and requirements
 
@@ -67,6 +115,12 @@ Pages follow the owner's page-opening preference and must work at Shelf width.
 module dependencies. Requirements govern availability and activation order;
 they do not grant or restrict security permissions. Capability data is supplied
 by the daemon. The desktop does not duplicate daemon business state.
+
+First-party module metadata can declare a per-project host switch (`hostSwitch`, with
+scope `project` and a host capability). Such a module always loads on this device and
+is switched on or off per project on the host; Settings → Modules shows "Per project"
+instead of a local switch, and setup presets do not change it. The project agenda and
+member request modules use it. This is app metadata, not part of the public API.
 
 ## 5. Preferences
 
@@ -77,6 +131,16 @@ has no per-module quota and is suitable for tens of kilobytes, not growing files
 A browser quota failure can lose a write without reporting an error. Use the
 module data service for larger data (§30.6).
 
+Built-in modules put their settings in a card (`settings.section` with a title and
+search keywords) on the most relevant existing Settings page. Long lists and editors
+go on a detail page reached from that card, from settings search and from the
+module's row in Settings → Modules. Only core areas and a few large per-host modules
+have navigation rows of their own. When a module is off, its cards, pages and search
+results are withdrawn with its other contributions, and its row in Settings → Modules
+is the way back. Old page ids keep working through aliases. A packaged module can
+contribute a `settings.section` to an existing page or a `settings.page` of its own;
+prefer a section when its settings are short.
+
 ## 6. Lifecycle
 
 The host activates eligible modules and restarts them when their host scope
@@ -84,6 +148,11 @@ changes. `ctx.signal` aborts on stop. Scoped subscriptions, requests and dynamic
 contributions end automatically. Modules must stop their own timers and listeners.
 Activation has a time limit; do not wait for network work in `activate`.
 Hook fields such as `useTitle` are invoked in host-owned React components.
+
+At startup the engine delays the first activation until the focus host's capabilities
+are known, the daemon is unreachable or reports an error, or three seconds pass, so
+modules are not restarted when capabilities arrive. This gate is an engine option,
+not part of the module contract.
 
 ## 7. Services
 
@@ -108,6 +177,12 @@ module. `moduleApi` is `^major.minor`. Stable API additions increase the minor
 version; incompatible changes increase the major version. `/ui` props are stable;
 `/experimental` has no compatibility promise and is marked as such in Settings.
 Versioned declarations are reviewed in `packages/module-api/api/`.
+
+Since 1.31 the stable entry gained `infoKey` (1.33), the project slots (1.35),
+`useShown` (1.37), `shelfRail` (1.40) and the `@tethysune/module-api` entry names (1.42).
+Versions 1.32, 1.34, 1.36, 1.38, 1.39 and 1.41 changed only app-internal slots (§3.1);
+their API reports are identical to the previous version's. Each minor version still updates the SDK declaration snapshot,
+`exports.json` and the template's `moduleApi` range.
 
 ## 10. Opaque frames
 
@@ -165,6 +240,25 @@ installed files are verified again on startup and when served. Index serials do
 not roll back. Updating a pack hot-replaces its definition through the same host,
 with fallback to the built-in version when available.
 
+Two first-party modules are retired: `claude-science` and `project-board`. Their IDs
+are listed in `RETIRED_MODULE_IDS`: main deletes installed copies at startup, the
+index no longer offers them, and the renderer drops their saved tabs, pins and
+preferences. Together with the built-in IDs they form `RESERVED_MODULE_IDS`, which
+local and folder modules cannot use. NCI remote jobs and Baidu Netdisk ship with the
+app and can also be updated from the index; they and WhatsApp are off by default on
+new installations. The desktop's own metadata marks first-party optional modules
+(`optional: true`); the flag is not part of the signed index or the public API.
+
+New devices choose a module selection while getting started. A local receipt records
+the switches and packs that selection changed so that it can be undone; it is not an
+installation trust record, and main still verifies what is installed. Existing
+installations do not get a selection applied. Signed packs can also be installed
+offline: main opens a native folder picker and reads `modules.json`, its signature
+and the listed archives with the same signature, serial, compatibility, size and
+per-file checks. The renderer cannot supply paths, keys, URLs or trust claims.
+Avatars, app icons and fonts are not modules: they are signed collections with fixed
+resource IDs and no scripts, styles or slots.
+
 The `cutex-module:` scheme serves only verified pack entry scripts and styles
 to the app main frame. It does not bypass CSP or support fetch; subframes, workers
 and unrelated windows cannot use it. Agent and file frames remain isolated.
@@ -200,7 +294,7 @@ a process able to change the application's files can also change module files.
 
 **校验。** 和签名包同一套：`readTar`、`LIMITS`、`parseIndexPack`、`packCompat`，宿主导入照样由 renderer 的 `checkHostImports` 查。`pack.json` 必须在包里，只收 `id`、`version`、`moduleApi`、`entry`、`styles`、`host`、`title`、`description`、`author`。文件名不起作用。
 
-**id。** 不能用内置模块的 id（`BUILT_IN_MODULE_IDS`，测试保证和 `registry.ts` 一致），不能用已装的签名模块的 id，也不能用索引里已发布的 id；都会拒绝并写明原因。离线查不到索引时只查前两项。之后发布了更高版本的签名包，按普通规则更新，信任记录随之删除。renderer 的 `packDecision` 也拒绝本地包覆盖内置模块。
+**id。** 不能用内置模块或已退役模块的 id（`RESERVED_MODULE_IDS` = `BUILT_IN_MODULE_IDS` + `RETIRED_MODULE_IDS`；`BUILT_IN_MODULE_IDS` 由测试保证和 `registry.ts` 一致），不能用已装的签名模块的 id，也不能用索引里已发布的 id；都会拒绝并写明原因。离线查不到索引时只查前两项。之后发布了更高版本的签名包，按普通规则更新，信任记录随之删除。renderer 的 `packDecision` 也拒绝本地包覆盖内置模块。
 
 **信任记录。** `local.json` 的 `trust[id]` 记版本、压缩包 sha256 和每个文件的哈希。`verifyInstalled` 接受好签名，或者「目录里完全没有 `.signed/` 且记录版本相符」，两者都逐文件比哈希。文件变了：启动时进 `broken`，运行中协议 404 并标 `broken`；要回来只能重新从文件安装，再确认一次。
 
@@ -232,6 +326,7 @@ a process able to change the application's files can also change module files.
 ### 29.1 新插槽和服务
 
 - `tray.entry`：`{ id, order, Button }`，画在托盘右端（`components/ChipTray.tsx`），托盘空时也在。组件自己决定显示什么；不要一直占位。
+  v1.40 可选 `shelfRail: true`：托盘显示为「关闭」且这个窗口有 Shelf Rail 时，按钮不进托盘，改画在**一条** Rail 的底部（`components/side/RailTrayEntries.tsx`、`lib/railEntries.ts`：聚焦工作区的 Rail 优先；空 Shelf 的常驻 Rail 也算）。没有 Rail 时留在托盘，不另弹出。同一组件、同一数据，任何时候只出现在一处。Rail 里的样式由宿主套上 Rail 按钮的外观。
 - `identity.menu`：`{ id, order, entries(): MenuEntry[] }`，左下角用户菜单「外观」之后的行。
 - `services.activity`：见 §7。设置页的次数（消息、命令、工具）照旧。计数范围写明给用户：数到这台桌面发的消息和已连接主机上的命令、工具调用（含子智能体）；数不到未连接的主机、应用关闭期间、重连跳过的一段、其他设备发的消息、当前连接无权看到的调用。
 - `services.ui.openSettings(page, { sub })`：打开设置子页（`SettingsPageItem.subPages`）。
@@ -349,19 +444,23 @@ a process able to change the application's files can also change module files.
 
 ### 30.1 三个入口
 
+v1.42 为以下三个入口各增加一个 `@tethysune/module-api` 别名，子路径和可用名称逐项相同。新模板使用别名并声明 `^1.42`。作者可以在项目依赖中用 `file:` 把新包名指向同一份 `packages/module-api`；旧包名、`cutex-module` 和已构建包保持可用。0.3.0 使用旧入口时不发弃用提示。
+
+生成宿主表让每对入口共享同一冻结对象。旧全局 `__CUTEX_MODULE_HOST__` 和新全局 `__TETHYSUNE_MODULE_HOST__` 同指一个宿主。正式构建仍只允许明确列出的公开入口和原有 React 入口；两种 `/experimental` 均显示实验接口标记。存量模块无需重建或重签。
+
 | 入口 | 内容 | 承诺 |
 |---|---|---|
 | `@cutex-desktop/module-api` | `defineModule`、`services`、`useI18n`、`useModulePref`、`pageTitle`、`useAgents`、`useHosts`、`MODULE_API_VERSION`；类型 `ModuleContext`、`ModuleDefinition`、稳定插槽的条目 | 只加不删，不兼容的改动升主版本 |
 | `@cutex-desktop/module-api/ui` | app 组件的薄包装 | props 冻结，换皮不影响模块 |
 | `@cutex-desktop/module-api/experimental` | `daemonFor`、`side`、`focusTurn`、实验插槽 | 不承诺兼容；用了它的模块在设置 → 模块标「可能随应用更新失效」（按宿主导入清单判断） |
 
-稳定插槽：`nav.primary`、`main.page`、`settings.page`、`settings.section`、`conversation.status`、`timeline.codeBlockAction`、`ref.action`、`notify.method`、`tray.entry`、`identity.menu`、`desktop.widget`。稳定服务：`ui`（notice、confirm、openPage、closePage、openSettings）、`panes.open`、`agents`、`activity`；`ctx.services` 另有 `data`、`files`（v1.31，§30.6）。
+稳定插槽：`nav.primary`、`main.page`、`settings.page`、`settings.section`、`conversation.status`、`timeline.codeBlockAction`、`ref.action`、`notify.method`、`tray.entry`、`identity.menu`、`desktop.widget`、`project.page`、`project.overviewCard`（v1.35，§32）。稳定服务：`ui`（notice、confirm、openPage、closePage、openSettings）、`panes.open`、`agents`、`activity`；`ctx.services` 另有 `data`、`files`（v1.31，§30.6）。
 
 包里的值只有声明（`export declare`），没有代码。构建时每个导入变成对宿主对象的读取（同 §23.6），所以模块拿到的永远是 app 自己的实例。app 一侧的实现在 `renderer/src/moduleApi/`：`stable.ts`、`ui.tsx`、`experimental.ts`。公开类型是包自己写的一份，比 app 的类型窄，不引用 app 文件。
 
 ### 30.2 保证不漂移
 
-- **宿主表是生成的。** `packages/module-api/scripts/generate-host.mjs` 从三个入口读出值的名字，写 `exports.json`（给构建器）和 `moduleApi/hostTable.generated.ts`（给 app）。生成的表用 `satisfies typeof 入口`，所以包里多一个名字而 app 没实现、app 多一个、类型不对，都编译不过。`packages/module-api/test` 查生成文件是最新的。
+- **宿主表是生成的。** `packages/module-api/scripts/generate-host.mjs` 从三个入口读出值的名字，写 `exports.json`（给构建器和公开导入判断）和 `moduleApi/hostTable.generated.ts`（给 app）。生成的表用 `satisfies typeof 入口`，所以包里多一个名字而 app 没实现、app 多一个、类型不对，都编译不过。`packages/module-api/test` 查生成文件是最新的。
 - **条目形状。** `moduleApi/compat.ts` 是编译期检查：把 app 的封闭文案 key 看成 `string` 以后，每个公开条目都要能放进 app 的插槽，app 的服务要能提供公开服务。app 改坏一个稳定插槽，这里编译不过，不用等模块加载时才发现。
 - **第一方包。** `packHost.ts` 手写的那部分表照旧；`test/moduleApiHost.test.ts` 扫描每个带 `pack.json` 的模块，导入了表里没有的 app 文件就失败，不用等包构建。
 
@@ -375,7 +474,7 @@ a process able to change the application's files can also change module files.
 
 `packages/module-api/tools/builder.mjs`，和第一方构建器共用宿主读取、导入记录和产物检查（`apps/desktop/scripts/module-packs/build.mjs` 从它导入）。
 
-- 导入 `@cutex-desktop/*` 里公开入口以外的东西（包括 `@cutex-desktop/app/*`）、模块目录外且不在 `node_modules` 里的文件、第二份 React，构建都停下，写明原因。公开入口没有的名字也停下。
+- 导入 `@cutex-desktop/*` 或 `@tethysune/*` 中未列出的入口、模块目录外且不在 `node_modules` 里的文件、第二份 React，构建都停下，写明原因。公开入口没有的名称也会拒绝。
 - 本地模块（§23.14）在加载前再查一次：正式版（CI 发布包）`packs.ts` 对 `pack.local` 用 `checkPublicHostImports`，宿主导入清单里出现公开入口以外的说明符就不加载。开发版（未打包运行或自己构建的包，同 `localPacksDefault`；主人存的开关不影响）照样加载，只要 `packHost` 有它要的东西（`checkHostImports`），设置 → 模块给它一个标记「使用内部接口，可能随应用更新失效」，安装对话框也写这一句（main 的 `LocalPacksView.internal`、`readsAppInternals`）。这是兼容检查，不是安全边界（§23.12）：本地模块本来就有 app 的信任，检查只是让第三方模块不在应用更新时悄悄坏掉。构建器（`cutex-module build`）照旧拒绝 `@cutex-desktop/app/*`；能这样加载的只有用本仓库构建器构建的包（例如第一方的桌宠）。
 - 样式：模块自己的 CSS 整份放进 `cutex-pack` 层。第三方构建不跑 Tailwind，因为公开包不带 app 的主题。
 
@@ -386,7 +485,7 @@ a process able to change the application's files can also change module files.
 设置 → 模块的「开发者模式」。开关和每个文件夹都只走 main 自己的原生确认（`main/moduleDev.ts` 的 `moduleDevPrompts`），renderer 只能请求；状态在 `userData/module-dev.json`，默认关。
 
 - main 每 400 ms 看一次各文件夹的 `dist/pack.json`（构建工具最后才写它，所以它变了就是一份完整的构建），把这份构建读进内存，从 `cutex-module://dev/<id>/<rev>/<file>` 提供。只提供读到的那份里的 entry 和 styles，别的一律 404；`modulePackRequestAllowed` 的限制不变。字节没变不升 rev。
-- 校验和本地模块相同：id 合法、不是内置模块的 id（`BUILT_IN_MODULE_IDS`）、`moduleApi` 兼容、只读公开入口（renderer 的 `checkPublicHostImports`；开发版同 §30.4，读内部接口的也加载并标出，`ModuleDevView.internal`）。两个文件夹不能用同一个 id。
+- 校验和本地模块相同：id 合法、不是保留的 id（`RESERVED_MODULE_IDS`：内置和已退役模块）、`moduleApi` 兼容、只读公开入口（renderer 的 `checkPublicHostImports`；开发版同 §30.4，读内部接口的也加载并标出，`ModuleDevView.internal`）。两个文件夹不能用同一个 id。
 - renderer（`modules/devModules.ts`）跟随 main 的视图，每个新 rev 走宿主动态注册（先 `removeModule` 再 `addModules`），不重启应用。新构建读不了、导入失败或 `activate` 抛错时，留着上一个跑得起来的版本，原因显示在设置里。同一个 rev 不重试。
 - `--no-local-modules`（§23.14）启动时不加载也不提供任何东西。文件夹模块不计入本地模块的连续启动失败计数：它在 `activate` 失败时已经退回上一版。
 - 每行有模块自己的开关（和下面模块列表里的同一个）。只要开发者模式开着，「显示示例回复」就能用（文件夹加载的和已安装的模块都看得到），它画一段假的智能体回复（`sessionId` 是 `sample-session`，真的 `CodeBlockScope` 和工具栏），不用守护进程、智能体或模型就能试 `timeline.codeBlockAction`。
@@ -407,6 +506,90 @@ a process able to change the application's files can also change module files.
 - **选文件和保存**：`pick` 弹 main 的打开对话框，读出主人选的那一个文件（≤ 16 MB），只把文件名和字节给模块；`save` 弹保存对话框，main 把字节写到主人选的位置，只回文件名。路径从不离开 main，模块不能再次打开同一个文件。模块只能给文件类型过滤（扩展名 `[A-Za-z0-9]{1,16}` 或 `*`）和建议的文件名（只取文件名部分，按数据路径规则检查）；对话框标题由 main 写明是哪个模块在要。同一时间只有一个对话框（`busy`）；窗口隐藏或最小化时不弹（`unavailable`）。
 - **移除模块时的数据。** 移除本地模块（§23.14）不再用 renderer 的确认框，改由 main 的原生对话框确认：有数据文件夹时三个按钮「取消 / 移除，保留数据 / 移除并删除数据」，默认取消，并写明数据大小；没有时只问移除。签名包移除后退回内置版本，数据照旧，不问。从开发者模式移除文件夹不碰数据（同一个 id 之后常常要装成本地模块）。保留下来的数据在 设置 → 模块 → 模块数据 列出（含已不在的模块），「删除…」再走 main 的原生确认（`clear`）。没有任何定时或自动删除。
 - **测试**：`test/moduleData.test.ts`（路径、链接 / junction、硬链接、设备名、限额、未知模块、对话框、一次一个、移除时的三种选择、renderer 一侧的编码和错误码）；`test/moduleAuthorEndToEnd.test.ts` 的 v1.31 用例：`cutex-module new` + `pack` 的真实产物经真实的本地安装路径，主进程提供的入口在真实模块宿主上跑，`activate` 经 main 的请求解析用 `data` 和 `files`（只把原生对话框换成固定答复）。
+
+## 31. Composer actions: `composer.action` (v1.32, app-internal)
+
+The message composer does not name any rewriting feature: built-in modules place actions in it. The interface is small and general, so that later modules, such as translation, can use it too. The public package does not export this slot.
+
+```ts
+interface ComposerActionItem extends SessionItemBase { // default unavailable "hide"
+  /** Keyboard command ids this action answers; the owner can rebind them in Settings. */
+  commands?: readonly string[];
+  Action: ComponentType<ComposerActionProps>;
+}
+interface ComposerActionProps {
+  hostId: string;                 // the conversation's host (calls go there)
+  sessionId: string;
+  composer: ComposerAccess;       // one per item, stable
+  button: HTMLElement | null;     // the composer's toolbar: render a button into it with a portal
+  panel: HTMLElement | null;      // an overlay above the composer: render a panel into it with a portal
+}
+interface ComposerAccess {
+  read(): ComposerDraft;          // { text, selectionStart, selectionEnd }
+  /** Replaces [start, end) with text as one undo step; does nothing and returns false unless that range still equals expected. */
+  replace(start: number, end: number, text: string, expected: string): boolean;
+  focus(): void;
+  /** While open, the action gets the composer's keys first, and send, steer and Esc-interrupt keys are held. */
+  setOpen(open: boolean): void;
+  /** Keys: command = this item's matched command (first round), null = any other key while open (second round). */
+  onKey(handler: ((key: ComposerKey) => ComposerKeyResult) | null): void;
+}
+```
+
+- Items are listed when visible, when the agent has the item's `agentFeature` and when the conversation's host has the capabilities of the module and the item. Each `Action` has its own error boundary, reset when the host or conversation changes.
+- The panel is an overlay above the composer. Opening, applying or cancelling it does not change the composer's height, so the timeline does not move. It is at most 60% of the viewport height and never taller than the space above the composer.
+- Keys are offered in two rounds. Before the mention and command menus, a key that matches an item's `commands` goes to that item. After the menus, the most recently opened item receives all keys. Neither round runs while an input method is composing.
+- Replacement uses the browser's own text insertion, so one undo restores the previous text. If the draft changed in the meantime, nothing is replaced and the item reports it.
+- Turning the module off removes its buttons, panel and shortcuts.
+- First contributor: the built-in Input Refinement module (`input-refinement`), which rewrites a draft with templates on hosts with `text-rewrite-v1` or `text-rewrite-v2`. Its settings are a card on the Conversation → Input page, with a detail page for templates.
+
+## 32. Project page extensions: `project.page` and `project.overviewCard` (v1.35)
+
+Two public slots let any module, including a third-party module, extend a project's page. `project.tab` (§3.1) stays internal because its component receives a host it can call.
+
+- **Data boundary.** Components receive only `ProjectSlotProps`: a frozen, read-only summary (host id, project id, name, badge, colour, member count excluding retired members, online count, and the Director's name or null) plus `narrow` and `openPage(page)`, the only callback. The props give no API, host bridge or store, and the public package has no other way to read them. This is an interface boundary, not a security boundary: modules still run with the application's trust, and third-party modules still need the owner's native confirmation.
+- **Listing.** An item shows when its module is on, the item is visible and the project's host has the capabilities the module and the item require.
+- **`project.page`.** Pages come after the core pages (`overview`, `members`, `delegations`, `communications`, `artifacts`, `services`, `memory`, `settings`) and the internal project tabs, ordered by `order` and then by item id. An item whose `page` equals a core page, an older link name, an existing tab or an earlier item is dropped. The same list feeds the tabs in the project's title bar (folded into a page menu when they do not fit), the project menu's page list and the quick switcher. Deep link: `projects.page` with `tab` set to the page; a page that is not available now shows the Overview and keeps the parameter, so the page returns when it becomes available.
+- **`project.overviewCard`.** Cards follow the core sections of the Overview page, which is also the Shelf's project view: last in the main column when wide, last in the single column when narrow, ordered by `order`. The app draws the title and the optional link above the card. Each body has its own error boundary, so a failing card shows one error line with Retry and the rest of the page is unaffected. `useShown` (1.37) hides a card, title included, for a project. Built-in modules can also mark a card as leading (app-internal), which places it near the top of the Overview; the agenda card uses this.
+- **Example.** `modules/project-addon-example` contributes one card and one page that list the summary fields. It is not in the module registry. Development builds load it when the address contains `?projectAddon`; release builds do not include it.
+
+## 33. Chat bubbles: `timeline.bubbleSkin` and `assistant.settingsCard` (v1.36, app-internal)
+
+The optional Chat bubbles module (`chat-bubbles`, off by default, requires the host capability `chat-bubbles-v1`) skins the owner's own message bubbles and the text bubbles of personal assistants in their own conversations. Bubble packs use the `cutex-bubble` v1 format: a nine-slice body, an optional frame-by-frame overlay and declarative JSON, with static PNG or WebP images of at most 1024 px per side and 512 KiB per file, and at most 4 MiB per pack. Packs and selections are stored on the cutex host and addressed by SHA-256, so every device connected to that host reads the same state. Import goes through main: a native file dialog, shared validation and upload. The renderer never touches the file, and it validates downloaded packs again before using them.
+
+- **`timeline.bubbleSkin`.** `useSkin(target)` is a hook called in the bubble's own component with the host, conversation, role (`owner` or `assistant`), user or assistant id and `narrow`. It returns a skin or null for the built-in look; only the first enabled item is used. The host keeps the same element, so data attributes, the context menu, selection and folding keep working, and draws in order the body layer, the content, the overlay and the send-failure outline. Decorative layers are `aria-hidden` and ignore the pointer. Overlays animate on hover only when the pack asks for it, and never when the system requests reduced motion. When a canvas is available, the body and overlay are painted at device-pixel size, so translucent bodies show no seams at fractional display scaling.
+- **Not skinned:** ordinary agent replies, tool rows, the working line, cards, code blocks, tables, images, received bus messages and system notices.
+- **`assistant.settingsCard`.** Cards after the core cards on a personal assistant's Settings tab. `Body` receives `{ hostId, assistantId, sessionId, name, readOnly }`.
+
+## 34. Project agendas: `delegation.context`, `approval.routingField` and per-project host switches (v1.37)
+
+The built-in Project agendas module (`agenda`) shows a project's directions and their current status. The data, switches and permissions belong to the cutex host (capability `project-agendas-v1`); the desktop displays them and sends writes through fixed methods in main.
+
+- **Per-project host switch** (§4). The module's switch is stored on the host for each project. It appears in the project's settings and in Settings → Modules → Project agendas, which lists the unarchived projects of the connected hosts. A host without the capability shows a short notice with the missing capability name.
+- **`project.overviewCard.useShown`** (public, optional). Returning false hides the whole card, title included. The host calls it on every render of the Overview, before `Body`; it must be cheap and must not throw. The agenda card uses it to hide itself while agendas are off for the project.
+- **`delegation.context`** (app-internal). A `Row` receives `{ hostId, askId, projectId, place }`. With `place` `card` or `detail` it appears after the result section of an expanded delegation card or a delegation's detail; with `row` it draws a short marker in a delegation list row, or nothing.
+- **`approval.routingField`** (app-internal). A `Field` above the buttons of a routing approval card. An item registers a selection; the host sends the first selection in the same approval request and reports the outcome back to the item. A rejection carries no selection, and compact approval rows do not show the field.
+- **Data boundary.** The renderer reaches agendas only through seven fixed daemon API methods implemented in main. Arguments are checked first and request bodies are rebuilt from the allowed fields. Host error codes are returned unchanged, with conflict details. Each write carries a new action id and is sent once more with the same id if the reply is lost. Limits are checked before sending and match the host: 16 KiB of notes and 64 references per agenda.
+- **Behaviour.** Actions follow the host's `allowedActions`; unavailable ones are disabled with an explanation. An agenda closed by the owner is read-only until the owner reopens it. Shared viewers see only a summary.
+
+## 35. Working indicator: `timeline.workingIndicator` (v1.38, app-internal; v1.39 adds `detail` and `step`)
+
+```ts
+interface WorkingIndicatorProps {
+  readonly phrase: string;          // the core's localised words for what the turn is doing now
+  readonly detail?: string | null;  // v1.39: the specific status; null while it is only "working"
+  readonly step?: string;           // v1.39: changes when the turn starts a new step; compare, don't parse
+  readonly hostId: string;
+  readonly sessionId: string | null;
+}
+interface WorkingIndicatorItem extends SlotItemBase { // default unavailable "hide"
+  Indicator: ComponentType<WorkingIndicatorProps>;
+}
+```
+
+- Only the first enabled item is used, inside its own error boundary. Without an item the working line is unchanged.
+- The item replaces only the animated dots and the status words of the working line. Elapsed time, delegation notices, reasoning previews, waiting for the owner's approval or answer, long silences, pauses, retries and the typing line of personal assistant conversations are unchanged.
+- The optional Working indicator module (`working-indicator`, off by default, no capability needed) shows the owner's own lines or built-in presets, changes them once per turn or at each new step (at least 1.5 seconds apart), and animates them with a shimmer (the default), trailing dots, per-character blinking or a spinner. It keeps a single ellipsis, can show the current status before or after the line, and stops animating when the system requests reduced motion. Its settings are stored on this device.
 
 ## Background apps and media tabs
 

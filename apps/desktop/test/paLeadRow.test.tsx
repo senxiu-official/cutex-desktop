@@ -16,7 +16,7 @@ import type { SessionResource } from "@cutex-desktop/protocol";
 import { useApp } from "../src/renderer/src/store";
 import { I18nProvider } from "../src/renderer/src/i18n";
 import { setUiPref } from "../src/renderer/src/lib/prefs";
-import { AgentRowButton } from "../src/renderer/src/components/AgentRows";
+import { AgentRowButton, OfflineRow } from "../src/renderer/src/components/AgentRows";
 
 const session = (id: string, status: "online" | "offline"): SessionResource => ({
   cutexSessionId: id, displayName: id, formalAgentName: id, registrationClass: null, lifecycle: "active", revision: 1, cwd: `/w/${id}`, note: null, avatar: null,
@@ -49,6 +49,23 @@ const metrics = (el: Element) => {
 };
 
 describe("个人助理 rows match a Director row", () => {
+  it("keeps both the regular row and its offline snapshot on the row's host", async () => {
+    const local = { ...session("same", "online"), runtimeDefaults: { model: "gpt-5" } };
+    const other = { ...session("same", "offline"), runtimeDefaults: { model: "claude-opus-4" } };
+    const sidebar = { active: [local], retired: [], projects: null, hostRows: {} };
+    useApp.setState({ sidebar, byHost: { ssh: { features: new Set(), sidebar: { ...sidebar, active: [other] } } } } as never);
+    const member = { ...row("same", false, "offline"), session: other, hostId: "ssh" } as never;
+    await render(h(AgentRowButton, { row: member }));
+    const frame = () => container.querySelector("[data-avatar-col] [data-avatar-frame]")?.getAttribute("data-avatar-frame");
+    expect(frame()).toBe("claude");
+    useApp.setState({ byHost: { ssh: { features: new Set(), sidebar: { ...sidebar, active: [other], cached: true } } } } as never);
+    await render(h(OfflineRow, { row: member }));
+    expect(frame()).toBe("claude");
+    expect(container.querySelector("[data-avatar-fade]")).not.toBeNull();
+    act(() => { useApp.setState({ byHost: {} }); });
+    expect(frame()).not.toBe("openai");
+  });
+
   for (const mode of ["director", "all", "off"] as const) {
     it(`消息预览 ${mode}: same lines, padding and avatar size as the Director (online and offline PAs)`, async () => {
       setUiPref("rowPreview", mode);

@@ -93,6 +93,42 @@ export interface ArtifactVersion {
   producer: ArtifactProducer;
   git: { commit: string; dirty: boolean } | null;
   createdAt: string;
+  /** artifact-version-notices: when the readers of older versions were told about this version (null / absent: not yet). */
+  notifiedAt?: string | null;
+}
+
+// ---------- readers (capability artifact-version-notices) ----------
+
+/** One read of a version (`GET /v2/artifact-store/{id}/readers`), newest sequence first. */
+export interface ArtifactRead {
+  sequence: number;
+  readerSessionId: string;
+  version: number;
+  readAt: string;
+}
+export interface ArtifactReadersPage {
+  artifactId: string;
+  latestVersion: number;
+  readers: ArtifactRead[];
+  /** Pass as `cursor` for older reads; null at the end. */
+  nextCursor: number | null;
+}
+/** `POST /v2/artifact-store/{id}/versions/{n}/notify-readers` (idempotent per version). */
+export type ArtifactNotifyReadersResult =
+  | { ok: true; ref: string; enqueued: boolean; pending: boolean; notifiedAt: string | null }
+  | { ok: false; error: CutexRefusal };
+/** Reads per page the desktop asks for (cutex allows 1-200). */
+export const ARTIFACT_READERS_PAGE = 200;
+
+/** The readers route's query: a positive cursor (reader sequence) when given. */
+export function artifactReadersQuery(cursor: unknown): { limit: number; cursor?: number } {
+  if (cursor === undefined || cursor === null) return { limit: ARTIFACT_READERS_PAGE };
+  return { limit: ARTIFACT_READERS_PAGE, cursor: versionNumber(cursor, "readers cursor") };
+}
+
+/** The notify route's pinned version (never "latest"). */
+export function artifactNotifyVersion(v: unknown): number {
+  return versionNumber(v, "notify version");
 }
 
 export interface ArtifactSummary {
@@ -158,6 +194,44 @@ export interface ArtifactUsage {
   quotaBytes: number;
   maxBlobBytes: number;
   hashExternalMaxBytes: number;
+}
+
+/** The artifact store's two size limits a host lets the owner change (cutex `/v2/settings` `artifacts`). */
+export interface ArtifactLimitValues {
+  /** The whole host's store (every project shares it); a publish past it is refused. */
+  quotaBytes: number;
+  /** A file larger than this is registered by its path: not copied, not counted against the quota. */
+  maxBlobBytes: number;
+}
+
+/** What 设置 → 存储 → 成果库 shows: the values, their defaults and ranges (null: the host does not report them). */
+export interface ArtifactLimits {
+  value: ArtifactLimitValues;
+  defaults: ArtifactLimitValues;
+  range: { quotaBytes: readonly [number, number]; maxBlobBytes: readonly [number, number] };
+}
+
+const bytes = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+const pair = (v: unknown): readonly [number, number] | null => (Array.isArray(v) && v.length === 2 && bytes(v[0]) && bytes(v[1]) && v[0] <= v[1] ? [v[0], v[1]] : null);
+
+/** The artifact limits in a host's settings, or null when it does not report them all (older cutex). */
+export function artifactLimitsOf(settings: { artifacts?: unknown; artifactsDefault?: unknown; artifactsRange?: unknown } | null | undefined): ArtifactLimits | null {
+  const a = settings?.artifacts as Record<string, unknown> | undefined;
+  const d = settings?.artifactsDefault as Record<string, unknown> | undefined;
+  const r = settings?.artifactsRange as Record<string, unknown> | undefined;
+  if (!a || !d || !r) return null;
+  const quota = pair(r.quotaBytes), blob = pair(r.maxBlobBytes);
+  if (!quota || !blob || !bytes(a.quotaBytes) || !bytes(a.maxBlobBytes) || !bytes(d.quotaBytes) || !bytes(d.maxBlobBytes)) return null;
+  return { value: { quotaBytes: a.quotaBytes, maxBlobBytes: a.maxBlobBytes }, defaults: { quotaBytes: d.quotaBytes, maxBlobBytes: d.maxBlobBytes }, range: { quotaBytes: quota, maxBlobBytes: blob } };
+}
+
+/** cutex's owner notice when a publish did not fit (`systemKind`). */
+export const ARTIFACTS_QUOTA_NOTICE_KIND = "artifactsQuotaFull";
+
+/** The numbers and the name in that notice's English text (null: another wording). */
+export function quotaNoticeParts(text: string): { usedGiB: string; quotaGiB: string; name: string } | null {
+  const m = /full \(([\d.]+) of ([\d.]+) GiB\): "([^"]*)"/.exec(text);
+  return m ? { usedGiB: m[1]!, quotaGiB: m[2]!, name: m[3]! } : null;
 }
 
 export interface ArtifactPublished {

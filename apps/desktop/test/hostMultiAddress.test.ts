@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const ssh = vi.hoisted(() => ({ tunnels: [] as any[], temporary: [] as string[] }));
 const client = vi.hoisted(() => ({ host: vi.fn() }));
 
-vi.mock("electron", () => ({ app: {}, safeStorage: { isEncryptionAvailable: () => true } }));
+vi.mock("electron", () => ({
+  app: {},
+  safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => "gnome_libsecret" },
+}));
 vi.mock("@cutex-desktop/cutex-client/node", () => ({ discoverLocalDaemon: vi.fn() }));
 vi.mock("@cutex-desktop/cutex-client", () => ({
   CutexApiError: class CutexApiError extends Error { constructor(readonly status: number, message = "api") { super(message); } },
@@ -34,7 +37,7 @@ vi.mock("../src/main/ssh", () => ({
 }));
 
 import { HostManager } from "../src/main/hosts";
-import { emptyHostsFile, initialTunnel, type HostsFile, type HostsState } from "../src/shared/hosts";
+import { emptyHostsFile, initialTunnel, tunnelReduce, type HostsFile, type HostsState } from "../src/shared/hosts";
 
 const ID = "ssh-hachimi1";
 
@@ -88,6 +91,76 @@ describe("HostManager multi-address identity checks", () => {
     ssh.tunnels = [];
     ssh.temporary = [];
     client.host.mockReset();
+  });
+
+  it.each([10, 50, 100])("restores a %i-host group with indexed membership during SSH spawn notifications", async count => {
+    const { manager, file, daemon, published } = harness();
+    const template = file.hosts[0]!;
+    const members = Array.from({ length: count }, (_, i) => `ssh-mock${i}`);
+    let idReads = 0;
+    let buildingSnapshot = false;
+    file.hosts = members.map(id => ({
+      ...template,
+      get id() {
+        if (!buildingSnapshot) idReads++;
+        return id;
+      },
+      target: `${id}.invalid`,
+      targets: [`${id}.invalid`],
+      pairingMode: "tokenImport",
+    }));
+    file.groups = [{ id: "grp-mock0001", name: "Fixture", hosts: ["local", "dev-missing", ...members] }];
+    file.scope = { kind: "group", id: "grp-mock0001" };
+    const shown = new Map<string, boolean>();
+    Object.assign(manager, {
+      scope: file.scope,
+      noLocalHost: true,
+      pids: { reapStale() {} },
+      tokens: { get: () => "fixture-token", has: () => true, delete() {} },
+      createDaemon: (id: string) => ({ ...daemon, setInView: (on: boolean) => shown.set(id, on) }),
+    });
+    const state = manager.state.bind(manager);
+    const buildSnapshot = vi.spyOn(manager, "state").mockImplementation(() => {
+      buildingSnapshot = true;
+      try { return state(); } finally { buildingSnapshot = false; }
+    });
+
+    await manager.start();
+    expect(ssh.tunnels).toHaveLength(count);
+    expect(published.at(-1)?.active).toBe(members[0]);
+    expect([...shown]).toEqual(members.map(id => [id, true]));
+    buildSnapshot.mockClear();
+    published.length = 0;
+    idReads = 0;
+
+    for (const [i, tunnel] of ssh.tunnels.entries()) {
+      tunnel.state = tunnelReduce(initialTunnel(), { type: "spawn", localPort: 41000 + i });
+      tunnel.options.onChange(tunnel.state);
+      expect(published.at(-1)?.hosts[i]?.conn?.tunnel).toBe(tunnel.state);
+    }
+    // The group's first member is local. With no local host, each publish reads one SSH ID
+    // to pick the fallback focus before building the snapshot. Member lookup adds no ID reads.
+    expect(idReads).toBe(count);
+    expect(buildSnapshot).toHaveBeenCalledTimes(count);
+    expect(published).toHaveLength(count);
+    expect(client.host).not.toHaveBeenCalled();
+
+    const group = file.groups[0]!;
+    const first = members[0]!, second = members[1]!;
+    await manager.saveHostGroups([{ ...group, hosts: [second, first] }]);
+    expect(published.at(-1)?.active).toBe(second);
+    expect(published.at(-1)?.hosts.filter(host => host.conn?.epoch).map(host => host.id)).toEqual([first, second]);
+    await manager.setScope({ kind: "host", id: first });
+    expect(published.at(-1)?.active).toBe(first);
+    expect(shown.get(first)).toBe(true);
+    expect(manager.connection(second)).toBeUndefined();
+    const beforeStale = published.length;
+    ssh.tunnels[1]!.options.onChange(ssh.tunnels[1]!.state);
+    expect(published).toHaveLength(beforeStale);
+
+    await manager.removeSshHost(second);
+    expect(published.at(-1)?.groups[0]?.hosts).toEqual([first]);
+    await expect(manager.setScope({ kind: "host", id: second })).rejects.toThrow("unknown scope");
   });
 
   it("passes the ordered addresses to the tunnel and installs a verified endpoint", async () => {

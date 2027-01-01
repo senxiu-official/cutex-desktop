@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // The composer's model menu (owner 2026-11-29): the owner's pins on top in their order (at most 5), arranged by the
-// row's ⋯ (上移 / 下移), Alt+↑ / Alt+↓ or a drag; without pins a big list opens on the current + recent models, not
+// row's ⋯ (上移 / 下移), Alt+↑ / Alt+↓ or a drag; without pins a big list opens on account priority, not
 // the first rows A–Z; 「更多模型」 portals beside the menu; 在菜单里隐藏 only when the host stores it; small lists show
 // everything; Claude lists keep their primary rows.
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const prefs = vi.hoisted(() => ({ modelPins: {} as Record<string, Record<string, string[]>>, modelRecent: {} as Record<string, Record<string, string[]>> }));
+const prefs = vi.hoisted(() => ({ modelOrders: {} as Record<string, unknown>, modelPins: {} as Record<string, Record<string, string[]>>, modelRecent: {} as Record<string, Record<string, string[]>> }));
 const setUiPref = vi.hoisted(() => vi.fn());
 const hide = vi.hoisted(() => ({ fn: null as null | ((id: string) => Promise<void>), overlay: null as null | Map<string, boolean>, specialty: new Map<string, string>(), refresh: vi.fn() }));
 vi.mock("../src/renderer/src/lib/prefs", () => ({ useUiPrefs: () => prefs, getUiPrefs: () => prefs, setUiPref }));
@@ -37,6 +37,7 @@ const savedPins = () => setUiPref.mock.calls.filter(([k]) => k === "modelPins").
 
 beforeEach(() => {
   vi.clearAllMocks();
+  prefs.modelOrders = {};
   prefs.modelPins = {};
   prefs.modelRecent = {};
   hide.fn = null;
@@ -78,11 +79,11 @@ describe("availability", () => {
 });
 
 describe("the top rows", () => {
-  it("without pins a big list opens on the current model, then recent picks and the newest of its series — not A–Z", () => {
+  it("without an account catalogue the current selection and newest versions precede old recent picks", () => {
     prefs.modelRecent = { local: { Gemini: ["model-11"] } };
     render();
     openMenu();
-    expect(top()).toEqual(["model-0", "model-11", "model-24", "model-23"]);
+    expect(top()).toEqual(["model-0", "model-24", "model-23", "model-22"]);
   });
 
   it("the owner's pins, in their order, at most five; the rest under 更多模型", () => {
@@ -94,6 +95,39 @@ describe("the top rows", () => {
     // Number keys follow the owner's order.
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "2", bubbles: true })); });
     expect(selected).toHaveBeenCalledWith("model-2");
+  });
+
+  it("uses the manual catalog order across top and more, without losing hidden or unavailable slots when moving pins", () => {
+    const ids = ["model-2", "missing", "model-5", "model-3", "model-9", "model-7", "model-4", "model-14", "model-1"];
+    prefs.modelOrders = { local: { uuid: { name: "Gemini", ids, count: 5 } }, other: { uuid: { name: "Gemini", ids: ["model-10"], count: 1 } } };
+    prefs.modelPins = { local: { Gemini: ["model-11"] } };
+    hide.overlay = new Map([["model-5", true]]);
+    render();
+    open();
+    expect(top()).toEqual(["model-2", "model-3", "model-9", "model-7", "model-4"]);
+    const more = [...document.querySelectorAll("[data-model-row]")].filter(r => !r.closest("[data-model-top]"));
+    expect(more.slice(0, 2).map(m => m.getAttribute("data-model-row"))).toEqual(["model-14", "model-1"]);
+    expect(rowOf("model-5")).toBeNull();
+    click(action(actionsOf("model-2"), "down")!);
+    const saved = setUiPref.mock.calls.at(-1)!;
+    expect(saved[0]).toBe("modelOrders");
+    expect(saved[1].local.uuid.ids.slice(0, 6)).toEqual(["model-3", "missing", "model-5", "model-2", "model-9", "model-7"]);
+    expect(saved[1].other).toEqual(prefs.modelOrders.other);
+    expect(savedPins()).toBeUndefined();
+  });
+
+  it("keeps Claude IDs distinct from labels and keeps the hidden current model outside manual favorites", () => {
+    prefs.modelOrders = { local: { Gemini: { name: "Gemini", ids: ["alias", "fixed", "custom"], count: 2 } } };
+    const list = [
+      { ...models[0]!, id: "custom", primary: true },
+      { ...models[1]!, id: "fixed", primary: false },
+      { ...models[2]!, id: "alias", primary: true, hidden: true },
+    ];
+    render(list, "model-2");
+    open();
+    expect(top()).toEqual(["model-1", "model-0"]);
+    expect(rowOf("model-2")).toBeTruthy();
+    expect(rowOf("model-2").querySelector("[data-model-actions-button]")).toBeNull();
   });
 
   it("a sixth pin is refused with the reason, in the row's actions", () => {
@@ -150,7 +184,7 @@ describe("the top rows", () => {
     prefs.modelPins = { local: { Gemini: ["model-4"] } };
     render(small);
     openMenu();
-    expect(top()).toEqual(["model-4", "model-0", "model-1", "model-2", "model-3", "model-5"]);
+    expect(top()).toEqual(["model-4", "model-0", "model-5", "model-3", "model-2", "model-1"]);
     expect(document.body.textContent).not.toContain("composer.model.more");
   });
 
@@ -166,7 +200,7 @@ describe("the top rows", () => {
 
 describe("hiding", () => {
   it("hidden rows are left out unless current; the menu hides through the host when it can", async () => {
-    hide.fn = vi.fn(async () => {});
+    hide.fn = vi.fn(async (id: string) => { hide.overlay = new Map([[id, true]]); });
     const list = models.map((m) => (m.model === "model-24" || m.model === "model-0" ? { ...m, hidden: true } : m));
     render(list);
     open();
@@ -174,7 +208,7 @@ describe("hiding", () => {
     expect(document.querySelector('[data-model-row="model-24"]')).toBeNull();
     click(action(actionsOf("model-7"), "hide")!);
     await act(async () => {});
-    expect(hide.fn).toHaveBeenCalledWith("model-7");
+    expect(hide.fn).toHaveBeenCalledWith("model-7", "agent-config.profile.modelHiddenToast");
     expect(document.querySelector('[data-model-row="model-7"]')).toBeNull();
     expect(document.querySelector("[data-model-manage]")).not.toBeNull();
   });

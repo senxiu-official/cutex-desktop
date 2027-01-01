@@ -218,6 +218,8 @@ export interface NotifyMethodItem extends SlotItemBase {
 /** @slot tray.entry A button at the far end of the tray. The component decides when it shows: return null for nothing. Use `TrayButton` for its look. */
 export interface TrayEntryItem extends SlotItemBase {
   Button: ComponentType;
+  /** v1.40: while the tray is turned off, the button is drawn at the bottom of one Shelf Rail of the window instead (the tray keeps it when no rail is on screen). Never in both places. */
+  shelfRail?: boolean;
 }
 
 /** @slot identity.menu Rows in the menu of the user button, read each time it opens. */
@@ -340,6 +342,8 @@ export interface ProjectOverviewCardItem extends SlotItemBase {
   /** A link at the right of the title that opens a page of this project (often your own `project.page`). Default text: "Open". */
   link?: { page: string; titleKey?: MessageKey };
   Body: ComponentType<ProjectSlotProps>;
+  /** v1.37: whether the card shows for this project (default: shown); false hides it, title included. A hook called on every render of the Overview: keep it cheap and never throw. */
+  useShown?(props: ProjectSlotProps): boolean;
 }
 
 /** Every stable slot and the item it takes. */

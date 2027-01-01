@@ -1,4 +1,5 @@
 import { isImeComposing } from "../lib/ime";
+import { knownOr } from "../lib/unknownCode";
 // Thread goal (`/goal`). GoalCard is the detail card (objective, status, pause / resume / edit /
 // clear), shared by the status capsule (StatusCapsule: display + 暂停 / 继续 only) and the
 // status row above the input (GoalBar: one line expanding to the card). Editing always happens in
@@ -8,10 +9,10 @@ import { isImeComposing } from "../lib/ime";
 import { useEffect, useRef, useState } from "react";
 import type { ThreadGoal } from "@cutex-desktop/protocol/codex/v2";
 import { useI18n, type MessageKey } from "../i18n";
-import { ARMED_BUTTON, ARMED_FRAME, useArmed } from "../lib/armedConfirm";
 import { budgetText, formatGoalSeconds as formatSeconds, formatGoalTokens as formatTokens, parseBudget } from "../lib/goalBudget";
 import { goalTone } from "../lib/goalStatus";
 import { useTrackOverlay } from "../lib/openOverlays";
+import { offerUndo } from "../lib/undoToast";
 import { goalRequest, useUiSignal, type GoalRequest } from "../lib/uiSignal";
 import type { RevealIntent } from "../modules/slots";
 import { useApp } from "../store";
@@ -22,8 +23,8 @@ import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { useOwnerWindow } from "../lib/ownerContext";
 
 /**
- * Goal details with its actions. Edit and clear-confirm happen inside the card; clearing is
- * click-twice (lib/armedConfirm: the card turns red). Esc steps out of edit / replace first (and
+ * Goal details with its actions. Edit happens inside the card; 清除 clears at once and offers 撤销
+ * (lib/undoToast: the same objective and token budget again). Esc steps out of edit / replace first (and
  * swallows that Esc, so the surrounding panel stays open).
  */
 export function GoalCard({ goal, request, pauseOnly = false, className, idleBorder = "border-border", title = true, popover = false }: { goal: ThreadGoal; request: GoalRequest | null; /** Capsule: display + 暂停/继续 only (edit / clear live in the status row). */ pauseOnly?: boolean; className: string; idleBorder?: string; title?: boolean; /** Opened as a popover (over the foretell / drop previews: lib/overlayHoles). */ popover?: boolean }) {
@@ -38,7 +39,6 @@ export function GoalCard({ goal, request, pauseOnly = false, className, idleBord
   const budgetChanged = budget !== undefined && budget !== (goal.tokenBudget ?? null);
   const save = () => void act(() => setGoal({ objective: draft.trim(), ...(budgetChanged ? { tokenBudget: budget } : {}) }));
   const canSave = !!draft.trim() && budget !== undefined;
-  const [armed, setArmed] = useArmed();
   // The conversation's agent (lib/conversationScope): its goal, whichever agent is selected.
   const sessionId = useConvSession() ?? undefined;
   const hostId = useConvHost();
@@ -46,12 +46,18 @@ export function GoalCard({ goal, request, pauseOnly = false, className, idleBord
   const setGoal = (patch: Parameters<ReturnType<typeof store>["setGoal"]>[0]) => store().setGoal(patch, sessionId, hostId);
   const clearGoal = () => store().clearGoal(sessionId, hostId);
   const replaceGoal = (objective: string) => store().replaceGoal(objective, sessionId, hostId);
+  // Cleared at once; 撤销 sets the same objective and token budget again (a goal that was not running comes back
+  // paused, so undoing never starts work that was not going on).
+  const clearWithUndo = async () => {
+    const before = { objective: goal.objective, tokenBudget: goal.tokenBudget ?? null, status: goal.status === "active" ? ("active" as const) : ("paused" as const) };
+    await clearGoal();
+    offerUndo(t("undoToast.goalCleared"), () => setGoal(before));
+  };
   useEffect(() => {
     if (!request) return;
     setMode(request.mode);
     setDraft(request.draft);
     setBudgetDraft(budgetText(goal.tokenBudget));
-    setArmed(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.nonce]);
   useEffect(() => {
@@ -65,7 +71,7 @@ export function GoalCard({ goal, request, pauseOnly = false, className, idleBord
     win.addEventListener("keydown", onKey, true);
     return () => win.removeEventListener("keydown", onKey, true);
   }, [mode]);
-  const status = t(`goal.status.${goal.status}` as MessageKey);
+  const status = knownOr(t, "goal.status", goal.status, "goal.status.other");
   const act = async (fn: () => Promise<void>) => {
     setError(null);
     try {
@@ -109,7 +115,7 @@ export function GoalCard({ goal, request, pauseOnly = false, className, idleBord
     </>
   );
   return (
-    <div data-popover={popover ? "" : undefined} className={`${className} border transition-colors ${armed ? ARMED_FRAME : idleBorder}`}>
+    <div data-popover={popover ? "" : undefined} className={`${className} border transition-colors ${idleBorder}`}>
       {title && <div className="mb-1 text-xs text-subtle">{t("goal.title")}</div>}
       {mode === "replace" ? (
         <div className="mb-2 rounded-lg border border-accent/40 bg-accent/5 px-2 py-1.5">
@@ -161,32 +167,23 @@ export function GoalCard({ goal, request, pauseOnly = false, className, idleBord
         </div>
       ) : (
         <div className={VIEW_ROW}>
-          {/* Armed: the confirm hint takes the stats' place until it disarms. */}
-          {armed ? (
-            <span className="mr-auto text-xs text-danger">{t("goal.clearAgain")}</span>
+          <div className={STATS}>{stats}</div>
+          {active ? (
+            <button className={cancelBtn} onClick={() => void act(() => setGoal({ status: "paused" }))}>{t("goal.pause")}</button>
           ) : (
-            <div className={STATS}>{stats}</div>
+            goal.status !== "complete" && <button className={cancelBtn} onClick={() => void act(() => setGoal({ status: "active" }))}>{t("goal.resume")}</button>
           )}
-          {!armed && (
-            <>
-              {active ? (
-                <button className={cancelBtn} onClick={() => void act(() => setGoal({ status: "paused" }))}>{t("goal.pause")}</button>
-              ) : (
-                goal.status !== "complete" && <button className={cancelBtn} onClick={() => void act(() => setGoal({ status: "active" }))}>{t("goal.resume")}</button>
-              )}
-              <button
-                className={cancelBtn}
-                onClick={() => {
-                  setDraft(goal.objective);
-                  setBudgetDraft(budgetText(goal.tokenBudget));
-                  setMode("edit");
-                }}
-              >
-                {t("goal.edit")}
-              </button>
-            </>
-          )}
-          <button className={armed ? `${ARMED_BUTTON} py-1` : `${cancelBtn} text-danger`} onClick={() => (armed ? void act(clearGoal) : setArmed(true))}>
+          <button
+            className={cancelBtn}
+            onClick={() => {
+              setDraft(goal.objective);
+              setBudgetDraft(budgetText(goal.tokenBudget));
+              setMode("edit");
+            }}
+          >
+            {t("goal.edit")}
+          </button>
+          <button className={`${cancelBtn} text-danger`} data-goal-clear="" onClick={() => void act(clearWithUndo)}>
             {t("goal.clear")}
           </button>
         </div>
@@ -236,12 +233,12 @@ export function GoalBar({ goal, inline, reveal }: { goal: ThreadGoal | null; inl
   if (!inline) return card ? <div ref={root}>{card}</div> : null;
   const active = goal.status === "active";
   return (
-    <div ref={root} className="min-w-0 flex-1">
-      <button onClick={() => userToggle(() => setOpen(!open))} className="flex w-full items-center gap-1.5 py-1 text-left text-xs text-muted hover:text-foreground" title={goal.objective}>
+    <div ref={root} className="flex max-w-full flex-1">
+      <button onClick={() => userToggle(() => setOpen(!open))} className="flex grow items-center gap-1.5 py-1 text-left text-xs text-muted hover:text-foreground" title={goal.objective}>
         <GoalMark status={goal.status} size={13} />
-        <span className="shrink-0">{t("goal.label")}</span>
-        <span className="min-w-0 truncate text-foreground">{goal.objective}</span>
-        <span className={`shrink-0 ${active ? "text-subtle" : goalTone(goal.status)}`}>· {t(`goal.status.${goal.status}` as MessageKey)}</span>
+        <span className="shrink-0 whitespace-nowrap">{t("goal.label")}</span>
+        <span className="w-0 min-w-[3em] grow truncate text-foreground">{goal.objective}</span>
+        <span className={`shrink-0 whitespace-nowrap ${active ? "text-subtle" : goalTone(goal.status)}`}>· {knownOr(t, "goal.status", goal.status, "goal.status.other")}</span>
       </button>
       {card}
     </div>

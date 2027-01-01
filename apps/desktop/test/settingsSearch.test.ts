@@ -9,6 +9,8 @@ vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: {}, onEvent: () 
 const { cleanText, firstResult, flattenResults, highlightParts, resultCount, matchDoc, matchText, normalizeQuery, searchSettings } = await import("../src/renderer/src/lib/settingsSearch");
 type Doc = import("../src/renderer/src/lib/settingsSearch").SettingsSearchDoc;
 const { MODULES } = await import("../src/renderer/src/modules/registry");
+const { STORAGE_ANCHOR } = await import("../src/renderer/src/lib/storageLinks");
+const { directoryRowAnchor } = await import("../src/shared/directoryRootBlock");
 const { zhCN } = await import("../src/renderer/src/i18n/zh-CN");
 const { en } = await import("../src/renderer/src/i18n/en");
 
@@ -142,9 +144,24 @@ describe("built-in search declarations", () => {
     }
   });
 
+  // Review e86a1cf04 P2-5: a list whose card shows five is found by search on its full list (the sub-page) too, under a
+  // name of its own (not two results with one title, one to the card and one to the sub-page).
+  it("long lists' full lists are search results of their own, named apart from the card", () => {
+    const FULL = ["agenda-projects-all", "hostGroups-all", "access-all", "users-all", "users-all-devices", "users-own-devices-all", "remote-access.pairing-all", "browser-identity-sync-all"];
+    for (const anchor of FULL) {
+      const page = pages.find((p) => Object.values(p.subPages ?? {}).some((sub) => sub.anchors?.includes(anchor)));
+      expect(page, `${anchor}: a sub-page anchor`).toBeDefined();
+      const cards = [...(page!.sections ?? []), ...sections.filter((x) => x.page === page!.page).flatMap((x) => x.sections ?? [])];
+      const card = cards.find((c) => c.anchor === anchor);
+      expect(card, `${page!.page} › ${anchor}: a search result`).toBeDefined();
+      const sameName = cards.filter((c) => c.anchor !== anchor && zhCN[c.titleKey] === zhCN[card!.titleKey]);
+      expect(sameName.map((c) => c.anchor), `${page!.page} › ${anchor}: named apart`).toEqual([]);
+    }
+  });
+
   it("anchors are unique per page (declared cards and contributed section ids)", () => {
     for (const p of pages) {
-      const anchors = [...(p.sections ?? []).map((s) => s.anchor), ...sections.filter((s) => s.page === p.page).flatMap((s) => [s.id, ...(s.sections ?? []).map((c) => c.anchor)])];
+      const anchors = [...(p.sections ?? []).map((s) => s.anchor), ...sections.filter((s) => s.page === p.page).flatMap((s) => [...new Set([s.id, ...(s.sections ?? []).map((c) => c.anchor)])])];
       expect(new Set(anchors).size, p.page).toBe(anchors.length);
     }
   });
@@ -157,20 +174,26 @@ describe("built-in search declarations", () => {
     });
     const code = all(SRC, /\.tsx$/).map((f) => readFileSync(f, "utf8")).join("\n");
     const ts = all(SRC, /\.ts$/).map((f) => readFileSync(f, "utf8")).join("\n");
+    // A literal anchor, or the name declared for it: `export const X = "…"`, STORAGE_ANCHOR's keys, a directory's row.
+    const named = (anchor: string) => [
+      new RegExp(`export const (\\w+) = "${anchor}"`).exec(ts)?.[1],
+      ...Object.entries(STORAGE_ANCHOR).filter(([, a]) => a === anchor).map(([k]) => `STORAGE_ANCHOR.${k}`),
+      ...(anchor === directoryRowAnchor(null) ? ["directoryRowAnchor(null)"] : []),
+    ];
+    const rendered = (anchor: string) => [`"${anchor}"`, ...named(anchor)].some((x) => !!x && code.includes(`settingsAnchorId(${x})`));
     for (const p of pages) {
       for (const s of p.sections ?? []) {
         // Shortcut groups are rendered in a loop: settingsAnchorId(`shortcuts-${group.id}`).
         if (s.anchor.startsWith("shortcuts-")) expect(code).toContain("settingsAnchorId(`shortcuts-${group.id}`)");
         else if (p.page === "profiles" && s.anchor.startsWith("profile-")) expect(code.includes(`id="${s.anchor}"`), `${p.page} › ${s.anchor}`).toBe(true);
-        else expect(code, `${p.page} › ${s.anchor}`).toContain(`settingsAnchorId("${s.anchor}")`);
+        else expect(rendered(s.anchor), `${p.page} › ${s.anchor}`).toBe(true);
       }
     }
     // Cards inside a settings.section item: a literal anchor or an exported constant holding it.
     for (const item of sections) {
       for (const c of item.sections ?? []) {
-        const constant = new RegExp(`export const (\\w+) = "${c.anchor}"`).exec(ts)?.[1];
-        const rendered = code.includes(`settingsAnchorId("${c.anchor}")`) || (!!constant && code.includes(`settingsAnchorId(${constant})`));
-        expect(rendered, `${item.id} › ${c.anchor}`).toBe(true);
+        const own = item.id === c.anchor; // The item's own card: Settings puts its id on the wrapper.
+        expect(own || rendered(c.anchor), `${item.id} › ${c.anchor}`).toBe(true);
       }
     }
   });

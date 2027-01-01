@@ -19,15 +19,16 @@ vi.mock("../src/renderer/src/lib/targetHost", () => ({
 }));
 vi.mock("../src/renderer/src/store", () => ({ useApp: (sel: (s: unknown) => unknown) => sel({ hosts: { hosts: [{ id: "local", label: "WORKSTATION" }] }, openSettings: () => {} }) }));
 vi.mock("../src/renderer/src/components/settings/FollowShared", () => ({ FollowSharedSection: () => null, FollowSharedLink: () => null }));
-// The Codex page itself is covered elsewhere; here it only has to call copyTo for each of its rows.
+// The Codex page itself is covered elsewhere (skillsRefresh.test.tsx); here it only has to call copyTo for each of its
+// rows, and onRescanned after its 刷新.
 const native = [
   { name: "pdf", path: "C:\\h\\skills\\pdf\\SKILL.md" },
   { name: "github:review-pr", path: "C:\\h\\skills\\github-review-pr\\SKILL.md" },
   { name: "draft", path: "C:\\h\\skills\\draft\\SKILL.md" },
 ];
 vi.mock("../src/renderer/src/components/settings/CapabilitiesSettings", () => ({
-  SkillsPage: ({ copyTo }: { copyTo?: (s: unknown) => React.ReactNode }) =>
-    h("div", { "data-codex-page": "" }, native.map((s) => h("div", { key: s.name, "data-native": s.name }, copyTo?.(s)))),
+  SkillsPage: ({ copyTo, onRescanned }: { copyTo?: (s: unknown) => React.ReactNode; onRescanned?(): void }) =>
+    h("div", { "data-codex-page": "" }, h("button", { "data-rescan": "", onClick: onRescanned }), native.map((s) => h("div", { key: s.name, "data-native": s.name }, copyTo?.(s)))),
 }));
 const { RuntimeSkillsPage } = await import("../src/renderer/src/components/settings/RuntimeConfigSettings");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -65,6 +66,17 @@ it("Codex: one list, its own rows, 复制到 matched by path (back- or forward s
   expect($("[data-native='github:review-pr'] [data-runtime-skill-copy]")!.dataset.runtimeSkillCopy).toBe("notPersonal");
   expect($("[data-native=draft] [data-runtime-skill-copy]")!.dataset.runtimeSkillCopy).toBe("notListed");
   expect($("[data-native=draft] [data-runtime-skill-copy]")!.title).toContain("刷新后再试");
+});
+
+it("Codex 刷新 reads the 复制到 list again: a skill just found can be copied without reopening the page", async () => {
+  await act(async () => root.render(h(RuntimeSkillsPage)));
+  await settle();
+  const copy = () => $("[data-native=draft] [data-runtime-skill-copy]")!.dataset.runtimeSkillCopy;
+  expect(copy()).toBe("notListed");
+  fx.lists.codex = ok("codex", [skill("codex", "pdf", "personal"), skill("codex", "draft", "personal")]);
+  await act(async () => $("[data-rescan]")!.click());
+  await settle();
+  expect(copy()).toBe("ok");
 });
 
 it("Claude rows from the host list: plugin short name with the raw id as tooltip; 复制到 only on personal skills", async () => {

@@ -1,11 +1,12 @@
 // One service in a narrow list (project Overview aside): status glyph, name (click opens), port;
 // everything else in the ⋯ / context menu. The Services page uses the full table instead.
 import { useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { ServiceView } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { contextMenu, openMenuFrom } from "../lib/contextMenu";
-import { openService, serviceHealthTitle, serviceMenu } from "../lib/services";
+import { openService, serviceFailure, serviceHealthTitle, serviceMenu } from "../lib/services";
+import { forcesNewTab } from "../lib/serviceTabReuse";
 import { serviceStatus } from "../lib/status";
 import { useTargetHostId } from "../lib/targetHost";
 import { ServiceOwnerFlyout } from "./ServiceOwnerFlyout";
@@ -20,6 +21,7 @@ export function ServiceLine({ s, onError, hostId }: { s: ServiceView; onError(e:
   const target = useTargetHostId();
   const host = hostId ?? target;
   const [logs, setLogs] = useState(false);
+  const errorOf = (e: unknown) => onError(serviceFailure(t, e));
   const menu = () => serviceMenu(s, t, onError, () => setLogs((v) => !v), host, undefined, [], <ServiceOwnerFlyout service={s} hostId={host} onError={onError} />);
 
   return (
@@ -29,12 +31,12 @@ export function ServiceLine({ s, onError, hostId }: { s: ServiceView; onError(e:
           <StatusIcon kind={serviceStatus(s)} size={13} />
         </span>
         {/* A background service has no page: its name shows the logs. */}
-        <button onClick={() => isWorker(s) ? setLogs((v) => !v) : void openService(s, host).catch((e: unknown) => onError(String(e)))} className="min-w-0 flex-1 truncate text-left hover:underline" title={isWorker(s) ? t("services.worker.nameHint") : (s.url ?? undefined)}>
+        <button onClick={(e) => isWorker(s) ? setLogs((v) => !v) : void openService(s, host, "/", { newTab: forcesNewTab(e) }).catch(errorOf)} onAuxClick={(e) => { if (e.button !== 1 || isWorker(s)) return; e.preventDefault(); void openService(s, host, "/", { newTab: true }).catch(errorOf); }} className="min-w-0 flex-1 truncate text-left hover:underline" title={isWorker(s) ? t("services.worker.nameHint") : (s.url ?? undefined)}>
           {s.displayName || s.slug}
         </button>
         {isWorker(s) ? <WorkerBadge /> : s.port ? <span className="shrink-0 font-mono text-caption/[inherit] text-subtle">:{s.port}</span> : null}
         <button onClick={(e) => openMenuFrom(e.currentTarget, menu())} aria-label={t("services.more")} aria-haspopup="menu" data-service-more="" className="press-icon reveal-focus shrink-0 rounded p-0.5 text-subtle opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:bg-surface-2 hover:text-foreground">
-          <MoreHorizontal size={14} />
+          <Icon name="more" />
         </button>
       </div>
       {logs && <ServiceLogs slug={s.slug} hostId={host} className="mt-1.5 mb-1" />}

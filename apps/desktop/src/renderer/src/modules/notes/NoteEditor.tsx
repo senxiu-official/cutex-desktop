@@ -1,12 +1,12 @@
 import { isImeComposing } from "../../lib/ime";
 import { useId, useState } from "react";
-import { Pin } from "lucide-react";
 import type { Note, NoteScope } from "../../../../shared/notes";
 import { NOTE_BODY_LIMIT, NOTE_TITLE_LIMIT } from "../../../../shared/notes";
 import { Button, Select, TextInput, Toggle } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { hasPin, sameScope, togglePin } from "./model";
 import { notesCache, patchNoteDraft, setNoteDraft, useNoteDrafts, useHostSidebar } from "./store";
+import { uiFailureCode } from "../../lib/uiFailure";
 import { noteErrorText } from "./errors";
 import { EntityMention } from "../../components/EntityIcon";
 import { projectEntity } from "../../lib/entityIcon";
@@ -54,7 +54,7 @@ export function NoteEditor({ hostId, draftKey, currentNote, onSaved, onCancel, o
           if (!isImeComposing(event) && event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void save(); }
         }} />
       <div className="space-y-2 text-xs">
-        <div className="flex items-center gap-2"><Pin size={13} /><span>{t("notes.pins")}</span></div>
+        <div className="flex items-center gap-2"><Icon name="pin" /><span>{t("notes.pins")}</span></div>
         <p className="text-subtle">{t("notes.pinHint")}</p>
         {draft.scope.kind === "session" && <div className="flex flex-wrap items-center gap-2">
           <Toggle label={t("notes.pinSession")} checked={hasPin(draft.pins, draft.scope)} disabled={busy} onChange={() => patch({ pins: togglePin(draft.pins, draft.scope) })} />
@@ -84,7 +84,7 @@ export function NoteEditor({ hostId, draftKey, currentNote, onSaved, onCancel, o
         <details><summary className="cursor-pointer text-accent">{t("notes.latestVersion")}</summary><pre className="mt-2 whitespace-pre-wrap break-words">{currentNote.title}{"\n\n"}{currentNote.body}</pre></details>
         <button disabled={busy} className="press rounded-sm text-accent hover:underline disabled:cursor-default disabled:opacity-50 disabled:no-underline" onClick={() => { patch({ revision: currentNote.revision }); setError(null); }}>{t("notes.useLatestRevision")}</button>
       </div>}
-      {error && <div role="alert" className="space-y-1 text-xs text-danger"><p>{noteErrorText(error, t)}</p><p>{t("notes.conflictHint")}</p></div>}
+      {error && <div role="alert" className="space-y-1 text-xs text-danger"><p>{noteErrorText(error, t, "edit")}</p>{uiFailureCode(error) === "note_revision_conflict" && <p>{t("notes.conflictHint")}</p>}</div>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button disabled={busy} onClick={() => { setNoteDraft(draftKey, null); onCancel?.(); }}>{t("notes.cancel")}</Button>
         <Button primary disabled={busy || conflict || !draft.body.trim()} onClick={() => void save()}>{t(busy ? "notes.saving" : "notes.save")}</Button>

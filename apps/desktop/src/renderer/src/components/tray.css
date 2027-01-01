@@ -1089,3 +1089,36 @@
 .pane-tray-handle:active .pane-tray-pill {
   background: color-mix(in srgb, var(--fg) 66%, transparent);
 }
+
+/* ── The corner orb (owner 2026-12-14; ChipTray TrayOrb): the sidebar hidden, the tray not fixed. A floating round
+   button (浮层 look: --float, e2) at the work area's bottom-left; the 需要你 face when something waits. Over the
+   cards (z 45 band + 1), under menus and toasts. ─────────────────────────────────────────────────────────── */
+.tray-orb {
+  position: absolute;
+  z-index: 46;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--float);
+  box-shadow: var(--e2);
+  color: var(--fg-subtle);
+  outline: none;
+  cursor: pointer;
+  animation: float-in var(--motion-short) var(--ease-standard);
+}
+.tray-orb:hover,
+.tray-orb[aria-expanded="true"] {
+  color: var(--fg-muted);
+}
+.tray-orb[data-waiting] {
+  color: var(--attention);
+}
+.tray-orb:focus-visible {
+  box-shadow: var(--e2), 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tray-orb {
+    animation: none;
+  }
+}

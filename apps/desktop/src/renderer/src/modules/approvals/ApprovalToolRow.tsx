@@ -4,7 +4,8 @@
 // with every cutex since owner-approvals; a cutex without approvals-live never streams the Agent Bus's
 // requests, so a pending-looking call whose record the list lacks reloads the host's list once.
 import { useContext, useEffect } from "react";
-import { ArrowUpRight, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
+import { ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { APPROVAL_NOTICE_FEATURE, APPROVALS_LIVE_FEATURE, approvalOfTool, knownApprovalState } from "../../lib/approvals";
 import { useConnectedHostData } from "../../lib/hostLists";
@@ -57,7 +58,7 @@ export function ApprovalToolRow({ item }: { item: RawItem; sessionId: string }) 
         <span className="min-w-0 truncate" title={found.summary ?? found.approvalId}>{text}</span>
         <button type="button" onClick={() => openPage("approvals.page")} className="ml-1 flex shrink-0 items-center gap-0.5 rounded px-1 text-accent hover:underline">
           {t("approvals.inline.openPage")}
-          <ArrowUpRight size={11} />
+          <ICONS.go size={12} />
         </button>
       </div>
     </>

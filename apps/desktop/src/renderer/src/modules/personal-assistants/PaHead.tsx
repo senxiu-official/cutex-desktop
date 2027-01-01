@@ -3,8 +3,8 @@
 // (components/PageHeadRow). The picker is the project page's (assistants are a group in it); the tabs are the main
 // area's shelf state (./shelfModel), so the body below is unchanged — it only drops its own picker and tab row here.
 import { useI18n, type MessageKey } from "../../i18n";
-import { Avatar } from "../../components/Avatar";
-import { HEAD_CRUMB, HeadSep, PageHeadRow, type HeadTab } from "../../components/PageHeadRow";
+import { PaFace } from "./PaMentions";
+import { HEAD_CRUMB, HEAD_LEAD_CRUMB, HeadSep, PageHeadRow, type HeadTab } from "../../components/PageHeadRow";
 import type { PageHeadProps } from "../../lib/pageHeads";
 import { hostKey } from "../../lib/hostKeys";
 import { requestGroup } from "../../lib/personalAssistants";
@@ -29,13 +29,13 @@ export function PaHead(_: PageHeadProps) {
     return lists.reduce((n, l) => n + l.filter((r) => requestGroup(r.state) === "decide").length, 0);
   });
   const root = (
-    <button type="button" className={HEAD_CRUMB} onClick={() => setAlaUneScope("main", { kind: "all" })} title={t("personal-assistants.alaune.all")} data-pa-head-root="">
+    <button type="button" className={HEAD_LEAD_CRUMB} onClick={() => setAlaUneScope("main", { kind: "all" })} data-tip={t("personal-assistants.alaune.all")} data-pa-head-root="">
       <span className="truncate">{t("personal-assistants.nav")}</span>
     </button>
   );
   const face = one ? (
     <>
-      <Avatar name={one.assistant.config.name} seed={one.assistant.sessionId ?? one.assistant.id} size={16} />
+      <PaFace hostId={one.hostId} name={one.assistant.config.name} sessionId={one.assistant.sessionId} size={16} />
       <span className="min-w-0 truncate font-semibold">{one.assistant.config.name}</span>
     </>
   ) : (
@@ -44,8 +44,12 @@ export function PaHead(_: PageHeadProps) {
   const Picker = projectPicker();
   const crumbs = (
     <>
-      {root}
-      <HeadSep />
+      {/* The root and its › step aside first when the head is very narrow (components/PageHeadRow): the Shelf pane's
+          icon already says which page this is. */}
+      <span className="flex min-w-0 shrink items-center gap-0.5" data-head-optional="">
+        {root}
+        <HeadSep />
+      </span>
       {Picker ? <Picker
         hostId={one?.hostId ?? "local"}
         face={face}

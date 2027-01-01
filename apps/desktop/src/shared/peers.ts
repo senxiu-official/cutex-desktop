@@ -11,6 +11,7 @@
 import type { CutexRefusal } from "./ipc";
 
 export const PEERS_FEATURE = "peers-v2";
+export const PEER_AGENT_AVATAR_FEATURE = "peer-agent-avatar-pictures";
 export const PEERS_CHANGED_EVENT = "cutex/peers/changed";
 /**
  * cutex `cross-host-tell-wake` (c9fa3bc; cutex docs/PEERS.md "Cross-host wake"): a peer's
@@ -19,6 +20,68 @@ export const PEERS_CHANGED_EVENT = "cutex/peers/changed";
  * policy fields to a host with the capability (an older cutex rejects unknown keys).
  */
 export const CROSS_HOST_TELL_WAKE_FEATURE = "cross-host-tell-wake";
+/** Same-owner pairing of a new peer (invite / add with `sameOwnerInstanceId`, then confirm-owner-pair on both hosts):
+ *  cutex ships it with the cross-host assistant scope and gates it on that Management capability. */
+export const OWNER_PAIR_FEATURE = "personal-assistants-cross-host-scope-v1";
+/** Upgrading an existing ordinary peer to same-owner (cutex r337 `POST /v2/peers/{id}/upgrade-owner-pair`, prepare on
+ *  one host, commit on the other): a peer feature, gated per side on the record's negotiated features. */
+export const OWNER_PAIR_UPGRADE_PEER_FEATURE = "peer.owner-pair-upgrade.v1";
+
+/** `upgrade-owner-pair` body: prepare (on B, naming A) or commit (on A, naming B, with B's token). */
+export type OwnerPairUpgradeBody = { phase: "prepare"; epoch: string } | { phase: "commit"; epoch: string; upgradeToken: string };
+export function ownerPairUpgradeBody(body: unknown): OwnerPairUpgradeBody {
+  if (!isObj(body)) throw new Error("bad upgrade");
+  const { epoch } = ownerPairEpochBody(body.epoch);
+  if (body.phase === "prepare") return { phase: "prepare", epoch };
+  if (body.phase === "commit" && typeof body.upgradeToken === "string" && body.upgradeToken.length > 0 && body.upgradeToken.length <= 512) return { phase: "commit", epoch, upgradeToken: body.upgradeToken };
+  throw new Error("bad upgrade");
+}
+/** `POST /v2/peers/{id}/own-host` (and `ownHost` on add): the owner-to-owner policy preset (cutex r290 P10 c). */
+export const PEER_OWN_HOST_FEATURE = "peer-own-host-preset";
+/** cutex r338 `POST /v2/peers/{id}/revert-own-host`: the host keeps what its own-host preset replaced and puts it back
+ *  (contract .claude/reports/owner-pair-host-undo-contract-20261217.md). A Management capability; no peer negotiation. */
+export const PEER_OWN_HOST_REVERT_FEATURE = "peer-own-host-revert";
+/** The preset fields a host keeps for the restore (view names). */
+export const OWN_HOST_FIELDS = ["exports", "accept", "review", "assumedCaps", "tellWake", "visibility"] as const;
+export type OwnHostField = (typeof OWN_HOST_FIELDS)[number];
+/** `PeerView.ownHostUndo`: this host kept the preset's replaced values (`fields`) under `undoId` for `epoch` ("" on an ordinary pairing). */
+export interface OwnHostUndo {
+  epoch: string;
+  undoId: string;
+  fields: string[];
+  appliedAt?: string;
+}
+/** `PeerView.ownHostLastRevert`: the last restore this host committed for `epoch` (cleared with the epoch or the pairing;
+ *  a later preset may sit beside it, so it proves only the record `undoId` it consumed). `complete`: no field kept. */
+export interface OwnHostLastRevert {
+  epoch: string;
+  undoId: string;
+  complete: boolean;
+  restoredAt?: string;
+}
+/** One field's outcome of a restore: put back, kept (changed by hand since), or already the old value. */
+export type OwnHostRevertOutcome = "restored" | "kept" | "already";
+export interface OwnHostRevert {
+  epoch: string;
+  fields: Record<string, OwnHostRevertOutcome | string>;
+  /** No field kept: this host is back as it was. */
+  complete: boolean;
+}
+/** `revert-own-host` body: copied from one `ownHostUndo`, plus a client action id reused when the same restore is retried. */
+export interface OwnHostRevertBody {
+  epoch: string;
+  undoId: string;
+  actionId: string;
+}
+export const OWN_HOST_ACTION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+export function ownHostRevertBody(body: unknown): OwnHostRevertBody {
+  if (!isObj(body)) throw new Error("bad revert");
+  const { epoch, undoId, actionId } = body;
+  if (typeof epoch !== "string" || (epoch !== "" && !OWNER_PAIR_EPOCH.test(epoch))) throw new Error("bad revert epoch");
+  if (typeof undoId !== "string" || !OWNER_PAIR_EPOCH.test(undoId)) throw new Error("bad revert undoId");
+  if (typeof actionId !== "string" || !OWN_HOST_ACTION_ID.test(actionId)) throw new Error("bad revert actionId");
+  return { epoch, undoId, actionId };
+}
 /** A peer's id = the remote durable instance id. */
 export const PEER_ID = /^ci-[a-fA-F0-9]{32}$/;
 /** cutex peer label (`^[a-z0-9-]{1,32}$`). */
@@ -79,6 +142,43 @@ export interface PeerError {
   details?: Record<string, unknown> | null;
 }
 
+/**
+ * cutex R6 (desktop contract R6-contract-257639547): where the review mode in force comes from. `explicit`: the owner chose
+ * it (or a manual preset, or a value from before R6); `sameOwnerDefault`: the two hosts are confirmed as one owner's and
+ * nothing was chosen, so cutex uses `never`; `pairingDefault`: an ordinary pairing's default.
+ */
+export type EffectiveReviewSource = "explicit" | "sameOwnerDefault" | "pairingDefault";
+export const EFFECTIVE_REVIEW_SOURCES: readonly EffectiveReviewSource[] = ["explicit", "sameOwnerDefault", "pairingDefault"];
+export interface EffectiveReview {
+  review: PeerReview;
+  source: EffectiveReviewSource | (string & {});
+}
+
+/**
+ * The review mode in force for a peer and where it comes from: cutex's `effectiveReview` when the host has R6, else the
+ * stored `policy.inbound.review` with no source (an older host stores what it uses). An unknown review value is not
+ * trusted: the stored one shows.
+ */
+export function effectiveReviewOf(peer: Pick<PeerView, "policy" | "effectiveReview">): { review: PeerReview; source: EffectiveReview["source"] | null } {
+  const e = peer.effectiveReview;
+  if (e && typeof e === "object" && PEER_REVIEWS.includes(e.review as PeerReview) && typeof e.source === "string") return { review: e.review as PeerReview, source: e.source };
+  return { review: peer.policy.inbound.review, source: null };
+}
+/** The host reports R6's effective review for this record (a one-gesture link may run without the manual preset). */
+export const hasEffectiveReview = (peer: Pick<PeerView, "effectiveReview"> | null | undefined): boolean => {
+  const e = peer?.effectiveReview;
+  return !!e && typeof e === "object" && typeof e.review === "string" && typeof e.source === "string";
+};
+
+/** `POST /v2/peers/{id}/own-host` source: only `ownerPair` (the one-gesture link) is sent; omitted = the manual preset. */
+export type OwnHostSource = "ownerPair";
+/** The answer's `ownHost` (R6 adds `source`: `ownerPair` or `manual`; absent on an older host). */
+export interface OwnHostApplied {
+  applied: boolean;
+  verified?: boolean;
+  source?: "ownerPair" | "manual" | (string & {});
+}
+
 /** One `GET /v2/peers` item (fields the desktop reads; unknown ones pass through). */
 export interface PeerView {
   id: string;
@@ -103,6 +203,19 @@ export interface PeerView {
   policyRevision?: number;
   /** P1: the local user this peer is bound to (P0.1: always "owner"). */
   userId?: string;
+  /** Same-owner enrollment (cutex personal-assistants-v1 "Owner-pair transport"): the pairing epoch, absent on an ordinary peer. */
+  ownerPairEpoch?: string | null;
+  /** This side confirmed the enrollment of `ownerPairEpoch` (`POST /v2/peers/{id}/confirm-owner-pair`). */
+  ownerPairConfirmed?: boolean;
+  /** cutex r337: the upgrade epoch this side saved at commit and is still waiting on (cleared when the upgrade completes,
+   *  when the other host refuses it, or when this record is turned off). Absent or null otherwise. */
+  ownerPairUpgradePendingEpoch?: string | null;
+  /** cutex r338: what this host's own-host preset replaced, kept for 恢复原来的互联设置 (absent: nothing to restore). */
+  ownHostUndo?: OwnHostUndo | null;
+  /** cutex r338: the last restore this host committed in the current pairing round (absent: none). */
+  ownHostLastRevert?: OwnHostLastRevert | null;
+  /** cutex R6: the review mode in force and its source (absent on an older host: `policy.inbound.review` is it). */
+  effectiveReview?: EffectiveReview | null;
   [key: string]: unknown;
 }
 
@@ -119,6 +232,34 @@ export interface PeerInvite {
   urls: string[];
 }
 
+const PEER_PRESENTATION_PROVIDERS = ["kimi", "glm", "zai", "claude", "deepseek", "codex", "other"] as const;
+
+/** Display-only fields of an agent exported to this peer. Older directories can omit them. */
+export interface PeerAgentPresentation {
+  accountDisplayName?: string;
+  badgeColor?: string;
+  providerCategory?: (typeof PEER_PRESENTATION_PROVIDERS)[number];
+}
+
+const ACCOUNT_ID = /^(?:[0-9a-f]{32}|(?:urn:uuid:|\{)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}?)$/i;
+
+/** Older receiving daemons can relay unknown fields. Read only the bounded display values we know. */
+export function readPeerAgentPresentation(value: unknown): PeerAgentPresentation | null {
+  if (!isObj(value)) return null;
+  const out: PeerAgentPresentation = {};
+  const name = typeof value.accountDisplayName === "string"
+    ? value.accountDisplayName.replace(/\s+/gu, " ").replace(/[\p{Cc}\p{Bidi_Control}]/gu, "").trim() : "";
+  if (name && !/[@/\\]/u.test(name) && !ACCOUNT_ID.test(name) && new TextEncoder().encode(name).length <= 128) {
+    out.accountDisplayName = name;
+  }
+  const color = value.badgeColor;
+  if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color)) out.badgeColor = color.toUpperCase();
+  const category = value.providerCategory === "chatgpt" ? "codex" : value.providerCategory;
+  const provider = PEER_PRESENTATION_PROVIDERS.find(known => known === category);
+  if (provider) out.providerCategory = provider;
+  return out.accountDisplayName || out.badgeColor || out.providerCategory ? out : null;
+}
+
 export interface PeerRemoteAgent {
   cutexSessionId: string;
   name: string | null;
@@ -129,11 +270,55 @@ export interface PeerRemoteAgent {
   avatar?: import("@cutex-desktop/protocol").SessionAvatar | null;
   /** peer-agent-avatar-pictures: the picture, read with its version through this host (null clears it). */
   avatarPicture?: import("@cutex-desktop/protocol").SessionAvatar | null;
+  presentation?: PeerAgentPresentation;
+}
+
+/** GET /v2/peers/{id}/tell-rate-limit reads a single sender or a page of usage. */
+export type PeerUsageQuery = { senderSessionId: string; cursor?: never } | { cursor: string; senderSessionId?: never };
+export interface PeerRateLimit {
+  kind: "asksPerHour" | "tellWakesPerHour";
+  scope: "peerSender";
+  peerId: string;
+  senderSessionId: string;
+  limit: number;
+  count: number;
+  resetAt: string | null;
+}
+export interface PeerOpenLimit {
+  kind: "maxOpenAsks";
+  scope: "peer";
+  peerId: string;
+  limit: number;
+  count: number;
+  resetAt?: null;
+}
+export interface PeerUsage {
+  rateLimit: PeerRateLimit;
+  wakeRateLimit?: PeerRateLimit;
+}
+export interface PeerUsagePage {
+  rateLimits: (PeerUsage & { senderSessionId: string; senderName: string | null })[];
+  truncated: boolean;
+  nextCursor?: string;
+}
+
+/** Build only the fixed GET's two mutually exclusive filters. */
+export function peerUsageQuery(query?: PeerUsageQuery): Record<string, string> {
+  if (query === undefined) return {};
+  if (query && typeof query === "object" && Object.keys(query).length === 1) {
+    const { senderSessionId, cursor } = query;
+    if (typeof senderSessionId === "string" && senderSessionId.trim() && new TextEncoder().encode(senderSessionId).length <= 128 && !/\p{Cc}/u.test(senderSessionId))
+      return { senderSessionId };
+    if (typeof cursor === "string" && cursor.length > 0 && cursor.length <= 1024 && !/\p{Cc}/u.test(cursor)) return { cursor };
+  }
+  throw new Error("bad peer usage query");
 }
 
 /** `GET /v2/peers/{id}/agents`: the refreshed directory, or the last cached one on failure. */
 export interface PeerAgents {
   fetchedAt: string | null;
+  /** The refresh failed and these rows came from the receiving host's cache. */
+  stale?: boolean;
   agents: PeerRemoteAgent[];
 }
 
@@ -298,21 +483,39 @@ export function peersSettingsBody(patch: unknown): PeersSettingsPatch {
 }
 
 /** `POST /v2/peers/invites` body. */
-export function peerInviteBody(request: unknown): { label?: string } {
+export function peerInviteBody(request: unknown): { label?: string; sameOwnerInstanceId?: string } {
   if (request === undefined || request === null) return {};
   if (!isObj(request)) throw new Error("bad invite");
-  if (request.label === undefined || request.label === null || request.label === "") return {};
+  const same = sameOwnerOf(request);
+  if (request.label === undefined || request.label === null || request.label === "") return same;
   if (typeof request.label !== "string" || !PEER_LABEL.test(request.label)) throw new Error("bad peer label");
-  return { label: request.label };
+  return { label: request.label, ...same };
+}
+
+/** `sameOwnerInstanceId` of an invite / add (the other host's instance id): absent, or a well-formed id. */
+function sameOwnerOf(request: Record<string, unknown>): { sameOwnerInstanceId?: string } {
+  const id = request.sameOwnerInstanceId;
+  if (id === undefined || id === null) return {};
+  if (typeof id !== "string" || !PEER_ID.test(id)) throw new Error("bad instance id");
+  return { sameOwnerInstanceId: id };
+}
+
+/** A same-owner pairing epoch (a UUID). */
+export const OWNER_PAIR_EPOCH = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/** `{epoch}` body of confirm-owner-pair / owner-pair/accept. */
+export function ownerPairEpochBody(epoch: unknown): { epoch: string } {
+  if (typeof epoch !== "string" || !OWNER_PAIR_EPOCH.test(epoch)) throw new Error("bad epoch");
+  return { epoch };
 }
 
 /** `POST /v2/peers` body (the URL / code are checked by cutex; here only shape and size). */
-export function peerAddBody(request: unknown): { url: string; code: string; label?: string } {
+export function peerAddBody(request: unknown): { url: string; code: string; label?: string; sameOwnerInstanceId?: string } {
   if (!isObj(request)) throw new Error("bad peer request");
   const url = shortStr(typeof request.url === "string" ? request.url.trim() : null, 300);
   const code = shortStr(typeof request.code === "string" ? request.code.trim() : null, 64);
   if (!url || !code) throw new Error("url and code are required");
   const label = typeof request.label === "string" && request.label.trim() ? request.label.trim() : null;
   if (label !== null && !PEER_LABEL.test(label)) throw new Error("bad peer label");
-  return { url, code, ...(label ? { label } : {}) };
+  return { url, code, ...(label ? { label } : {}), ...sameOwnerOf(request) };
 }

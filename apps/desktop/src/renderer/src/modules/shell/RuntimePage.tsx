@@ -1,12 +1,12 @@
-import { AcpRuntimeSettings } from "../../components/DshRuntimeCard";
-// Settings → 运行时: the matching runtime groups, then the existing agent-upgrade controls.
-// Installed native/Claude versions come from runtimes-view; DSH / Kimi come from component metadata.
+// Settings → 运行时: the runtime cards (modules/runtimes) and any other runtime-page sections.
+// Installed native/Claude versions come from runtimes-view; DSH / Kimi / Antigravity come from component metadata.
 import { useEffect } from "react";
 import { refreshRuntimePackages } from "../../lib/runtimePackageStore";
 import { useHostRuntimePackages } from "../../lib/runtimePackagesView";
 import { refreshRuntimes, useHostRuntimes } from "../../lib/runtimesStore";
 import { useTargetHostId } from "../../lib/targetHost";
 import { SettingsSections } from "../Outlet";
+
 export function RuntimePage() {
   const packages = useHostRuntimePackages();
   const runtimes = useHostRuntimes();
@@ -18,5 +18,5 @@ export function RuntimePage() {
   const hostId = useTargetHostId();
   useEffect(() => void refreshRuntimePackages(hostId), [packagesOn, hostId]);
   useEffect(() => void refreshRuntimes(hostId), [runtimesOn, lastRunDone, hostId]);
-  return <><SettingsSections page="runtime" only={["runtimes.installed"]} /><AcpRuntimeSettings /><SettingsSections page="runtime" except={["runtimes.installed"]} /></>;
+  return <SettingsSections page="runtime" />;
 }

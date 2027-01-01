@@ -2,13 +2,15 @@
 // the launcher lists. The menu way to every user override (移到页 / 移到新页面 / 拆到新卡片 / 合并到 /
 // 恢复默认位置 / 重置 Shelf 布局) — drag and drop (P1b) runs the same reducers. Shell code: no feature names.
 import { cardCloseForetell, cardMoveForetell } from "./menuForetells";
-import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, Columns2, Combine, Expand, Layers, LayoutDashboard, Maximize2, Pencil, Pin, PinOff, Plus, RotateCcw, Split, X } from "lucide-react";
+import { Icon, ICONS } from "@cutex-desktop/ui-icons";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, Columns2, Expand, Layers, LayoutDashboard, Pin, PinOff, Plus, RotateCcw, Split, X } from "lucide-react";
 import { resetWindowLayout } from "./layoutReset";
+import { openInZoneEntry } from "./publicZone";
 import { translate } from "../i18n";
 import type { ItemId, Json } from "../modules/types";
 import type { SideComponentItem } from "../modules/slots";
 import { closeWarnings, sideReveal } from "./sideServices";
-import { promptDialog, type MenuAction, type MenuEntry } from "./contextMenu";
+import type { MenuAction, MenuEntry } from "./contextMenu";
 import { openAgentSide, openSide } from "./sideOpen";
 import { SHELF_ACTION_PREFIX, shownShelfActions, useShelfActions } from "./shelfActions";
 import { buildSidebar, type AgentRow } from "./sidebar";
@@ -17,12 +19,10 @@ import {
   cardName,
   closeCard,
   closeOtherTabs,
-  closePage,
   closeTab,
   joinWarnings,
   newPage,
   otherTabsCloseWarnings,
-  pageCloseWarnings,
   pageLabel,
   pinnedFromFloatNow,
   runLaneAction,
@@ -39,21 +39,17 @@ import {
   cardHolds,
   DEFAULT_ORDER,
   findCard,
-  findPage,
   instanceVisible,
   lanePages,
   locate,
   MAX_CARDS,
   MAX_SHELF_PAGES,
-  mergePages,
   moveCard,
   moveInstance,
-  movePage,
   moveToNewPage,
   pageInView,
   pagesOfShelf,
   pinInstance,
-  renamePage,
   resetLayout,
   restoreDefault,
   restoreKindDefault,
@@ -78,7 +74,8 @@ const paneGrown = (cardId: string): boolean => {
 import { agentHost, isColumnPage, useApp } from "../store";
 import { entryGateNow } from "./hostGatingView";
 import { refActionEntries } from "./refActions";
-import { sidePageRef } from "./refs";
+import { pageMenu } from "./shelfMenus";
+export { pageMenu };
 import { instanceRef } from "./refServices";
 import { appModules } from "../modules/app";
 import { pageKind } from "./paneLayout";
@@ -139,13 +136,13 @@ export function launchable(includePages = false, { status = true }: { status?: b
   const registry = sideRegistry();
   for (const [kind, entry] of registry) {
     const launcher = entry.item.launcher;
-    if (!launcher || !entryGateNow(host, entry).ok) continue;
+    if (!launcher || (launcher.page && !includePages) || !entryGateNow(host, entry).ok) continue;
     if (!status && kind.startsWith(STATUS_COMPONENT_PREFIX)) continue;
     const params = safeParams(() => launcher.params());
     if (params === null) continue;
     const Icon = entry.item.icon;
     out.push({ kind, label: translate(entry.item.titleKey), icon: <Icon size={ICON} />, Icon, params, order: launcher.order, pin: launcher.pin, multi: entry.item.instances === "multi", category: launcher.category,
-      group: kind.startsWith(STATUS_COMPONENT_PREFIX) ? "status" : "tool" });
+      group: launcher.page ? "page" : kind.startsWith(STATUS_COMPONENT_PREFIX) ? "status" : "tool" });
   }
   // The same nav registry as the title bar's More menu. Derived page components omit Aside pages;
   // pure actions have no page target. Existing status launchers keep their single entry.
@@ -160,12 +157,16 @@ export function launchable(includePages = false, { status = true }: { status?: b
     const Icon = nav.item.icon;
     out.push({ kind, label, icon: <Icon size={ICON} />, Icon, params: Object.fromEntries(Object.entries(nav.item.target.params ?? {}).filter((pair): pair is [string, string] => pair[1] !== undefined)), order: nav.item.order ?? 500, pin: "never", multi: false, group: "page" });
   }
-  // The modules' Shelf actions (WhatsApp's owner tab): tools-group launchers that run instead of opening.
-  for (const a of shownShelfActions(useShelfActions.getState().actions)) {
+  // The modules' Shelf actions (WhatsApp's owner tab): launchers that run instead of opening; an action may stand in
+  // for other launchers (`replaces`), which then leave.
+  const actions = shownShelfActions(useShelfActions.getState().actions);
+  const replaced = new Set(actions.flatMap((a) => a.replaces ?? []));
+  for (const a of actions) {
     const Icon = a.Icon as SideComponentItem["icon"];
-    out.push({ kind: (SHELF_ACTION_PREFIX + a.id) as ItemId, label: translate(a.titleKey), icon: <Icon size={ICON} />, Icon, params: null, order: a.order, pin: undefined, multi: false, category: a.category, group: "tool", run: () => void a.run({ open: openSide }) });
+    const page = a.category === "page";
+    out.push({ kind: (SHELF_ACTION_PREFIX + a.id) as ItemId, label: translate(a.titleKey), icon: <Icon size={ICON} />, Icon, params: null, order: a.order, pin: undefined, multi: false, category: a.category === "page" ? undefined : a.category, group: page ? "page" : "tool", run: () => void a.run({ open: openSide }) });
   }
-  return sortLaunchers(out);
+  return sortLaunchers(replaced.size ? out.filter((item) => !replaced.has(item.kind)) : out);
 }
 
 /** A Shelf action's launcher was pressed: it runs (true), whatever page asked. False: `kind` is a component. */
@@ -309,8 +310,8 @@ function pinToggle(item: Launchable, pinned: boolean): MenuAction["toggle"] {
   if (item.pin === "never") return undefined;
   return {
     on: pinned,
-    onIcon: <Pin size={13} className="fill-current" />,
-    offIcon: <Pin size={13} />,
+    onIcon: <Pin size={14} className="fill-current" />,
+    offIcon: <Pin size={14} />,
     onLabel: translate("side.launcherUnpin"),
     offLabel: translate("side.launcherPin"),
     onToggle: (next) => setLauncherPinned(item.kind, next),
@@ -356,6 +357,9 @@ export function launcherMenu(): MenuEntry[] {
   const tools = others.filter((i) => i.group === "tool");
   const statuses = others.filter((i) => i.group === "status");
   const fresh = items.filter(canOpenNew);
+  // 页面 (owner 2026-12-14): the pages an empty Shelf page offers as tiles (消息搜索, 服务, 成果 …), here too, so they
+  // can be opened into a Shelf that already has something on it.
+  const pages = launchable(true).filter((i) => i.group === "page");
   const { layout, mode } = useSide.getState();
   const page = layout.open ? launcherPage() : null;
   const emptyPage = !!page && !page.cards.length;
@@ -369,6 +373,9 @@ export function launcherMenu(): MenuEntry[] {
     "separator",
     ...statuses.map((i) => row(i, false)),
     "separator",
+    pages.length > 0 && title(translate("side.launcher.page")),
+    ...pages.map((i): MenuAction => ({ label: i.label, icon: i.icon, onSelect: () => launch(i.kind, i.params, null) })),
+    "separator",
     ...fresh.map((i) => ({ label: newLabel(i.label), icon: <Plus size={ICON} />, hint: newHint(), onSelect: () => pressLauncher(i.kind, NEW_SHOWN) })),
     { label: translate("side.agents"), icon: <AgentIcon size={ICON} />, onSelect: () => {}, submenu: agentsSubmenu() },
     "separator",
@@ -378,11 +385,12 @@ export function launcherMenu(): MenuEntry[] {
       icon: <Layers size={ICON} />,
       onSelect: () => {},
       submenu: [
-        !emptyPage && { label: translate(pageMode === "maximised" ? "panel.exclusiveOff" : "panel.exclusive"), icon: <Maximize2 size={ICON} />, title: translate("panel.exclusiveHint"), onSelect: () => toggleMode("maximised", null) },
+        !emptyPage && { label: translate(pageMode === "maximised" ? "panel.exclusiveOff" : "panel.exclusive"), icon: <ICONS.exclusive size={ICON} />, title: translate("panel.exclusiveHint"), onSelect: () => toggleMode("maximised", null) },
         !emptyPage && { label: translate(pageMode === "fullscreen" ? "side.restore" : "side.fullscreen"), icon: <Expand size={ICON} />, hint: "F11", onSelect: () => toggleMode("fullscreen", null) },
         pin && { label: translate(pinnedFromFloatNow() ? "side.unpin" : "side.pin"), icon: <Pin size={ICON} />, onSelect: togglePin },
+        { label: translate("side.resetLayout"), icon: <RotateCcw size={ICON} />, onSelect: resetSideLayout },
         "separator",
-        ...pageMenu(page.id).slice(1),
+        ...pageMenu(page.id).filter((item) => !item || item === "separator" || !item.note),
       ],
     },
     // 窗口布局 (owner 2026-11-05): moved here from its own title-bar button; it only ever held this one action.
@@ -397,6 +405,8 @@ export function launcherContextMenu(kind: ItemId): MenuEntry[] {
   if (!item) return [];
   return [
     title(item.label),
+    // 公共区 (owner 2026-12-05): not for a Shelf action (it runs, nothing opens in the Shelf).
+    !kind.startsWith(SHELF_ACTION_PREFIX) && openInZoneEntry(() => pressLauncher(kind)),
     canOpenNew(item) && { label: newLabel(item.label), icon: <Plus size={ICON} />, hint: newHint(), onSelect: () => pressLauncher(kind, NEW_SHOWN) },
     "separator",
     { label: translate("side.launcherUnpinBar"), icon: <PinOff size={ICON} />, onSelect: () => setLauncherPinned(kind, false) },
@@ -436,7 +446,7 @@ export function tabMenu(instanceId: string): MenuEntry[] {
   return [
     title(info?.title ?? (entry ? translate(entry.item.titleKey) : inst.kind)),
     entry?.item.transient && !inst.pinned && { label: translate("side.keepOpen"), icon: <Pin size={ICON} />, onSelect: () => updateLayout((l) => pinInstance(l, instanceId)) },
-    { label: translate("side.moveToPage"), icon: <ArrowRight size={ICON} />, disabled: !move.some(Boolean), onSelect: () => {}, submenu: move },
+    { label: translate("side.moveToPage"), icon: <ArrowRight size={ICON} />, disabled: !move.some(Boolean), info: move.some(Boolean) ? undefined : translate("side.whyNoOtherColumn"), onSelect: () => {}, submenu: move },
     at.card.tabs.length > 1 && { label: translate("side.split"), icon: <Split size={ICON} />, onSelect: () => updateLayout((l) => splitInstance(l, instanceId, Date.now())) },
     {
       label: translate("side.restoreDefault"),
@@ -444,9 +454,7 @@ export function tabMenu(instanceId: string): MenuEntry[] {
       hint: layout.overrides[inst.kind] ? translate("side.overridden") : "",
       onSelect: () => updateLayout((l) => restoreDefault(l, instanceId, specOf, Date.now())),
     },
-    // The modules' `ref.action` items for a referable component (§19.8).
-    ...refActionEntries(instanceRef("hostId" in inst.binding ? inst.binding.hostId : activeHost(), inst.kind, inst.state), true),
-    ...(entry?.item.tabMenu?.({ id: instanceId, kind: inst.kind, binding: inst.binding, state: inst.state, pinned: inst.pinned }, { hostId: "hostId" in inst.binding ? inst.binding.hostId : activeHost(), newTab: (params) => newTabInCard(at.card.id, params) }) ?? []),
+    ...tabExtras(at.card.id, instanceId),
     "separator",
     visible.length > 1 && { label: translate("side.closeOthers"), icon: <X size={ICON} />, armed: armedClose(otherTabsCloseWarnings(instanceId)), onSelect: () => closeOtherTabs(instanceId) },
     // A component's close warning (closeConfirm) names what closing ends, e.g. its process; then the
@@ -460,12 +468,17 @@ function closeLabel(instanceId: string): string {
   return warning ? translate("side.closeWith", { what: warning }) : translate("side.close");
 }
 
-function shownRefActions(card: Parameters<typeof shownTab>[1]): MenuEntry[] {
+function tabExtras(cardId: string, instanceId: string | null | undefined): MenuEntry[] {
   const { layout } = useSide.getState();
-  const id = shownTab(layout, card, sideViewNow());
-  const inst = id ? layout.instances[id] : undefined;
+  if (!instanceId) return [];
+  const inst = layout.instances[instanceId];
   if (!inst) return [];
-  return refActionEntries(instanceRef("hostId" in inst.binding ? inst.binding.hostId : activeHost(), inst.kind, inst.state), true);
+  const hostId = "hostId" in inst.binding ? inst.binding.hostId : activeHost();
+  const items = sideRegistry().get(inst.kind)?.item.tabMenu?.(
+    { id: instanceId, kind: inst.kind, binding: inst.binding, state: inst.state, pinned: inst.pinned },
+    { hostId, newTab: (params) => newTabInCard(cardId, params) },
+  ) ?? [];
+  return ["separator", ...items, ...refActionEntries(instanceRef(hostId, inst.kind, inst.state), true)];
 }
 
 export function cardMenu(cardId: string): MenuEntry[] {
@@ -491,21 +504,24 @@ export function cardMenu(cardId: string): MenuEntry[] {
   const inMode = (kind: "maximised" | "fullscreen") => mode?.kind === kind && mode.card === cardId;
   return [
     title(cardName(at.card)),
-    multi && { label: translate("side.moveToNewPage"), icon: <Plus size={ICON} />, onSelect: () => updateLayout((l) => moveCard(l, cardId, { newPage: true }, Date.now(), orderOf)) },
-    { label: translate("side.moveToPage"), icon: <ArrowRight size={ICON} />, disabled: !move.some(Boolean), onSelect: () => {}, submenu: move },
-    cards.length > 1 && { label: translate("side.moveUp"), icon: <ArrowUp size={ICON} />, disabled: k <= 0, onSelect: () => step(-1) },
-    cards.length > 1 && { label: translate("side.moveDown"), icon: <ArrowDown size={ICON} />, disabled: k === cards.length - 1, onSelect: () => step(1) },
+    { label: translate("side.moveToPage"), icon: <ArrowRight size={ICON} />, disabled: !move.some(Boolean), info: move.some(Boolean) ? undefined : translate("side.whyNoOtherColumn"), onSelect: () => {}, submenu: move },
+    cards.length > 1 && { label: translate("side.moveUp"), icon: <ArrowUp size={ICON} />, disabled: k <= 0, info: k <= 0 ? translate("shelf.page.whyTop") : undefined, onSelect: () => step(-1) },
+    cards.length > 1 && { label: translate("side.moveDown"), icon: <ArrowDown size={ICON} />, disabled: k === cards.length - 1, info: k === cards.length - 1 ? translate("shelf.page.whyBottom") : undefined, onSelect: () => step(1) },
     cards.length > 1 && {
       label: translate(at.card.collapsed ? "side.expand" : "side.collapse"),
       icon: <ChevronDown size={ICON} />,
       onSelect: () => updateLayout((l) => setCollapsed(l, cardId, !at.card.collapsed)),
     },
-    // 最大化 (rule 2): its Shelf takes every gap of the row, it fills its page; 独占: the former 最大化 (§24.16).
-    { label: translate(paneGrown(cardId) ? "side.restore" : "side.maximise"), icon: <Maximize2 size={ICON} />, hint: "Ctrl+Shift+M", disabled: !paneGrown(cardId) && !canGrow({ kind: "shelf", conv: liveConversation(), shelfId: at.page.shelf ?? "", card: cardId }), title: translate("panel.maxNoGap"), onSelect: () => void toggleGrow({ kind: "shelf", conv: liveConversation(), shelfId: at.page.shelf ?? "", card: cardId }) },
-    { label: translate(inMode("maximised") ? "panel.exclusiveOff" : "panel.exclusive"), icon: <Columns2 size={ICON} />, title: translate("panel.exclusiveHint"), onSelect: () => toggleMode("maximised", cardId) },
-    { label: translate(inMode("fullscreen") ? "side.restore" : "side.fullscreen"), icon: <Expand size={ICON} />, hint: "F11", onSelect: () => toggleMode("fullscreen", cardId) },
-    // The shown tab's `ref.action` items (§19.8), as in its tab menu.
-    ...shownRefActions(at.card),
+    "separator",
+    {
+      label: translate("side.paneDisplay"), icon: <Icon name="exclusive" />, onSelect: () => {},
+      submenu: [
+        { label: translate(paneGrown(cardId) ? "side.restore" : "side.maximise"), icon: <ICONS.exclusive size={ICON} />, hint: "Ctrl+Shift+M", disabled: !paneGrown(cardId) && !canGrow({ kind: "shelf", conv: liveConversation(), shelfId: at.page.shelf ?? "", card: cardId }), title: translate("panel.maxNoGap"), onSelect: () => void toggleGrow({ kind: "shelf", conv: liveConversation(), shelfId: at.page.shelf ?? "", card: cardId }) },
+        { label: translate(inMode("maximised") ? "panel.exclusiveOff" : "panel.exclusive"), icon: <Columns2 size={ICON} />, title: translate("panel.exclusiveHint"), onSelect: () => toggleMode("maximised", cardId) },
+        { label: translate(inMode("fullscreen") ? "side.restore" : "side.fullscreen"), icon: <Expand size={ICON} />, hint: "F11", onSelect: () => toggleMode("fullscreen", cardId) },
+      ],
+    },
+    ...tabExtras(cardId, shownTab(layout, at.card, sideViewNow())),
     "separator",
     { label: translate("side.closeCard"), icon: <X size={ICON} />, danger: true, armed: armedClose(cardCloseWarnings(cardId)), foretell: () => cardCloseForetell(cardId), onSelect: () => closeCard(cardId) },
   ];
@@ -527,50 +543,14 @@ export function paneDashMenu(cardId: string): MenuEntry[] {
   const roomForPage = !!shelf && pagesOfShelf(layout, shelf).length < MAX_SHELF_PAGES;
   const allowNew = roomForPage && (at.page.cards.length > 1 || !!at.page.kept);
   const move: MenuEntry[] = [
-    ...others.map((p) => ({ label: pageLabel(p), icon: <Layers size={ICON} />, disabled: full(p), foretell: () => cardMoveForetell(cardId, pageLabel(p)), onSelect: () => updateLayout((l) => moveCard(l, cardId, { page: p.id }, Date.now(), orderOf)) })),
+    ...others.map((p) => ({ label: pageLabel(p), icon: <Layers size={ICON} />, disabled: full(p), info: full(p) ? translate("shelf.dnd.mergeFull") : undefined, foretell: () => cardMoveForetell(cardId, pageLabel(p)), onSelect: () => updateLayout((l) => moveCard(l, cardId, { page: p.id }, Date.now(), orderOf)) })),
     allowNew && others.length > 0 && "separator",
     allowNew && { label: translate("pane.newPageItem"), icon: <Plus size={ICON} />, foretell: () => cardMoveForetell(cardId, null), onSelect: () => updateLayout((l) => moveToNewPage(l, { card: cardId }, shelf!, Date.now())) },
   ];
   return [
-    { label: translate("pane.moveToOtherPage"), icon: <ArrowRight size={ICON} />, disabled: !move.some(Boolean), onSelect: () => {}, submenu: move },
+    { label: translate("pane.moveToOtherPage"), icon: <ArrowRight size={ICON} />, disabled: !move.some(Boolean), info: move.some(Boolean) ? undefined : translate("pane.whyNoOtherPage"), onSelect: () => {}, submenu: move },
     "separator",
     { label: translate("side.close"), icon: <X size={ICON} />, danger: true, armed: armedClose(cardCloseWarnings(cardId)), onSelect: () => closeCard(cardId) },
-  ];
-}
-
-export function pageMenu(pageId: string): MenuEntry[] {
-  const { layout } = useSide.getState();
-  const page = findPage(layout, pageId);
-  if (!page) return [];
-  const pages = lanePages(layout, sideViewNow());
-  const k = layout.pages.findIndex((p) => p.id === pageId);
-  const others = pages.filter((p) => p.id !== pageId && p.cards.length > 0);
-  const launcher = !page.cards.length;
-  return [
-    title(pageLabel(page)),
-    { label: translate("side.newPage"), icon: <Plus size={ICON} />, hint: "Ctrl+Shift+N", onSelect: () => void newPage() },
-    "separator",
-    !launcher && {
-      label: translate("side.mergeInto"),
-      icon: <Combine size={ICON} />,
-      disabled: !others.length,
-      onSelect: () => {},
-      submenu: others.map((p) => ({ label: pageLabel(p), icon: <Layers size={ICON} />, onSelect: () => updateLayout((l) => mergePages(l, pageId, p.id)) })),
-    },
-    !launcher && {
-      label: translate("side.rename"),
-      icon: <Pencil size={ICON} />,
-      onSelect: async () => {
-        const name = await promptDialog(translate("side.renameTitle"), page.name ?? "");
-        if (name !== null) updateLayout((l) => renamePage(l, pageId, name));
-      },
-    },
-    layout.pages.length > 1 && { label: translate("side.moveUp"), icon: <ArrowUp size={ICON} />, disabled: k <= 0, onSelect: () => updateLayout((l) => movePage(l, pageId, -1)) },
-    layout.pages.length > 1 && { label: translate("side.moveDown"), icon: <ArrowDown size={ICON} />, disabled: k === layout.pages.length - 1, onSelect: () => updateLayout((l) => movePage(l, pageId, 1)) },
-    ...(launcher ? [] : refActionEntries(sidePageRef(activeHost(), page, pageLabel(page)), true)),
-    "separator",
-    { label: translate("side.closePage"), icon: <X size={ICON} />, danger: true, armed: armedClose(pageCloseWarnings(pageId)), onSelect: () => closePage(pageId) },
-    { label: translate("side.resetLayout"), icon: <RotateCcw size={ICON} />, onSelect: resetSideLayout },
   ];
 }
 

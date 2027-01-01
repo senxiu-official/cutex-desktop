@@ -160,7 +160,7 @@ export function unregisterModuleMessages(moduleId: string): void {
   if (packMessages.delete(moduleId)) rebuildPackOverlay();
 }
 
-/** One message: catalog lookup (en fallback), display terms (lib/terms `{{agent}}` …), then `{var}`s. */
+/** One message: catalog lookup (en fallback), then display terms and `{var}`s in one pass. */
 function format(locale: Locale, terms: TermSet, key: MessageKey, vars?: Record<string, string | number>): string {
   // (Counted `.one` variants are looked up in the app catalogs only.)
   const en = catalogs.en;
@@ -170,8 +170,8 @@ function format(locale: Locale, terms: TermSet, key: MessageKey, vars?: Record<s
     text = packOverlay[language]?.[key] ?? ownCatalogs[language]?.[key];
     if (text !== undefined) break;
   }
-  const template = applyTerms(text ?? packOverlay.en?.[key] ?? en?.[key] ?? zhCN[key] ?? key, terms, locale);
-  return vars ? template.replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? `{${name}}`)) : template;
+  const template = text ?? packOverlay.en?.[key] ?? en?.[key] ?? zhCN[key];
+  return typeof template === "string" ? applyTerms(template, terms, locale, vars) : key;
 }
 
 const initialLocale = detectLocale();
@@ -190,6 +190,14 @@ void startLocaleReady.then(() => {
 /** The UI locale for code outside React (e.g. picking a registry text). */
 export function currentLocale(): Locale {
   return activeLocale;
+}
+
+/**
+ * Whether a key has words (the complete zh-CN catalog, or a pack's own messages). For codes from the backend that the
+ * app may not know yet: lib/unknownCode knownOr shows the code next to generic words instead of the key path.
+ */
+export function hasMessage(key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(zhCN, key) || packOverlay["zh-CN"]?.[key as MessageKey] !== undefined || packOverlay.en?.[key as MessageKey] !== undefined;
 }
 
 export function translate(key: MessageKey, vars?: Record<string, string | number>): string {

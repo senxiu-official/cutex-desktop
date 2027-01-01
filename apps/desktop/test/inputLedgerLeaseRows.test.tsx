@@ -152,7 +152,7 @@ describe("delegation identity tooltips", () => {
     const askId = "ask-private-identity";
     const html = renderToStaticMarkup(h(DelegationTag, { askId, ...(linked ? { onJump: () => {} } : {}) }));
     expect(html).not.toContain(askId);
-    expect(html).toContain('title="#privat"');
+    expect(html).toContain('title="#private-identity"');
     expect(html).toContain("data-delegation-tag");
   });
 });

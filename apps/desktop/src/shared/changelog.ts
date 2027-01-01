@@ -87,6 +87,16 @@ const BOUNDARY_BEFORE = /[.!?)\]」`]/;
  * before its first Chinese character are a short name (「Claude Profile 可读取…」). No such boundary
  * (an English-only or Chinese-only entry, or an ambiguous mix): `{ en: text }`, i.e. show it whole.
  */
+/**
+ * The public desktop version a build's notes are under (owner 2026-12-18: one 新功能 section per public desktop
+ * version): an internal build `0.2.13-r338` reads the `0.2.13` section. Other versions are returned unchanged.
+ */
+export function releaseVersion(version: string): string;
+export function releaseVersion(version: string | null): string | null;
+export function releaseVersion(version: string | null): string | null {
+  return version === null ? null : version.replace(/-r\d+$/, "");
+}
+
 export function splitBilingual(text: string): { en: string; zh?: string } {
   const s = text.trim();
   for (let i = 1; i < s.length; i++) {

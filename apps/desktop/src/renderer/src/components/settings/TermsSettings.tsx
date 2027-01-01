@@ -8,7 +8,7 @@ import { useState, type ReactNode } from "react";
 import { loadedCatalog, useEnglishCatalog, useI18n, type MessageKey } from "../../i18n";
 import { zhCN } from "../../i18n/zh-CN";
 import { PreviewMarkContext } from "../../lib/previewMark";
-import { DEFAULT_TERMS, resetTerm, termHasPlural, resolveTerms, resolveSidebarRoleLabel, sidebarRoleDefault, setSidebarRoleLabel, setTerm, splitTerms, subagentDefault, SIDEBAR_ROLES, TERM_IDS, TERM_MAX, useTermOverrides, type SidebarRole, type TermId, type TermLocale } from "../../lib/terms";
+import { DEFAULT_TERMS, resetTerm, termDefault, termHasPlural, termTakesPlural, resolveTerms, resolveSidebarRoleLabel, sidebarRoleDefault, setSidebarRoleLabel, setTerm, splitTerms, SIDEBAR_ROLES, TERM_IDS, TERM_MAX, useTermOverrides, type SidebarRole, type TermId, type TermLocale } from "../../lib/terms";
 
 const isSidebarRole = (id: TermId): id is SidebarRole => (SIDEBAR_ROLES as readonly string[]).includes(id);
 import { settingsAnchorId } from "../../lib/settingsNav";
@@ -135,6 +135,7 @@ function TermsSample({ locale }: { locale: TermLocale }) {
         <span><Piece locale={locale} k="terms.sample.waiting" /></span>
       </Tag>
       {muted(<Piece locale={locale} k="terms.sample.shelf" />)}
+      {muted(<Piece locale={locale} k="personal-assistants.menu.openToday" />)}
     </div>
   );
 }
@@ -144,11 +145,10 @@ function TermRow({ locale, id }: { locale: TermLocale; id: TermId }) {
   const overrides = useTermOverrides();
   const saved = overrides[locale]?.[id] ?? {};
   const resolved = resolveTerms(overrides, locale);
-  // The sub-agent default follows the current agent word (「子」 + agent).
-  const defaults = id === "subagent" ? subagentDefault(resolved.agent, locale) : DEFAULT_TERMS[locale][id];
-  const plural = termHasPlural(locale);
+  const defaults = termDefault(locale, id, resolved.agent);
+  const plural = termTakesPlural(locale, id);
   const sidebar = isSidebarRole(id);
-  const width = plural ? "w-32" : "w-36";
+  const width = termHasPlural(locale) ? "w-32" : "w-36";
   return (
     // Owner 2026-11-24: one column of inputs with one right edge (every field one width: w-36, w-32 beside a plural). Every row's word field(s) on the first line; the
     // Director / Operator 「侧栏显示」 field stacked under them, its label to its left (「留空隐藏」 is its placeholder
@@ -157,6 +157,7 @@ function TermRow({ locale, id }: { locale: TermLocale; id: TermId }) {
     // the placeholders, so no 「默认：…」 hint line.
     <SettingRow agents="none" source="local"
       label={termLabel(locale, id)}
+      info={id === "frontpage" ? t("terms.frontpage.info") : undefined}
       reset={<ResetButton disabled={!saved.one && !saved.many && saved.sidebar === undefined} onClick={() => resetTerm(locale, id)} title={t("terms.reset")} />}
     >
       <div className="flex flex-col items-end gap-2" data-term-fields={id}>

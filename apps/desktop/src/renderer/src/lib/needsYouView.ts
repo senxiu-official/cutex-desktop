@@ -9,10 +9,10 @@ import { useEffect, useMemo } from "react";
 import type { MessageKey } from "../i18n";
 import { taskTag } from "./tasks";
 import { hostKey } from "./hostKeys";
-import { attentionOffOn, useHostAttentionVersion } from "./hostAttention";
+import { attentionOffOn, IDENTITY_REFUSALS, useHostAttentionVersion } from "./hostAttention";
 import { useHostsWithFeature, useOutOfScopeAttention } from "./hostLists";
 import { needItems, type NeedItem } from "./needItems";
-import { assistantNeedItems, withAssistantAttention } from "./assistantNeeds";
+import { assistantNeedItems, withAssistantAttention, withAssistantNeeds } from "./assistantNeeds";
 import { attentionOn } from "./hostAttention";
 import { PA_ATTENTION_FEATURE } from "../../../shared/personalAssistants";
 import { usePa } from "./personalAssistantStore";
@@ -20,14 +20,20 @@ import { errorKey, needFingerprint, pruneStoredDismissals, runtimeErrorFingerpri
 import { useScopedAttention, useScopedSidebar } from "./scopedSidebarView";
 import { rowKey, type AgentRow } from "./sidebar";
 import { turnMarksOn } from "./turnUnread";
+import { useOwnerNeed } from "./ownerNeedFilter";
+import { stepWords, workflowNeedItems } from "./workflowStepNeeds";
 
 type Translate = (key: MessageKey, vars?: Record<string, string | number>) => string;
 export type { NeedItem };
 
 /** Why the agent waits, in a few words: its reasons joined (「待审批 · 有提问」, 「需要你 ×5」 style count when it waits on more), or 出错. */
-export function needReason(t: Translate, item: Pick<NeedItem, "chip" | "need" | "assistant">): string {
+export function needReason(t: Translate, item: Pick<NeedItem, "chip" | "need" | "assistant" | "workflow">): string {
   const { chip, need } = item;
   if (item.assistant) return t("personal-assistants.needs.reason", { n: chip.count });
+  if (item.workflow) {
+    const [only, ...more] = item.workflow.steps;
+    return only && !more.length ? t("workflowNeeds.reasonOne", { step: stepWords(only.step, t) }) : t("workflowNeeds.reasonMany", { n: item.workflow.steps.length });
+  }
   if (chip.signal === "error") return t("agentStatus.error");
   if (!need || need.reasons.length === 0) return t("agentStatus.reason.confirm");
   const words = need.reasons.map((r) => t(`agentStatus.reason.${r}` as MessageKey)).join(" · ");
@@ -36,7 +42,8 @@ export function needReason(t: Translate, item: Pick<NeedItem, "chip" | "need" | 
   return `${words}${tag}${more}`;
 }
 
-const IDENTITY_CODES = new Set(["attention_person_binding_required", "attention_owner_identity_unconfirmed"]);
+/** A host refusing to say whose read state this is (lib/hostAttention IDENTITY_REFUSALS). */
+export type IdentityRefusal = "attention_person_binding_required" | "attention_owner_identity_unconfirmed";
 
 export function useNeedsYouView() {
   const scoped = useScopedSidebar();
@@ -46,7 +53,8 @@ export function useNeedsYouView() {
   const elsewhere = useOutOfScopeAttention();
   const hostState = useHostAttentionVersion();
   const markOf = useMemo(() => (row: AgentRow) => ((row.hostId ?? focus) === focus ? marks[row.id] : turnMarksOn(row.hostId!)[row.id]), [marks, focus, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- other hosts' marks follow their state
-  const agentItems = useMemo(() => needItems({ rows, signals, needs, markOf, focus, dismissals }), [rows, signals, needs, markOf, focus, dismissals, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
+  const ownerNeed = useOwnerNeed();
+  const agentItems = useMemo(() => needItems({ rows, signals, needs, markOf, focus, dismissals, ownerNeed }), [rows, signals, needs, markOf, focus, dismissals, ownerNeed, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
   // 个人助理 requests waiting for the owner, on the hosts in view (lib/assistantNeeds).
   const paHosts = usePa((s) => s.byHost);
   const inScope = scoped.scope.ids as readonly string[] | undefined;
@@ -55,8 +63,11 @@ export function useNeedsYouView() {
   const capableKey = useHostsWithFeature(paScope, PA_ATTENTION_FEATURE);
   const items = useMemo(() => {
     const capable = new Set(capableKey ? capableKey.split("\n") : []);
-    return withAssistantAttention({ agentItems, byHost: paHosts, hosts: paScope, dismissals, capable: (h) => capable.has(h), stateOf: attentionOn });
-  }, [agentItems, paHosts, paScope.join("\n"), dismissals, capableKey, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
+    const withPa = withAssistantAttention({ agentItems, byHost: paHosts, hosts: paScope, dismissals, capable: (h) => capable.has(h), stateOf: attentionOn });
+    // Workflow runs whose hidden steps wait for approvals (cutex r349): one item per run, beside the assistants'.
+    const listed = new Set(rows.map((r) => hostKey(r.hostId ?? focus, r.id)));
+    return withAssistantNeeds(withPa, workflowNeedItems({ hosts: paScope, stateOf: attentionOn, listed: (h, id) => listed.has(hostKey(h, id)), ownerNeed }));
+  }, [agentItems, paHosts, paScope.join("\n"), dismissals, capableKey, hostState, rows, focus, ownerNeed]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
   // Dismissals whose need or runtime error is gone or changed go (a new one shows the item again).
   useEffect(() => {
     const current = new Map<string, string>();
@@ -69,8 +80,12 @@ export function useNeedsYouView() {
     assistantNeedItems(paHosts, inScope ?? [focus], {}, { current, inView });
     pruneStoredDismissals(current, inView);
   }, [rows, signals, needs, focus, paHosts, inScope]);
-  // A capable host in view that cannot tell who this is yet (multi-person host, device not bound / owner unconfirmed):
-  // its reads and ×s stay on this device for now (lib/hostAttention keeps the local records), and the list says so.
-  const localOnly = useMemo(() => [...new Set([focus, ...rows.map((r) => r.hostId ?? focus)])].some((h) => IDENTITY_CODES.has(attentionOffOn(h)?.code ?? "")), [rows, focus, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
-  return { items, elsewhere, scope: scoped.scope, localOnly };
+  // Capable hosts in view that cannot tell who this is yet (several owner keys and no confirmed owner person, or this
+  // device's key is not one of them): their reads and ×s stay on this device for now (lib/hostAttention keeps the
+  // local records); the list names each host with what settles it (components/NeedsYou IdentityNotice).
+  const identity = useMemo(() => [...new Set([focus, ...rows.map((r) => r.hostId ?? focus)])].flatMap((hostId) => {
+    const code = attentionOffOn(hostId)?.code ?? "";
+    return IDENTITY_REFUSALS.has(code) ? [{ hostId, code: code as IdentityRefusal }] : [];
+  }), [rows, focus, hostState]); // eslint-disable-line react-hooks/exhaustive-deps -- `hostState` stands for every host's attention state
+  return { items, rows, elsewhere, scope: scoped.scope, identity };
 }

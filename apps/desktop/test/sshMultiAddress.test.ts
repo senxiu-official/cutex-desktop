@@ -1,3 +1,4 @@
+import { execFile, spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const processes = vi.hoisted(() => ({ children: [] as any[], sockets: [] as any[], args: [] as string[][] }));
@@ -21,6 +22,7 @@ vi.mock("node:child_process", async () => {
       return child;
     }),
     spawnSync: vi.fn(() => ({ stdout: "" })),
+    execFile: vi.fn((_file, _args, _options, done) => done(null)),
   };
 });
 
@@ -44,7 +46,7 @@ vi.mock("node:net", async () => {
   };
 });
 
-import { SshTunnel } from "../src/main/ssh";
+import { pendingSshStops, SshTunnel } from "../src/main/ssh";
 import { ROUTE_FLAP_BASE_MS, ROUTE_HOLD_MS, ROUTE_NEXT_MS, ROUTE_PROBE_INTERVAL_MS, ROUTE_PROBE_SLOW_INTERVAL_MS, ROUTE_REFUSED_RETRY_MS, parseSshTarget } from "../src/shared/hosts";
 
 const flush = async () => {
@@ -60,7 +62,50 @@ describe("SSH multi-address tunnels", () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it("keeps Windows cleanup off the event loop and tracks the stopped SSH until close", async () => {
+    vi.stubGlobal("process", Object.create(process, { platform: { value: "win32" } }));
+    const pids = { add: vi.fn(), remove: vi.fn() };
+    const tunnel = new SshTunnel({
+      targets: [parseSshTarget("lan")!], remotePort: 24270, pids: pids as any, onChange() {},
+    });
+    let finish!: (error: Error) => void;
+    vi.mocked(execFile).mockImplementationOnce(((_file: string, _args: string[], _opts: unknown, done: typeof finish) => {
+      finish = done;
+    }) as any);
+    tunnel.start();
+    await flush();
+    const old = processes.children[0]!;
+    processes.sockets[0]!.emit("connect");
+    await flush();
+    tunnel.rejectReady({ code: "exited", detail: "" });
+    tunnel.stop();
+    expect(spawnSync).not.toHaveBeenCalled();
+    expect(execFile).toHaveBeenCalledOnce();
+    expect(execFile).toHaveBeenCalledWith("taskkill", ["/pid", String(old.pid), "/T", "/F"],
+      expect.objectContaining({ timeout: 5000, windowsHide: true }), expect.any(Function));
+    expect(pids.remove).not.toHaveBeenCalled();
+    expect(old.kill).not.toHaveBeenCalled();
+    const pending = pendingSshStops();
+    expect(pending).not.toBeNull();
+    setTimeout(() => tunnel.start(), 1);
+    await vi.advanceTimersByTimeAsync(1);
+    const next = processes.children[1]!;
+    processes.sockets[1]!.emit("connect");
+    await flush();
+    finish(new Error("taskkill timed out"));
+    await pending;
+    expect(old.kill).toHaveBeenCalledOnce();
+    expect(pids.remove).toHaveBeenCalledWith(old.pid);
+    expect(next.kill).not.toHaveBeenCalled();
+    expect(tunnel.state.status).toBe("up");
+    expect(pendingSshStops()).toBeNull();
+    next.exitCode = 0;
+    tunnel.stop();
+    expect(execFile).toHaveBeenCalledOnce();
   });
 
   it("tries addresses in order and returns to the first after an established connection drops", async () => {

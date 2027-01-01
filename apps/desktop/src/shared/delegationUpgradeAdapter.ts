@@ -1,6 +1,7 @@
 import { DELEGATION_CAPABILITIES, type DelegationControlRequest, type DelegationTreePage, type DelegationTreeNode, type DelegationApproval, type DelegationActorAudit, type DelegationGrant, type DelegationOperationResult, type SessionResource } from "@cutex-desktop/protocol";
 import { type CutexClient, CutexApiError, delegationId, userAccessOf } from "@cutex-desktop/cutex-client";
 import { CONTINUATION_DECISION_REFUSALS } from "./continuationRefusals";
+import { continuationFacts } from "./continuationFacts";
 import { projectOperatorMembers } from "./projectOperatorMembers";
 import type { ContinuationApprovalRead, ContinuationApprovalRef, ContinuationDecisionRequest, ContinuationResumeRead, UpgradeAction, UpgradeActor, UpgradeApprovalRead, UpgradeNode, UpgradeSnapshot, UpgradeResult } from "./delegationUpgradePreview";
 
@@ -100,7 +101,8 @@ export function delegationUpgradeRequest(projectId: string, action: UpgradeActio
       need("expectedRevision" in action && typeof action.expectedRevision === "number", "grant_revision_required");
       return {kind:action.kind,grantId:action.grantId,body:{actionId,expectedRevision:action.expectedRevision}};
     }
-    case "decision": return {kind:action.kind,approvalId:action.approvalId,body:{actionId,decision:action.decision,expectedDigest:action.expectedDigest,expectedRevision:action.expectedRevision,decisionNote:action.decisionNote ?? null}};
+    case "decision": return {kind:action.kind,approvalId:action.approvalId,body:{actionId,decision:action.decision,expectedDigest:action.expectedDigest,expectedRevision:action.expectedRevision,decisionNote:action.decisionNote ?? null,
+      ...(action.agenda!==undefined?{agenda:action.agenda,...(action.expectedBindingRevision!==undefined?{expectedBindingRevision:action.expectedBindingRevision}:{})}:{})}};
     case "stop": return {kind:action.kind,delegationId:action.nodeId,body:{actionId,cascade:action.cascade,stopJobs:action.stopJobs,expectedRevision:action.expectedRevision}};
     case "pause": return {kind:action.kind,projectId,body:{actionId,mode:action.mode,scope:action.scope,expectedEpoch:action.expectedEpoch}};
     case "resume": return {kind:action.kind,projectId,body:{actionId,pauseId:action.pauseId,expectedEpoch:action.expectedEpoch}};
@@ -184,6 +186,8 @@ export async function executeDelegationUpgrade(client: CutexClient, projectId: s
     if(action.kind==="policy") {
       const value=await client.delegationPolicy(projectId); need(value.allowedActions.update,"routing_not_authorized"); need(value.revision===action.expectedRevision,"policy_revision_conflict");
     } else if(action.kind==="decision") {
+      // An agenda in the decision only to a host that files it (project-agendas-v1); never a second call.
+      if(action.agenda!==undefined) need(features.has("project-agendas-v1"),"unsupported agenda selection");
       const value=await client.delegationApproval(action.approvalId);
       need(value.projectId===projectId,"routing_scope_mismatch"); need(value.allowedActions[action.decision],"delegation_approval_stale"); need(value.requestDigest===action.expectedDigest,"approval_digest_mismatch"); need(value.revision===action.expectedRevision,"approval_revision_conflict");
     } else if(action.kind==="grant"||action.kind==="revoke") {
@@ -246,7 +250,9 @@ export async function readContinuationResume(client: CutexClient, projectId: str
     approval: enabled.has(DELEGATION_CAPABILITIES.continuationApproval) && !projected.closed ? approvalRef(c?.approval) : null,
     limit: c && (c.limitReason === "rounds" || c.limitReason === "elapsed") && safe(c.maxRounds, 1) && safe(c.maxElapsedSeconds, 1)
       ? { reason: c.limitReason, maxRounds: c.maxRounds!, maxElapsedSeconds: c.maxElapsedSeconds! } : null,
-    stall: c && safe(c.emptyWakes, 0) && safe(c.stallThreshold, 1) ? { emptyWakes: c.emptyWakes!, threshold: c.stallThreshold! } : null };
+    stall: c && safe(c.emptyWakes, 0) && safe(c.stallThreshold, 1) ? { emptyWakes: c.emptyWakes!, threshold: c.stallThreshold! } : null,
+    // r357: tolerant (missing or malformed fields are unknown; none of them: an older host, null).
+    facts: continuationFacts(c) };
 }
 
 const DIGEST = /^[0-9a-f]{64}$/;

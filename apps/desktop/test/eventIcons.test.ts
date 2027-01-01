@@ -17,7 +17,9 @@ describe("event icons", () => {
   });
 
   it("keeps every kind on a distinct icon", () => {
-    const icons = Object.values(EVENT_ICONS);
+    // A delegation's result is a delegation event: it shares the 委托 icon on purpose (owner 2026-12-05).
+    expect(EVENT_ICONS.delegationAnswer).toBe(EVENT_ICONS.delegation);
+    const icons = Object.entries(EVENT_ICONS).filter(([kind]) => kind !== "delegationAnswer").map(([, icon]) => icon);
     expect(new Set(icons).size).toBe(icons.length);
   });
 

@@ -170,14 +170,14 @@ const panel = (c: ComponentStatus, entry: Partial<HostComponents> = {}) => {
 };
 
 describe("signed component index panel", () => {
-  it("adapter update: requirements, 用于新 agent, pins of existing agents; 更新 installs that version", async () => {
+  it("adapter update: requirements, 用于新 agent, no second count of pinned agents (the version list has it); 更新 installs that version", async () => {
     panel(indexed({ recommended: "dsh-r3", releases: [rel("dsh-r3", { requirements: { upstream: "@deepseek-ai/dsh@0.2.1-rc.3" } }), rel("dsh-r2")] }));
     const p = host.querySelector("[data-component-index]")!;
     expect(p.getAttribute("data-index-offer")).toBe("adapterUpdate");
     expect(p.textContent).toContain('modules.component.index.adapterUpdate{"version":"dsh-r3","current":"dsh-r2"}');
     expect(p.textContent).toContain("upstream @deepseek-ai/dsh@0.2.1-rc.3");
     expect(p.textContent).toContain("modules.component.index.forNewAgents");
-    expect(p.querySelector("[data-index-pins]")!.textContent).toBe('modules.component.index.pinned{"n":2,"version":"dsh-r1"}');
+    expect(p.querySelector("[data-index-pins]")).toBeNull();
     expect(p.textContent).toContain('"source":"modules.component.index.source.componentIndex","sequence":9');
     await act(async () => buttons("modules.component.index.update")[0]!.click());
     expect(env.request).toHaveBeenCalledWith("h1", "dsh-runtime", "install", { version: "dsh-r3" });
@@ -261,6 +261,11 @@ describe("signed component index panel", () => {
   it("a configured channel never checked yet (no sequence, no fetch, not stale): says so instead of empty fields", () => {
     panel(indexed({ recommended: null, releases: [], channel: "private-r269", sequence: null, publishedAt: null, fetchedAt: null }));
     expect(host.querySelector("[data-index-source]")!.textContent).toContain('modules.component.index.notChecked{"source":"modules.component.index.source.componentIndex","channel":"private-r269"}');
+  });
+
+  it("a checked index without this component (Claude on EVA, 12-09): no panel, no 没有推荐版本", () => {
+    panel({ ...indexed({ recommended: null, releases: [], sequence: 3 }), name: "claude-runtime", selected: "claude-r67" });
+    expect(host.innerHTML).toBe("");
   });
 
   it("gate off or no index: nothing", () => {

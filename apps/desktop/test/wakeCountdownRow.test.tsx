@@ -150,12 +150,28 @@ describe("ledger wake countdown", () => {
       }
     });
 
-    it("held: 已暂停, also for a hold this desktop doesn't know", () => {
-      for (const held of ["ownerStop", "somethingNew"]) {
+    it("held: 已暂停 only for an owner stop / 暂停委托", () => {
+      for (const held of ["ownerStop", "ownerPause"]) {
         record.wakeSchedule = ws({ held });
         show();
         expect(container.querySelector("[data-testid=timing-held]")).not.toBeNull();
         expect(container.querySelector("svg")).toBeNull();
+      }
+    });
+
+    // cutex puts the ride-along's wait reason in `held` too (input_ledger_wake project()): that is not a pause (owner 12-31).
+    it("carriedByOwner: 等待读入 with its note; another wait reason or an unknown word: the row's own state, no ring", () => {
+      record.wakeSchedule = ws({ timing: "nextStep", nextStepAt: null, waitSecs: 0, held: "carriedByOwner" });
+      show();
+      expect(container.querySelector("[data-testid=timing-held]")).toBeNull();
+      expect(el()?.getAttribute("data-state")).toBe("awaitingRead");
+      for (const held of ["autoRetry", "resultCoalescing", "nativeReceipt", "somethingNew"]) {
+        record.wakeSchedule = ws({ held });
+        world.active = [];
+        show();
+        plain();
+        expect(container.querySelector("svg")).toBeNull();
+        expect(world.active.every((a) => !a)).toBe(true);
       }
     });
   });

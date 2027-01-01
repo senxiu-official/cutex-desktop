@@ -40,6 +40,24 @@ describe("launchFromForm", () => {
   it("sends the full permission set once touched, model / effort only when chosen", () => {
     expect(launchFromForm(form, true)).toEqual({ sandbox: "danger-full-access", approvalPolicy: "never", networkAccess: false, writableRoots: [] });
     expect(launchFromForm({ ...form, model: " glm-5 ", reasoningEffort: "high" }, true)).toMatchObject({ model: "glm-5", reasoningEffort: "high" });
+  });  it("with an edit set sends only the fields the owner changed (a model alone carries no permissions)", () => {
+    expect(launchFromForm({ ...form, model: "glm-5" }, new Set(["model"] as const))).toEqual({ model: "glm-5" });
+    expect(launchFromForm({ ...form, networkAccess: true }, new Set(["networkAccess"] as const))).toEqual({ networkAccess: true });
+    expect(launchFromForm(form, new Set())).toBeUndefined();
+  });
+});
+
+describe("host defaults status and refreshed forms", () => {
+  it("only an older host's built-ins or a read host default are known", async () => {
+    const { hostDefaultsKnown } = await import("../src/shared/launch");
+    expect(["legacy", "loading", "failed", "loaded"].map((s) => hostDefaultsKnown(s as never))).toEqual([true, false, false, true]);
+  });
+  it("new defaults replace every unchanged field and keep the owner's changes", async () => {
+    const { formWithDefaults } = await import("../src/shared/launch");
+    const auto = { sandbox: "workspace-write", approvalPolicy: "on-request", approvalsReviewer: "auto_review", networkAccess: true, writableRoots: ["/x"] } as const;
+    const form = { ...BUILTIN_THREAD_DEFAULTS.agent, model: "glm-5", reasoningEffort: "high" };
+    expect(formWithDefaults(form, auto as never, new Set(["model"] as const))).toEqual({ ...auto, model: "glm-5", reasoningEffort: "" });
+    expect(formWithDefaults(form, auto as never, new Set(["sandbox", "approvalPolicy"] as const))).toMatchObject({ sandbox: "danger-full-access", approvalPolicy: "never", approvalsReviewer: "auto_review", model: "" });
   });
 });
 

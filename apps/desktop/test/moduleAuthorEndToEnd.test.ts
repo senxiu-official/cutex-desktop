@@ -38,11 +38,13 @@ function start(name: string): string {
   // What `npm install` gives the folder, without the network.
   const modules = join(dir, "node_modules");
   mkdirSync(join(modules, "@cutex-desktop"), { recursive: true });
+  mkdirSync(join(modules, "@tethysune"), { recursive: true });
   const link = (target: string, at: string) => {
     symlinkSync(target, join(modules, at), "junction");
     links.push(join(modules, at));
   };
   link(PACKAGE, "@cutex-desktop/module-api");
+  link(PACKAGE, "@tethysune/module-api");
   link(resolve("node_modules/react"), "react");
   link(resolve("node_modules/lucide-react"), "lucide-react");
   return dir;
@@ -65,7 +67,7 @@ async function install(archive: string): Promise<{ service: ModulePackService; p
     appModuleApi: MODULE_API_VERSION,
     local: {
       defaultAllowed: true,
-      reservedIds: ["claude-science"],
+      reservedIds: ["nci"],
       prompts: { pickFile: async () => archive, confirmInstall: async () => true, confirmAllow: async () => true },
     },
   });
@@ -138,22 +140,26 @@ describe("a module from the template", () => {
     const dir = start("from-template");
     const { service, pack: installed } = await install(pack(dir));
     expect(installed).toMatchObject({ id: "from-template", version: "0.1.0", local: true });
-    expect(Object.keys(installed.host)).toContain("@cutex-desktop/module-api/ui");
+    expect(Object.keys(installed.host)).toContain("@tethysune/module-api/ui");
     const host = await run(service, installed);
     expect(host.statuses().get("from-template")?.state.kind).toBe("active");
     await host.dispose();
   }, 120_000);
 
-  it("installs with CSS and the experimental entry too", async () => {
-    const dir = start("with-extras");
+  it.each([
+    { id: "old-extras", specifier: "@cutex-desktop/module-api", range: "^1.41" },
+    { id: "new-extras", specifier: "@tethysune/module-api", range: "^1.42" },
+  ])("installs $id with CSS and the experimental entry", async ({ id, specifier, range }) => {
+    const dir = start(id);
+    writeFileSync(join(dir, "pack.json"), JSON.stringify({ id, version: "0.1.0", moduleApi: range }));
     writeFileSync(join(dir, "src/style.css"), ".with-extras-x { color: red; }\n");
     writeFileSync(
       join(dir, "src/index.tsx"),
-      `import { defineModule } from "@cutex-desktop/module-api";
-import { side } from "@cutex-desktop/module-api/experimental";
+      `import { defineModule } from "${specifier}";
+import { side } from "${specifier}/experimental";
 import "./style.css";
 export const touched = typeof side;
-export default defineModule({ id: "with-extras", titleKey: "with-extras.title" });
+export default defineModule({ id: "${id}", titleKey: "${id}.title" });
 `,
     );
     const { service, pack: installed } = await install(pack(dir));
@@ -161,7 +167,7 @@ export default defineModule({ id: "with-extras", titleKey: "with-extras.title" }
     expect(installed.styles).toHaveLength(1);
     expect(await service.respond(new Request(installed.styles[0]!)).text()).toContain("with-extras-x");
     const host = await run(service, installed);
-    expect(host.statuses().get("with-extras")?.state.kind).toBe("active");
+    expect(host.statuses().get(id)?.state.kind).toBe("active");
     await host.dispose();
   }, 120_000);
 

@@ -28,6 +28,40 @@ const item = (id: `${string}.${string}`, extra: Partial<Slots["list"]> = {}): Sl
 const ids = (entries: readonly { item: SlotItemBase }[]) => entries.map((e) => e.item.id);
 
 describe("module host: gating", () => {
+  it("keeps an enabled module across another window's edits, restart and a missing capability", async () => {
+    const key = "cutex-desktop.modules";
+    const storage = memoryStorage({ [key]: JSON.stringify({ v: 1, enabled: {}, place: {}, future: { keep: true } }) });
+    const modules: Def[] = [
+      { id: "chat-bubbles", titleKey: "bubbles", defaultEnabled: false, requires: { capabilities: ["chat-bubbles-v1"] }, contributes: { list: [item("chat-bubbles.skin")] } },
+      { id: "other", titleKey: "other" },
+    ];
+    let refresh: (() => void) | undefined;
+    const first = createModuleHost({
+      modules, slots: SLOTS, host: LOCAL(["chat-bubbles-v1"]), storage, services: () => undefined,
+      watchPreferences(changed) { refresh = changed; return () => { refresh = undefined; }; },
+    });
+    const other = make(modules, LOCAL(["chat-bubbles-v1"]), storage);
+    await first.setEnabled("chat-bubbles", true);
+    // The second renderer is still working from its startup snapshot.
+    await other.setEnabled("other", false);
+    expect(JSON.parse(storage.getItem(key)!)).toEqual({
+      v: 1, enabled: { "chat-bubbles": true, other: false }, place: {}, future: { keep: true },
+    });
+    refresh?.();
+    await first.idle();
+    expect(first.isEnabled("other")).toBe(false);
+    await Promise.all([first.dispose(), other.dispose()]);
+
+    const restarted = make(modules, LOCAL(null), storage);
+    await restarted.idle();
+    expect(restarted.isEnabled("chat-bubbles")).toBe(true);
+    expect(restarted.statuses().get("chat-bubbles")?.state.kind).toBe("unavailable");
+    await restarted.setHost(LOCAL(["chat-bubbles-v1"]));
+    expect(restarted.statuses().get("chat-bubbles")?.state.kind).toBe("active");
+    expect(JSON.parse(storage.getItem(key)!).enabled["chat-bubbles"]).toBe(true);
+    await restarted.dispose();
+  });
+
   it("activates modules without requirements at once and waits for capabilities", async () => {
     const host = make([{ id: "a", titleKey: "a", contributes: { list: [item("a.x")] } }, { id: "b", titleKey: "b", requires: { capabilities: ["cap-b"] }, contributes: { list: [item("b.x")] } }], LOCAL(null));
     await host.idle();

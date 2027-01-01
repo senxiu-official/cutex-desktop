@@ -25,10 +25,16 @@ async function inflate(data: Uint8Array, expected: number): Promise<Uint8Array> 
 
 /**
  * Unzip `bytes`. Refused: encrypted entries, zip64, links, absolute / parent paths, more than ZIP_LIMITS entries, an
- * entry over the file cap, a total over the pack cap, a compression ratio over ZIP_LIMITS.ratio. A pack whose files
+ * entry over the file cap, a total over the pack cap, a compression ratio over limits.ratio. A pack whose files
  * all sit in one top folder (zipped from outside the folder) is opened from inside it.
  */
 export async function readThemeZip(bytes: Uint8Array): Promise<Map<string, Uint8Array>> {
+  return unwrapFolder(await readBoundedZip(bytes, ZIP_LIMITS));
+}
+
+/** A second consumer (device-local icons) needs stricter size, checksum and directory checks. */
+export async function readBoundedZip(bytes: Uint8Array, limits: { entries: number; fileBytes: number; totalBytes: number; ratio: number },
+  verify?: (name: string, bytes: Uint8Array, crc: number) => void): Promise<Map<string, Uint8Array>> {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let eocd = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 22 - 0xffff); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -37,7 +43,7 @@ export async function readThemeZip(bytes: Uint8Array): Promise<Map<string, Uint8
   const dirSize = dv.getUint32(eocd + 12, true);
   const dirAt = dv.getUint32(eocd + 16, true);
   if (count === 0xffff || dirAt === 0xffffffff) throw new ThemeError("bad_file", "zip64");
-  if (count > ZIP_LIMITS.entries) throw new ThemeError("too_big", "entries");
+  if (count > limits.entries) throw new ThemeError("too_big", "entries");
   if (dirAt + dirSize > bytes.length) throw new ThemeError("bad_file", "directory");
   const out = new Map<string, Uint8Array>();
   let total = 0;
@@ -50,25 +56,32 @@ export async function readThemeZip(bytes: Uint8Array): Promise<Map<string, Uint8
     const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), noteLen = dv.getUint16(p + 32, true);
     const unixMode = dv.getUint32(p + 38, true) >>> 16;
     const local = dv.getUint32(p + 42, true);
-    const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen));
+    const checksum = dv.getUint32(p + 16, true);
+    const name = new TextDecoder("utf-8", { fatal: !!verify }).decode(bytes.subarray(p + 46, p + 46 + nameLen));
     p += 46 + nameLen + extraLen + noteLen;
-    if (name.endsWith("/")) continue; // a folder
+    if (!verify && name.endsWith("/")) continue; // a folder
     if (flags & 1) throw new ThemeError("bad_file", `${name}: encrypted`);
     if ((unixMode & 0o170000) === 0o120000) throw new ThemeError("bad_path", `${name}: link`);
     if (!SAFE.test(name)) throw new ThemeError("bad_path", name);
+    if (name.endsWith("/")) {
+      if (size) throw new ThemeError("bad_file", name);
+      verify?.(name, new Uint8Array(), checksum);
+      continue;
+    }
     if (method !== 0 && method !== 8) throw new ThemeError("bad_file", `${name}: method ${method}`);
-    if (size > ZIP_LIMITS.fileBytes) throw new ThemeError("too_big", name);
-    if (packed > 0 && size / packed > ZIP_LIMITS.ratio) throw new ThemeError("too_big", `${name}: ratio`);
+    if (size > limits.fileBytes) throw new ThemeError("too_big", name);
+    if (packed > 0 && size / packed > limits.ratio) throw new ThemeError("too_big", `${name}: ratio`);
     total += size;
-    if (total > ZIP_LIMITS.totalBytes) throw new ThemeError("too_big", "pack");
+    if (total > limits.totalBytes) throw new ThemeError("too_big", "pack");
     if (dv.getUint32(local, true) !== 0x04034b50) throw new ThemeError("bad_file", `${name}: local header`);
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
     const data = bytes.subarray(start, start + packed);
     if (data.length !== packed) throw new ThemeError("bad_file", `${name}: truncated`);
     if (out.has(name)) throw new ThemeError("bad_path", `${name}: twice`);
     out.set(name, method === 0 ? (size === packed ? data.slice() : (() => { throw new ThemeError("bad_file", name); })()) : await inflate(data, size));
+    verify?.(name, out.get(name)!, checksum);
   }
-  return unwrapFolder(out);
+  return out;
 }
 
 /** Files all under one top folder (`dusk/theme.json`, …) → relative to it. */

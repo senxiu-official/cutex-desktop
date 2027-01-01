@@ -7,7 +7,7 @@
 // - every device has a scope that only narrows its user's grant (DeviceScopeRow, in the device's detail).
 // Refusals from cutex are worded by accessRefusalText.
 import { useState } from "react";
-import { ShieldAlert } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { accessRefusalOf, DEVICE_SCOPES, type AccessRefusal, type DeviceScope } from "../../../../shared/users";
 import { useI18n, type MessageKey } from "../../i18n";
 import { clientTokenName } from "../../lib/deviceNames";
@@ -15,9 +15,13 @@ import { useHostsWithNewOwnerDevices, useOwnerLocalActions, useOwnerNewDevices }
 import { setSettingsHost } from "../../lib/settingsHost";
 import { formatWhen, useClock } from "../../lib/time";
 import { useHostScope } from "../../lib/useHostScope";
+import { byName, byNewest } from "../../lib/longList";
 import { ArmedRemove, Button, ErrorNote, Segmented, SettingRow, SettingsGroup, Banner } from "./Form";
 
 type T = ReturnType<typeof useI18n>["t"];
+
+/** Banners shown before 「另有 N 条」. */
+const BANNERS_SHOWN = 3;
 
 /** A host's label for a sentence. */
 function useHostLabel(hostId: string): string {
@@ -80,10 +84,18 @@ export function OwnerDevicesBanner({ hostId }: { hostId: string }) {
   const v = useOwnerNewDevices(hostId);
   const host = useHostLabel(hostId);
   const scope = useHostScope();
-  const elsewhere = useHostsWithNewOwnerDevices().filter((id) => id !== hostId);
+  // 长列表 B (docs/ui/long-list.md): the newest connection first; the other hosts by name.
+  const hostName = (id: string) => scope.host(id)?.view.label ?? id;
+  const elsewhere = useHostsWithNewOwnerDevices().filter((id) => id !== hostId).sort(byName(hostName, locale));
   const [error, setError] = useState<string | null>(null);
-  const here = v.available ? v.others : [];
-  if (here.length === 0 && elsewhere.length === 0) return null;
+  // More than three banners (list inventory 24, owner 2026-12-19): three, then 「另有 N 条」 shows the rest in place.
+  const [unfolded, setUnfolded] = useState(false);
+  const allHere = v.available ? [...v.others].sort(byNewest((d) => d.at)) : [];
+  if (allHere.length === 0 && elsewhere.length === 0) return null;
+  const folded = !unfolded && allHere.length + elsewhere.length > BANNERS_SHOWN;
+  const here = folded ? allHere.slice(0, BANNERS_SHOWN) : allHere;
+  const others = folded ? elsewhere.slice(0, Math.max(0, BANNERS_SHOWN - here.length)) : elsewhere;
+  const hidden = allHere.length + elsewhere.length - here.length - others.length;
   const run = async (r: Promise<{ ok: true } | { ok: false; error: { code: string; message?: string } }>) => {
     setError(null);
     const out = await r;
@@ -94,7 +106,7 @@ export function OwnerDevicesBanner({ hostId }: { hostId: string }) {
       {here.map((d) => {
         const at = Date.parse(d.at);
         return (
-          <Banner key={d.tokenId} icon={<ShieldAlert size={16} />} actions={(v.canAck || v.canRevoke) && <>
+          <Banner key={d.tokenId} icon={<Icon name="insecure" size="md" />} actions={(v.canAck || v.canRevoke) && <>
             {v.canAck && (
               <SettingsGroup agents="none" source="host"><Button title={t("ownerDev.ack")} onClick={() => void run(v.ack(d.tokenId))}>{t("ownerDev.mine")}</Button></SettingsGroup>
             )}
@@ -114,12 +126,17 @@ export function OwnerDevicesBanner({ hostId }: { hostId: string }) {
           </Banner>
         );
       })}
-      {elsewhere.map((id) => (
+      {others.map((id) => (
         // A link, not a button: an offline host's page disables every button in it, and this leaves that page.
-        <Banner key={id} icon={<ShieldAlert size={16} />} actions={<SettingsGroup navigation agents="none" source="local"><a href="#" className="shrink-0 rounded-md px-2 py-1 text-xs text-accent hover:bg-surface" onClick={(e) => { e.preventDefault(); setSettingsHost(id); }}>{t("ownerDev.elsewhereOpen")}</a></SettingsGroup>}>
-          {t("ownerDev.elsewhere", { host: scope.host(id)?.view.label ?? id })}
+        <Banner key={id} icon={<Icon name="insecure" size="md" />} actions={<SettingsGroup navigation agents="none" source="local"><a href="#" className="shrink-0 rounded-md px-2 py-1 text-xs text-accent hover:bg-surface" onClick={(e) => { e.preventDefault(); setSettingsHost(id); }}>{t("ownerDev.elsewhereOpen")}</a></SettingsGroup>}>
+          {t("ownerDev.elsewhere", { host: hostName(id) })}
         </Banner>
       ))}
+      {(hidden > 0 || unfolded) && allHere.length + elsewhere.length > BANNERS_SHOWN && (
+        <button type="button" className="self-start rounded-md px-2 py-1 text-xs text-accent hover:bg-hover" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)} data-owner-devices-more={hidden}>
+          {unfolded ? t("list.fold") : t("ownerDev.moreN", { n: hidden })}
+        </button>
+      )}
       {error && <ErrorNote>{error}</ErrorNote>}
     </div>
   );

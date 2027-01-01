@@ -55,13 +55,3 @@ export function tileRefreshMs(raw: unknown): number {
   return (tile?.refreshSeconds ?? 300) * 1000;
 }
 
-/** An icon tile's colour (services, by their slug): one of a few gradients, stable per key. */
-const GRADIENTS = [
-  "linear-gradient(140deg,#f97316,#db2777)",
-  "linear-gradient(140deg,#0ea5e9,#6366f1)",
-  "linear-gradient(140deg,#10b981,#0f766e)",
-  "linear-gradient(140deg,#8b5cf6,#4f46e5)",
-  "linear-gradient(140deg,#facc15,#f97316)",
-  "linear-gradient(140deg,#14b8a6,#2563eb)",
-];
-export const gradientOf = (key: string) => GRADIENTS[[...key].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % GRADIENTS.length]!;

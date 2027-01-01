@@ -54,3 +54,52 @@ describe("forwarded images", () => {
     expect(findOwnerImage(s, "h", "cutex:attachment/none", "dir")).toBeNull();
   });
 });
+
+describe("joined-text history (Claude / Kimi / Gemini / DSH adapters, owner 2026-12-04)", () => {
+  const A = "cutex:attachment/6a6d4cf0-5d60-4a8d-afc4-1f0f7eef0b52";
+  const B = "cutex:attachment/2d2d19da-333a-4fd4-89b1-76ed20a9656a";
+  const item = { type: "userMessage", id: "u9", content: [{ type: "text", text: `会不会更好看一点\n附件引用：${A}\n附件引用：${B}`, text_elements: [] }, { type: "localImage", path: "/a.png" }, { type: "localImage", path: "/b.png" }] } as RawItem;
+
+  it("the bubble shows only the owner's text; each image keeps its ref", () => {
+    expect(entryFromItem(item, "t1")).toMatchObject({ kind: "user", text: "会不会更好看一点", images: [{ kind: "path", path: "/a.png", attachmentRef: A }, { kind: "path", path: "/b.png", attachmentRef: B }] });
+  });
+
+  it("the activity line and 编辑并重发 text leave the lines out too", async () => {
+    const { userText } = await import("../src/renderer/src/lib/timeline");
+    expect(userText(item)).toBe("会不会更好看一点");
+    expect(userText({ type: "userMessage", id: "u10", content: [{ type: "text", text: `原文\n附件引用：${A}` }] } as RawItem)).toBe(`原文\n附件引用：${A}`);
+  });
+});
+
+// Owner 2026-12-05 (attachment-ref-leak-midturn): an image sent while the Director (Claude) was mid-turn showed the image
+// with 以文件路径插入 and, under it, a bubble 「附件引用：cutex:attachment/…」. cutex steers Claude with path text: the
+// image is a `[Image supplied as a file path …]` line, followed by the ref line, in the userMessage text.
+describe("Claude mid-turn image steer", () => {
+  const RA = "cutex:attachment/fa8cc974-3075-4897-ab07-84a41a11470a";
+  const RB = "cutex:attachment/22222222-2222-4222-8222-222222222222";
+  const line = (p: string) => `[Image supplied as a file path on this agent's host; use your image-reading tool to inspect it. Path is a JSON string: ${JSON.stringify(p)}]`;
+  const P1 = String.raw`C:\Users\owner\.cutex\runtime\owner-image-forward\recipients\cutex.director\0f3a.png`;
+  const P2 = String.raw`C:\Users\owner\.cutex\runtime\owner-image-forward\recipients\cutex.director\9b2c.png`;
+  const shown = async (text: string) => {
+    const { pathTextImages } = await import("../src/renderer/src/lib/pathTextImages");
+    const entry = entryFromItem({ type: "userMessage", id: "steer", content: [{ type: "text", text }] } as RawItem, "t1") as { text: string };
+    return { entry, display: pathTextImages(entry.text) };
+  };
+
+  it("one image: no 附件引用 bubble, the image shows as inserted by path", async () => {
+    const { display } = await shown(`${line(P1)}\n附件引用：${RA}`);
+    expect(display.text).toBe("");
+    expect(display.images).toEqual([{ kind: "path", path: P1, delivery: "pathText" }]);
+  });
+
+  it("several images with words: only the words stay as text, each image shows", async () => {
+    const { display } = await shown(`看这两张\n${line(P1)}\n附件引用：${RA}\n${line(P2)}\n附件引用：${RB}`);
+    expect(display.text).toBe("看这两张");
+    expect(display.images.map((i) => (i as { path: string }).path)).toEqual([P1, P2]);
+  });
+
+  it("the model input is untouched: 编辑并重发 / activity text keeps the path lines (they are the input), not the refs", async () => {
+    const { userText } = await import("../src/renderer/src/lib/timeline");
+    expect(userText({ type: "userMessage", id: "s", content: [{ type: "text", text: `${line(P1)}\n附件引用：${RA}` }] } as RawItem)).toBe(line(P1));
+  });
+});

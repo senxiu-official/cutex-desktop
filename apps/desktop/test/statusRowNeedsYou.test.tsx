@@ -20,6 +20,8 @@ vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
 vi.mock("../src/renderer/src/lib/statusItemsView", () => ({ useStatusItems: () => fx.items, revealStatusItem: () => ({ status: "opened" }) }));
 vi.mock("../src/renderer/src/lib/conversationScope", () => ({ useConvHost: () => "local", useConvScope: () => null, convNotify: () => {} }));
 vi.mock("../src/renderer/src/components/PendingOwnerNotes", () => ({ PendingOwnerNotes: () => (fx.notes ? h("span", { "data-owner-note": "" }, "等你回复") : null) }));
+// 快捷栏位置 · 输入框左上 (owner 2026-12-17): the quick bar itself is tested in quickBarPlace / ownerVariablesUi.
+vi.mock("../src/renderer/src/components/gutter/StatusQuickBar", () => ({ StatusQuickBar: () => h("div", { "data-quick-bar": "composer" }) }));
 vi.mock("../src/renderer/src/components/NeedsYou", () => ({ NeedsYouBell: () => (fx.bell ? h("button", { "data-needs-you-bell": "" }, "2") : null) }));
 
 const { StatusBar } = await import("../src/renderer/src/components/StatusBar");
@@ -152,5 +154,18 @@ describe("useStickyHeight", () => {
     width = 1000;
     act(() => fire());
     expect(probe().style.minHeight).toBe("24px");
+  });
+});
+
+describe("快捷栏 in the status row (输入框左上)", () => {
+  it("chosen: it leads the row, before the bell; otherwise (★ 历史区左上) the row is as before", async () => {
+    const { setUiPref } = await import("../src/renderer/src/lib/prefs");
+    render();
+    expect(row().querySelector("[data-quick-bar]")).toBeNull();
+    act(() => setUiPref("quickBarPlace", "composer"));
+    render();
+    const parts = [...row().children].map((c) => (c.hasAttribute("data-quick-bar") ? "bar" : c.hasAttribute("data-needs-you-bell") ? "bell" : c.hasAttribute("data-status-start") ? "start" : c.hasAttribute("data-status-end") ? "end" : "?"));
+    expect(parts).toEqual(["bar", "bell", "start", "end"]);
+    act(() => setUiPref("quickBarPlace", "historyTop"));
   });
 });

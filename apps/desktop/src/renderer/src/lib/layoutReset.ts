@@ -1,7 +1,8 @@
 // 恢复默认布局 for the whole window (owner 2026-10-21, checklist #4, docs/design/015-reset-layout.md): the sidebar's
 // width, the workspaces' widths (the single column's dragged width, the two columns' ratio, what a drag left of the
 // row), the on-screen workspaces' Shelves (width back to the default, expanded), the Settings Shelf (left, 760 px,
-// category names, not maximised) and the tray (persistent, at the bottom). Nothing closes, no page / pane moves.
+// category names, not maximised) and the tray (at the bottom, one row; 托盘显示 and the corner orb are a choice, not
+// layout: they stay). Nothing closes, no page / pane moves.
 // Undoable once: the toast's 撤销 puts back exactly what was there (lib/shelves showShelfToast). Shell code.
 import { translate } from "../i18n";
 import { DEFAULT_APPEARANCE, getAppearance, setAppearance } from "./appearance";
@@ -95,7 +96,8 @@ export function resetWindowLayout(): void {
   updateLayout(defaultShelves);
   for (const key of Object.keys(shot.peers)) updatePeerView(key, defaultShelves);
   applySettings({ side: "left", width: SETTINGS_SHELF_DEFAULT_W, railLabels: true, maximized: false });
-  setTrayPrefs({ ...DEFAULT_TRAY_PREFS });
+  const { mode, orb } = useTrayPrefs.getState();
+  setTrayPrefs({ ...DEFAULT_TRAY_PREFS, mode, orb });
   showShelfToast(translate("layout.resetDone"), () => undoWindowLayout(shot));
 }
 

@@ -1,6 +1,23 @@
 // Pure helpers of 后端更新 (cutex backend-upgrade): what the host needs attention for, the run's step
 // list, refusal / phase wording keys. No React, no store: unit-tested (test/backendUpgrade.test.ts).
+import { coreCommand, CORE_COMMAND } from "../../../../shared/brand";
+import { BOOTSTRAP_RELEASE } from "../../../../shared/hostUpgrade";
 import { isUpgradeCancellable, isUpgradeServicesDown, isUpgradeTerminal, UPGRADE_RUNTIME_CHANGES, type UpgradeApplyRequest, type UpgradeEvent, type UpgradeMode, type UpgradePackageRun, type UpgradePhase, type UpgradeRefusal, type UpgradeRun, type UpgradeRuntimeChange, type UpgradeStatus } from "../../../../shared/backendUpgrade";
+
+/** Recovery suggestions are scoped to this run. Preserve other tools and explicit paths;
+ * rebuild known Core commands and leave unrecognized Core lines as plain diagnostics. */
+export function recoveryCommand(line: string): string | null {
+  const program = line.trimStart().match(/^[\w-]+/)?.[0];
+  if (program !== coreCommand() && program !== CORE_COMMAND) return line;
+  if (!line.startsWith(program + " ")) return null;
+  for (const args of ["upgrade status", "upgrade status --json", "service install", "service install --dry-run"]) {
+    if (line === `${program} ${args}`) return `${coreCommand({ line, args })} ${args}`;
+  }
+  const rollback = /^upgrade rollback --to (r\d+|\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?)( --no-follow)?$/.exec(line.slice(program.length + 1));
+  if (!rollback) return null;
+  const args = `upgrade rollback --to ${rollback[1]}${rollback[2] ? " --no-follow" : ""}`;
+  return `${coreCommand({ line, args })} ${args}`;
+}
 
 /** What the nav dot / page header calls out on a host. */
 export type UpgradeAttention = "none" | "available" | "staged" | "running" | "needsOwner";
@@ -169,6 +186,37 @@ export function runDisplay(run: UpgradeRun | null | undefined, now: number, dism
   if (dismissedRunId === run.runId) return null;
   const end = Date.parse(run.finishedAt ?? run.createdAt);
   return Number.isFinite(end) && now - end < RECENT_RUN_MS ? "note" : null;
+}
+
+/**
+ * The signed bootstrap entry under 更新 on an older managed host (no host-upgrade-v1). `open` when the update above
+ * cannot be used (below the upgrade floor) or its last run failed; `folded` otherwise. `hidden` when that update is
+ * one-way (the available release, or a failed / rolled-back / needs-owner run towards a release that is not
+ * installed): the launcher refuses a one-way upgrade of an existing install before changing anything (cutex
+ * bootstrap `prepare`), and every 0.2.x → 0.3.x upgrade is one-way, so only this page's update, with the release
+ * typed to confirm, can do it. The same holds whenever the installed release is in a lower minor series than the
+ * bootstrap release (in 0.3.1: every 0.2.x host), whether or not the host has reported that update yet (check not
+ * run, check failed, channel not there yet): the launcher would refuse that install too.
+ */
+export function oldBootstrapEntry(status: Pick<UpgradeStatus, "available" | "run" | "installed">, bootstrap: string | null = BOOTSTRAP_RELEASE): "hidden" | "folded" | "open" {
+  const run = status.run ?? null;
+  const failed = !!run && ["failed", "rolled-back", "needs-owner"].includes(run.phase);
+  if (belowSeries(status.installed?.release, bootstrap)) return "hidden";
+  if (status.available?.class === "one-way") return "hidden";
+  if (run && failed && run.class === "one-way" && run.toRelease !== status.installed?.release) return "hidden";
+  return status.available?.belowFloor || failed ? "open" : "folded";
+}
+
+/** `release` is in a lower major.minor series than `than` (false when either is missing or unparsable). */
+function belowSeries(release: string | null | undefined, than: string | null): boolean {
+  const series = (v: string | null | undefined) => {
+    const m = v ? /^(\d+)\.(\d+)\./.exec(v) : null;
+    return m ? [Number(m[1]), Number(m[2])] as const : null;
+  };
+  const a = series(release);
+  const b = series(than);
+  if (!a || !b) return false;
+  return a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 }
 
 /**

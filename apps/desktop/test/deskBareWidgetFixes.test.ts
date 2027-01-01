@@ -24,7 +24,9 @@ const lum = (hex: string) => {
 
 describe("a bare widget's avatar tiles", () => {
   it("the letter tile is drawn on --surface (what the widget re-declares)", () => {
-    expect(src("components/Avatar.tsx")).toContain('background: "var(--surface)", color: "color-mix(in oklab, var(--fg) 84%, var(--surface))"');
+    // An offline tile is hollow (option 甲, owner 2026-12-10); every other tile stands on --surface with the usual ink.
+    expect(src("components/Avatar.tsx")).toContain('background: hollow ? "transparent" : "var(--surface)", color: fade ?');
+    expect(src("components/Avatar.tsx")).toContain(': "color-mix(in oklab, var(--fg) 84%, var(--surface))", boxShadow: edge');
   });
   it("light ink: a dark surface; dark ink: a light one (whatever the theme)", () => {
     const light = decl(rule('.desk-widget[data-look="bare"]:is([data-ink="light"], [data-ink-side="light"])'), "--surface");

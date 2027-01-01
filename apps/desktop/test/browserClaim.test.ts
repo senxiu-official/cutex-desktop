@@ -146,8 +146,8 @@ describe("browser approval display and warnings", () => {
   });
   it("keeps both locales complete with explicit login reuse and new-tool-call wording", () => {
     expect(Object.keys(zhCN).sort()).toEqual(Object.keys(en).sort());
-    expect(zhCN["approvals.browser.confirmClaim"]).toContain("沿用你的登录态");
-    expect(en["approvals.browser.confirmClaim"]).toContain("reuses your login state");
+    expect(zhCN["approvals.browser.confirmClaim"]).toContain("使用该标签现有的登录状态操作网页，包括提交表单和修改数据");
+    expect(en["approvals.browser.confirmClaim"]).toContain("use the tab’s existing sign-in state to interact with the page, including submitting forms and changing data");
     expect(en["approvals.browser.retryHint"]).toContain("new tool call");
   });
 });

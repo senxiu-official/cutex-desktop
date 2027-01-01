@@ -12,6 +12,7 @@
 // that end and takes its duration from the transcript's span. Older adapters (refused since claude-r21,
 // or before it) kept no transcript: no duration, no open.
 // Pure (no React, no store) so it is unit-tested.
+import { olderTurnsOmitted } from "../../../shared/subagentRead";
 import { isBackgroundClaudeAgentTool, isClaudeAgentTool, isClaudeTaskRef } from "./claudeTasks";
 import { subAgentDisplayName, subAgentsOf, type SubAgentInfo, type SubAgentLive, type SubAgentMetaMap } from "./subagents";
 import { orderedEntries, type RawItem, type TimelineState, type TurnStatus } from "./timeline";
@@ -52,12 +53,13 @@ const num = (value: unknown): number | null => (typeof value === "number" && Num
 const str = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 
 /** A settled sub-agent thread's span from its `thread/read` result: the first turn's start to the last
- *  turn's end, else createdAt → updatedAt. Null while it is active (the end is not known yet). */
+ *  turn's end, else createdAt → updatedAt. A read of the latest turns only (shared/subagentRead
+ *  `olderTurnsOmitted`) starts at createdAt. Null while it is active (the end is not known yet). */
 export function subAgentSpanFromThreadRead(result: unknown): SubAgentSpan | null {
   const thread = (result as { thread?: { status?: { type?: unknown }; createdAt?: unknown; updatedAt?: unknown; turns?: { startedAt?: unknown; completedAt?: unknown }[] } } | null)?.thread;
   if (!thread || thread.status?.type === "active") return null;
   const turns = Array.isArray(thread.turns) ? thread.turns : [];
-  const startedAt = num(turns[0]?.startedAt) ?? num(thread.createdAt);
+  const startedAt = (olderTurnsOmitted(result) ? null : num(turns[0]?.startedAt)) ?? num(thread.createdAt);
   const endedAt = turns.length > 0 ? num(turns.at(-1)?.completedAt) : num(thread.updatedAt);
   return startedAt !== null && endedAt !== null && endedAt >= startedAt ? { startedAt, endedAt } : null;
 }

@@ -6,7 +6,7 @@
 //   origin   核心 (required) · 内置 (ships with the app) · 已下载 (a signed pack in use) · 本地安装 (from a file, or a
 //            developer folder) · 已安装 (a copy that failed its check: where it came from is not known) · 可下载 (index only)
 //   version  the module's own pack version where it has one (a pack: downloaded / local / offered; a bundled module
-//            with a pack.json, which can be updated on its own, e.g. Claude Science); otherwise the desktop app's
+//            with a pack.json, which can be updated on its own, e.g. NCI); otherwise the desktop app's
 //            version (core and bundled modules ship with it). Hidden while the app version is unknown.
 //   trust    未验证: anything not a verified signed pack (from a file, a developer folder, a copy that failed its check);
 //            only 已下载 / 可下载 words say the publisher is verified.
@@ -19,7 +19,7 @@ import { readsAppInternals } from "../../../shared/modulePacks";
 import { usesExperimentalApi } from "./packHost";
 
 export type ModuleOrigin = "core" | "bundled" | "downloaded" | "local" | "installed" | "available";
-export type ModuleTagKind = "optional" | "unverified" | "internal" | "experimental" | "notNewer" | "needsNewerApp" | "needsNewerModule" | "failed" | "broken";
+export type ModuleTagKind = "optional" | "legacy" | "unverified" | "internal" | "experimental" | "notNewer" | "needsNewerApp" | "needsNewerModule" | "failed" | "broken";
 export type TagTone = "plain" | "warn" | "danger";
 
 export interface ModuleTag {
@@ -65,7 +65,10 @@ export function moduleFacts(input: { id?: string; required: boolean; pack: PackR
 
 function rawFacts(input: { id?: string; required: boolean; pack: PackRow | null; appVersion: string | null; dev?: DevModuleFacts | null }): ModuleFacts {
   const { required, pack, appVersion, dev } = input;
-  const tags: ModuleTag[] = moduleMetadata(input.id ?? pack?.id ?? "")?.optional ? [{ kind: "optional", tone: "plain" }] : [];
+  const meta = moduleMetadata(input.id ?? pack?.id ?? "");
+  const tags: ModuleTag[] = meta?.optional ? [{ kind: "optional", tone: "plain" }] : [];
+  // 旧功能 (owner 2026-12-19): right after 可选, before trust / risk / state.
+  if (meta?.legacy) tags.push({ kind: "legacy", tone: "plain" });
   const app = (origin: ModuleOrigin): ModuleFacts => ({ origin, version: appVersion, versionOf: appVersion ? "app" : null, tags });
   if (required) return app("core");
   if (dev) {

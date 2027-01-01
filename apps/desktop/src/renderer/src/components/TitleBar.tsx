@@ -10,7 +10,9 @@
 // Windows keeps native caption buttons (titleBarOverlay, recolored to the theme); macOS keeps the
 // traffic lights; Linux gets drawn buttons.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PanelLeft, PanelLeftClose, Search, X } from "lucide-react";
+import { VoiceCallChip } from "./VoiceCall";
+import { rememberBootBackground } from "../lib/bootSplash";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { bridge } from "../bridge";
 import { captionColors } from "../../../shared/windowChrome";
 import { useI18n } from "../i18n";
@@ -38,6 +40,7 @@ import { IdentityChip } from "./IdentityMenu";
 import { ICON_GHOST } from "./Button";
 import { sharedResizeObserver } from "../lib/resizeHub";
 import { contentBox } from "../lib/sizeFlags";
+import { Kbd } from "./MenuParts";
 
 const win = bridge.window;
 const NO_DRAG = "[app-region:no-drag]";
@@ -61,6 +64,8 @@ function useChromeColors() {
       // Windows: the caption buttons' fill stays transparent, only the symbols follow the theme (docs/design/029).
       if (color && win.nativeControls === "right") void win.setChrome(captionColors({ fg: css.getPropertyValue("--fg"), win: color }));
       if (color) void win.setBackground?.(color);
+      // The next start's icon background (lib/bootSplash): kept per light / dark, so 跟随系统 picks the matching one.
+      if (color) rememberBootBackground(appSchemeNow(), color);
       // cutex's own pages in the in-app browser follow the app's light / dark (main/appScheme).
       void win.setScheme?.(appSchemeNow());
     };
@@ -119,7 +124,7 @@ function SearchField({ entry, compact }: { entry: AppSlotEntry<"window.search">;
   if (compact)
     return (
       <button onClick={() => item.open()} data-tip={keys ? `${text} (${keys})` : text} aria-label={text} data-window-bar="search" className={ICON_BTN}>
-        <Search size={16} />
+        <Icon name="search" size="md" />
       </button>
     );
   return (
@@ -130,9 +135,9 @@ function SearchField({ entry, compact }: { entry: AppSlotEntry<"window.search">;
       data-window-bar="search"
       className={`${NO_DRAG} titlebar-capsule flex h-7 w-[340px] max-w-full min-w-[120px] shrink items-center gap-2 rounded-ctl bg-surface-2 pr-2 pl-2.5 text-ui/[inherit] text-subtle hover:bg-[color-mix(in_srgb,var(--fg)_9%,var(--surface-2))] active:bg-[color-mix(in_srgb,var(--fg)_15%,var(--surface-2))] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent`}
     >
-      <Search size={14} className="shrink-0" />
+      <Icon name="search" className="shrink-0" />
       <span className="min-w-0 flex-1 truncate text-left">{text}</span>
-      {keys && <kbd className="shrink-0 rounded border border-border px-1 font-mono text-caption/[inherit] leading-[15px] text-subtle">{keys}</kbd>}
+      {keys && <Kbd>{keys}</Kbd>}
     </button>
   );
 }
@@ -196,7 +201,7 @@ export function TitleBar() {
             >
               <img {...logo} alt="" draggable={false} className="app-logo-mark h-5 w-5 group-hover/logo:invisible group-focus-visible/logo:invisible" />
               <span className="invisible absolute inset-0 flex items-center justify-center group-hover/logo:visible group-focus-visible/logo:visible">
-                {shown ? <PanelLeftClose size={16} /> : <PanelLeft size={16} />}
+                {shown ? <Icon name="hideLeftPanel" size="md" /> : <Icon name="showLeftPanel" size="md" />}
               </span>
             </button>
             <HostSwitcher />
@@ -218,6 +223,9 @@ export function TitleBar() {
         {!narrow && <WindowSearch />}
         <span className="min-w-0 flex-1" />
       </div>
+      {/* 语音对话 in progress: in reach from any agent or page (components/VoiceCall). Its own item between the middle and the
+          actions: when the middle has nothing left to give, it is what shrinks (down to its dot and end button). */}
+      <VoiceCallChip />
       <div data-window-bar="actions" className="flex shrink-0 items-center gap-0.5 pr-2">
         <div className="titlebar-capsule flex h-8 items-center gap-0.5 px-1">
           {/* Too narrow for the field: search is a button beside the launchers (Ctrl/⌘+K still opens it). */}
@@ -225,7 +233,7 @@ export function TitleBar() {
           {!fullWindow && <TitleBarLaunchers />}
           {fullWindow && (
             <button onClick={closePage} data-tip={t("settings.close")} aria-label={t("settings.close")} className={ICON_BTN}>
-              <X size={16} />
+              <Icon name="close" size="md" />
             </button>
           )}
         </div>

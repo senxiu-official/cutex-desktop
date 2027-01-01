@@ -179,6 +179,51 @@ async function twoLive() {
 }
 
 describe("side agent view: N live session feeds (docs/research/side-agent-view-20261018.md)", () => {
+  it("asks main to negotiate bounded bus on panes restored before capabilities arrive", async () => {
+    mock.responses.set("capabilities", () => new Promise(() => {}));
+    await startConnected();
+    expect(store.getState().featuresKnown).toBe(false);
+    store.getState().retainView("local", "a1");
+    store.getState().retainView("local", "b2");
+    await settle();
+    expect(calls("bootstrap").map(call => call.args[2])).toEqual([{ boundedBus: true }, { boundedBus: true }]);
+  });
+
+  it.each(["closed", "reopened", "shared"] as const)("finishes a slow first read with the pane %s", async state => {
+    await startConnected();
+    await store.getState().select("a1");
+    let finish!: () => void;
+    mock.responses.set("bootstrap", () => new Promise(resolve => { finish = () => resolve(boot()); }));
+    const release = store.getState().retainView("local", "b2");
+    await settle();
+    if (state === "shared") store.getState().retainView("local", "b2");
+    release();
+    if (state === "reopened") store.getState().retainView("local", "b2");
+    finish();
+    await settle();
+    expect(calls("bootstrap", "b2")).toHaveLength(1);
+    expect(calls("subscribe", "b2")).toHaveLength(state === "closed" ? 0 : 1);
+    if (state === "closed") {
+      fire("sessionResync", { ...tag(), sessionId: "b2" });
+      await settle();
+      expect(calls("bootstrap", "b2")).toHaveLength(1);
+    }
+  });
+
+  it("does not let an older read replace the reloaded pane's checkpoint", async () => {
+    await startConnected();
+    let finish!: () => void;
+    mock.responses.set("bootstrap", () => new Promise(resolve => { finish = () => resolve(boot()); }));
+    store.getState().retainView("local", "b2");
+    await settle();
+    mock.responses.set("bootstrap", () => ({ ...boot(), checkpoint: { streamId: "stream", cursor: "fresh" } }));
+    await store.getState().reloadSession("b2", "local");
+    finish();
+    await settle();
+    expect(calls("subscribe", "b2").map(c => c.args[1])).toEqual([{ streamId: "stream", after: "fresh" }]);
+    expect(store.getState().sessions[viewKey("local", "b2")]?.ownerInputCheckpoint?.cursor).toBe("fresh");
+  });
+
   it("the main and the side agent are both subscribed and both get their events", async () => {
     await twoLive();
     expect(calls("subscribe", "a1")).toHaveLength(1);
@@ -208,8 +253,8 @@ describe("side agent view: N live session feeds (docs/research/side-agent-view-2
     await settle();
     expect(calls("unsubscribe", "b2")).toHaveLength(1);
     expect(store.getState().views).toEqual({});
-    // Not a recently viewed agent: its view goes with the side page.
-    expect(store.getState().sessions[viewKey("local", "b2")]).toBeUndefined();
+    // Its feed closed, its copy kept in memory (owner 2026-12-10 「切回来立即显示」): showing it again draws it at once.
+    expect(store.getState().sessions[viewKey("local", "b2")]!.timeline.entries.has("m-b2")).toBe(true);
     // A second release is a no-op.
     release();
     expect(calls("unsubscribe", "b2")).toHaveLength(1);

@@ -4,12 +4,17 @@ import { parseArtifactRef, type ArtifactDetail, type ArtifactVersion } from "../
 import { translate, type MessageKey } from "../../i18n";
 import { openMenuAt, type MenuEntry } from "../../lib/contextMenu";
 import { fileActions } from "../../lib/fileActions";
+import { authoredFile } from "../../lib/authoredFile";
+import { openInZoneEntry } from "../../lib/publicZone";
+import { HOST_FILE_READ_FEATURE, workspaceOf } from "../../lib/workspace";
+import { featuresOf, sidebarOf, useApp } from "../../store";
 import { captureHostAction } from "../../lib/hostSwitch";
 import { copyText } from "../../lib/menus";
 import { services } from "../app";
 import { resolveVersion } from "./model";
 import { isHTMLElement } from "../../lib/ownerWindow";
 import { activeAppDocument } from "../../lib/appWindowSet";
+import { useArtifactCache } from "./store";
 
 /** No latest fallback for a missing pinned version, including malformed data. */
 export function artifactFileVersion(detail: ArtifactDetail | null | undefined, ref: string): ArtifactVersion | null {
@@ -20,21 +25,43 @@ export function artifactFileVersion(detail: ArtifactDetail | null | undefined, r
     ? version : null;
 }
 
+export function artifactAuthor(version: ArtifactVersion): string | null {
+  const p = version.producer;
+  return p?.kind === "agent" || p?.attribution === "exclusive" ? p.sessionId : null;
+}
+
 /** Library rows pass latest; a pinned view must pass its displayed version. */
 export function artifactSourceFileEntries(hostId: string, version: ArtifactVersion | null | undefined): MenuEntry[] {
   if (!version || typeof version.sourcePath !== "string" || !version.sourcePath.trim()) return [];
-  return fileActions({ hostId, path: version.sourcePath, artifact: { id: version.artifactId, version: version.version }, open: true, copyLabel: translate("artifacts.copyFilePath" as MessageKey) }, translate);
+  const s = useApp.getState();
+  const sessionId = artifactAuthor(version);
+  const target = authoredFile(version.sourcePath, {
+    source: { hostId, sessionId }, ...workspaceOf(sidebarOf(s, hostId), sessionId),
+    hostRead: featuresOf(s, hostId).has(HOST_FILE_READ_FEATURE),
+    platform: s.hosts?.hosts.find(host => host.id === hostId)?.platform,
+  });
+  const preview = target?.available ? () => target.open() : undefined;
+  return fileActions({
+    hostId, path: version.sourcePath, artifact: { id: version.artifactId, version: version.version },
+    preview, zone: preview && openInZoneEntry(preview), viewText: preview,
+  }, translate);
 }
 
 /** Chips' cheap resolve response has no path. Read the pinned detail only when
- * the source submenu opens, never for every rendered chip. */
+ * the source submenu opens, never for every rendered chip. A detail read before (the artifact's page, an earlier
+ * open) answers at once: a menu never waits on a load it already has (owner 2026-12-16). */
 export async function loadArtifactSourceFileEntries(hostId: string, ref: string): Promise<MenuEntry[]> {
   const parts = parseArtifactRef(ref);
   if (!parts) return [];
+  const key = `${hostId}|${parts.artifactId}`;
+  const known = useArtifactCache.getState().details[key];
+  const cachedRows = known ? artifactSourceFileEntries(hostId, artifactFileVersion(known, ref)) : [];
+  if (cachedRows.length) return cachedRows;
   const current = captureHostAction(hostId);
   try {
     const detail = await services.daemonFor(hostId).artifactStoreGet(parts.artifactId);
     if (!current()) return [];
+    if (detail) useArtifactCache.setState((s) => ({ details: { ...s.details, [key]: detail } }));
     const rows = artifactSourceFileEntries(hostId, artifactFileVersion(detail, ref));
     if (!rows.length) services.ui.notice(translate("artifacts.sourceFileUnavailable" as MessageKey));
     return rows;

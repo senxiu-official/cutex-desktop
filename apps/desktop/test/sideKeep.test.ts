@@ -17,48 +17,44 @@ const inst = (kind = "probe.tab", hostId = "local", state: SideInstance["state"]
 describe("applyHold", () => {
   const req = (id: string, keepAlive: "hidden" | "unmount" | undefined = "hidden") => ({ scope: "host:local", id, inst: inst(), keepAlive, epoch: "e1" });
   it("holds a hidden-alive instance, is idempotent, and releases", () => {
-    const a = applyHold({}, req("i1"), true, 4);
+    const a = applyHold({}, req("i1"), true);
     expect(a.held).toBe(true);
     expect(Object.keys(a.holds)).toEqual([holdKey("host:local", "i1")]);
-    const again = applyHold(a.holds, req("i1"), true, 4);
+    const again = applyHold(a.holds, req("i1"), true);
     expect(again.held).toBe(true);
     expect(again.holds).toBe(a.holds);
-    const off = applyHold(a.holds, req("i1"), false, 4);
+    const off = applyHold(a.holds, req("i1"), false);
     expect(off).toEqual({ holds: {}, held: false });
     // Releasing what is not held changes nothing.
-    expect(applyHold(a.holds, req("i9"), false, 4).holds).toBe(a.holds);
+    expect(applyHold(a.holds, req("i9"), false).holds).toBe(a.holds);
   });
   it("refuses components that are not keepAlive hidden", () => {
-    expect(applyHold({}, req("i1", "unmount"), true, 4).held).toBe(false);
-    expect(applyHold({}, { ...req("i1"), keepAlive: undefined }, true, 4).held).toBe(false);
+    expect(applyHold({}, req("i1", "unmount"), true).held).toBe(false);
+    expect(applyHold({}, { ...req("i1"), keepAlive: undefined }, true).held).toBe(false);
   });
-  it("refuses beyond the window's limit; a release frees a place", () => {
-    let holds = applyHold({}, req("i1"), true, 2).holds;
-    holds = applyHold(holds, req("i2"), true, 2).holds;
-    const full = applyHold(holds, req("i3"), true, 2);
-    expect(full.held).toBe(false);
-    expect(full.holds).toBe(holds);
-    holds = applyHold(holds, req("i1"), false, 2).holds;
-    expect(applyHold(holds, req("i3"), true, 2).held).toBe(true);
+  it("never refuses for the window's limit (owner 2026-12-10: trimPlan lets idle ones go instead)", () => {
+    let holds = applyHold({}, req("i1"), true).holds;
+    holds = applyHold(holds, req("i2"), true).holds;
+    const past = applyHold(holds, req("i3"), true);
+    expect(past.held).toBe(true);
+    expect(Object.keys(past.holds)).toHaveLength(3);
+    expect(admitHold("hidden")).toBe("ok");
+    expect(admitHold("unmount")).toBe("not-holdable");
   });
-  it("an uncapped hold is taken past the limit and does not count; it can turn capped (and back) while held", () => {
-    let holds = applyHold({}, req("i1"), true, 1).holds;
-    expect(applyHold(holds, req("i2"), true, 1).held).toBe(false);
-    const free = applyHold(holds, { ...req("i2"), uncapped: true }, true, 1);
+  it("an uncapped hold is marked and does not count; it can turn capped (and back) while held", () => {
+    let holds = applyHold({}, req("i1"), true).holds;
+    const free = applyHold(holds, { ...req("i2"), uncapped: true }, true);
     expect(free.held).toBe(true);
     expect(free.holds[holdKey("host:local", "i2")]!.uncapped).toBe(true);
-    holds = applyHold(free.holds, req("i1"), false, 1).holds;
-    // Only capped holds count: with i2 uncapped, a capped one still fits.
-    expect(applyHold(holds, req("i3"), true, 1).held).toBe(true);
-    expect(admitHold(holds, "host:local", null, "hidden", 1)).toBe("ok");
-    // i2 turns capped (its other reason stays): kept, flag cleared even over the limit (a live hold is never dropped).
-    const capped = applyHold(applyHold(holds, req("i3"), true, 1).holds, req("i2"), true, 1);
+    holds = applyHold(free.holds, req("i1"), false).holds;
+    // i2 turns capped (its other reason stays): kept, flag cleared.
+    const capped = applyHold(applyHold(holds, req("i3"), true).holds, req("i2"), true);
     expect(capped.held).toBe(true);
     expect(capped.holds[holdKey("host:local", "i2")]!.uncapped).toBeUndefined();
   });
   it("keys holds by scope: the same instance id in two scopes are two holds", () => {
-    const a = applyHold({}, req("i1"), true, 4).holds;
-    const b = applyHold(a, { ...req("i1"), scope: "host:ssh-a" }, true, 4);
+    const a = applyHold({}, req("i1"), true).holds;
+    const b = applyHold(a, { ...req("i1"), scope: "host:ssh-a" }, true);
     expect(b.held).toBe(true);
     expect(Object.keys(b.holds).length).toBe(2);
   });
@@ -73,7 +69,7 @@ describe("pruneHolds", () => {
     epochOf: () => "e1",
     ...over,
   });
-  const held = (scope = "host:local", id = "i1", i = inst(), epoch: string | null = "e1") => applyHold({}, { scope, id, inst: i, keepAlive: "hidden", epoch }, true, 4).holds;
+  const held = (scope = "host:local", id = "i1", i = inst(), epoch: string | null = "e1") => applyHold({}, { scope, id, inst: i, keepAlive: "hidden", epoch }, true).holds;
 
   it("keeps a live hold and returns the same object", () => {
     const h = held();
@@ -116,7 +112,7 @@ describe("mountPlan", () => {
     mountPlan({ onScreen: [], kept: [], keepable: (id) => hidden.has(id), held: new Set(), modeKept: [], keepHidden: 2, ...over });
 
   it("keeps the most recent keepHidden off-screen instances (LRU)", () => {
-    expect(run({ onScreen: ["x"], kept: ["a", "b", "c"] })).toEqual({ mounted: ["a", "b", "x"], kept: ["a", "b"] });
+    expect(run({ onScreen: ["x"], kept: ["a", "b", "c"] })).toMatchObject({ mounted: ["a", "b", "x"], kept: ["a", "b"] });
   });
   it("held instances are mounted outside the LRU and do not take its places", () => {
     const r = run({ kept: ["h", "a", "b", "c"], held: new Set(["h"]) });
@@ -139,19 +135,18 @@ describe("store wiring", () => {
     resetSideHolds();
     prefs.sideKeepMounted = 2;
   });
-  it("setSideHold uses the sideKeepMounted limit and records the host epoch", () => {
+  it("setSideHold holds past sideKeepMounted when nothing is trimmable, and records the host epoch", () => {
     expect(setSideHold("host:local", "i1", inst(), "hidden", true)).toBe(true);
     expect(setSideHold("host:local", "i2", inst("probe.tab", "ssh-a"), "hidden", true)).toBe(true);
-    expect(setSideHold("host:local", "i3", inst(), "hidden", true)).toBe(false);
+    expect(setSideHold("host:local", "i3", inst(), "hidden", true)).toBe(true);
+    expect(Object.keys(useSideKeep.getState().holds)).toHaveLength(3);
     expect(useSideKeep.getState().holds[holdKey("host:local", "i2")]!.epoch).toBe("a1");
     expect(setSideHold(null, "i4", inst(), "hidden", true)).toBe(false);
     expect(setSideHold("host:local", "i1", inst(), "hidden", false)).toBe(false);
-    expect(setSideHold("host:local", "i3", inst(), "hidden", true)).toBe(true);
   });
-  it("markUncappedHold: a marked instance is held past sideKeepMounted, and the mark follows on the next keepMounted", () => {
+  it("markUncappedHold: a marked instance does not count, and the mark follows on the next keepMounted", () => {
     expect(setSideHold("host:local", "i1", inst(), "hidden", true)).toBe(true);
     expect(setSideHold("host:local", "i2", inst(), "hidden", true)).toBe(true);
-    expect(setSideHold("host:local", "i3", inst(), "hidden", true)).toBe(false);
     markUncappedHold("i3", true);
     expect(setSideHold("host:local", "i3", inst(), "hidden", true)).toBe(true);
     markUncappedHold("i1", true);

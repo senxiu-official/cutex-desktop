@@ -111,6 +111,11 @@ function claudeRuleChoice(rules: string[]): Choice {
   return { label: "acceptForProject", tone: "neutral", detail: rules.join("\n"), result: { decision: { [CLAUDE_RULE_DECISION]: { rules } } } };
 }
 
+/** A command prefix as typed: tokens with spaces or quotes are quoted. */
+function commandPrefixText(tokens: readonly string[]): string {
+  return tokens.map((token) => (/[\s"'\\]/.test(token) || token === "" ? JSON.stringify(token) : token)).join(" ");
+}
+
 function decisionChoice(decision: CommandExecutionApprovalDecision | FileChangeApprovalDecision): Choice | null {
   if (typeof decision === "object" && decision !== null && CLAUDE_RULE_DECISION in decision) {
     const kept = claudeRulesOf({ claudePermissionRules: (decision as unknown as Record<string, { rules?: unknown }>)[CLAUDE_RULE_DECISION]?.rules });
@@ -120,11 +125,19 @@ function decisionChoice(decision: CommandExecutionApprovalDecision | FileChangeA
     const meta = COMMAND_LABEL[decision];
     return meta ? { ...meta, result: { decision } } : null;
   }
+  // Rules show what they would save before the click (bugs §2): the command prefix, the host and allow / deny.
   if ("acceptWithExecpolicyAmendment" in decision) {
-    return { label: "acceptAndRemember", tone: "neutral", result: { decision } };
+    const prefix = decision.acceptWithExecpolicyAmendment?.execpolicy_amendment;
+    return { label: "acceptAndRemember", tone: "neutral", result: { decision }, ...(Array.isArray(prefix) && prefix.length ? { detail: commandPrefixText(prefix) } : {}) };
   }
   if ("applyNetworkPolicyAmendment" in decision) {
-    return { label: "allowNetwork", tone: "neutral", result: { decision } };
+    const rule = decision.applyNetworkPolicyAmendment?.network_policy_amendment;
+    const host = typeof rule?.host === "string" ? rule.host : "";
+    const action: unknown = rule?.action;
+    if (action === "allow") return { label: "allowNetworkHost", tone: "neutral", result: { decision }, ...(host ? { detail: host } : {}) };
+    if (action === "deny") return { label: "denyNetworkHost", tone: "danger", result: { decision }, ...(host ? { detail: host } : {}) };
+    // A rule this app does not know: the generic words with the raw action and host.
+    return { label: "allowNetwork", tone: "neutral", result: { decision }, detail: [typeof action === "string" ? action : JSON.stringify(action), host].filter(Boolean).join(" ") };
   }
   return null;
 }
@@ -140,6 +153,65 @@ function withCancel(choices: Choice[]): { choices: Choice[]; cancelIndex: number
     if (index >= 0) return { choices, cancelIndex: index };
   }
   return { choices, cancelIndex: null };
+}
+
+/**
+ * cutex `chat-scope-session-approvals` (owner 2026-12-24, audit56-1b F4): a 「对话和查看」 (chat) device may answer one
+ * command or file change with accept / acceptForSession / decline / cancel, and so may a user with send rights who is
+ * not the owner. Lasting rules (a command prefix, Claude rules, a network rule) and the permission request stay the
+ * owner's, on a 「完全控制」 (full) device (a sender gets 403 owner_required). An older host refuses every approval
+ * from a chat device and lets a sender on a full device answer anything. A 「只查看」 (read) device answers nothing.
+ */
+export const CHAT_SCOPE_SESSION_APPROVALS_FEATURE = "chat-scope-session-approvals";
+const SESSION_APPROVAL_METHODS: ReadonlySet<string> = new Set(["item/commandExecution/requestApproval", "item/fileChange/requestApproval"]);
+const CHAT_DECISIONS: ReadonlySet<string> = new Set(["accept", "acceptForSession", "decline", "cancel"]);
+
+/**
+ * What this connection may answer on an approval card:
+ * - `all`: every choice (the owner on a full device, an unknown scope, a sender on an older host);
+ * - `session`: the single decisions (the owner's chat device on a newer host); lasting rules need a full device;
+ * - `sender`: the single decisions (a user who is not the owner, newer host); lasting rules are the owner's;
+ * - `none`: nothing (a chat device on an older host);
+ * - `sideChat`: nothing (a side chat's cards on a chat device: cutex answers side chats for full devices only);
+ * - `read`: nothing (a read device).
+ */
+export type ApprovalReach = "all" | "session" | "sender" | "none" | "sideChat" | "read";
+
+/** Who this connection is on the host: its device scope (null = unknown: an older cutex, not narrowed) and whether it is the owner. */
+export type ApprovalAccess = { scope: "full" | "chat" | "read" | null; isOwner: boolean };
+
+export function approvalReach(access: ApprovalAccess, features: ReadonlySet<string>, sideChat = false): ApprovalReach {
+  const { scope, isOwner } = access;
+  if (scope === "read") return "read";
+  const newer = features.has(CHAT_SCOPE_SESSION_APPROVALS_FEATURE);
+  if (scope === "chat") {
+    if (sideChat) return "sideChat";
+    if (!newer) return "none";
+    return isOwner ? "session" : "sender";
+  }
+  return !isOwner && newer && !sideChat ? "sender" : "all";
+}
+
+/** Whether nothing on any card can be answered with this reach (questions and prompts included). */
+export function answersNothing(reach: ApprovalReach): reach is "sideChat" | "read" {
+  return reach === "sideChat" || reach === "read";
+}
+
+/**
+ * Why this connection may not pick a choice: `rule` (a lasting rule: full device), `permissions` (a permission
+ * request: full device), `owner` (lasting rules and permission requests are the owner's), `host` (an older host),
+ * `sideChat`, `read`, or null.
+ */
+export type ChoiceBlock = "rule" | "permissions" | "owner" | "host" | "sideChat" | "read" | null;
+
+export function choiceBlock(reach: ApprovalReach, method: string, choice: Pick<Choice, "result">): ChoiceBlock {
+  if (reach === "all") return null;
+  if (reach === "none") return "host";
+  if (reach === "sideChat" || reach === "read") return reach;
+  const decision = (choice.result as { decision?: unknown } | null)?.decision;
+  if (SESSION_APPROVAL_METHODS.has(method) && typeof decision === "string" && CHAT_DECISIONS.has(decision)) return null;
+  if (reach === "sender") return "owner";
+  return method === "item/permissions/requestApproval" ? "permissions" : "rule";
 }
 
 /** What a key does on an approval card: answer with a choice, move the highlight, or nothing (null). */
@@ -252,15 +324,20 @@ export function elicitationReply(action: McpServerElicitationRequestResponse["ac
  * - `resolved`: another client answered first (409 server_request_resolved)
  * - `gone`: no longer pending — answered, its turn ended, or the runtime restarted (404 server_request_not_found)
  * - `stale`: the runtime restarted since this view was loaded (412 stale_runtime_generation)
+ * - `scopeDenied` / `ownerRequired`: cutex refused this device (403 device_scope_denied) or this user (403
+ *   owner_required: lasting rules and permission requests are the owner's). The card may be out of date: the caller
+ *   reads the agent again before saying which (a request that has gone says so, not the refusal).
  * - `retry`: anything else (unreachable, offline, 5xx): the request stays for another try
  */
-export type AnswerFailure = "resolved" | "gone" | "stale" | "retry";
+export type AnswerFailure = "resolved" | "gone" | "stale" | "scopeDenied" | "ownerRequired" | "retry";
 
 export function answerFailureOf(error: unknown): AnswerFailure {
   const message = error instanceof Error ? error.message : String(error);
   if (/\bserver_request_resolved\b/.test(message)) return "resolved";
   if (/\bserver_request_not_found\b/.test(message)) return "gone";
   if (/\bstale_runtime_generation\b/.test(message)) return "stale";
+  if (/\bowner_required\b/.test(message)) return "ownerRequired";
+  if (/\bdevice_scope_denied\b/.test(message)) return "scopeDenied";
   return "retry";
 }
 

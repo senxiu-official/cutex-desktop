@@ -1,6 +1,4 @@
-# Owner-managed artwork is deliberately excluded from the review commit.
-# Copy the ten files with scripts/copy-launcher-art.ps1 / .sh; optional — without them the
-# launcher shows the icon intro (lib/launchArt.ts).
+# Owner-managed artwork (retired 2026-12-04, see README.md): never committed.
 *.png
 *.jpg
 *.jpeg

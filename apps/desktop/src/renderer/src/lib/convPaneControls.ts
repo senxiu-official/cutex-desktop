@@ -5,7 +5,7 @@
 // find it again) and 「⋯」 (全屏, move, what a narrow header folded, the agent's menu). Replaced the 2×2 block.
 // Shell code: names no feature.
 import { createElement } from "react";
-import { Layers } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { translate } from "../i18n";
 import { useApp } from "../store";
 import { convKey } from "./convShelves";
@@ -81,7 +81,7 @@ export function shelfLauncherMenu(focus: (() => void) | null): MenuEntry[] {
     "separator",
     {
       label: translate("side.newPage"),
-      icon: createElement(Layers, { size: 14 }),
+      icon: createElement(ICONS.sidePage, { size: 14 }),
       hint: bindingLabel("sideNewPage"),
       onSelect: () => {
         focus?.();

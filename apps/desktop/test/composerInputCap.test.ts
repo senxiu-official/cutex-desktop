@@ -5,7 +5,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { composerInputMax, historyMin, INPUT_MIN_LINES, measureComposerInput } from "../src/renderer/src/lib/shortPane";
+import { composerInputMax, fitPaneCaps, historyMin, INPUT_MIN_LINES, measureComposerInput, paneResizePlan } from "../src/renderer/src/lib/shortPane";
+import { COMPOSER_EDITOR, COMPOSER_TEXTAREA } from "../src/renderer/src/lib/composerInput";
 
 const ROOT = resolve(__dirname, "../src/renderer/src");
 const src = (p: string) => readFileSync(resolve(ROOT, p), "utf8");
@@ -77,24 +78,65 @@ describe("measureComposerInput", () => {
     expect(measureComposerInput(pane(false))).toBeNull();
     expect(measureComposerInput(document.createElement("main"))).toBeNull();
   });
+  it("reads both caps before writing on the composer only, skips equal writes and recovers at zero history", () => {
+    const main = pane(true);
+    const block = main.querySelector<HTMLElement>("[data-composer-block]")!;
+    const sc = document.createElement("div");
+    main.prepend(sc);
+    let history = 150;
+    let first = true;
+    Object.defineProperty(sc, "clientHeight", { get: () => history });
+    Object.defineProperty(main, "clientHeight", { get: () => {
+      if (first) expect(block.style.length).toBe(0);
+      return 400;
+    } });
+    const changes = new MutationObserver(() => {});
+    changes.observe(main, { attributes: true, subtree: true, attributeFilter: ["style"] });
+    fitPaneCaps(main, sc, true);
+    first = false;
+    expect(block.style.getPropertyValue("--short-pane-overlay-max")).toBe("138px");
+    expect(block.style.getPropertyValue("--composer-input-max")).toBe("270px");
+    expect(changes.takeRecords().map(r => r.target)).toEqual([block, block]);
+    fitPaneCaps(main, sc, true);
+    expect(changes.takeRecords()).toHaveLength(0);
+    history = 0;
+    fitPaneCaps(main, sc, false);
+    expect(block.style.getPropertyValue("--composer-input-max")).toBe("120px");
+    expect(block.style.getPropertyValue("--short-pane-overlay-max")).toBe("138px");
+    expect(changes.takeRecords().map(r => r.target)).toEqual([block]);
+    changes.disconnect();
+  });
+  it("coalesces simultaneous targets, but still responds to a composer-only resize and skips the cap on streaming", () => {
+    const col = document.createElement("div"), block = document.createElement("div"), sc = document.createElement("div");
+    const plan = (...targets: Element[]) => paneResizePlan(targets.map(target => ({ target })), col, block);
+    expect(plan(sc, block, col)).toEqual({ fit: "pane", follow: true });
+    expect(plan(block, sc)).toEqual({ fit: "pane", follow: true });
+    expect(plan(block)).toEqual({ fit: "input", follow: false });
+    expect(plan(block, col)).toEqual({ fit: "input", follow: true });
+    expect(plan(col)).toEqual({ fit: "none", follow: true });
+  });
 });
 
 describe("wiring", () => {
   it("both composer inputs (textarea and the @-mention input) take min(15rem, the pane's cap)", () => {
+    // 发送区 A (2026-12-24): both classes live in lib/composerInput; Composer uses them.
     const composer = src("components/Composer.tsx");
-    expect(composer.match(/max-h-\[min\(15rem,var\(--composer-input-max,15rem\)\)\]/g)).toHaveLength(2);
+    for (const classes of [COMPOSER_TEXTAREA, COMPOSER_EDITOR]) expect(classes.split(/\s+/)).toContain("max-h-[min(15rem,var(--composer-input-max,15rem))]");
+    expect(composer).toContain("className={`${COMPOSER_TEXTAREA} ${TEXTAREA_PLACEHOLDER_CLASS}`}");
+    expect(composer).toContain("className={COMPOSER_EDITOR}");
     expect(composer).not.toMatch(/data-composer-input[\s\S]{0,1200}?className="max-h-60/);
   });
   it("Conversation sets --composer-input-max on the pane in the short-pane pass, after the fold", () => {
     const conv = src("components/Conversation.tsx");
     const fit = conv.slice(conv.indexOf("const fitShortPane"), conv.indexOf("useEffect(", conv.indexOf("const fitShortPane")));
-    expect(fit).toMatch(/shortPaneFold\(m\)[\s\S]*measureComposerInput\(main\)[\s\S]*setProperty\("--composer-input-max"/);
+    expect(fit).toMatch(/shortPaneFold\(m\)[\s\S]*flushSync\([\s\S]*fitPaneCaps\(main, sc, true\)/);
     // …on the composer block (its input and QueuePanel's overlay read them), not on <main>: an inherited custom property
     // set on the pane restyled the whole timeline on every write (perf/shelf-divider-drag).
-    expect(conv).toMatch(/const capsBox = \(main: HTMLElement\) => main\.querySelector<HTMLElement>\(":scope > \[data-composer-block\]"\) \?\? main;/);
-    expect(fit.match(/const vars = capsBox\(main\);/g)).toHaveLength(2);
+    const caps = src("lib/shortPane.ts");
+    expect(caps).toContain('main.querySelector<HTMLElement>(":scope > [data-composer-block]")');
+    expect(caps).not.toMatch(/main\.style\.setProperty/);
     expect(fit).not.toMatch(/main\.style\.setProperty/);
     // …and again when only the composer block resized (an overflowing pane: the history stays 0 px).
-    expect(conv).toMatch(/querySelector\("\[data-composer-block\]"\)[\s\S]{0,200}fitComposerInput\(pane, scroller\.current\)[\s\S]{0,80}capRo\.observe\(block\)/);
+    expect(conv).toMatch(/paneResizePlan\(entries, el, block\)[\s\S]*fit === "input"[\s\S]*fitPaneCaps\(pane, sc, false\)[\s\S]*ro\.observe\(block\)/);
   });
 });

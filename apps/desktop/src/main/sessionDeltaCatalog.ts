@@ -276,8 +276,8 @@ export class SessionDeltaCatalog {
               loaded++;
             } else keys.set(key.cutexSessionId, lifecycle);
           }
-          if (loaded) {
-            // The known total grows as pages arrive; publish before requesting the next.
+          if (lifecycle === "active" && loaded && page.sessions.length) {
+            // Only active pages advance these counters. Archived IDs do not change the rows to peek.
             this.building = { state, loaded, total };
             this.onProgress?.(loaded, total);
           }
@@ -287,7 +287,7 @@ export class SessionDeltaCatalog {
         } while (cursor);
       }
       this.building = { state, loaded, total };
-      if (keys.size || !loaded) this.onProgress?.(loaded, total);
+      if (!loaded) this.onProgress?.(loaded, total);
       await this.hydrate(state, keys);
     } finally { this.building = undefined; }
     return state;

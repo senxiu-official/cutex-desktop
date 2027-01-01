@@ -8,6 +8,7 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { checkFolderOpen } from "./fileWrites";
 import {
   isPackId,
   isPortraitStem,
@@ -151,7 +152,7 @@ export class PortraitPackStore {
 
   async openFolder(openPath: (dir: string) => Promise<unknown>): Promise<PortraitPacksState> {
     await mkdir(this.dir, { recursive: true });
-    await openPath(this.dir);
+    await checkFolderOpen(openPath(this.dir));
     return this.list();
   }
 

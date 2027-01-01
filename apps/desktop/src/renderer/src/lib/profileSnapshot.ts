@@ -21,7 +21,7 @@ export interface ProfileSnapshot {
   quota: QuotaConfigView | null;
 }
 
-type ProfileList = { defaultProfile: string | null; profiles: ProfileItem[] };
+export type ProfileList = { defaultProfile: string | null; profiles: ProfileItem[] };
 
 /** Cache key of a host's profile. */
 const keyOf = (hostId: string, name: string) => `${hostId}
@@ -165,8 +165,4 @@ export function updateCachedProfile(name: string, patch: Partial<ProfileSnapshot
   const key = keyOf(hostId, name);
   const prev = cache.get(key);
   if (prev) cache.set(key, { ...prev, ...patch });
-}
-
-export function prefetchProfiles(items: readonly ProfileItem[], hostId = focusHostId()): void {
-  for (const item of items) if (!cache.has(keyOf(hostId, item.name))) void loadProfileSnapshot(item, hostId).catch(() => {});
 }

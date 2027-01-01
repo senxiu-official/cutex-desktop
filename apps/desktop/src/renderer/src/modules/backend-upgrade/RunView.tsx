@@ -3,16 +3,15 @@
 // cancelled, rolled back, failed, or needs-owner with the commands to run on the host. Also the
 // history list (each run expands to the same view).
 import { useState } from "react";
-import { Check, ChevronDown, ChevronRight, CircleDashed, Copy, LoaderCircle, Minus, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { UpgradeRun } from "../../../../shared/backendUpgrade";
 import { Button, EmptyState, ErrorNote, IconButton, Loading, RefreshButton, Section } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
-import { confirmDialog } from "../../lib/contextMenu";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { formatAbsolute, formatWhen, useClock, useNow } from "../../lib/time";
 import { useTargetApi } from "../../lib/targetHost";
 import { useUpgradeAction } from "./hooks";
-import { canCancel, formatDuration, runActive, runModeKeys, runRuntime, runSteps, runtimeLine, secondsSince, servicesDown, unixOf, type StepState } from "./model";
+import { canCancel, formatDuration, recoveryCommand, runActive, runModeKeys, runRuntime, runSteps, runtimeLine, secondsSince, servicesDown, unixOf, type StepState } from "./model";
 import { loadUpgradeStatus } from "./store";
 import { EntityMention } from "../../components/EntityIcon";
 
@@ -32,7 +31,7 @@ export function CommandLine({ text }: { text: string }) {
     <div className="flex items-start gap-2 rounded-md border border-border bg-background px-2.5 py-1.5">
       <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">{text}</code>
       <IconButton label={t("backend-upgrade.copy")} onClick={() => void navigator.clipboard.writeText(text).catch(() => {})}>
-        <Copy size={13} />
+        <Icon name="copy" />
       </IconButton>
     </div>
   );
@@ -41,15 +40,15 @@ export function CommandLine({ text }: { text: string }) {
 function StepIcon({ state }: { state: StepState }) {
   switch (state) {
     case "done":
-      return <Check size={13} className="text-ok" />;
+      return <Icon name="checked" className="text-ok" />;
     case "current":
-      return <LoaderCircle size={13} className="animate-spin text-accent" />;
+      return <Icon name="loading" className="animate-spin text-accent" />;
     case "failed":
-      return <X size={13} className="text-danger" />;
+      return <Icon name="close" className="text-danger" />;
     case "stopped":
-      return <Minus size={13} className="text-subtle" />;
+      return <Icon name="remove" className="text-subtle" />;
     default:
-      return <CircleDashed size={13} className="text-subtle/60" />;
+      return <Icon name="stopped" className="text-subtle/60" />;
   }
 }
 
@@ -131,9 +130,12 @@ export function RunDetail({ run }: { run: UpgradeRun }) {
         <div className="space-y-1.5 pb-2">
           <p className="text-xs">{run.needsOwner.reason}</p>
           <p className="text-xs text-subtle">{t("backend-upgrade.run.needsOwnerCommands")}</p>
-          {run.needsOwner.commands.map((c, i) => (
-            <CommandLine key={i} text={c} />
-          ))}
+          {run.needsOwner.commands.map((line, i) => {
+            const command = recoveryCommand(line);
+            return command === null
+              ? <p key={i} className="break-all text-xs text-subtle">{line}</p>
+              : <CommandLine key={i} text={command} />;
+          })}
         </div>
       )}
       {(run.backupDir || (run.displaced ?? []).length > 0 || run.packageRunId) && (
@@ -184,7 +186,7 @@ export function RunNote({ run, onDismiss }: { run: UpgradeRun; onDismiss(): void
         </div>
         <span className="pt-1.5">
           <IconButton label={t("backend-upgrade.note.dismiss")} onClick={onDismiss}>
-            <X size={13} />
+            <Icon name="close" />
           </IconButton>
         </span>
       </div>
@@ -227,12 +229,9 @@ export function RunSection({ hostId, run, native = null, onHandled }: { hostId: 
       hint={t(runModeKeys(runRuntime(run, native)).mode)}
       actions={
         active && cancellable ? (
-          <Button
-            disabled={action.busy}
-            onClick={() => void confirmDialog(t("backend-upgrade.cancelConfirm"), true, { ok: t("backend-upgrade.cancelConfirmOk"), cancel: t("backend-upgrade.cancelConfirmBack") }).then((yes) => {
-              if (yes) void cancel();
-            })}
-          >
+          // owner 2026-12-05 (「二次确认太过分」): one click. Cancel exists only while nothing has changed yet (queued /
+          // waiting-idle / quiescing: cutex `Phase::cancellable`), and the same update can be started again.
+          <Button disabled={action.busy} onClick={() => void cancel()}>
             {t("backend-upgrade.cancel")}
           </Button>
         ) : run.phase === "needs-owner" && onHandled ? (
@@ -257,7 +256,7 @@ function HistoryRow({ run }: { run: UpgradeRun }) {
   return (
     <div className="-mx-4 border-b border-border px-4 py-1.5 last:border-b-0">
       <button type="button" className="flex min-h-7 w-full items-center gap-2 text-left" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {open ? <ChevronDown size={13} className="shrink-0 text-subtle" /> : <ChevronRight size={13} className="shrink-0 text-subtle" />}
+        {open ? <Icon name="expand" className="shrink-0 text-subtle" /> : <Icon name="collapsed" className="shrink-0 text-subtle" />}
         <span className="min-w-0 flex-1 truncate text-sm">
           {t(run.kind === "rollback" ? "backend-upgrade.history.rollback" : "backend-upgrade.history.apply", { from: run.fromRelease, to: run.toRelease })}
         </span>

@@ -3,7 +3,7 @@
 // Read from the agent's loaded timeline when it is there (live), else from history pages (lib/turnRefs).
 // Opening it never selects the agent, never moves the main timeline and shows nothing newer.
 import { useMemo } from "react";
-import { CornerDownRight, RotateCw } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { TimelineBody } from "../../components/Timeline";
 import { useI18n, type MessageKey } from "../../i18n";
 import { jumpToTurn } from "../../lib/jump";
@@ -31,7 +31,7 @@ function Snapshot({ state, reason, onRetry }: { state: TurnPeekParams; reason: M
       {state.snippet && <p className="font-chat-context mt-2 mb-0 line-clamp-6 whitespace-pre-wrap opacity-80"><ScriptText text={state.snippet} /></p>}
       {onRetry && (
         <button onClick={onRetry} className="mt-2 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-accent hover:bg-hover">
-          <RotateCw size={12} />
+          <Icon name="retry" size="xs" />
           {t("conversation.turnPeek.retry")}
         </button>
       )}
@@ -89,13 +89,13 @@ export function TurnPeekActions({ instance, where }: SideBodyProps<TurnPeekParam
         title={can ? t("gutter.jumpHint") : t("gutter.jumpUnavailable")}
         className="flex h-7 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted hover:bg-hover hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
       >
-        <CornerDownRight size={13} />
+        <Icon name="jump" />
         {t("gutter.jump")}
       </button>
     );
   return (
     <button onClick={jump} disabled={!can} title={can ? t("gutter.jumpHint") : t("gutter.jumpUnavailable")} aria-label={t("gutter.jump")} className="flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground disabled:opacity-40">
-      <CornerDownRight size={14} />
+      <Icon name="jump" />
     </button>
   );
 }

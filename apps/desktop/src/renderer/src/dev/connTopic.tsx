@@ -2,6 +2,7 @@
 // 访问管理 · 网络代理 — drawn with mock data (Sam on host-a; hosts host-a / host-b / secondary).
 // A mini-nav inside the topic switches the mock page. `?p=me|devices|access` opens a page,
 // `&h=host-a|host-b|secondary` picks the 访问管理 host. Mock state only, no prefs.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, Copy, Laptop, MoreHorizontal, Server, Smartphone, Monitor, Plus } from "lucide-react";
 import { Button, LinkRow, ListRow, Section, Segmented, Select, SettingRow, TextField, Toggle } from "../components/settings/Form";
@@ -9,7 +10,7 @@ import { Button, LinkRow, ListRow, Section, Segmented, Select, SettingRow, TextF
 const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-caption/[inherit] whitespace-nowrap";
 const T = {
   local: <span className={`${CHIP} bg-surface-2 text-muted`}><Monitor size={11} />本地桌面应用</span>,
-  host: (picker: ReactNode) => <span className={`${CHIP} bg-accent/12 pr-0.5 text-accent`}><Server size={11} />cutex 后端 ·{picker}</span>,
+  host: (picker: ReactNode) => <span className={`${CHIP} bg-accent/12 pr-0.5 text-accent`}><Server size={11} />{CORE_NAME} ·{picker}</span>,
   self: <span className={`${CHIP} bg-accent/12 text-accent`}>此设备</span>,
   owner: <span className={`${CHIP} bg-surface-2 text-muted`}>主人</span>,
   member: <span className={`${CHIP} border border-border text-muted`}>成员</span>,
@@ -243,7 +244,7 @@ function DevicesPage() {
         {others.map((m) => <MachineRow key={m.name} m={m} />)}
       </Section>
       <Section title="添加">
-        <SettingRow agents="none" source="local" label="添加主机" hint="让这台设备连上一台新的 cutex 主机">
+        <SettingRow agents="none" source="local" label="添加主机" hint={`让这台设备连上一台新的 ${CORE_NAME} 主机`}>
           <span className="inline-flex gap-2">
             <Button onClick={() => {}}>通过 SSH 添加主机</Button>
             <Button onClick={() => {}}>用配对码连接</Button>

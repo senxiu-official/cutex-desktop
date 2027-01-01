@@ -18,7 +18,7 @@ function listen(): void {
   listening = true;
   bridge.on("windowState", (s) => useWindowStates.setState({ [KEY_MAIN]: { maximized: !!s.maximized, fullscreen: !!s.fullscreen } }));
   bridge.on("deskWindow", (e) => {
-    if (e.kind === "state") useWindowStates.setState({ [e.deskId]: { maximized: !!e.maximized, fullscreen: !!e.fullscreen } });
+    if (e.kind === "state") useWindowStates.setState({ [e.deskId]: { maximized: !!e.maximized, fullscreen: !!e.fullscreen, ...(e.onTop !== undefined ? { onTop: e.onTop } : {}) } });
   });
 }
 
@@ -32,6 +32,20 @@ function ask(key: string): void {
       if (s && !(key in useWindowStates.getState())) useWindowStates.setState({ [key]: s });
     })
     .catch(() => {});
+}
+
+/**
+ * 置顶 a message popout (its bar's pin, main/popoutOnTop.ts): shown at once, main's `state` event confirms it; a
+ * refusal (no such popout, older main) puts it back. False: this app cannot pin popouts.
+ */
+export async function setPopoutOnTop(deskId: string, on: boolean): Promise<boolean> {
+  const setOnTop = bridge?.window?.desk?.setOnTop;
+  if (!setOnTop) return false;
+  const before = useWindowStates.getState()[deskId] ?? RESTORED;
+  useWindowStates.setState({ [deskId]: { ...before, onTop: on } });
+  const ok = await setOnTop(deskId, on).catch(() => false);
+  if (!ok) useWindowStates.setState({ [deskId]: { ...(useWindowStates.getState()[deskId] ?? RESTORED), onTop: before.onTop ?? false } });
+  return ok;
 }
 
 /** This window's (`deskId`: a desk's) state, kept current. */

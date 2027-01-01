@@ -8,6 +8,7 @@
 // replies on every device); nothing is recorded or cleared here for them — opening an agent is not reading it (a reply
 // is read once it was on screen, lib/readOnSight), and the device-local marks of such a host go when its state comes in.
 import { useSyncExternalStore } from "react";
+import type { AgentAddress } from "../store";
 import { hostKey, keyFocus, onKeyFocus, parseHostKey, projectRecord, registerHostKeyed } from "./hostKeys";
 import { attentionOn, marksOf, onAttentionReady, readReplies, readReply, subscribeHostAttention, type HostAttention } from "./hostAttention";
 
@@ -19,6 +20,17 @@ export interface TurnMark {
   turnId: string | null;
   /** Unseen finished turns of this agent (the sidebar's unread count; absent in older stored marks = 1). */
   count?: number;
+  /**
+   * How many of them the owner started (attention-turn-origin-v1 hosts only; absent = unknown, all someone else's).
+   * The sidebar shows these as the numbered bubble and the rest as a plain dot (owner 2026-12-21).
+   */
+  owner?: number;
+}
+
+/** Unseen turns the owner started (0 unless the host says, `originOn`: it declares attention-turn-origin-v1). */
+export function ownerUnreadCount(mark: TurnMark | undefined, originOn: boolean): number {
+  if (!mark || !originOn || typeof mark.owner !== "number") return 0;
+  return Math.min(Math.max(0, mark.owner), unreadCount(mark));
 }
 
 /** How many finished turns the owner has not seen (the row's unread badge). */
@@ -259,6 +271,23 @@ export function markSeenOn(hostId: string, id: string): void {
   if (hostId === keyFocus()) return markSeen(id);
   if (attentionOn(hostId) || !(hostKey(hostId, id) in stored)) return;
   updateHost(hostId, (marks) => clearMark(marks, id), [id]);
+}
+
+/** A focus change can reveal several hosts' columns at once. Persist and notify once, only for local marks. */
+export function markSeenTogether(agents: readonly AgentAddress[]): void {
+  let next: Record<string, TurnMark> | undefined;
+  const remove = (key: string) => {
+    if (!Object.hasOwn(stored, key)) return;
+    next ??= { ...stored };
+    delete next[key];
+  };
+  for (const { hostId, sessionId } of agents) {
+    if (attentionOn(hostId)) continue;
+    remove(hostKey(hostId, sessionId));
+    // Only the focus host projects unclaimed, pre-multi-host marks.
+    if (hostId === keyFocus() && !parseHostKey(sessionId)) remove(sessionId);
+  }
+  if (next) save(next);
 }
 
 /**

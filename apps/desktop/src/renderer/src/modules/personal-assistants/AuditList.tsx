@@ -9,7 +9,7 @@ import { hostApi } from "../../lib/hostLists";
 import { formatAbsolute } from "../../lib/time";
 import { paErrorText, sessionName, type PaHost } from "./paHooks";
 
-const VERBS = new Set(["create", "bind", "configure", "confirm", "cancel", "prepare", "revise", "directorResponse", "memoryWrite"]);
+const VERBS = new Set(["create", "bind", "configure", "confirm", "cancel", "prepare", "revise", "directorResponse", "memoryWrite", "memoryDelete"]);
 
 export function AuditList({ hostId, assistantId, host, refreshKey, self }: { hostId: string; assistantId: string; host: PaHost | undefined; refreshKey: unknown; /** The assistant's session and name. */ self?: { sessionId: string | null; name: string } }) {
   const { t } = useI18n();

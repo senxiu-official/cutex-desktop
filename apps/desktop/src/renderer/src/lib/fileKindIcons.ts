@@ -1,16 +1,17 @@
 // Icons of the file kinds (lib/fileKinds): file links in messages (components/Markdown FileChip) and the
 // 文件 tree share one set, in the sidebar's line style (lucide, thin stroke).
-import { File, FileArchive, FileBraces, FileCode, FileImage, FileText, FileType, Folder, type LucideIcon } from "lucide-react";
+import { FileBraces, FileType, type LucideIcon } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import type { FileKind } from "./fileKinds";
 
 export const FILE_KIND_ICON: Record<FileKind, LucideIcon> = {
-  markdown: FileText,
+  markdown: ICONS.artifact,
   text: FileType,
-  code: FileCode,
-  image: FileImage,
-  pdf: FileText,
+  code: ICONS.fileKindCode,
+  image: ICONS.fileKindImage,
+  pdf: ICONS.artifact,
   data: FileBraces,
-  archive: FileArchive,
-  folder: Folder,
-  file: File,
+  archive: ICONS.fileKindArchive,
+  folder: ICONS.folder,
+  file: ICONS.file,
 };

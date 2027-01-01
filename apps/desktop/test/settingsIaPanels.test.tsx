@@ -30,30 +30,19 @@ afterEach(() => { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(
 const button = (key: Parameters<typeof translate>[0]) => [...host.querySelectorAll("button")].find((b) => b.textContent === translate(key))!;
 
 describe("empty archive retention policy", () => {
-  it("does not enable deletion on first click, supports cancellation, and confirms exactly once", () => {
+  it("switching on patches at once, with no confirm panel (owner 2026-12-05: recoverable settings change at once)", () => {
     act(() => root.render(h(ArchiveBehaviour)));
     act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
-    expect(fx.patch).not.toHaveBeenCalled();
-    expect(host.textContent).toContain(translate("settings.ia.emptyConfirm", { host: "local" }));
-    act(() => button("settings.ia.emptyCancel").click());
-    expect(fx.patch).not.toHaveBeenCalled();
-    act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
-    act(() => button("settings.ia.emptyEnable").click());
     expect(fx.patch).toHaveBeenCalledExactlyOnceWith({ archiveDeleteEmpty: true });
+    expect(host.textContent).not.toContain(translate("settings.ia.emptyConfirm", { host: "local" }));
     expect(button("settings.ia.emptyEnable")).toBeUndefined();
+    expect(button("settings.ia.emptyCancel")).toBeUndefined();
   });
-  it("allows narrowing without confirmation and rejects a pending confirmation after host change", () => {
+  it("switching off patches at once too", () => {
     fx.enabled = true;
     act(() => root.render(h(ArchiveBehaviour)));
     act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
     expect(fx.patch).toHaveBeenCalledExactlyOnceWith({ archiveDeleteEmpty: false });
-    fx.patch.mockClear(); fx.enabled = false;
-    act(() => root.render(h(ArchiveBehaviour)));
-    act(() => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
-    fx.host = "remote";
-    act(() => root.render(h(ArchiveBehaviour)));
-    expect(button("settings.ia.emptyEnable")).toBeUndefined();
-    expect(fx.patch).not.toHaveBeenCalled();
   });
   it("keeps the legacy capability gate", () => {
     fx.supported = false;

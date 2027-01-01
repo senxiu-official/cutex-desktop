@@ -1,8 +1,8 @@
 // The diff card's viewer (diff.view): a git working-tree diff of the selected agent's workspace, or
 // one turn's changes to a file (text from the timeline, memory only), or a caller's unified diff (`text`, v1.7).
-import { LocateFixed } from "lucide-react";
 import { revealHostInTree, revealInTree } from "../../lib/sideOpen";
-import { useEffect, useRef, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ReadIssueLine } from "../../components/ReadIssueLine";
 import { readIssue, retryDelay, type ReadIssue } from "../../lib/transientError";
 import { UnifiedDiff } from "../../components/UnifiedDiff";
@@ -25,16 +25,17 @@ function GitDiff({ path, staged, visible }: { path: string; staged?: boolean; vi
   const { revision } = useViewerRefresh(hostId, path, root, visible);
   const selectedStage = staged ?? git?.files.find((f) => f.path === path)?.staged;
   const hasFs = useApp((s) => selectedFeatures(s).has("workspace-fs"));
-  const [diff, setDiff] = useState<string | null>(null);
+  const [diff, setDiff] = useState<{ diff: string; truncated?: boolean } | null>(null);
   // A failed read: transient ones read again by themselves (1, 2, 5, 10, 30 s); 重新加载 bumps `attempt`.
   const [issue, setIssue] = useState<ReadIssue | null>(null);
   const [attempt, setAttempt] = useState(0);
   const failures = useRef(0);
-  useEffect(() => {
+  // Clear the previous file and its notice together before the new header paints.
+  useLayoutEffect(() => {
     failures.current = 0;
     setDiff(null);
     setIssue(null);
-  }, [api, scope, hasFs, path, selectedStage]);
+  }, [hostId, api, scope, hasFs, path, selectedStage]);
   useEffect(() => {
     if (!scope || !hasFs) return;
     let live = true;
@@ -44,7 +45,7 @@ function GitDiff({ path, staged, visible }: { path: string; staged?: boolean; vi
         if (!live) return;
         failures.current = 0;
         setIssue(null);
-        setDiff(d.diff);
+        setDiff(d);
       },
       (e: unknown) => {
         if (!live) return;
@@ -57,14 +58,27 @@ function GitDiff({ path, staged, visible }: { path: string; staged?: boolean; vi
       live = false;
       clearTimeout(retry);
     };
-  }, [api, scope, hasFs, path, selectedStage, revision, attempt]);
+  }, [hostId, api, scope, hasFs, path, selectedStage, revision, attempt]);
   if (!hasFs) return <p className="p-3 text-xs text-subtle">{t("diff.noWorkspaceFs")}</p>;
   if (!scope) return <p className="p-3 text-xs text-subtle">{t("diff.noScope")}</p>;
   const issueLine = issue && <ReadIssueLine className="px-1 py-2" issue={issue} retryingText={t("diff.retrying")} failedText={t("diff.failed")} onReload={() => { failures.current = 0; setAttempt((n) => n + 1); }} />;
   // The last diff stays under the line while it retries.
   if (diff === null) return issueLine || <p className="p-3 text-xs text-subtle">…</p>;
-  if (issueLine) return <>{issueLine}{diff ? <UnifiedDiff text={diff} className="py-2" /> : null}</>;
-  return diff ? <UnifiedDiff text={diff} className="py-2" /> : <p className="p-2 text-subtle">{t("diff.noDiff")}</p>;
+  const { diff: text, truncated } = diff;
+  return (
+    <>
+      {truncated && (
+        <p role="status" data-diff-truncated="" className="mt-2 flex shrink-0 items-start gap-1.5 rounded-md border border-warn/30 bg-attention-soft px-2 py-1.5 font-medium text-warn-text">
+          <Icon name="warning" size="xs" className="mt-px shrink-0" aria-hidden />
+          {t(text ? "diff.truncated" : "diff.truncatedEmpty")}
+        </p>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto">
+        {issueLine}
+        {text ? <UnifiedDiff text={text} className="py-2" /> : !issueLine && !truncated && <p className="p-2 text-subtle">{t("diff.noDiff")}</p>}
+      </div>
+    </>
+  );
 }
 
 export function DiffBody({ instance, visible }: SideBodyProps<DiffState>) {
@@ -86,11 +100,11 @@ export function DiffBody({ instance, visible }: SideBodyProps<DiffState>) {
             title={withKey(t("workspace.revealInTreeKey"), bindingLabel("revealInTree"))}
             aria-label={t("workspace.revealInTree")}
           >
-            <LocateFixed size={13} />
+            <Icon name="locate" />
           </button>
         )}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-2 text-xs">
+      <div className={`min-h-0 flex-1 px-2 text-xs ${state.source === "git" ? "flex flex-col" : "overflow-auto"}`}>
         {state.source !== "git" && <p className="py-2 text-xs text-subtle">{t("remote-copies.historical")}</p>}
         {state.source === "git" ? (
           <GitDiff path={state.path} staged={state.staged} visible={visible} />

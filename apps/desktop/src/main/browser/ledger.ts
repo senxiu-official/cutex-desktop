@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { hasSideEffects } from "@cutex-desktop/browser-protocol";
-import { BrowserRelayError, type RelayCommand, type RelayErrorCode, type RelayErrorDetail, type RelayState } from "./relayTypes";
+import { BrowserRelayError, relayCommandLimit, type RelayCommand, type RelayErrorCode, type RelayErrorDetail, type RelayState } from "./relayTypes";
 
 export interface RelayLedgerEntry { readonly requestId: string; readonly dispatchSeq: number; readonly deadlineMono: number; readonly write: boolean; readonly fingerprint: string; state: RelayState; error?: RelayErrorCode; detail?: RelayErrorDetail; abortCause?: RelayErrorCode; lateResults: number }
 export const terminalRelayState = (state: RelayState): boolean => !["accepted", "dispatched", "running"].includes(state);
@@ -16,7 +16,8 @@ export class BrowserRelayLedger {
   get(requestId: string): RelayLedgerEntry | undefined { return this.entries.get(requestId); }
   accept(command: RelayCommand): { entry: RelayLedgerEntry; duplicate: boolean } {
     if (command.connectionGeneration !== this.generation) throw new BrowserRelayError("stale_connection");
-    if (!Number.isSafeInteger(command.dispatchSeq) || command.dispatchSeq < 1 || !Number.isSafeInteger(command.remainingMs) || command.remainingMs < 0 || command.remainingMs > 30_000) throw new BrowserRelayError("invalid_request");
+    if (!Number.isSafeInteger(command.dispatchSeq) || command.dispatchSeq < 1 || !Number.isSafeInteger(command.remainingMs)
+      || command.remainingMs < 0 || command.remainingMs > relayCommandLimit(command.operation)) throw new BrowserRelayError("invalid_request");
     const { remainingMs: _remaining, ...identity } = command;
     const fingerprint = createHash("sha256").update(JSON.stringify(canonical(identity))).digest("hex");
     const known = this.entries.get(command.requestId);

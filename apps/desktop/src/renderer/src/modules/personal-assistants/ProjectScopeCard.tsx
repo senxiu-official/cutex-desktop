@@ -8,7 +8,7 @@
 // state is a line in the card's ⓘ, with 重试 when a write failed). Until
 // cross-host scope exists, only the assistant's own host is offered (cutex refuses other hosts' projects).
 import { useEffect, useMemo, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Button, InfoTip, Section, Segmented } from "../../components/settings/Form";
 import type { PaView } from "../../../../shared/personalAssistants";
@@ -45,23 +45,29 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
   const [saved, setSaved] = useState<PaProjectScope | null | undefined>(undefined);
   const [draft, setDraft] = useState<Draft>({ rules: [], include: [], exclude: [] });
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string; conflict?: boolean } | null>(null);
   const [catalog, setCatalog] = useState<PaProjectFolders | null>(null);
   /** Later pages of the saved `effective` list (r301 GET .../project-scope/effective?cursor=), for `saved.revision`. */
   const [more, setMore] = useState<{ revision: number; items: PaProjectRef[]; nextCursor: string | null } | null>(null);
   const [paging, setPaging] = useState(false);
   const { sidebarSections } = useUiPrefs();
   const paVersion = usePaAgentsVersion((s) => s.version);
-  const load = () =>
+  const load = (conflict = false) =>
     phase1.projectScope(hostId, host?.featureSet, a.id).then(
       (s) => {
         setSaved(s);
         setMore(null);
         if (s) setDraft(draftOf(s));
-        setNote(null);
+        setNote(s && conflict ? { tone: "warn", text: t("personal-assistants.form.stale") } : null);
         if (s && groupIds(s.rules).length) void phase1.projectFolders(hostId).then(setCatalog, () => setCatalog(null));
+        return !!s;
       },
-      (e: unknown) => (setSaved(null), setNote({ tone: "error", text: paErrorText(e, t) })),
+      (e: unknown) => {
+        setSaved(null);
+        const error = paErrorText(e, t);
+        setNote({ tone: "error", conflict, text: conflict ? t("personal-assistants.form.reloadFailed", { error }) : error });
+        return false;
+      },
     );
   useEffect(() => {
     if (online) void load();
@@ -122,7 +128,12 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
     </span>
   );
   if (saved === undefined) return <Section title={title}><div className="py-1.5 text-ui/[inherit] text-subtle">{t("personal-assistants.rail.loading")}</div></Section>;
-  if (!saved) return <Section title={title}><div className="py-1.5 text-ui/[inherit] text-danger" role="alert">{note?.text}</div></Section>;
+  if (!saved) return (
+    <Section title={title}>
+      <div className="py-1.5 text-ui/[inherit] text-danger" role="alert">{note?.text}</div>
+      {online && <Button size="sm" disabled={busy} onClick={() => { setBusy(true); void load(note?.conflict).finally(() => setBusy(false)); }}>{t("personal-assistants.refresh")}</Button>}
+    </Section>
+  );
   const changed = !same(draft, draftOf(saved));
   const name = (ref: PaProjectRef) => projectName(hostOf(ref.instanceId), ref.projectId);
   const targetText = (s: PaProjectScopeTarget) =>
@@ -176,8 +187,7 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
       setNote({ tone: "ok", text: t("personal-assistants.form.saved") });
     } catch (e) {
       if (STALE_CODES.has(paErrorCode(e) ?? "")) {
-        await load();
-        setNote({ tone: "warn", text: t("personal-assistants.form.stale") });
+        await load(true);
       } else setNote({ tone: "error", text: paErrorText(e, t) });
     } finally {
       setBusy(false);
@@ -192,8 +202,7 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
     try {
       const out = await syncFoldersNow(hostId, groupIds(saved.rules));
       if (out) setCatalog(out);
-      await load();
-      setNote({ tone: "ok", text: t("personal-assistants.pscope.synced") });
+      if (await load()) setNote({ tone: "ok", text: t("personal-assistants.pscope.synced") });
     } catch (e) {
       setNote({ tone: "error", text: paErrorText(e, t) });
     } finally {
@@ -224,12 +233,12 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
     <span key={refKey(ref)} className={`inline-flex max-w-full items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs ${tone === "in" ? "border-border text-foreground" : "border-dashed border-border text-muted line-through decoration-subtle"}`} data-tip={why.has(refKey(ref)) ? whyText(why.get(refKey(ref))!) : undefined} data-pa-pscope-chip={tone}>
       <span className="truncate">{name(ref)}</span>
       {reach.length > 1 && <span className="shrink-0 text-subtle">· {hostOf(ref.instanceId)?.label ?? ref.instanceId}</span>}
-      {onRemove && !locked && <button type="button" className="press -mr-0.5 rounded text-subtle hover:text-foreground" aria-label={t("personal-assistants.pscope.remove")} onClick={onRemove}><X size={11} /></button>}
+      {onRemove && !locked && <button type="button" className="press -mr-0.5 rounded text-subtle hover:text-foreground" aria-label={t("personal-assistants.pscope.remove")} onClick={onRemove}><Icon name="close" size="xs" /></button>}
     </span>
   );
   return (
     <div data-pa-project-scope="">
-      <Section title={title} actions={<Button primary disabled={locked || !changed} onClick={() => void save()}>{t("personal-assistants.form.save")}</Button>}>
+      <Section pin title={title} actions={<Button primary disabled={locked || !changed} onClick={() => void save()}>{t("personal-assistants.form.save")}</Button>}>
         {!changed && saved.scopeRefreshPending && <div className="mb-2 text-caption/[inherit] text-subtle" role="status" data-pa-pscope-refreshing="">{t("personal-assistants.pscope.refreshing")}</div>}
         {!changed && !saved.ready && (
           <div className="mb-2 text-caption/[inherit] text-warn" role="status" data-pa-pscope-not-ready="">
@@ -248,7 +257,7 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
           <div className="flex items-center gap-2 text-sm">
             <span className="min-w-0 flex-1">{t("personal-assistants.pscope.rules")}</span>
             <button type="button" disabled={locked || draft.rules.length >= RULES_MAX} title={draft.rules.length >= RULES_MAX ? t("personal-assistants.scope.full", { n: RULES_MAX }) : undefined} className="press inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-accent hover:bg-surface-2 disabled:opacity-50" onClick={(e) => ruleMenu(e.currentTarget)} data-pa-pscope-add-rule="">
-              <Plus size={12} />{t("personal-assistants.pscope.addRule")}
+              <Icon name="add" size="xs" />{t("personal-assistants.pscope.addRule")}
             </button>
           </div>
           {draft.rules.length === 0 && <div className="text-caption/[inherit] text-subtle">{t("personal-assistants.pscope.noRules")}</div>}
@@ -258,7 +267,7 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
                 options={[{ value: "include", label: t("personal-assistants.pscope.include") }, { value: "exclude", label: t("personal-assistants.pscope.exclude") }]}
                 onChange={(effect) => setRules(draft.rules.map((x) => (x.id === r.id ? { ...x, effect } : x)))} />
               <span className="min-w-0 flex-1 truncate text-ui/[inherit]">{targetText(r.scope)}</span>
-              {!locked && <button type="button" className="press rounded p-0.5 text-subtle hover:text-foreground" aria-label={t("personal-assistants.pscope.remove")} onClick={() => setRules(draft.rules.filter((x) => x.id !== r.id))}><X size={13} /></button>}
+              {!locked && <button type="button" className="press rounded p-0.5 text-subtle hover:text-foreground" aria-label={t("personal-assistants.pscope.remove")} onClick={() => setRules(draft.rules.filter((x) => x.id !== r.id))}><Icon name="close" /></button>}
             </div>
           ))}
         </div>
@@ -266,7 +275,7 @@ export function ProjectScopeCard({ hostId, view, hosts, readOnly, onEffective }:
           <div className="flex items-center gap-2 text-sm">
             <span className="min-w-0 flex-1">{t("personal-assistants.pscope.exceptions")}</span>
             <button type="button" disabled={locked || all.length === 0} className="press inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-accent hover:bg-surface-2 disabled:opacity-50" onClick={(e) => exceptionMenu(e.currentTarget)} data-pa-pscope-add-exception="">
-              <Plus size={12} />{t("personal-assistants.pscope.addException")}
+              <Icon name="add" size="xs" />{t("personal-assistants.pscope.addException")}
             </button>
           </div>
           {draft.include.length + draft.exclude.length === 0 ? (

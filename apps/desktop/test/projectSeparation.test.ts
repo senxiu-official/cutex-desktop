@@ -11,9 +11,10 @@ describe("项目颜色 pref (was 项目分隔)", () => {
     for (const v of PROJECT_SEPARATIONS) expect(migrateProjectSeparation(v, PROJECT_SEPARATION_REV)).toBe(v);
   });
 
-  it("a stored header band from the old default moves to none once; later choices are kept", () => {
-    expect(migrateProjectSeparation("header")).toBe("none");
-    expect(migrateProjectSeparation("header", 0)).toBe("none");
+  // Public-release defaults audit (2026-12-21): an unmarked value may be a choice; upgrades never change it.
+  it("a stored header band from before rev 1 is kept (the old default or a choice); later choices are kept", () => {
+    expect(migrateProjectSeparation("header")).toBe("header");
+    expect(migrateProjectSeparation("header", 0)).toBe("header");
     expect(migrateProjectSeparation("header", PROJECT_SEPARATION_REV)).toBe("header");
     expect(migrateProjectSeparation("tint")).toBe("tint");
     expect(migrateProjectSeparation("iconLine", 0)).toBe("iconLine");
@@ -26,8 +27,8 @@ describe("项目颜色 pref (was 项目分隔)", () => {
     expect(migrateProjectSeparation("header", 1)).toBe("header");
     // A band picked after the change stays a band, whatever the old switch said.
     expect(migrateProjectSeparation("header", 2, false)).toBe("header");
-    // Before rev 1 a stored band was the old default: none, as before.
-    expect(migrateProjectSeparation("header", 0, false)).toBe("none");
+    // Before rev 1 too: the same look, 图标下竖线.
+    expect(migrateProjectSeparation("header", 0, false)).toBe("iconLine");
     expect(migrateProjectSeparation("tint", 1, false)).toBe("tint");
   });
 

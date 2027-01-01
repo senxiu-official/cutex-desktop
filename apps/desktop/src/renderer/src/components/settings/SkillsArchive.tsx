@@ -1,7 +1,7 @@
 // Settings → 技能: archive a user skill (cutex skills-archive moves its folder to
 // `<cutex home>/archive/skills/`, never a delete) and the collapsed 「已归档」 list with 恢复.
 import { useState } from "react";
-import { Archive } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { SkillArchiveRecord } from "../../../../shared/skillsArchive";
 import { useI18n } from "../../i18n";
 import { ARMED_BUTTON, useArmed } from "../../lib/armedConfirm";
@@ -22,7 +22,7 @@ export function ArchiveSkillButton({ name, disabled, blocked, onArchive }: { nam
       // A disabled button gets no hover: the wrapper carries the reason.
       <span title={blocked} data-skill-archive-blocked="" className="inline-flex">
         <IconButton label={blocked} disabled onClick={() => {}}>
-          <Archive size={14} />
+          <Icon name="archive" />
         </IconButton>
       </span>
     );
@@ -36,7 +36,7 @@ export function ArchiveSkillButton({ name, disabled, blocked, onArchive }: { nam
     </button>
   ) : (
     <IconButton label={t("codex-config.skills.archiveTitle", { name })} disabled={disabled} onClick={() => setArmed(true)}>
-      <Archive size={14} />
+      <Icon name="archive" />
     </IconButton>
   );
 }

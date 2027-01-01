@@ -1,6 +1,7 @@
 // 浏览器身份 menus (design browser-profiles v3 §2): the switcher's list, the ＋▾ choices and the tab menu's
 // 「用其他身份打开…». Plain builders (no components here, so the component files keep Fast Refresh).
-import { History, Music, Plus, Settings2, Trash2, Users } from "lucide-react";
+import { Music, Users } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { bgplayApplies, isBgplay, setBgplay } from "./bgplay";
 import type { MenuEntry } from "../../lib/contextMenu";
 import { translate } from "../../i18n";
@@ -14,7 +15,7 @@ import { identityRequest, useBrowserIdentities, useIdentityPage } from "./identi
 import { openSide } from "../../lib/sideOpen";
 import { IdentityBadge } from "./IdentityBadge";
 import { useBrowserAccess, type BrowserIdentityWithAccess } from "../../lib/browserIdentityAccess";
-import { Bot } from "lucide-react";
+import { AgentIcon } from "../../components/AgentIcons";
 
 const ICON = 14;
 const list = (): BrowserIdentityView[] => useBrowserIdentities.getState().state?.identities ?? [];
@@ -53,9 +54,9 @@ export function switcherMenu(onNew: () => void): MenuEntry[] {
       onSelect: () => void identityRequest((ids) => ids.setCurrent(view.id)).catch(() => {}),
     })),
     "separator",
-    { label: translate("browser.history.title"), icon: <History size={ICON} />, onSelect: () => openIdentityHistory(current ?? "default") },
-    { label: translate("browser.identity.new"), icon: <Plus size={ICON} />, onSelect: onNew },
-    { label: translate("browser.identity.manage"), icon: <Settings2 size={ICON} />, onSelect: () => openIdentitySettings() },
+    { label: translate("browser.history.title"), icon: <Icon name="history" />, onSelect: () => openIdentityHistory(current ?? "default") },
+    { label: translate("browser.identity.new"), icon: <Icon name="add" />, onSelect: onNew },
+    { label: translate("browser.identity.manage"), icon: <Icon name="settings" />, onSelect: () => openIdentitySettings() },
     // 跨主机同步: identities deleted on another host whose data is still here (清除 / 暂不 in Settings).
     ...cleanupEntry(),
   ];
@@ -63,7 +64,7 @@ export function switcherMenu(onNew: () => void): MenuEntry[] {
 
 function cleanupEntry(): MenuEntry[] {
   const n = useBrowserIdentities.getState().sync?.cleanups.length ?? 0;
-  return n ? [{ label: translate("browser.sync.cleanup.menu", { n }), icon: <Trash2 size={ICON} />, onSelect: () => openIdentitySyncSettings() }] : [];
+  return n ? [{ label: translate("browser.sync.cleanup.menu", { n }), icon: <Icon name="delete" />, onSelect: () => openIdentitySyncSettings() }] : [];
 }
 
 /** ＋▾: a new blank tab in any identity, without changing the switcher's current one; r308: then the agents' own
@@ -80,7 +81,7 @@ export function newTabMenu(newTab: (params: Json) => void, hostId?: string | nul
     })),
     ...(agents.length ? ["separator" as const, ...agents.map((a): MenuEntry => ({
       label: `${a.agentName} · ${translate("browser.agentIds.own")}`,
-      icon: <Bot size={ICON} />,
+      icon: <AgentIcon size={ICON} />,
       hint: translate("browser.agentIds.signIn"),
       onSelect: () => newTab({ url: "about:blank", browserIdentityId: a.key }),
     }))] : []),

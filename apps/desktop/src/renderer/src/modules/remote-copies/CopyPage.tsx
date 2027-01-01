@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { RowMoreButton } from "../../components/RowMoreButton";
-import { ArrowUpDown, Check, Download, ExternalLink, FileText, FolderOpen, LayoutList, Pin, RefreshCw, Rows3, Search, X } from "lucide-react";
+import { ArrowUpDown, Check, Download, ExternalLink, FileText, FolderOpen, Pin, RefreshCw, Rows3, Search, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { sidebarOf, useApp } from "../../store";
 import { rowsOf } from "../../lib/viewHost";
@@ -20,6 +21,7 @@ import { cancelCopy, copyCaps, copyMenu, downloadAgain, keepCopy, openCopy, open
 import { COPY_SORTS, SORT_DESC_FIRST, copyDate, filterCopies, pickSort, copyLocation, placeOf, placeOptions, setCopyView, sortCopies, useCopyView, type CopySort, type CopyView, type PlaceNames } from "./view";
 import { EntityMention } from "../../components/EntityIcon";
 import type { EntityRef } from "../../lib/entityIcon";
+import { PageEmpty } from "../../components/Page";
 
 /** Host labels and project names as the app knows them now (placeOf falls back to what the copy saved). */
 function usePlaceNames(): PlaceNames {
@@ -100,13 +102,13 @@ export function CopyPage() {
     <FolderBar folder={folder} busy={!!copies?.some((c) => c.status === "downloading")} />
     {!!copies?.length && <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3 py-2" data-copy-toolbar>
       <label className="flex min-w-[8rem] flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 focus-within:border-accent">
-        <Search size={13} className="shrink-0 text-subtle" />
+        <Search size={14} className="shrink-0 text-subtle" />
         <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.stopPropagation(); setText(""); } }} placeholder={t("remote-copies.filter")} aria-label={t("remote-copies.filter")} className="min-w-0 flex-1 bg-transparent text-sm outline-none" data-copy-filter />
-        {text && <button type="button" onClick={() => setText("")} aria-label={t("remote-copies.clearFilter")} className="shrink-0 rounded text-subtle hover:text-foreground"><X size={13} /></button>}
+        {text && <button type="button" onClick={() => setText("")} aria-label={t("remote-copies.clearFilter")} className="shrink-0 rounded text-subtle hover:text-foreground"><X size={14} /></button>}
       </label>
       {places.length > 1 && <Select<string> width="w-36" label={t("remote-copies.place")} value={placeShown} onChange={setPlace} options={[{ value: "", label: t("remote-copies.allPlaces") }, ...places.map((p) => ({ ...p, entity: placeEntity(p.value) }))]} />}
       {prefs.view === "cards" && <Button size="sm" variant="ghost" onClick={(e) => sortMenu(e.currentTarget)} aria-label={t("remote-copies.sort")} title={t("remote-copies.sort")} data-copy-sort><ArrowUpDown size={14} data-icon="inline-start" />{t(`remote-copies.sort.${prefs.sort}`)}</Button>}
-      <Segmented<CopyView> label={t("remote-copies.view")} value={prefs.view} onChange={(view) => setCopyView({ view })} options={[{ value: "cards", label: t("remote-copies.view.cards"), icon: <Rows3 size={13} /> }, { value: "list", label: t("remote-copies.view.list"), icon: <LayoutList size={13} /> }]} />
+      <Segmented<CopyView> label={t("remote-copies.view")} value={prefs.view} onChange={(view) => setCopyView({ view })} options={[{ value: "cards", label: t("remote-copies.view.cards"), icon: <Rows3 size={14} /> }, { value: "list", label: t("remote-copies.view.list"), icon: <ICONS.listView size={14} /> }]} />
     </div>}
     <div className="min-h-0 flex-1 overflow-auto p-3">
       {busy && <div className="flex items-center justify-between gap-2 py-2"><p className="text-xs text-muted" role="status">{t("remote-copies.preparing")}</p><Button size="sm" variant="ghost" onClick={dismissCopy}>{t("remote-copies.cancel")}</Button></div>}
@@ -118,7 +120,7 @@ export function CopyPage() {
         <p className="text-xs text-muted">{t("remote-copies.confirmHint")}</p>
         <div className="flex gap-2"><Button size="sm" variant="primary" disabled={starting} onClick={() => void startPrepared()}><Download size={14} data-icon="inline-start" />{t("remote-copies.start")}</Button><Button size="sm" variant="ghost" onClick={dismissCopy}>{t("remote-copies.cancel")}</Button></div>
       </section>}
-      {copies?.length === 0 && !pending && !busy && <div className="flex flex-col items-center gap-2 py-12 text-center text-muted"><Download size={28} /><p className="text-sm">{t("remote-copies.empty")}</p><p className="text-xs">{t("remote-copies.emptyHint")}</p></div>}
+      {copies?.length === 0 && !pending && !busy && <PageEmpty hint={t("remote-copies.emptyHint")}>{t("remote-copies.empty")}</PageEmpty>}
       {!!copies?.length && !shown.length && filtered && <div className="flex flex-col items-center gap-2 py-8 text-center text-muted" data-copy-no-match><p className="text-sm">{t("remote-copies.noMatch")}</p><Button size="sm" variant="ghost" onClick={() => { setText(""); setPlace(""); }}>{t("remote-copies.clearFilter")}</Button></div>}
       {prefs.view === "list"
         ? !!shown.length && <CopyList copies={shown} names={names} sort={prefs.sort} desc={prefs.desc} />
@@ -136,7 +138,7 @@ function CopyRow({ copy }: { copy: RemoteCopy }) {
   const location = local ? copyLocation(folder, copy) : null;
   const date = (value: string) => new Date(value).toLocaleString();
   return <article className="flex flex-col gap-2 rounded-lg border border-border/70 p-3" data-copy-row={copy.id}>
-    <div className="flex items-start gap-2"><FileText size={17} className="mt-0.5 shrink-0 text-muted" /><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-medium" title={copy.name}>{copy.name}</h3><p className="mt-0.5 break-all text-xs text-muted" data-copy-source>{source}</p>{location && <p className="mt-0.5 flex min-w-0 gap-1.5 text-caption text-subtle" title={location} data-copy-location><span className="shrink-0">{t("remote-copies.location")}</span><span className="min-w-0 truncate font-mono [direction:rtl] text-left"><bdi>{location}</bdi></span></p>}</div><span className="shrink-0 text-xs text-muted">{formatSize(copy.size)}</span></div>
+    <div className="flex items-start gap-2"><FileText size={16} className="mt-0.5 shrink-0 text-muted" /><div className="min-w-0 flex-1"><h3 className="truncate text-sm font-medium" title={copy.name}>{copy.name}</h3><p className="mt-0.5 break-all text-xs text-muted" data-copy-source>{source}</p>{location && <p className="mt-0.5 flex min-w-0 gap-1.5 text-caption text-subtle" title={location} data-copy-location><span className="shrink-0">{t("remote-copies.location")}</span><span className="min-w-0 truncate font-mono [direction:rtl] text-left"><bdi>{location}</bdi></span></p>}</div><span className="shrink-0 text-xs text-muted">{formatSize(copy.size)}</span></div>
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"><span>{t(`remote-copies.${copy.status}`)}</span>{copy.kept ? <span>{t("remote-copies.kept")}</span> : copy.expiresAt ? <span>{t("remote-copies.expires", { at: date(copy.expiresAt) })}</span> : null}</div>
     {copy.downloadedAt && <p className="text-xs text-subtle">{t("remote-copies.downloaded", { at: date(copy.downloadedAt) })}</p>}
     {active && <div className="flex items-center gap-2"><progress className="h-1.5 min-w-0 flex-1 accent-accent" value={copy.received} max={Math.max(copy.size, 1)} aria-label={t("remote-copies.downloading")} /><span className="text-xs tabular-nums text-muted">{formatSize(copy.received)} / {formatSize(copy.size)}</span></div>}
@@ -194,7 +196,7 @@ function CopyList({ copies, names, sort, desc }: { copies: RemoteCopy[]; names: 
         return <span className="flex min-w-0 items-center gap-2" title={`${c.name}\n${c.source.path}${c.source.artifact ? ` @${c.source.artifact.version}` : ""}`}>
           <Icon size={15} className="shrink-0 text-muted" aria-hidden />
           <span className={`min-w-0 truncate ${c.status === "expired" || c.status === "missing" ? "text-muted" : ""}`} data-copy-name>{c.name}</span>
-          {c.kept && <Pin size={11} className="shrink-0 text-subtle" aria-label={t("remote-copies.kept")} />}
+          {c.kept && <Pin size={12} className="shrink-0 text-subtle" aria-label={t("remote-copies.kept")} />}
         </span>;
       },
     },

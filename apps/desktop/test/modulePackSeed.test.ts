@@ -37,32 +37,32 @@ function fixture(id: UpgradePackId) {
   return { temp, root, payload, archive, setup, service, clean: () => rmSync(temp, { recursive: true, force: true }) };
 }
 
-const ids = ["claude-science", "nci", "baidu-pan"] as const;
+const ids = ["nci", "baidu-pan"] as const;
 
 it.each(ids)("%s direct old-release skip and manual replacement seed a signed pack with no network", async id => {
   const f = fixture(id);
   try {
     // The old profile had the bundled module only: the new app can be in a completely different install directory.
-    expect(f.service().seedBundled(id).migrations?.[id]).toBe("seed_missing");
+    expect((await f.service().seedBundled(id)).migrations?.[id]).toBe("seed_missing");
     f.setup();
     const first = f.service();
-    const seeded = first.seedBundled(id);
+    const seeded = await first.seedBundled(id);
     expect(seeded.migrations?.[id]).toBe("installed");
     expect(seeded.installed[0]).toMatchObject({ id, version: "1.1.0" });
     const reopened = f.service();
-    expect(reopened.seedBundled(id).migrations?.[id]).toBe("complete");
+    expect((await reopened.seedBundled(id)).migrations?.[id]).toBe("complete");
     await reopened.remove({ id });
-    expect(f.service().seedBundled(id).installed).toEqual([]);
+    expect((await f.service().seedBundled(id)).installed).toEqual([]);
   } finally { f.clean(); }
 });
 
-it.each(ids)("%s rejects the test key in production and refuses corrupted upgrade bytes", id => {
+it.each(ids)("%s rejects the test key in production and refuses corrupted upgrade bytes", async id => {
   const f = fixture(id);
   try {
     f.setup();
-    expect(f.service(true).seedBundled(id)).toMatchObject({ migrations: { [id]: "seed_invalid" }, installed: [] });
+    expect(await f.service(true).seedBundled(id)).toMatchObject({ migrations: { [id]: "seed_invalid" }, installed: [] });
     writeFileSync(join(f.payload, f.archive), "corrupted");
-    expect(f.service().seedBundled(id)).toMatchObject({ migrations: { [id]: "seed_invalid" }, installed: [] });
+    expect(await f.service().seedBundled(id)).toMatchObject({ migrations: { [id]: "seed_invalid" }, installed: [] });
   } finally { f.clean(); }
 });
 
@@ -87,10 +87,10 @@ it.each(ids)("%s keeps an owner-confirmed pack and its trust entry through seedi
     const trust = () => JSON.parse(readFileSync(join(f.root, "local.json"), "utf8")).trust;
     const confirmed = trust();
     expect(confirmed[id]).toMatchObject({ version });
-    expect(first.seedBundled(id)).toMatchObject({ migrations: { [id]: "kept" }, installed: [{ id, version, local: true }] });
+    expect(await first.seedBundled(id)).toMatchObject({ migrations: { [id]: "kept" }, installed: [{ id, version, local: true }] });
     const safeStart = f.service(false, { ...local, skip: true });
-    expect(safeStart.seedBundled(id)).toMatchObject({ migrations: { [id]: "kept" }, installed: [] });
-    expect(safeStart.view().local.held).toEqual([{ id, version, reason: "safeStart" }]);
+    expect(await safeStart.seedBundled(id)).toMatchObject({ migrations: { [id]: "kept" }, installed: [] });
+    expect((await safeStart.view()).local.held).toEqual([{ id, version, reason: "safeStart" }]);
     expect(trust()).toEqual(confirmed);
     expect(readFileSync(join(f.root, id, version, "index.js"), "utf8")).toBe(entry);
   } finally { f.clean(); }

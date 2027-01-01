@@ -4,7 +4,7 @@
 // (+ activity / latest progress) · requester → target · time · ⋯ (the delegation menu). Without
 // cutex asks there is nothing to list: compact shows nothing, the full list a short note.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, ChevronDown, ChevronRight, MoreHorizontal } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { SessionAvatar } from "@cutex-desktop/protocol";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
@@ -15,13 +15,15 @@ import { hasDelegationViews, loadClosedDelegations, useDelegations, useHostDeleg
 import { hostKey } from "../lib/hostKeys";
 import { useTargetFeatures, useTargetHostId, useTargetIsFocus, useTargetSelect, useTargetSidebar } from "../lib/targetHost";
 import { useDelegationContext } from "../lib/delegationsView";
+import { useCachedRowFacts } from "../lib/continuationReads";
 import { openDelegationDetail } from "../lib/delegationOpen";
 import { focusDelegation } from "../lib/focusRequest";
 import { taskTag } from "../lib/tasks";
 import { formatAbsolute, formatWhen, useClock } from "../lib/time";
 import { Avatar } from "./Avatar";
 import { DataTable, type Column } from "./DataTable";
-import { DelegationHops, DelegationStatusMark, DelegationTag } from "./DelegationParts";
+import { DelegationHops, DelegationTag } from "./DelegationParts";
+import { DelegationStatusMarkFor } from "./DelegationStatusMarkFor";
 import { PeerParty } from "./PeerParty";
 import { RowReceiptTag } from "./CrossHostReceipt";
 import { crossHostOf, receiptWords } from "../lib/crossHost";
@@ -67,7 +69,7 @@ function When({ d, bucket }: { d: AskSummary; bucket: DelegationBucket }) {
 // (DataTable `fit`; owner 2026-12-03: no table scrolls sideways or squeezes its name away).
 const DELEGATION_REM = 10;
 
-function useColumns(compact: boolean): Column<AskSummary>[] {
+function useColumns(compact: boolean) {
   const { t } = useI18n();
   const select = useTargetSelect();
   const hostId = useTargetHostId();
@@ -75,8 +77,11 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
   const views = hasDelegationViews(features);
   const party = useParties();
   const nameOf = (id: string) => party(id).name;
+  const menuFor = (record: AskSummary) => delegationMenu(record, t, nameOf, { host: hostId, views });
   const progress = useDelegations((s) => s.progress);
   const ctxOf = useDelegationContext();
+  // r357: a row's facts when its tree node was already read elsewhere (no read for the list).
+  const cached = useCachedRowFacts(hostId);
   const columns: Column<AskSummary>[] = [
     {
       key: "status",
@@ -89,7 +94,7 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
         const ch = crossHostOf(d, features);
         const words = ch ? receiptWords((k, v) => t(k as MessageKey, v), ch) : null;
         const receipt = words ? t("crossHost.receiptHover", { words: [words.state, words.reason].filter(Boolean).join(" · ") }) : null;
-        return <DelegationStatusMark status={delegationStatus(d, ctxOf(d))} name={d.remote?.targetName ?? d.targetName ?? nameOf(d.target)} error={[receipt, d.attempt?.lastError ?? d.remote?.lastError].filter(Boolean).join("\n") || null} className="max-w-full text-xs" />;
+        return <DelegationStatusMarkFor status={delegationStatus(cached(d), ctxOf(d))} name={d.remote?.targetName ?? d.targetName ?? nameOf(d.target)} error={[receipt, d.attempt?.lastError ?? d.remote?.lastError].filter(Boolean).join("\n") || null} ask={hostId ? { hostId, askId: d.askId } : undefined} className="max-w-full text-xs" />;
       },
     },
     {
@@ -128,13 +133,13 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
       cell: (d) => {
         const requester = requesterSession(d.requester);
         const from = requester ? party(requester) : { name: requesterName(d.requester) ?? "" };
-        const to = party(d.target);
         const peer = peerSideOf(d);
+        const to = peer?.side === "target" ? null : party(d.target);
         return (
           <div className="flex min-w-0 items-center gap-1 text-xs text-muted">
             {!compact &&
               (peer?.side === "requester" ? (
-                <PeerParty text={peer.name} label={peer.label} size={16} quiet instanceId={peer.instanceId} hostId={hostId} />
+                <PeerParty text={peer.name} label={peer.label} size={16} quiet instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={hostId} />
               ) : isOwnerRequest(d.requester) ? (
                 <span className="shrink-0 font-medium text-foreground">{t("delegation.you")}</span>
               ) : (
@@ -142,13 +147,13 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
                   <Avatar name={from.name} avatar={from.avatar} seed={requester} size={16} />
                 </button>
               ))}
-            {!compact && <ArrowRight size={11} className="shrink-0 text-subtle" />}
+            {!compact && <Icon name="go" size="xs" className="shrink-0 text-subtle" />}
             {peer?.side === "target" ? (
-              <PeerParty text={peer.name} label={peer.label} size={16} quiet instanceId={peer.instanceId} hostId={hostId} />
+              <PeerParty text={peer.name} label={peer.label} size={16} quiet instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={hostId} />
             ) : (
               <button onClick={() => void select(d.target)} className="flex min-w-0 items-center gap-1 hover:text-foreground">
-                <Avatar name={d.targetName ?? to.name} avatar={to.avatar} seed={d.target} size={16} />
-                <span className="truncate">{d.targetName ?? to.name}</span>
+                <Avatar name={d.targetName ?? to?.name ?? d.target} avatar={to?.avatar} seed={d.target} size={16} />
+                <span className="truncate">{d.targetName ?? to?.name ?? d.target}</span>
               </button>
             )}
           </div>
@@ -161,19 +166,20 @@ function useColumns(compact: boolean): Column<AskSummary>[] {
       header: "",
       width: "2rem",
       cell: (d) => (
-        <button onClick={(e) => openMenuFrom(e.currentTarget, delegationMenu(d, t, nameOf, { host: hostId, views }))} aria-label={t("delegation.more")} className="rounded p-0.5 text-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-2 hover:text-foreground focus-visible:opacity-100">
-          <MoreHorizontal size={14} />
+        <button onClick={(e) => openMenuFrom(e.currentTarget, menuFor(d))} aria-label={t("delegation.more")} className="rounded p-0.5 text-subtle opacity-0 group-hover:opacity-100 hover:bg-surface-2 hover:text-foreground focus-visible:opacity-100">
+          <Icon name="more" />
         </button>
       ),
     },
   ];
-  return compact ? columns.filter((c) => c.key !== "menu") : columns;
+  const rowMenu = (record: AskSummary) => contextMenu(() => menuFor(record));
+  return { columns: compact ? columns.filter((c) => c.key !== "menu") : columns, rowMenu };
 }
 
 function Fold({ label, count, open, onToggle }: { label: string; count?: number | null; open: boolean; onToggle(): void }) {
   return (
     <button onClick={onToggle} aria-expanded={open} className="mt-4 flex items-center gap-1.5 px-2 pb-1 text-xs font-medium text-muted hover:text-foreground">
-      {open ? <ChevronDown size={12} className="text-subtle" /> : <ChevronRight size={12} className="text-subtle" />}
+      {open ? <Icon name="expand" size="xs" className="text-subtle" /> : <Icon name="collapsed" size="xs" className="text-subtle" />}
       {label}
       {count != null && <span className="font-normal text-subtle">{count}</span>}
     </button>
@@ -212,7 +218,7 @@ function Delegations({ projectId, only, limit, preset, actions }: { projectId?: 
   const [query, setQuery] = useState("");
   const [doneOpen, setDoneOpen] = useState(false);
   const [doneShown, setDoneShown] = useState(DONE_PAGE);
-  const columns = useColumns(compact);
+  const { columns, rowMenu } = useColumns(compact);
   const ctxOf = useDelegationContext();
 
   const scoped = Object.values(byId).filter((d) => !projectId || d.projectId === projectId);
@@ -233,12 +239,11 @@ function Delegations({ projectId, only, limit, preset, actions }: { projectId?: 
     if (!doneOpen) void loadClosedDelegations();
     setDoneOpen(!doneOpen);
   };
-  const rowMenu = (d: AskSummary) => contextMenu(() => delegationMenu(d, t, (id) => party(id).name, { host: hostId }));
 
   return (
     <>
       {!compact && (
-        <PageToolbar>
+        <PageToolbar fixed>
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("delegations.search")} className="mr-auto w-48 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" />
           <SearchableSelect
             value={agent}

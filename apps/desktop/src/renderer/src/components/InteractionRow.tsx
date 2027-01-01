@@ -5,19 +5,18 @@
 // collapsed line, not opened: 「（已隐藏）」, also when cutex kept only that it was answered (`redacted`),
 // so it never reads as unanswered. Opened, a row says who answered and when (saved rows: cutex's record).
 import { useState } from "react";
-import { Check, ChevronDown, ChevronRight, MessageCircleQuestion, MonitorSmartphone, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { useUiPrefs } from "../lib/prefs";
 import { answerHidden, choiceOf, glyphOf, questionAnswers, rowParts, type InteractionGlyph, type InteractionRecord } from "../lib/interactionLog";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { HoverText } from "./HoverCard";
-import { Icon } from "@cutex-desktop/ui-icons";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 
-const GLYPH_ICON: Record<InteractionGlyph, typeof Check> = {
-  question: MessageCircleQuestion,
-  approve: Check,
-  reject: X,
-  elsewhere: MonitorSmartphone,
+const GLYPH_ICON: Record<InteractionGlyph, typeof ICONS.checked> = {
+  question: ICONS.question,
+  approve: ICONS.checked,
+  reject: ICONS.close,
+  elsewhere: ICONS.devices,
 };
 const GLYPH_CLASS: Record<InteractionGlyph, string> = {
   question: "text-muted",
@@ -70,7 +69,7 @@ function QuestionDetail({ header, question, options, selected, isSecret, hidden 
             const picked = selected.includes(option.label);
             return (
               <li key={option.label} className={`flex items-start gap-1.5 text-xs ${picked ? "text-foreground" : "text-subtle"}`}>
-                <span className="mt-0.5 w-3.5 shrink-0">{picked ? <Check size={12} className="text-accent" /> : null}</span>
+                <span className="mt-0.5 w-3.5 shrink-0">{picked ? <Icon name="checked" size="xs" className="text-accent" /> : null}</span>
                 <span className="min-w-0">
                   {option.label}
                   {option.description && <span className="ml-1.5 text-subtle">{option.description}</span>}
@@ -193,7 +192,7 @@ export function InteractionRow({ record }: { record: InteractionRecord }) {
               </span>
             </>
           )}
-          {open ? <ChevronDown size={13} className="shrink-0 text-subtle" /> : <ChevronRight size={13} className="shrink-0 text-subtle" />}
+          {open ? <Icon name="expand" className="shrink-0 text-subtle" /> : <Icon name="collapsed" className="shrink-0 text-subtle" />}
         </span>
       </button>
       {open && (

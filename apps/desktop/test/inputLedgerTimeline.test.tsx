@@ -61,6 +61,49 @@ function setup() {
   return { host, root, show };
 }
 describe("ledger bubble handoff", () => {
+  it.each(["user_input_in_progress", "owner_input_backlog_pending"])("owner ingress %s displays not sent and retry only for a definite wait refusal, preserving the bubble", async code => {
+    const { root, show, host } = setup();
+    const { ownerIngressWaitMessage } = await import("../src/shared/ipcInput");
+    const { zhCN } = await import("../src/renderer/src/i18n/zh-CN");
+    const error = "Error invoking remote method 'cutex-desktop:invoke': Error: " + ownerIngressWaitMessage(250, code);
+    fx.state.ledgerOutbox = { [key]: [{ ...o0, phase: "unconfirmed", error }] };
+    await show();
+    expect(host.querySelectorAll("[data-send-bubble]")).toHaveLength(1);
+    const label = host.querySelector('[data-testid="local-send-label"]')!;
+    expect(label.textContent).toBe("inputLedger.record.failed");
+    expect(zhCN["inputLedger.record.failed"]).toBe("未发送");
+    expect(label.getAttribute("data-tip")).toBe("inputLedger.retryNothingSent");
+    expect(host.querySelector('[data-effect="retry"]')).toBeTruthy();
+    fx.state.ledgerOutbox = { [key]: [{ ...o0, phase: "unconfirmed", error: code + ": unresolved" }] };
+    await show();
+    expect(host.textContent).toContain("nextUp.state.unconfirmed");
+    expect(host.textContent).not.toContain("inputLedger.record.failed");
+    expect(host.textContent).toContain(TEXT);
+    await act(async () => root.unmount()); host.remove();
+  });
+  it("shows only a verified ingress receipt, from O0 to the mirror, until a later state takes over", async () => {
+    const { root, show, host } = setup();
+    const received = { ...o0, ingressSequence: 7 };
+    fx.state.ledgerOutbox = { [key]: [received] };
+    fx.state.ledgerOwnerDrafts = { [key]: { [CLIENT]: received } };
+    await show();
+    expect(host.textContent).toContain("nextUp.state.sending.received");
+    expect(host.querySelector('[data-effect="retry"]')).toBeNull();
+    fx.state.ledgerOutbox = {};
+    fx.state.inputs = { [key]: ledger([record(CLIENT, { cutexSessionId: SID, preview: TEXT })]) };
+    await show();
+    expect(host.textContent).toContain("nextUp.state.sending.received");
+    expect(host.querySelectorAll("[data-send-bubble]")).toHaveLength(1);
+    fx.state.ledgerOwnerDrafts = { [key]: { [CLIENT]: o0 } };
+    await show();
+    expect(host.textContent).not.toContain("nextUp.state.sending.received");
+    fx.state.ledgerOwnerDrafts = { [key]: { [CLIENT]: received } };
+    fx.state.inputs = { [key]: ledger([record(CLIENT, { cutexSessionId: SID, state: "failed", reason: "admission_timeout", preview: TEXT })]) };
+    await show();
+    expect(host.textContent).not.toContain("nextUp.state.sending.received");
+    expect(host.textContent).toContain("nextUp.state.failed");
+    await act(async () => root.unmount()); host.remove();
+  });
   it("keeps bound old delegation, tell and Task rows behind history paging, then joins each native row once", async () => {
     const { root, show, host } = setup();
     const kinds = ["delegationRequest", "agentMessage", "systemNotice"] as const;

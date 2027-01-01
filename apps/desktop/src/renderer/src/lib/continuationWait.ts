@@ -1,11 +1,21 @@
 // r290 P14 yielded wait (continuationWait): what follows the status word. Pure, so tests and the views agree.
 import type { ContinuationWait } from "../../../shared/ipc";
 import { formatAt } from "./time";
+import { continuationFacts } from "../../../shared/continuationFacts";
+import { CONDITION_WAIT_KEY, conditionWait } from "./continuationStory";
 
 export type ContinuationTrailing =
   | { key: "delegation.cont.inMinutes" | "delegation.cont.inHours"; n: number }
-  | { key: "delegation.cont.at"; time: string }
-  | { key: "delegation.cont.overdue" | "delegation.cont.children" | "delegation.cont.jobs" };
+  | { key: "delegation.cont.at" | "delegation.cont.quotaAt"; time: string }
+  | { key: "delegation.cont.quotaUnknown" | "delegation.cont.overdue" | "delegation.cont.children" | "delegation.cont.jobs" }
+  // r357 condition waits (a command, a process, a file, a local service); the deadline follows in the views.
+  | { key: "delegation.cont.wait.command" | "delegation.cont.wait.processExit" | "delegation.cont.wait.file" | "delegation.cont.wait.http"
+      | "delegation.cont.wait.interrupted" | "delegation.cont.wait.interruptedSoon" | "delegation.cont.wait.other" }
+  // r357 A r3: the condition was lost; it wakes once, interrupted, at {time}.
+  | { key: "delegation.cont.wait.interruptedAt"; time: string };
+
+/** The light row's own kinds (r290 P14 and the condition waits); any other kind is shown neutrally. */
+const ROW_KINDS = new Set(["after", "children", "jobs", "command", "processExit", "file", "http", "interrupted"]);
 
 /** Wakes in a row without new progress that pause a delegation (owner 2026-11-28; cutex STALL_WAKES). Ask rows do not
  *  carry it; the tree's `stallThreshold` wins where it is read. */
@@ -15,6 +25,11 @@ export const STALL_WAKES = 8;
 export function pauseReasonOf(cont: Pick<ContinuationWait, "state" | "pauseReason"> | null | undefined): "stall" | "quota" | null {
   if (cont?.state !== "paused") return null;
   return cont.pauseReason === "stall" || cont.pauseReason === "quota" ? cont.pauseReason : null;
+}
+
+/** Older hosts also used "quota" for a precautionary pause. Only a provider error has the retry field. */
+export function providerLimitWait(cont: ContinuationWait | null | undefined): boolean {
+  return pauseReasonOf(cont) === "quota" && typeof cont?.canResume === "boolean";
 }
 
 /** Reasons a host may give for a wait that has not continued (continuationWait.blockedReason); others show none. */
@@ -44,11 +59,20 @@ export function continuationOverdue(cont: ContinuationWait, now: number): boolea
  * says it) or a timed wait without a time.
  */
 export function continuationTrailing(cont: ContinuationWait, now: number): ContinuationTrailing | null {
+  if (providerLimitWait(cont)) {
+    const reset = cont.nextWakeAt ? Date.parse(cont.nextWakeAt) : NaN;
+    return Number.isFinite(reset) ? { key: "delegation.cont.quotaAt", time: formatAt(reset / 1000, now) } : { key: "delegation.cont.quotaUnknown" };
+  }
   if (cont.state !== "waiting") return null;
+  const condition = conditionWait(continuationFacts(cont), now);
+  if (condition) return condition.time !== undefined ? { key: "delegation.cont.wait.interruptedAt", time: condition.time } : { key: condition.key as "delegation.cont.wait.command" };
   if (cont.kind === "children") return { key: "delegation.cont.children" };
   if (cont.kind === "jobs") return { key: "delegation.cont.jobs" };
+  // A light row without the tree's facts: its own kind (the time of a lost condition is on the tree node).
+  const own = CONDITION_WAIT_KEY[cont.kind as keyof typeof CONDITION_WAIT_KEY];
+  if (own) return { key: own };
   const at = cont.nextWakeAt ? Date.parse(cont.nextWakeAt) : NaN;
-  if (!Number.isFinite(at)) return null;
+  if (!Number.isFinite(at)) return ROW_KINDS.has(cont.kind) ? null : { key: "delegation.cont.wait.other" };
   if (at <= now) return { key: "delegation.cont.overdue" };
   const min = Math.ceil((at - now) / 60_000);
   if (min < 60) return { key: "delegation.cont.inMinutes", n: min };

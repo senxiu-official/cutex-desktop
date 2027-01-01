@@ -4,9 +4,9 @@
 // `AskpassSession` ssh may also ask (key passphrase, password, keyboard-interactive, unknown host
 // key) through the desktop's prompt dialog (main/sshAskpass.ts); without one it runs in BatchMode
 // and never asks. Pure argument building and error classification live in shared/hosts.ts.
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { rename, writeFile } from "node:fs/promises";
+import { execFile, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rename, rmdir, writeFile } from "node:fs/promises";
 import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import {
@@ -125,7 +125,7 @@ export async function runSsh(target: SshTarget, command: string, timeoutMs = 30_
     const timer = setInterval(() => {
       if (!expired()) return;
       clearInterval(timer);
-      killTree(child);
+      stopSsh(child);
       reject(new SshFailure({ code: "timeout", detail: `no answer within ${Math.round(timeoutMs / 1000)} s` }));
     }, Math.min(250, timeoutMs));
     child.on("error", (error: NodeJS.ErrnoException) => {
@@ -197,14 +197,46 @@ export function portListening(port: number, timeoutMs = 1000): Promise<boolean> 
   });
 }
 
-/**
- * Kill ssh and anything it started (ProxyJump / ProxyCommand children). Windows: `taskkill /T`
- * (synchronous, so it also works from before-quit); POSIX: the process group (spawned detached).
- */
+const stopping = new Map<ChildProcess, Promise<void>>();
+
+/** before-quit waits for concurrent taskkill commands without blocking Electron. */
+export function pendingSshStops(): Promise<void> | null {
+  return stopping.size ? Promise.all(stopping.values()).then(() => {}) : null;
+}
+
+function stopSsh(child: ChildProcess): void {
+  if (process.platform !== "win32") return killTree(child);
+  const pid = child.pid;
+  if (!pid || child.exitCode !== null || child.signalCode !== null || stopping.has(child)) return;
+  // Launch immediately while the child is live. Killing the parent first would orphan
+  // ProxyJump / ProxyCommand descendants. Never retry a numeric PID after an await.
+  const done = new Promise<void>((resolve) => {
+    try {
+      execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5000 }, () => resolve());
+    } catch {
+      resolve();
+    }
+  }).then(() => {
+    stopping.delete(child);
+    killChild(child);
+  });
+  stopping.set(child, done);
+}
+
+/** Synchronous tree termination for local login cancellation and POSIX process groups. */
 export function killTree(child: ChildProcess): void {
   const pid = child.pid;
   if (!pid || child.exitCode !== null || child.signalCode !== null) return;
-  killPidTree(pid);
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
+  } else {
+    killPosixTree(pid);
+  }
+  killChild(child);
+}
+
+function killChild(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
   try {
     child.kill();
   } catch {
@@ -212,18 +244,14 @@ export function killTree(child: ChildProcess): void {
   }
 }
 
-function killPidTree(pid: number): void {
-  if (process.platform === "win32") {
-    spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
-  } else {
+function killPosixTree(pid: number): boolean {
+  try {
+    return process.kill(-pid, "SIGTERM");
+  } catch {
     try {
-      process.kill(-pid, "SIGTERM");
-    } catch {
-      try {
-        process.kill(pid, "SIGTERM");
-      } catch {
-        // gone
-      }
+      return process.kill(pid, "SIGTERM");
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === "ESRCH";
     }
   }
 }
@@ -234,25 +262,106 @@ function killPidTree(pid: number): void {
  */
 export class TunnelPidFile {
   private pids = new Set<number>();
+  private stale = new Set<number>();
+  // Includes children already closed by the time the initial file read completes.
+  private claimed?: Set<number>;
   private saving: Promise<void> = Promise.resolve();
 
   constructor(private readonly file: string) {}
 
-  /** Kill leftovers from a previous run (call once at startup). */
-  reapStale(): void {
-    let stored: number[] = [];
-    try {
-      const data = JSON.parse(readFileSync(this.file, "utf8")) as { pids?: unknown };
-      stored = Array.isArray(data.pids) ? data.pids.filter((p): p is number => Number.isInteger(p) && p > 0) : [];
-    } catch {
-      return;
+  /** Run once at startup. Only the initial read gates writes, never the process probes. */
+  async reapStale(): Promise<void> {
+    this.claimed = new Set(this.pids);
+    this.saving = this.readHistory();
+    await this.saving;
+    if (this.claimed) return;
+    if (process.platform === "darwin") return this.checkMacHistory();
+    let changed = false;
+    if (process.platform === "win32") {
+      let batch: number[] = [];
+      for (const pid of this.stale) {
+        batch.push(pid);
+        if (batch.length === 32) {
+          if (await reapWindowsBatch(batch, this.stale)) changed = true;
+          batch = [];
+        }
+      }
+      if (batch.length && await reapWindowsBatch(batch, this.stale)) changed = true;
+    } else {
+      for (const pid of this.stale) {
+        if (await reapPosixTunnel(pid, () => this.stale.has(pid)) && this.stale.delete(pid)) changed = true;
+      }
     }
-    for (const pid of stored) if (isOurTunnel(pid)) killPidTree(pid);
-    this.save();
+    if (changed) this.save();
+  }
+
+  /** No /proc on macOS. Signal 0 only tests existence. Never terminate a live PID without identity. */
+  private checkMacHistory(): void {
+    const limit = 256;
+    const rotate = this.stale.size > limit;
+    let checked = 0;
+    let changed = false;
+    for (const pid of this.stale) {
+      if (checked++ === limit) break;
+      // kill(2) accepts a signed pid_t. Never wrap large stored values to a process group.
+      if (pid <= 0x7fffffff) {
+        try {
+          process.kill(pid, 0);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ESRCH") {
+            this.stale.delete(pid);
+            changed = true;
+            continue;
+          }
+        }
+      }
+      if (rotate) {
+        // Move survivors behind the unexamined entries so the same live PIDs cannot starve them.
+        this.stale.delete(pid);
+        this.stale.add(pid);
+      }
+    }
+    if (changed || rotate) this.save();
+  }
+
+  private async readHistory(): Promise<void> {
+    let raw: string;
+    try {
+      raw = await readFile(this.file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") this.claimed = undefined;
+      return; // Do not overwrite unreadable history. A subsequent save will retry.
+    }
+    let stored: unknown;
+    try {
+      stored = JSON.parse(raw)?.pids;
+    } catch {
+      // The read succeeded but the file is empty or damaged.
+    }
+    if (Array.isArray(stored)) {
+      for (const pid of stored) {
+        if (Number.isSafeInteger(pid) && pid > 0 && pid <= 0xffffffff && !this.claimed?.has(pid)) this.stale.add(pid);
+      }
+    } else {
+      // Reserve an exclusive sibling directory. rename alone could overwrite an older backup.
+      let backup: string | undefined;
+      try {
+        backup = await mkdtemp(`${this.file}.corrupt-`);
+        await rename(this.file, join(backup, "history.json"));
+      } catch {
+        if (backup) {
+          try { await rmdir(backup); } catch { /* Only remove an empty directory we just made. */ }
+        }
+        return; // Keep claimed until a later write successfully preserves the original.
+      }
+    }
+    this.claimed = undefined;
   }
 
   add(pid: number | undefined): void {
     if (!pid) return;
+    this.claimed?.add(pid);
+    this.stale.delete(pid);
     this.pids.add(pid);
     this.save();
   }
@@ -268,11 +377,13 @@ export class TunnelPidFile {
   }
 
   private save(): void {
-    const body = `${JSON.stringify({ pids: [...this.pids] })}\n`;
     const file = this.file;
     this.saving = this.saving
       .then(async () => {
-        await writeFile(`${file}.tmp`, body, "utf8");
+        if (this.claimed) await this.readHistory();
+        if (this.claimed) return;
+        const body = `${JSON.stringify({ pids: [...this.stale, ...this.pids] })}\n`;
+        await writeFile(`${file}.tmp`, body, { encoding: "utf8", flush: true });
         await rename(`${file}.tmp`, file);
       })
       .catch(() => {});
@@ -283,19 +394,84 @@ export function isOurTunnelCommandLine(cmdline: string): boolean {
   return /ssh/i.test(cmdline) && cmdline.includes("ExitOnForwardFailure=yes") && cmdline.includes("ServerAliveCountMax=3") && /-L\s+127\.0\.0\.1:\d+:127\.0\.0\.1:\d+/.test(cmdline);
 }
 
-function isOurTunnel(pid: number): boolean {
-  let cmdline = "";
+function powershell(script: string, timeout: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script],
+      { encoding: "utf8", windowsHide: true, timeout }, (error, stdout) => error ? reject(error) : resolve(stdout.trim()));
+  });
+}
+
+/** Query a bounded set of numeric PIDs in one read-only CIM call. Missing or invalid
+ * replies are inconclusive. Only an explicit "gone" retires a missing process. */
+async function reapWindowsBatch(batch: number[], stale: Set<number>): Promise<boolean> {
+  const filter = batch.map(pid => `ProcessId=${pid}`).join(" OR ");
+  let rows: Record<string, unknown>;
   try {
-    if (process.platform === "win32") {
-      const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`], { encoding: "utf8", windowsHide: true, timeout: 8000 });
-      cmdline = r.stdout ?? "";
-    } else {
-      cmdline = readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ");
-    }
+    const result = await powershell(`
+      $ErrorActionPreference='Stop'
+      $found=@{}
+      Get-CimInstance Win32_Process -Filter '${filter}' | ForEach-Object {
+        $found[$_.ProcessId.ToString()]=$_
+      }
+      $rows=@{}
+      foreach ($id in @(${batch.join(",")})) {
+        $key=$id.ToString()
+        $p=$found[$key]
+        if ($null -eq $p) { $rows[$key]='gone' }
+        elseif ($p.CommandLine -and $p.CreationDate) {
+          $rows[$key]=@{ born=$p.CreationDate.ToFileTimeUtc().ToString(); command=$p.CommandLine }
+        }
+      }
+      ConvertTo-Json -InputObject $rows -Depth 3 -Compress`, 8000);
+    rows = JSON.parse(result);
+    if (!rows || typeof rows !== "object" || Array.isArray(rows)) return false;
   } catch {
     return false;
   }
-  return isOurTunnelCommandLine(cmdline);
+  let changed = false;
+  for (const pid of batch) {
+    // add() may have claimed this PID during the query or a previous termination.
+    if (!stale.has(pid) || !Object.hasOwn(rows, pid)) continue;
+    const row = rows[pid];
+    if (row !== "gone") {
+      if (!row || typeof row !== "object" || !("born" in row) || !("command" in row)) continue;
+      const { born, command } = row;
+      if (typeof born !== "string" || !/^[1-9]\d{0,18}$/.test(born) || typeof command !== "string" || !command.trim()) continue;
+      if (isOurTunnelCommandLine(command) && !await stopOldWindowsTunnel(pid, born)) continue;
+    }
+    if (stale.delete(pid)) changed = true;
+  }
+  return changed;
+}
+
+// Pin the process and recheck the CIM birth time inside the helper. Only validated
+// decimal PID and timestamp strings enter the script. The command line stays in JS.
+async function stopOldWindowsTunnel(pid: number, born: string): Promise<boolean> {
+  try {
+    const outcome = await powershell(`
+      $ErrorActionPreference='Stop'
+      $target=Get-Process -Id ${pid}
+      $null=$target.Handle
+      $p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}'
+      if ($p -and $p.CreationDate.ToFileTimeUtc() -eq [long]'${born}' -and !$target.HasExited) {
+        taskkill.exe /PID ${pid} /T /F | Out-Null
+        if ($LASTEXITCODE -eq 0) { 'done' }
+      }
+      $target.Dispose()`, 5000);
+    return outcome === "done";
+  } catch {
+    return false;
+  }
+}
+
+async function reapPosixTunnel(pid: number, stillStale: () => boolean): Promise<boolean> {
+  try {
+    const cmdline = (await readFile(`/proc/${pid}/cmdline`, "utf8")).replace(/\0/g, " ");
+    if (!stillStale() || !cmdline) return false;
+    return !isOurTunnelCommandLine(cmdline) || killPosixTree(pid);
+  } catch (error) {
+    return process.platform === "linux" && (error as NodeJS.ErrnoException).code === "ENOENT";
+  }
 }
 
 export interface SshTunnelOptions {
@@ -415,7 +591,9 @@ export class SshTunnel {
   rejectReady(error: SshErrorView): void {
     if (!this.child || this.view.status !== "up") return;
     this.rejected = error;
-    killTree(this.child);
+    this.front?.use(null);
+    this.cancelProbe();
+    stopSsh(this.child);
   }
 
   stop(): void {
@@ -426,10 +604,9 @@ export class SshTunnel {
     const child = this.child;
     this.child = null;
     this.backendPort = null;
-    for (const old of [...(child ? [child] : []), ...this.draining.values()]) {
-      killTree(old);
-      this.options.pids.remove(old.pid);
-    }
+    // watch() keeps the PID registered for crash recovery until close.
+    if (child) stopSsh(child);
+    for (const old of this.draining.values()) stopSsh(old);
     this.draining.clear();
     this.front?.close();
     this.front = null;
@@ -516,7 +693,7 @@ export class SshTunnel {
       }
       if (expired()) {
         this.stderr += "\ntimed out waiting for the port forward";
-        killTree(child);
+        stopSsh(child);
         return;
       }
       await pause(250);
@@ -616,8 +793,7 @@ export class SshTunnel {
     const candidate = this.candidate;
     this.candidate = null;
     if (!candidate) return;
-    if (!candidate.closed) killTree(candidate.child);
-    this.options.pids.remove(candidate.child.pid);
+    if (!candidate.closed) stopSsh(candidate.child);
   }
 
   private async probeRound(): Promise<void> {
@@ -711,8 +887,7 @@ export class SshTunnel {
     const old = this.draining.get(port);
     if (!old) return;
     this.draining.delete(port);
-    killTree(old);
-    this.options.pids.remove(old.pid);
+    stopSsh(old);
   }
 }
 
@@ -736,10 +911,7 @@ export async function openTemporaryTunnel(target: SshTarget, remotePort: number,
     throw new SshFailure({ code: "noSsh", detail: String(error) });
   }
   pids.add(child.pid);
-  const close = () => {
-    killTree(child);
-    pids.remove(child.pid);
-  };
+  const close = () => stopSsh(child);
   let stderr = "";
   child.stderr!.on("data", (d: Buffer) => (stderr = (stderr + d.toString("utf8")).slice(-8192)));
   let exited: { code: number | null; error: NodeJS.ErrnoException | null } | null = null;

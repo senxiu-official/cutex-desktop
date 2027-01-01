@@ -7,10 +7,12 @@ import { describe, expect, it } from "vitest";
 import { INPUT_KINDS, INPUT_REASONS_BY_STATE, INPUT_STATES, INPUT_WAITING_REASONS, type InputAction, type InputKind, type InputRecord } from "@cutex-desktop/protocol";
 import { record } from "../src/renderer/src/lib/inputLedger/testkit";
 import {
-  NEXT_UP_DELEGATION_ENDING, NEXT_UP_DELEGATION_ENDING_APPROVAL, NEXT_UP_DELEGATION_STEPS, NEXT_UP_DELEGATION_STEPS_APPROVAL, NEXT_UP_DELEGATION_WAITS, NEXT_UP_DELEGATION_WAITS_APPROVAL, NEXT_UP_EFFECTS, NEXT_UP_PANEL_CONTROLS, NEXT_UP_STATE_IDS, NEXT_UP_STATES, REGISTRY_VERSION, RETIRED_WORDS, STATE_LABEL_KEYS,
+  NEXT_UP_DELEGATION_QUOTA_RETRY, NEXT_UP_DELEGATION_STALL, NEXT_UP_DELEGATION_ENDING, NEXT_UP_DELEGATION_ENDING_APPROVAL, NEXT_UP_DELEGATION_STEPS, NEXT_UP_DELEGATION_STEPS_APPROVAL, NEXT_UP_DELEGATION_WAITS, NEXT_UP_DELEGATION_WAITS_APPROVAL, NEXT_UP_EFFECTS, NEXT_UP_PANEL_CONTROLS, NEXT_UP_STATE_IDS, NEXT_UP_STATES, REGISTRY_VERSION, RETIRED_WORDS, STATE_LABEL_KEYS,
   buttonsFor, hasExit, isLedgerPanelControl, helpRows, localSendView, projectNextUp, rowButtons, stateLabelKey, type NextUpContext, type NextUpStateId,
 } from "../src/renderer/src/lib/inputLedger/nextUpRegistry";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
+import { zhCN as conversationZh } from "../src/renderer/src/modules/conversation/i18n";
+import { en as conversationEn } from "../src/renderer/src/modules/conversation/i18n.en";
 import { en } from "../src/renderer/src/i18n/en";
 
 const T0 = Date.parse("2026-11-14T00:00:00Z");
@@ -109,6 +111,9 @@ function allRecords(actionsOf: (r: InputRecord) => InputAction[] = legacyHostAct
 }
 
 describe("registry table", () => {
+  it("recognizes the compatibility ownerIngress hold without claiming delivery", () => {
+    expect(projectNextUp(record("legacy", { state: "held", reason: "ownerIngress", surface: "nextUp" }))).toMatchObject({ kind: "state", state: "queued" });
+  });
   it("has exactly the 14 v1.5 state keys, numbered in order", () => {
     expect(NEXT_UP_STATE_IDS).toEqual(["sending", "queued", "afterWork", "awaitingRead", "passiveNote", "held", "paused", "awaitingOnline", "awaitingReconnect", "review", "needsAction", "unconfirmed", "failed", "unknown"]);
     NEXT_UP_STATE_IDS.forEach((id, i) => expect(NEXT_UP_STATES[id].n).toBe(i + 1));
@@ -155,6 +160,17 @@ describe("panel controls (registry §三)", () => {
     // 2.0 (W12): the two pause buttons say what they release; the UI shows the catalog words, which must match.
     expect(NEXT_UP_PANEL_CONTROLS.agentPaused.buttons.map(b => b.zh)).toEqual([zhCN["agentPause.resumeButton"]]);
     expect(NEXT_UP_PANEL_CONTROLS.agentPaused.buttons.map(b => b.en)).toEqual([en["agentPause.resumeButton"]]);
+    expect(NEXT_UP_PANEL_CONTROLS.agentPaused.withSendingPaused).toEqual({
+      label: { zh: zhCN["agentPause.section.both"], en: en["agentPause.section.both"] },
+      tip: { zh: zhCN["agentPause.resumeBothHint"], en: en["agentPause.resumeBothHint"] },
+      steps: ["agentResume", "queueResume"],
+    });
+    expect(NEXT_UP_PANEL_CONTROLS.agentPaused.duringRevertReview).toEqual({
+      pausedForRevert: { zh: conversationZh["conversation.incoming.pausedForRevert"], en: conversationEn["conversation.incoming.pausedForRevert"] },
+      awaitResume: { zh: conversationZh["conversation.incoming.awaitResume"], en: conversationEn["conversation.incoming.awaitResume"] },
+      label: { zh: conversationZh["conversation.incoming.open"], en: conversationEn["conversation.incoming.open"] },
+      tip: { zh: conversationZh["conversation.incoming.manage"], en: conversationEn["conversation.incoming.manage"] },
+    });
     expect(NEXT_UP_PANEL_CONTROLS.asksPaused.buttons.map(b => b.zh)).toEqual([zhCN["asksPause.resumeShort"]]);
     expect(NEXT_UP_PANEL_CONTROLS.asksPaused.buttons.map(b => b.en)).toEqual([en["asksPause.resumeShort"]]);
     expect(NEXT_UP_PANEL_CONTROLS.asksPaused.label.zh).toBe(zhCN["asksPause.title"]);
@@ -311,6 +327,11 @@ describe("disposal guarantee (registry §五)", () => {
     expect(localSendView("sending")).toEqual({ state: "sending", buttons: ["hideLocal"] });
     expect(localSendView("unconfirmed").buttons).toContain("hideLocal");
     expect(localSendView("unconfirmed", "input_not_found").state).toBe("failed");
+    for (const code of ["input_items_too_many", "file_attachments_too_many"]) {
+      expect(localSendView("unconfirmed", code).state).toBe("failed");
+      expect(localSendView("unconfirmed", "Error invoking remote method 'daemon:invoke': Error: " + code).state).toBe("failed");
+      expect(localSendView("unconfirmed", "request_outcome_unknown: " + code).state).toBe("unconfirmed");
+    }
   });
 });
 
@@ -326,7 +347,7 @@ describe("registry snapshot ↔ docs change log", () => {
       states: Object.fromEntries(NEXT_UP_STATE_IDS.map(id => [id, { tone: NEXT_UP_STATES[id].tone, buttons: NEXT_UP_STATES[id].buttons, exit: NEXT_UP_STATES[id].exit }])),
       effects: Object.fromEntries(Object.entries(NEXT_UP_EFFECTS).map(([id, e]) => [id, { label: e.label, disposal: e.disposal, action: e.action }])),
       panel: NEXT_UP_PANEL_CONTROLS,
-      delegationWaits: { forms: NEXT_UP_DELEGATION_WAITS, approval: NEXT_UP_DELEGATION_WAITS_APPROVAL },
+      delegationWaits: { retry: NEXT_UP_DELEGATION_QUOTA_RETRY, stall: NEXT_UP_DELEGATION_STALL, forms: NEXT_UP_DELEGATION_WAITS, approval: NEXT_UP_DELEGATION_WAITS_APPROVAL },
       delegationSteps: { buttons: NEXT_UP_DELEGATION_STEPS, approval: NEXT_UP_DELEGATION_STEPS_APPROVAL },
       delegationEnding: { words: NEXT_UP_DELEGATION_ENDING, approval: NEXT_UP_DELEGATION_ENDING_APPROVAL },
     };

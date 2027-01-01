@@ -7,8 +7,12 @@
 // One-time upload: once a capable host's project list is in, each local choice for that host goes
 // to its project when the host has no icon there yet (the host wins otherwise), and the local entry
 // is removed once the host holds an icon. A failed write keeps the entry for a later try.
-import { useSyncExternalStore } from "react";
-import { PROJECT_ICON_FEATURE, type ProjectSummary } from "@cutex-desktop/protocol";
+import { useState, useSyncExternalStore } from "react";
+import { canWriteProjectPicture } from "../../../shared/users";
+import { hostAccessNow } from "./hostAccess";
+import { validProjectPicture } from "@cutex-desktop/cutex-client";
+import { bindIcon, iconBindings, iconUpload, projectBinding, useIconBindings } from "./iconPacks";
+import { PROJECT_ICON_FEATURE, PROJECT_ICON_PICTURES_FEATURE, type ProjectSummary } from "@cutex-desktop/protocol";
 import { hostApi, useApp } from "../store";
 import { hostKey, parseHostKey } from "./hostKeys";
 import { getUiPrefs, setProjectIcon, useUiPrefs } from "./prefs";
@@ -19,6 +23,9 @@ type AppState = ReturnType<typeof useApp.getState>;
 /** What the hosts say: capable host ids, and their projects' icons by hostKey (null = none). */
 export interface HostIcons {
   capable: ReadonlySet<string>;
+  pictureHosts?: ReadonlySet<string>;
+  instances?: Record<string, string>;
+  pictureScopes?: Record<string, string>;
   icons: Readonly<Record<string, ProjectIconChoice | null>>;
   /**
    * hostKeys whose presentation holds any icon, also one this desktop cannot draw (an id outside our
@@ -32,10 +39,30 @@ export interface HostIcons {
 const EMPTY: HostIcons = { capable: new Set(), icons: {}, stored: new Set(), projects: {} };
 
 /** Whether a presentation holds an icon at all (raw: an unknown kind or id counts too). */
-const hasIcon = (p: ProjectSummary): boolean => p.presentation.icon != null;
+const hasIcon = (p: ProjectSummary): boolean => p.presentation.icon != null || p.presentation.icon_picture != null;
 const NO_ICONS: Readonly<Record<string, ProjectIconChoice>> = {};
 
-type HostSource = Partial<Pick<AppState, "hosts" | "sidebar" | "features" | "byHost">>;
+type HostSource = Partial<Pick<AppState, "hosts" | "sidebar" | "features" | "byHost" | "daemon">>;
+
+/** Stable device bindings follow an instance. Reads and unsaved upload choices follow a single connection. */
+export function pictureScopeOf(s: HostSource, hostId: string): string {
+  const daemon = hostId === (s.hosts?.active ?? "local") ? s.daemon : s.byHost?.[hostId]?.daemon;
+  const host = s.hosts?.hosts?.find(h => h.id === hostId);
+  return JSON.stringify([hostId, daemon?.kind === "connected" ? daemon.instanceId ?? hostId : null, host?.conn?.epoch ?? null]);
+}
+
+/** Retain ordinary icons across form edits. Always require a new private pick on another route. */
+export function useProjectIconDraft(hostId: string, initial: ProjectIconChoice | null = null) {
+  const scope = useApp(s => pictureScopeOf(s, hostId));
+  const [choice, setChoice] = useState(initial);
+  const picture = choice?.picture;
+  if (picture && (!("key" in picture) || picture.target !== scope)) setChoice(null);
+  const pick = (icon: ProjectIconChoice | null) => {
+    const ref = icon?.picture;
+    setChoice(icon && ref && "key" in ref ? { ...icon, picture: { ...ref, target: scope } } : icon);
+  };
+  return [choice, pick] as const;
+}
 
 /** The followed hosts with their features and sidebar: the focus host (top level) and every slice (store sidebarOf / featuresOf). */
 function followed(s: HostSource): { hostId: string; features: ReadonlySet<string> | undefined; sidebar: AppState["sidebar"] | undefined }[] {
@@ -48,11 +75,18 @@ function followed(s: HostSource): { hostId: string; features: ReadonlySet<string
 /** Read the host icons out of the app state (pure; capable = `project-icon` in the host's featureList). */
 export function readHostIcons(s: HostSource): HostIcons {
   const capable = new Set<string>();
+  const pictureHosts = new Set<string>();
+  const instances: Record<string, string> = {};
+  const pictureScopes: Record<string, string> = {};
   const icons: Record<string, ProjectIconChoice | null> = {};
   const stored = new Set<string>();
   const projects: Record<string, readonly ProjectSummary[]> = {};
   for (const { hostId, features, sidebar } of followed(s)) {
+    const daemon = hostId === (s.hosts?.active ?? "local") ? s.daemon : s.byHost?.[hostId]?.daemon;
+    pictureScopes[hostId] = pictureScopeOf(s, hostId);
+    if (daemon?.kind === "connected") instances[hostId] = daemon.instanceId || hostId;
     if (!features?.has(PROJECT_ICON_FEATURE)) continue;
+    if (features.has(PROJECT_ICON_PICTURES_FEATURE)) pictureHosts.add(hostId);
     capable.add(hostId);
     const list = sidebar?.projects;
     if (!list) continue;
@@ -60,11 +94,16 @@ export function readHostIcons(s: HostSource): HostIcons {
     projects[hostId] = all;
     for (const p of all) {
       const key = hostKey(hostId, p.project_id);
-      icons[key] = cleanProjectIcon(p.presentation.icon ?? null);
+      const fallback = cleanProjectIcon(p.presentation.icon ?? null);
+      const image = p.presentation.icon_picture;
+      icons[key] = pictureHosts.has(hostId) && validProjectPicture(image) ? {
+        ...(fallback ?? { kind: "icon", value: "" }),
+        picture: { hostId, projectId: p.project_id, scope: pictureScopes[hostId]!, image },
+      } : fallback;
       if (hasIcon(p)) stored.add(key);
     }
   }
-  return { capable, icons, stored, projects };
+  return { capable, icons, stored, projects, pictureHosts, instances, pictureScopes };
 }
 
 /**
@@ -109,7 +148,7 @@ const emit = () => {
 
 function sync(s: HostSource): void {
   const next = readHostIcons(s);
-  const sig = JSON.stringify([[...next.capable].sort(), next.icons, [...next.stored].sort(), Object.entries(next.projects).map(([h, l]) => [h, l.map((p) => [p.project_id, p.authority_epoch, p.presentation.revision ?? 0])])]);
+  const sig = JSON.stringify([[...next.capable].sort(), [...(next.pictureHosts ?? [])].sort(), next.instances, next.pictureScopes, next.icons, [...next.stored].sort(), Object.entries(next.projects).map(([h, l]) => [h, l.map((p) => [p.project_id, p.authority_epoch, p.presentation.revision ?? 0])])]);
   if (sig === signature) return;
   signature = sig;
   hostIcons = next;
@@ -143,18 +182,55 @@ export function hostStoresProjectIcons(hostId: string): boolean {
   return hostIcons.capable.has(hostId);
 }
 
+// Only the most recent save for this project's device binding may clear it. Even picking the
+// same local icon again supersedes an earlier write, so comparing the icon keys is insufficient.
+const bindingWrites = new Map<string, symbol>();
+function setDevicePicture(target: string, key: string | null) {
+  bindingWrites.delete(target);
+  bindIcon(target, key);
+}
+
+function beginBindingWrite(target: string | undefined) {
+  const token = Symbol();
+  if (target) bindingWrites.set(target, token);
+  return (saved: boolean) => {
+    if (!target || bindingWrites.get(target) !== token) return;
+    bindingWrites.delete(target);
+    if (saved) bindIcon(target, null);
+  };
+}
+
+/** Uncover the host's choice without clearing it or writing anything to the host. */
+export function restoreProjectPicture(hostId: string, projectId: string) {
+  const instance = currentHostIcons().instances?.[hostId];
+  if (instance) setDevicePicture(projectBinding(instance, projectId), null);
+}
+
 /** The project icons to show, by hostKey (use with lib/projectIcons projectIcon / groupIcon). */
 export function useProjectIcons(): Readonly<Record<string, ProjectIconChoice>> {
   const local = useUiPrefs().projectIcons ?? NO_ICONS;
   const host = useSyncExternalStore(subscribe, currentHostIcons, currentHostIcons);
   const shown = useSyncExternalStore(subscribe, () => pending, () => pending);
-  return shared(local, host, shown);
+  return shared(local, host, shown, useIconBindings());
 }
 
 /** One result shared by every surface (avatars are many) until one of the inputs changes. */
-let memo: { local: unknown; host: unknown; pending: unknown; out: Record<string, ProjectIconChoice> } | null = null;
-function shared(local: Readonly<Record<string, ProjectIconChoice>>, host: HostIcons, shown: Readonly<Record<string, ProjectIconChoice | null>>): Record<string, ProjectIconChoice> {
-  if (!memo || memo.local !== local || memo.host !== host || memo.pending !== shown) memo = { local, host, pending: shown, out: effectiveIcons(local, host, shown) };
+let memo: { bindings: unknown; local: unknown; host: unknown; pending: unknown; out: Record<string, ProjectIconChoice> } | null = null;
+function shared(local: Readonly<Record<string, ProjectIconChoice>>, host: HostIcons, shown: Readonly<Record<string, ProjectIconChoice | null>>, bindings = iconBindings()): Record<string, ProjectIconChoice> {
+  if (!memo || memo.local !== local || memo.host !== host || memo.pending !== shown || memo.bindings !== bindings) {
+    const out = effectiveIcons(local, host, shown);
+    for (const [target, key] of Object.entries(bindings)) {
+      if (!target.startsWith('["project",')) continue;
+      let ref;
+      try { ref = JSON.parse(target); } catch { continue; }
+      for (const [hostId, instance] of Object.entries(host.instances ?? {})) {
+        if (instance !== ref[1] || typeof ref[2] !== "string") continue;
+        const at = hostKey(hostId, ref[2]);
+        out[at] = { ...(out[at] ?? { kind: "icon", value: "" }), picture: { key } };
+      }
+    }
+    memo = { local, host, pending: shown, bindings, out };
+  }
   return memo.out;
 }
 
@@ -197,12 +273,57 @@ async function writeHostIcon(hostId: string, project: ProjectSummary, icon: Proj
 export async function setProjectIconOn(hostId: string, projectId: string, icon: ProjectIconChoice | null, failed?: (error: string) => void): Promise<void> {
   start();
   const clean = cleanProjectIcon(icon);
-  if (!hostIcons.capable.has(hostId)) return setProjectIcon(hostId, projectId, clean);
+  const ref = icon?.picture;
+  const instance = hostIcons.instances?.[hostId];
+  const target = instance && projectBinding(instance, projectId);
+  const route = hostIcons.pictureScopes?.[hostId];
+  const mayPublish = () => !!route && route === hostIcons.pictureScopes?.[hostId] &&
+    hostIcons.pictureHosts?.has(hostId) && canWriteProjectPicture(hostAccessNow(hostId));
+  const hasPicture = hostIcons.pictureHosts?.has(hostId) && !!summaryOf(hostId, projectId)?.presentation.icon_picture;
+  if (ref || hasPicture) {
+    if (ref && !("key" in ref)) return;
+    if (ref?.target && ref.target !== route) { failed?.("project-icon"); return; }
+    if (ref && !ref.sync) {
+      if (target) setDevicePicture(target, ref.key);
+      else failed?.("project-icon");
+      return;
+    }
+    const finish = beginBindingWrite(target);
+    let saved = false;
+    try {
+      if (!mayPublish()) throw new Error("project icon capability unavailable");
+      if (!summaryOf(hostId, projectId)) {
+        await useApp.getState().refreshHostSidebar(hostId);
+        sync(useApp.getState());
+      }
+      const project = summaryOf(hostId, projectId);
+      if (!project) throw new Error("project not found");
+      const picture = ref ? await iconUpload(ref.key) : null;
+      if (!mayPublish()) throw new Error("project host changed");
+      await hostApi(hostId).putProjectIconPicture(projectId, {
+        expectedAuthorityEpoch: project.authority_epoch, expectedPresentationRevision: project.presentation.revision ?? 0,
+        picture, ...(!picture && { icon: clean }),
+      });
+      if (route !== hostIcons.pictureScopes?.[hostId]) return;
+      saved = true;
+      setProjectIcon(hostId, projectId, null);
+      await useApp.getState().refreshHostSidebar(hostId);
+    } catch {
+      failed?.("project-icon");
+      await useApp.getState().refreshHostSidebar(hostId).catch(() => {});
+    } finally {
+      finish(saved && route === hostIcons.pictureScopes?.[hostId]);
+    }
+    return;
+  }
+  if (!hostIcons.capable.has(hostId)) { if (target) setDevicePicture(target, null); return setProjectIcon(hostId, projectId, clean); }
   if (clean && !hostAcceptsIcon(clean)) {
     failed?.("project-icon");
     return;
   }
   const key = hostKey(hostId, projectId);
+  const finish = beginBindingWrite(target);
+  let saved = false;
   setPending(key, clean);
   try {
     let project = summaryOf(hostId, projectId);
@@ -215,10 +336,11 @@ export async function setProjectIconOn(hostId: string, projectId: string, icon: 
       if (clean) setProjectIcon(hostId, projectId, clean); // uploaded once the list has it
       return;
     }
-    const ok = await writeHostIcon(hostId, project, clean);
-    if (ok) setProjectIcon(hostId, projectId, null); // the host holds it now
+    saved = await writeHostIcon(hostId, project, clean);
+    if (saved) setProjectIcon(hostId, projectId, null);
     else failed?.("project-icon");
   } finally {
+    finish(saved && route === hostIcons.pictureScopes?.[hostId]);
     if (pending[key] === clean) setPending(key, undefined);
   }
 }
@@ -298,6 +420,7 @@ export function resetProjectIconSyncForTests(): void {
   signature = "";
   pending = {};
   memo = null;
+  bindingWrites.clear();
   tried.clear();
   uploading = null;
   running = false;

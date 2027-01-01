@@ -28,7 +28,7 @@ const BY_CODE: Record<string, GrantFallbackReason> = {
   // Not allowed (the preview said denied, or a policy refused).
   denied: "denied", peerPolicyDenied: "denied", scopeEscalation: "denied", forbidden: "denied", permissionDenied: "denied",
   // The other host offline, unreachable or too slow.
-  peerUnavailable: "offline", offline: "offline", timeout: "offline", timedOut: "offline",
+  peerUnavailable: "offline", peer_unreachable: "offline", peerUnreachable: "offline", offline: "offline", timeout: "offline", timedOut: "offline",
   receiptPending: "receiptPending",
   invalidIntent: "invalidIntent", invalid_arguments: "invalidIntent", invalidArguments: "invalidIntent",
 };

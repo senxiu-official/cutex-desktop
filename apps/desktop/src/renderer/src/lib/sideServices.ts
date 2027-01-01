@@ -8,7 +8,7 @@ import type { ItemId, Json } from "../modules/types";
 import { agentHost, selectedSidebar, sidebarOf, useApp } from "../store";
 import { listedIn } from "./archivedAgent";
 import { hostEpoch, scopeHosts } from "../../../shared/hosts";
-import { admitHold, holdScopeCheck, keepMountedLimit, releaseSideHold, takeTicketHold, useSideKeep, type HoldScopeInput } from "./sideKeep";
+import { admitHold, holdScopeCheck, releaseSideHold, takeTicketHold, type HoldScopeInput } from "./sideKeep";
 import { PEEK_MIN } from "./gutterLayout";
 import { leftGutterNow, useGutter } from "./gutterStore";
 import { showPeek, usePeek } from "./peekStore";
@@ -56,8 +56,10 @@ import {
 import { translate } from "../i18n";
 import { ownerName } from "./hiddenPageNames";
 import { showShelfNotice } from "./shelves";
+import { runCloseCleanups, type CloseCleanup } from "./closeCleanups";
 import { scopeFor, scopeKey } from "./workspace";
 import { roomForColumn } from "./paneRoom";
+import { noteOpened } from "./openCapture";
 import { scopeHost } from "./paneFile";
 
 type Unavailable = Extract<SideOpenResult, { status: "unavailable" }>["reason"];
@@ -236,7 +238,7 @@ function open(kind: ItemId, params: Json, opts: OpenOptions, peek: PeekSetting |
   let layout = useSide.getState().layout;
   // minSize (§24 step 4): no new tool column the work area cannot fit — a tab instead.
   const roomForNewColumn = roomForColumn("tool");
-  const decide = () => place(layout, { kind, binding, key, transient, page: opts.page, shelf: findPage(layout, opts.sourcePage)?.shelf, activePage: opts.sourcePage ?? layout.activePage, columnOpen: layout.open, roomForColumn: roomForNewColumn }, spec, (k) => specFrom(registry, k)?.order ?? DEFAULT_ORDER);
+  const decide = () => place(layout, { kind, binding, key, transient, page: opts.page, shelf: findPage(layout, opts.sourcePage)?.shelf, source: opts.sourcePage, activePage: opts.sourcePage ?? layout.activePage, columnOpen: layout.open, roomForColumn: roomForNewColumn }, spec, (k) => specFrom(registry, k)?.order ?? DEFAULT_ORDER);
   let decision = decide();
   // Replace guard (v1.11, §18.2): a transient tab whose closing would end something (its component's
   // closeConfirm warns) is not replaced — it is promoted to kept and the new item opens as its own transient tab.
@@ -255,7 +257,7 @@ function open(kind: ItemId, params: Json, opts: OpenOptions, peek: PeekSetting |
   }
   if (opts.held) {
     if (!scope) return { status: "stale" };
-    const admitted = admitHold(useSideKeep.getState().holds, scope, decision.op === "activate" ? decision.instance : null, item.keepAlive, keepMountedLimit());
+    const admitted = admitHold(item.keepAlive);
     if (admitted !== "ok") return { status: "unavailable", reason: admitted };
   }
   const background = !opts.held && !!opts.background;
@@ -284,6 +286,7 @@ function open(kind: ItemId, params: Json, opts: OpenOptions, peek: PeekSetting |
   }
   if (background) flashInstance(done.instanceId);
   else if (opts.focus) bumpRevealed(done.instanceId);
+  noteOpened(done.instanceId);
   return { status: "opened", instanceId: done.instanceId, where: "card", pageId: done.pageId, reused: done.reused };
 }
 
@@ -303,7 +306,7 @@ function openInto(home: string, kind: ItemId, entry: SideComponentEntry, parsed:
     return { status: "unavailable", reason: "bad-params" };
   }
   if (opts.held) {
-    const admitted = admitHold(useSideKeep.getState().holds, scope, found?.id ?? null, item.keepAlive, keepMountedLimit());
+    const admitted = admitHold(item.keepAlive);
     if (admitted !== "ok") return { status: "unavailable", reason: admitted };
   }
   const now = Date.now();
@@ -348,23 +351,33 @@ function noticeAgentOpen(home: string, binding: SideBinding, titleKey: Parameter
   });
 }
 
+/**
+ * Brings an open instance forward where it is (its page, its card's active tab; a chip comes back first). `focus`: the
+ * card takes the keyboard focus (sideReveal); without it the conversation keeps it (a service tab of another host,
+ * lib/services, owner 2026-12-05).
+ */
+export function sideRevealInstance(instanceId: string, focus: boolean): SideRevealResult {
+  if (staleScope()) return { status: "stale" };
+  const { layout } = useSide.getState();
+  // A collapsed pane (a chip) holding it comes back first (§24 step 4).
+  const chip = locateChip(layout, instanceId);
+  if (chip) updateLayout((l) => restoreCard(l, chip.card.id, Date.now(), { roomForColumn: roomForColumn("tool") }));
+  const at = locate(useSide.getState().layout, instanceId);
+  if (!at) return { status: "unavailable", reason: "gone" };
+  const kind = layout.instances[instanceId]!.kind;
+  if (!sideRegistry().has(kind)) return { status: "unavailable", reason: whyUnavailable(kind) === "capability" ? "capability" : "module-off" };
+  uncoverTools();
+  updateLayout((l) => revealInstance(l, instanceId, Date.now()));
+  if (focus) bumpRevealed(instanceId);
+  flashInstance(instanceId);
+  noteOpened(instanceId);
+  return { status: "revealed", instanceId, pageId: at.page.id };
+}
+
 export function sideReveal(target: SideRevealTarget): SideRevealResult {
   if (staleScope()) return { status: "stale" };
   const { layout } = useSide.getState();
-  if ("instanceId" in target) {
-    // A collapsed pane (a chip) holding it comes back first (§24 step 4).
-    const chip = locateChip(layout, target.instanceId);
-    if (chip) updateLayout((l) => restoreCard(l, chip.card.id, Date.now(), { roomForColumn: roomForColumn("tool") }));
-    const at = locate(useSide.getState().layout, target.instanceId);
-    if (!at) return { status: "unavailable", reason: "gone" };
-    const kind = layout.instances[target.instanceId]!.kind;
-    if (!sideRegistry().has(kind)) return { status: "unavailable", reason: whyUnavailable(kind) === "capability" ? "capability" : "module-off" };
-    uncoverTools();
-    updateLayout((l) => revealInstance(l, target.instanceId, Date.now()));
-    bumpRevealed(target.instanceId);
-    flashInstance(target.instanceId);
-    return { status: "revealed", instanceId: target.instanceId, pageId: at.page.id };
-  }
+  if ("instanceId" in target) return sideRevealInstance(target.instanceId, true);
   const ref = parseRef(target.ref);
   if (!ref) return { status: "unavailable", reason: "bad-ref" };
   if (ref.hostId !== viewHostId()) return { status: "unavailable", reason: "host-offline" };
@@ -390,26 +403,44 @@ export function sideReveal(target: SideRevealTarget): SideRevealResult {
   return { status: "reopened", instanceId: opened.instanceId, pageId: opened.pageId ?? "" };
 }
 
-/** Closes instances through their components' onClose (false = keep). No confirm: callers ask first. */
-export async function closeSideInstances(ids: readonly string[], opts: { removePage?: boolean } = {}): Promise<void> {
+/** How long a component's clean-up after a close may take before it counts as failed (its notice offers 重试). */
+export { CLOSE_CLEANUP_MS } from "./closeCleanups";
+
+/**
+ * Closes instances (Shelf close audit 2026-12-21): a close never waits on a component, and never silently does nothing.
+ * - A component that hides on × (`hideOnClose`, WhatsApp's page being read) hides itself and stays;
+ * - every other instance leaves the layout at once (synchronously, before this returns its promise);
+ * - then the components' clean-ups (`onClose`: end a PTY, close a web page, end a side chat) run side by side, each
+ *   within CLOSE_CLEANUP_MS. One that fails (false, a throw, the time running out) joins lib/closeCleanups' unfinished
+ *   list (one card with 重试 that a later toast never replaces).
+ * The promise settles when the clean-ups have. No confirm: callers ask first.
+ */
+export function closeSideInstances(ids: readonly string[], opts: { removePage?: boolean } = {}): Promise<void> {
   const registry = sideRegistry();
   const closing: string[] = [];
+  const cleanups: CloseCleanup[] = [];
   for (const id of ids) {
     // The focused Shelf's, or one of the other workspace's live Shelf (§24.13: its tools close there).
     const inst = instanceAnywhere(id);
     if (!inst) continue;
     const item = registry.get(inst.kind)?.item;
-    let ok = true;
-    if (item?.onClose) {
-      try {
-        ok = (await item.onClose({ id, kind: inst.kind, binding: inst.binding, state: inst.state, pinned: inst.pinned })) !== false;
-      } catch {
-        ok = true;
-      }
+    const info: SideInstanceInfo<Json> = { id, kind: inst.kind, binding: inst.binding, state: inst.state, pinned: inst.pinned };
+    let hid = false;
+    try {
+      hid = item?.hideOnClose?.(info) === true;
+    } catch {
+      hid = false;
     }
-    if (ok) closing.push(id);
+    if (hid) continue;
+    closing.push(id);
+    const onClose = item?.onClose;
+    if (onClose) {
+      const name = useSide.getState().tabInfo[id]?.title || translate(item.titleKey);
+      cleanups.push({ name, kind: inst.kind, run: () => onClose(info) });
+    }
   }
   closeInstancesAnywhere(closing, opts.removePage ? [] : Object.keys(EMPTY_PREVIEW_LAUNCHERS));
+  return runCloseCleanups(cleanups);
 }
 
 /** The one-line warnings of a bulk close (closeConfirm), for a single confirm. */

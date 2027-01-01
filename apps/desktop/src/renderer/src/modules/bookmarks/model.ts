@@ -98,12 +98,15 @@ export function groupBookmarks(records: readonly BookmarkRecord[], hostId: strin
   return [...groups.values()].sort((a, b) => Number(b.current) - Number(a.current) || Number(b.hostId === hostId) - Number(a.hostId === hostId) || a.hostId.localeCompare(b.hostId) || (a.sessionId ?? "").localeCompare(b.sessionId ?? ""));
 }
 /** The 备忘 card (owner 2026-11-10): tab 要处理 (agent pins, pins/) or 书签; agentOnly filters 要处理 to the open agent;
- *  `pin` (2026-11-19) is the memo whose detail the card shows (null: the list). */
+ *  `pin` (2026-11-19) is the memo whose detail the card shows (null: the list). `agentId` (2026-12-30): with agentOnly, the
+ *  agent a conversation's 要处理 list was opened from when that is not the open one (two conversations side by side). */
 export type MemoRef = { hostId: string; pinId: string };
-export type ListState = { query?: string; allHosts?: boolean; tab?: "pins" | "bookmarks"; agentOnly?: boolean; pin?: MemoRef | null };
+export type ListState = { query?: string; allHosts?: boolean; tab?: "pins" | "bookmarks"; agentOnly?: boolean; agentId?: string | null; pin?: MemoRef | null };
 const memoRef = (v: unknown): MemoRef | null | undefined =>
   v === null ? null : object(v) && text(v.hostId, 200) && typeof v.pinId === "string" && OWNER_PIN_ID.test(v.pinId) ? { hostId: v.hostId, pinId: v.pinId } : undefined;
+/** 要处理 of every agent: for the entries that are not about one (the card keeps its last filter otherwise). */
+export const ALL_PINS: ListState = { tab: "pins", agentOnly: false, agentId: null, pin: null };
 export function parseList(raw: unknown): ListState | null {
   if (!object(raw)) return null;
-  return { ...(typeof raw.query === "string" ? { query: raw.query.slice(0, 500) } : {}), ...(typeof raw.allHosts === "boolean" ? { allHosts: raw.allHosts } : {}), ...(raw.tab === "pins" || raw.tab === "bookmarks" ? { tab: raw.tab } : {}), ...(typeof raw.agentOnly === "boolean" ? { agentOnly: raw.agentOnly } : {}), ...(memoRef(raw.pin) !== undefined ? { pin: memoRef(raw.pin) } : {}) };
+  return { ...(typeof raw.query === "string" ? { query: raw.query.slice(0, 500) } : {}), ...(typeof raw.allHosts === "boolean" ? { allHosts: raw.allHosts } : {}), ...(raw.tab === "pins" || raw.tab === "bookmarks" ? { tab: raw.tab } : {}), ...(typeof raw.agentOnly === "boolean" ? { agentOnly: raw.agentOnly } : {}), ...(raw.agentId === null || text(raw.agentId, 200) ? { agentId: raw.agentId } : {}), ...(memoRef(raw.pin) !== undefined ? { pin: memoRef(raw.pin) } : {}) };
 }

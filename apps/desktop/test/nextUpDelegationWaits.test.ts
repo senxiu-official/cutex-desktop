@@ -34,6 +34,24 @@ describe("接下来 delegation rows: registered wait words only", () => {
             expect(id, `${state}/${kind}/${wake}/${execution} → ${JSON.stringify(form)}`).not.toBeNull();
             seen.add(id!);
           }
+    for (const minutes of [25, null]) {
+      const form = nextUpForm({ state: "paused", pauseReason: "quota", canResume: true, kind: "after", since: at(-10), nextWakeAt: at(minutes) });
+      expect(registeredWaitForm(form!)).toBe(minutes === null ? "quotaUnknown" : "quotaAt");
+      seen.add(registeredWaitForm(form!)!);
+    }
+    // r357 condition waits (a command, a process, a file, a local service).
+    for (const waitKind of ["command", "processExit", "file", "http"]) {
+      const form = nextUpForm({ state: "waiting", kind: "after", since: at(-10), nextWakeAt: null, waitKind, deadlineAt: at(45) });
+      expect(registeredWaitForm(form!), waitKind).toBe(waitKind);
+      seen.add(waitKind);
+    }
+    // r357 A r3: a lost condition (with and without its deadline) and a kind this app does not know.
+    for (const deadline of [45, null, -5]) {
+      const form = nextUpForm({ state: "waiting", kind: "interrupted", since: at(-10), nextWakeAt: null, waitKind: "interrupted", deadlineAt: at(deadline) });
+      expect(registeredWaitForm(form!)).toBe("interrupted");
+      seen.add("interrupted");
+    }
+    expect(registeredWaitForm(nextUpForm({ state: "waiting", kind: "queueDrain", since: at(-10), nextWakeAt: null, waitKind: "queueDrain", deadlineAt: null })!)).toBe("other");
     // Every registered form is reachable.
     expect([...seen].sort()).toEqual(Object.keys(NEXT_UP_DELEGATION_WAITS).sort());
   });
@@ -64,7 +82,15 @@ describe("接下来 delegation rows: registered wait words only", () => {
       }
       for (const key of def.trailing) {
         const tail = { zh: zhCN[key as keyof typeof zhCN], en: en[key as keyof typeof en] };
-        if (id === "timed") {
+        if (id === "interrupted" && key === "delegation.cont.wait.interruptedSoon") {
+          // 2.26: a deadline already passed (the host wakes it now) — never a past time.
+          expect(tail.zh).toBe("等待条件已丢失，即将中断并唤醒");
+          expect(tail.en).toBe("wait condition lost; it will be interrupted and woken shortly");
+        } else if (id === "interrupted" && key === "delegation.cont.wait.interrupted") {
+          // Without a deadline: the same words with 「到时限」 for the time.
+          expect(tail.zh).toBe("等待条件已丢失，到时限会中断并唤醒");
+          expect(tail.en).toBe("wait condition lost; it will be interrupted and woken at its deadline");
+        } else if (id === "timed") {
           // 2.9: 「约 N 分钟后继续」 / 「约 N 小时后继续」 within 24 h, 「预计 {time} 继续」 later.
           expect(word.zh).toBe("等待中");
           expect(tail.zh).toMatch(/^(约|预计) .+继续$/);

@@ -18,8 +18,8 @@ export const settingsIaZhCN = {
   "settings.ia.emptyConfirm": "启用后，在主机 · {host} 归档空的{{agent}}或工作时会直接删除，不能从归档里恢复。",
   "settings.ia.emptyEnable": "确认启用直接删除",
   "settings.ia.emptyCancel": "取消",
-  "settings.ia.pageDataLink": "下方的页面数据保存在桌面应用里；主机磁盘占用请查看「存储」。",
-  "settings.ia.storageLink": "查看主机存储",
+  "settings.ia.pageDataLink": "可在「存储」中查看和清除成果页面保存在桌面应用中的数据。",
+  "settings.ia.storageLink": "查看页面数据",
   "settings.ia.runtimeHint": "这里升级已有{{agent}}的运行时；主机程序更新和新{{agent}}默认使用的版本在“主机后端更新”。",
 } as const;
 
@@ -42,7 +42,7 @@ export const settingsIaEn: Record<keyof typeof settingsIaZhCN, string> = {
   "settings.ia.emptyConfirm": "When enabled, archiving an empty {{agent}} or work session on host · {host} deletes it immediately. It cannot be restored from the archive.",
   "settings.ia.emptyEnable": "Enable direct deletion",
   "settings.ia.emptyCancel": "Cancel",
-  "settings.ia.pageDataLink": "Page data below is saved in the desktop app; see Storage for host disk usage.",
-  "settings.ia.storageLink": "View host storage",
+  "settings.ia.pageDataLink": "In Storage, view and clear data saved by artifact pages in this desktop app.",
+  "settings.ia.storageLink": "View page data",
   "settings.ia.runtimeHint": "Upgrade existing {{agents}}' runtimes here. Host program updates and the default runtime for new {{agents}} are under Host backend updates.",
 };

@@ -1,13 +1,12 @@
 // 全部 agent: one group's online / offline / archived agents — search, sort, runtime filter,
 // multi-select (Shift = range) and bulk 停止 / 启动 / 归档 / 恢复 through the existing cutex mutations
-// (starts sequentially; other actions at most 3 at once, per-row progress). Online rows show the sidebar's running ring / pills / running
+// (starts sequentially; other actions at most 3 at once, per-row progress). Online rows show the sidebar's owner-run ring / unread corner / pills / running
 // time. Shared by the sidebar's 全部 agent dialog (opens on 离线) and the project page's Agent tab
 // (opens on 在线). Everything goes through the daemon, so a remote host works the same.
 // On the project page the list is also the member management (`members`): row menu entries for the
 // Director seat / 移出项目 and a bulk 移出项目 (the page supplies the cutex mutations).
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { useArchivedAgents } from "../lib/useArchivedAgents";
-import { LoaderCircle, MoreHorizontal, Search } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import type { ActivityPreview } from "../lib/activity";
 import { ToolLineText } from "./ToolLineText";
@@ -33,14 +32,21 @@ import {
 } from "../lib/agentList";
 import { confirmDialog, contextMenu, openMenuFrom, type MenuEntry } from "../lib/contextMenu";
 import { agentMenu, ownedServicesNote, restoreArchived } from "../lib/menus";
+import { withPageRows } from "../lib/projectRoles";
+import { archiveWord } from "../lib/archiveWords";
+import { DELETE_EMPTY_FEATURE, mayDeleteOnArchive, retireParams, deleteEmptyNoteKey, hostDeletesEmptyOnArchive, retireDeleted } from "../lib/archiveDeleteEmpty";
+import { deferWithUndo, offerUndo } from "../lib/undoToast";
 import { runningSince, showsRunningRing } from "../lib/agentAttention";
+import { ownerUnreadCount, subscribeTurnMarks, turnMarksOn, unreadCount } from "../lib/turnUnread";
+import { useOwnerRunRing, useTurnOriginOn } from "../lib/ownerRunRing";
+import { rowUnreadBadge, unreadLabel } from "../lib/avatarStatus";
 import { AttentionContext, useAttention, useAttentionSource, useRowSignal } from "../lib/attentionView";
 import { lastSeen } from "../lib/offlineAgents";
 import { detachable } from "../lib/projectMembers";
 import { cachedProfileList, loadProfileList } from "../lib/profileSnapshot";
-import type { AgentRow } from "../lib/sidebar";
+import { sameAgentRow, type AgentRow } from "../lib/sidebar";
 import { relativeTime, useSidebarModel } from "../lib/sidebarView";
-import { sidebarOf, useApp } from "../store";
+import { featuresOf, sidebarOf, useApp } from "../store";
 import { beginOperation, trackedOperationItem } from "../lib/backgroundOperations";
 import { isHostBusyActionPending } from "../lib/hostBusyActions";
 import { useTargetHostId, useTargetIsFocus, useTargetSelect } from "../lib/targetHost";
@@ -52,10 +58,16 @@ import { formatAutoRetryWait } from "../lib/modelOverloadRetry";
 import { useModelOverloadRetry } from "../lib/modelOverloadRetryView";
 import { realNameTip } from "../lib/agentAlias";import { realAgentName } from "@cutex-desktop/cutex-client/mentions";
 import { Tag } from "./Tag";
+import { SidebarPauseTag } from "./SidebarPauseTag";
+import { MemberScopeTag } from "./ProfileScopeTag";
 import { dataFlags, useSizeFlags, widthBelow } from "../lib/sizeFlags";
 import { EntityMention } from "./EntityIcon";
-import { useStaggeredCount } from "../lib/useStagger";
+import { createIconQueue, EAGER_ICONS } from "../lib/useStagger";
+import { useOwnerWindow } from "../lib/ownerContext";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { MemberScopeLine } from "./MemberScope";
+import { useMemberScopes } from "../lib/memberScopes";
+import { memberScopeKey } from "../../../shared/memberScope";
 import "./agentListLayout.css";
 
 /** `detach`: 移出项目 (project page only, `members`). */
@@ -76,6 +88,8 @@ type Phase = "queued" | "running" | "done" | "failed" | "hostBusy";
 interface Progress {
   action: Action;
   phase: Phase;
+  /** An archive cutex answered with a delete of the empty session (archiveDeleteEmpty): nothing to restore. */
+  deleted?: boolean;
   error?: string;
   tab: AgentListTab;
   row: AgentRow;
@@ -103,7 +117,8 @@ function errorText(e: unknown): string {
 }
 
 /** One bulk action on `hostId`'s agent (the list's host: the target host, lib/targetHost). */
-async function perform(action: Action, row: AgentRow, hostId: string): Promise<void> {
+/** True when an archive deleted the empty session instead (cutex archiveDeleteEmpty). */
+async function perform(action: Action, row: AgentRow, hostId: string): Promise<boolean | void> {
   const app = useApp.getState();
   const id = row.id;
   if (action === "stop") {
@@ -112,8 +127,7 @@ async function perform(action: Action, row: AgentRow, hostId: string): Promise<v
     return;
   }
   if (action === "archive") {
-    await app.sessionAction(id, "cutex/session/retire", { reason: "desktop" }, hostId);
-    return;
+    return retireDeleted(await app.sessionAction(id, "cutex/session/retire", retireParams(row.session), hostId));
   }
   if (action === "restore" || action === "restoreStart") {
     const session = sidebarOf(app, hostId)?.retired.find((s) => s.cutexSessionId === id);
@@ -183,7 +197,7 @@ function StatusCell({ p, live }: { p: Progress | undefined; live: AgentRow | und
     const key = starts ? "agents.state.starting" : p.action === "stop" ? "agents.state.stopping" : p.action === "archive" ? "agents.state.archiving" : p.action === "detach" ? "agents.state.detaching" : "agents.state.restoring";
     return (
       <span className="inline-flex items-center gap-1 text-accent">
-        <LoaderCircle size={11} className="animate-spin" />
+        <Icon name="loading" size="xs" className="animate-spin" />
         {t(key)}
       </span>
     );
@@ -196,62 +210,102 @@ function StatusCell({ p, live }: { p: Progress | undefined; live: AgentRow | und
     : p.action === "stop"
       ? "agents.state.stopped"
       : p.action === "archive"
-        ? "agents.state.archived"
+        ? p.deleted ? "agents.state.deletedEmpty" : "agents.state.archived"
         : p.action === "detach"
           ? "agents.state.detached"
           : "agents.state.restored";
   return <span className={starts && online ? "text-ok-text" : "text-muted"}>{t(key)}<Icon name="checked" size="xs" inline className="ml-1" /></span>;
 }
 
-function Row({
+type IconQueue = ReturnType<typeof createIconQueue>;
+
+function useProfileQueue(hostId: string, groupId: string, tab: AgentListTab): IconQueue {
+  const win = useOwnerWindow();
+  const create = () => ({ win, hostId, groupId, tab, queue: createIconQueue(win) });
+  const [scope, setScope] = useState(create);
+  if (scope.win === win && scope.hostId === hostId && scope.groupId === groupId && scope.tab === tab) return scope.queue;
+  // Reset before children render, without remounting the list or carrying a completed batch across scopes.
+  const next = create();
+  setScope(next);
+  return next.queue;
+}
+
+function ProfileCell({ profile, hostId, queue, eager }: { profile: string; hostId: string; queue: IconQueue; eager: boolean }) {
+  // Keep an already mounted face when a sort moves it down. A new tab/group has its own queue.
+  const [loaded, setLoaded] = useState(eager ? queue : null);
+  useEffect(() => {
+    if (loaded === queue) return;
+    if (eager) setLoaded(queue);
+    else return queue.enqueue(() => setLoaded(queue));
+  }, [queue, eager, loaded]);
+  return <EntityMention entity={eager || loaded === queue ? { kind: "profile", ref: profile, hostId } : null}>{profile}</EntityMention>;
+}
+
+interface RowActions {
+  toggle(id: string, e: MouseEvent | KeyboardEvent): void;
+  open(id: string): void;
+  menu(row: AgentRow): MenuEntry[];
+}
+
+function move(el: HTMLElement, delta: 1 | -1) {
+  const all = [...(el.parentElement?.querySelectorAll<HTMLElement>("[data-agent-row]") ?? [])];
+  all[all.indexOf(el) + delta]?.focus();
+}
+
+const Row = memo(function Row({
   row,
-  profileIcon,
+  iconQueue,
+  eager,
   live,
   preview,
-  last,
+  lastLabel,
   progress,
   profileModels,
   hostId,
   online,
   checked,
   selectable,
-  onToggle,
-  onOpen,
-  onMove,
-  menu,
+  actions,
 }: {
   row: AgentRow;
-  /** The Profile column shows the Profile's face (later rows of a long list get it a few frames after the list). */
-  profileIcon: boolean;
+  iconQueue: IconQueue;
+  eager: boolean;
   live: AgentRow | undefined;
   preview: ActivityPreview | undefined;
-  last: number;
+  lastLabel: string;
   progress: Progress | undefined;
   profileModels: ReadonlyMap<string, string | null>;
   hostId: string;
-  /** 在线 tab: the sidebar's status look (running ring, 完成 / 需要你 / 出错 pill, running time). */
+  /** 在线 tab: the sidebar's status look (owner-run ring, unread corner, 需要你 / 出错 pill, running time). */
   online: boolean;
   checked: boolean;
   selectable: boolean;
-  onToggle(e: MouseEvent | KeyboardEvent): void;
-  onOpen(): void;
-  onMove(el: HTMLElement, delta: 1 | -1): void;
-  /** The row menu (⋯, right-click, the context-menu key / Shift+F10). */
-  menu(): MenuEntry[];
+  actions: RefObject<RowActions>;
 }) {
   const { t } = useI18n();
+  const onToggle = (e: MouseEvent | KeyboardEvent) => actions.current.toggle(row.id, e);
+  const onOpen = () => actions.current.open(row.id);
+  const menu = () => actions.current.menu(row);
   const session = (live ?? row).session;
   const runtime = runtimeOf(session);
-  const profile = profileOf(session) ?? (runtime === "claude" ? "Claude" : null);
+  const profileRef = profileOf(session);
+  const profile = profileRef ?? (runtime === "claude" ? "Claude" : null);
   const model = modelOf(session, profileModels);
   const modelName = useModelName();
   const modelShown = modelName(model, null, profile);
   const note = session.note?.trim();
+  // 职责 (cutex project-member-scope-v1): the membership's, by its project (lib/memberScopes).
+  const projectId = useApp((s) => sidebarOf(s, hostId)?.hostRows?.[row.id]?.projectId ?? null);
   const shown = live ?? row;
   const { signal, needs } = useRowSignal(shown);
   const retry = useModelOverloadRetry(shown.id, shown.hostId);
   const since = online && signal === "running" ? runningSince(shown) : null;
-  const flagged = signal === "needsYou" || signal === "done" || signal === "error";
+  // 方案一 (owner 2026-12-21, docs/ui/sidebar-status.md): unread = corner bubble (owner's turns, bold) or dot, no 完成 pill;
+  // the ring only for a running turn the owner started.
+  const mark = useSyncExternalStore(subscribeTurnMarks, () => turnMarksOn(hostId)[row.id]);
+  const ownerUnread = ownerUnreadCount(mark, useTurnOriginOn(hostId));
+  const ownerRing = useOwnerRunRing(hostId, session.cutexSessionId);
+  const flagged = signal === "needsYou" || signal === "error";
   return (
     <div
       tabIndex={0}
@@ -265,7 +319,7 @@ function Row({
           if (selectable) onToggle(e);
         } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
           e.preventDefault();
-          onMove(e.currentTarget, e.key === "ArrowDown" ? 1 : -1);
+          move(e.currentTarget, e.key === "ArrowDown" ? 1 : -1);
         } else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
           e.preventDefault();
           openMenuFrom(e.currentTarget.querySelector<HTMLElement>("[data-row-more]") ?? e.currentTarget, menu());
@@ -274,34 +328,42 @@ function Row({
       onContextMenu={contextMenu(menu)}
       className={`press group ${GRID} cursor-default border-b border-border/60 px-4 py-2 outline-none last:border-b-0 focus-visible:bg-surface-2 ${checked ? "bg-accent/10" : "hover:bg-surface-2/60"}`}
     >
-      <Checkbox state={checked ? "all" : "none"} disabled={!selectable} onClick={onToggle} />
+      <Checkbox state={checked ? "all" : "none"} disabled={!selectable} title={archiveWord(session) === "permanent" ? t("agentLifecycle.permanentlyRetiredHint") : undefined} onClick={onToggle} />
       {online ? (
-        <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={session.avatar} seed={session.cutexSessionId} size={28} signal={signal} running={showsRunningRing(signal, session)} />
+        <StatusAvatar hostId={hostId} name={row.name} initial={row.initial} color={row.color} avatar={session.avatar} seed={session.cutexSessionId} size={28} signal={signal} running={ownerRing && showsRunningRing(signal, session)} badge={signal === "done" ? rowUnreadBadge(ownerUnread, unreadLabel(t, unreadCount(mark), ownerUnread)) : null} />
       ) : (
         <Avatar name={row.name} initial={row.initial} color={row.color} avatar={session.avatar} seed={session.cutexSessionId} size={28} />
       )}
       <div className="min-w-0 leading-snug">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-ui/[inherit] font-medium" title={realNameTip(session) ? `${row.name}\n${t("info.realNameTip", { name: realAgentName(session) })}` : row.name}>
+          <span className={`truncate text-ui/[inherit] ${online && signal === "done" && ownerUnread > 0 ? "font-semibold" : "font-medium"}`} title={realNameTip(session) ? `${row.name}\n${t("info.realNameTip", { name: realAgentName(session) })}` : row.name}>
             {row.name}
           </span>
           {realNameTip(session) && <span className="min-w-0 shrink truncate text-caption/[inherit] text-subtle">{realAgentName(session)}</span>}
           {row.isDirector && <Tag>{t("sidebar.director")}</Tag>}
           {row.isOperator && <Tag data-operator-tag="">{t("sidebar.operator")}</Tag>}
           {row.operatorRestartRequired && <Tag data-operator-restart-required="" tone="attention">{t("sidebar.operatorRestartRequired")}</Tag>}
+          {/* 已暂停 / 已暂停 · 离线 (a pause kept while offline) / 项目已暂停, as on the sidebar row. */}
+          <SidebarPauseTag hostId={hostId} session={session} />
+          {/* 项目可用 Profile (owner 2026-12-15): its current Profile is outside the project's list. */}
+          {archiveWord(session) === "permanent" && <span className="shrink-0 text-xs text-subtle" title={t("agentLifecycle.permanentlyRetiredHint")}>{t("agentLifecycle.permanentlyRetired")}</span>}
+          <MemberScopeTag hostId={hostId} projectId={projectId} sessionId={row.id} />
           {online && flagged && <StatusPill signal={signal} needs={needs} />}
           {online && retry && signal !== "needsYou" && <span className="shrink-0 text-caption text-muted" data-testid="agent-list-auto-retry-wait">{formatAutoRetryWait(t, retry)}</span>}
         </div>
+        <MemberScopeLine hostId={hostId} projectId={projectId} sessionId={row.id} name={row.name} />
+        {/* The owner's own 备注 (only this owner sees it), with its icon: apart from the 职责 line above. */}
         {note && (
-          <div className="truncate text-xs text-muted" title={note}>
-            {note}
+          <div className="flex min-w-0 items-center gap-1 text-xs text-muted" title={t("memberScope.noteTip", { note })} data-agent-note="">
+            <Icon name="note" size="xs" className="shrink-0 text-subtle" />
+            <span className="min-w-0 truncate">{note}</span>
           </div>
         )}
         <PreviewLine preview={preview} />
       </div>
       <div className="min-w-0 text-xs leading-snug">
         <div className="truncate text-muted" title={profile ?? undefined}>
-          {profile ? <EntityMention entity={profileIcon && profileOf(session) ? { kind: "profile", ref: profileOf(session)!, hostId } : null}>{profile}</EntityMention> : "—"}
+          {profileRef ? <ProfileCell profile={profileRef} hostId={hostId} queue={iconQueue} eager={eager} /> : profile || "—"}
         </div>
         {model && (
           <div className="truncate text-caption/[inherit] text-subtle" title={rawIdTitle(model, modelShown) ?? model}>
@@ -309,7 +371,7 @@ function Row({
           </div>
         )}
       </div>
-      <div className="text-right text-caption/[inherit] text-subtle tabular-nums">{since !== null ? <RunningTime since={since} className="text-caption/[inherit]" /> : relativeTime(last)}</div>
+      <div className="text-right text-caption/[inherit] text-subtle tabular-nums">{since !== null ? <RunningTime since={since} className="text-caption/[inherit]" /> : lastLabel}</div>
       <div className="flex justify-end text-caption/[inherit]">
         {progress ? (
           <StatusCell p={progress} live={live} />
@@ -325,13 +387,19 @@ function Row({
             }}
             className="press-icon reveal-focus rounded p-0.5 text-subtle opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 group-focus-within:opacity-100 hover:bg-surface hover:text-foreground"
           >
-            <MoreHorizontal size={14} />
+            <Icon name="more" />
           </button>
         )}
       </div>
     </div>
   );
-}
+}, (a, b) => {
+  // A sidebar rebuild creates fresh wrappers around structurally shared sessions. Keep React's
+  // ordinary identity check for every other prop, including progress, activity and the icon queue.
+  if (!sameAgentRow(a, b)) return false;
+  if (a.live !== b.live && !(a.live === a.row && b.live === b.row)) return false;
+  return (Object.keys(a) as (keyof typeof a)[]).every(k => k === "row" || k === "live" || Object.is(a[k], b[k]));
+});
 
 function Pill<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange(v: T): void }) {
   return (
@@ -378,9 +446,8 @@ export function AgentList({
   // The list's host: the target host (a dialog / project page of another host of the scope), else the focus host.
   const hostId = useTargetHostId();
   const own = useTargetIsFocus();
-  const focusActivity = useApp((s) => s.activity);
   // Activity previews are kept for the focus host only.
-  const activity = own ? focusActivity : NO_ACTIVITY;
+  const activity = useApp((s) => own ? s.activity : NO_ACTIVITY);
   // The sidebar's signals (需要你 / 完成 / 出错) for the 在线 rows; kept for the focus host only too.
   const attention = useAttention();
   const attentionSource = useAttentionSource(own ? attention : null);
@@ -406,6 +473,18 @@ export function AgentList({
     return new Map(all.map((r) => [r.id, r]));
   }, [model]);
 
+  /** 移出项目 rows hidden while their 撤销 toast shows (the detach is written when it goes, deferWithUndo). */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const unhide = (ids: readonly string[]) => setHidden((h) => new Set([...h].filter((id) => !ids.includes(id))));
+  // Forget hidden rows the group no longer lists (detached), so a member added back later shows.
+  useEffect(() => {
+    const listed = new Set([...online, ...offline].map((r) => r.id));
+    setHidden((h) => (h.size && [...h].some((id) => !listed.has(id)) ? new Set([...h].filter((id) => listed.has(id))) : h));
+  }, [online, offline]);
+
+  // 职责 are searched too (only on a host whose list was read: lib/memberScopes).
+  const scopes = useMemberScopes((s) => s.byHost[hostId]?.scopes);
+  const hostRows = useApp((s) => sidebarOf(s, hostId)?.hostRows);
   const progressOf = (id: string) => (progress[id]?.tab === tab ? progress[id] : undefined);
   const lastOf = (r: AgentRow) => progressOf(r.id)?.last ?? lastSeen(r, activity[r.id]?.at);
   const rows = useMemo(() => {
@@ -415,13 +494,20 @@ export function AgentList({
     const kept = Object.entries(progress)
       .filter(([id, p]) => p.tab === tab && !ids.has(id))
       .map(([id, p]) => live.get(id) ?? p.row);
-    return filterSortAgents([...base, ...kept], { query, sort, runtime }, lastOf);
+    const scopeOf = (r: AgentRow) => {
+      const projectId = hostRows?.[r.id]?.projectId;
+      return projectId ? (scopes?.[memberScopeKey(projectId, r.id)] ?? null) : null;
+    };
+    // 移出项目 rows waiting for their 撤销 toast are not shown (owner 2026-12-05, deferWithUndo).
+    return filterSortAgents([...base, ...kept].filter((r) => !hidden.has(r.id)), { query, sort, runtime, scopeOf }, lastOf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, group, archived, progress, live, query, sort, runtime, activity]);
-  // Hundreds of agents: Profile faces past the first rows mount in steps (lib/useStagger).
-  const profileIcons = useStaggeredCount(rows.length);
+  }, [tab, group, archived, progress, live, query, sort, runtime, activity, scopes, hostRows, hidden]);
+  // Batch only the profile cells. Advancing the batch must not render the entire list again.
+  const iconQueue = useProfileQueue(hostId, groupId, tab);
 
+  const permanent = useMemo(() => new Set(rows.filter((r) => archiveWord(r.session) === "permanent").map((r) => r.id)), [rows]);
   const selectable = (id: string) => {
+    if (permanent.has(id)) return false;
     const p = progressOf(id);
     return !p || p.phase === "failed" || p.phase === "hostBusy";
   };
@@ -429,6 +515,8 @@ export function AgentList({
   const selectableShown = order.filter(selectable);
   const chosen = selectableShown.filter((id) => selected.has(id));
   const all = selectionState(selectableShown, selected);
+  const risk = tab !== "archived" && chosen.length > 0 && featuresOf(useApp.getState(), hostId).has(DELETE_EMPTY_FEATURE)
+    && rows.some((r) => selected.has(r.id) && mayDeleteOnArchive(r.session));
   const mine = Object.values(progress).filter((p) => p.tab === tab);
   const busy = Object.values(progress).some((p) => p.phase === "queued" || p.phase === "running");
   const done = mine.filter((p) => p.phase !== "queued" && p.phase !== "running").length;
@@ -465,22 +553,23 @@ export function AgentList({
   };
 
   /** The dialog of `action` (busy agents, owned services, or a state that changed since the button armed). */
-  const confirmBulk = (action: Action, { ids, busyCount, owners }: ReturnType<typeof assess>): Promise<boolean> => {
-    const busyNote = busyCount > 0 ? t("agents.busyNote", { count: busyCount }) : "";
+  const confirmBulk = async (action: Action, { ids, busyCount, owners }: ReturnType<typeof assess>): Promise<boolean> => {
+    // owner 2026-12-05: the dialog says how many of them are working (their turn is interrupted).
+    const busyNote = busyCount > 0 ? t("confirmTrim.busyN", { n: busyCount }) : "";
     const join = (parts: string[]) => parts.filter(Boolean).join("\n\n");
     if (action === "start" || action === "restoreStart") return confirmDialog(t("agents.startConfirm", { count: ids.length }));
     if (action === "stop") return confirmDialog(join([t("agents.stopConfirm", { count: ids.length }), busyNote]), busyCount > 0);
-    if (action === "detach") return confirmDialog(join([t("agents.detachConfirm", { count: ids.length }), ids.length < chosen.length ? t("agents.detachSkipsDirector") : ""]), true);
-    return confirmDialog(join([t("agents.archiveConfirm", { count: ids.length }), busyNote, ...owners]), true);
+    // The host's archiveDeleteEmpty: idle agents that never received input are deleted, not archived (bugs §1).
+    const deleteNote = deleteEmptyNoteKey(await hostDeletesEmptyOnArchive(hostId));
+    return confirmDialog(join([t("agents.archiveConfirm", { count: ids.length }), deleteNote ? t(deleteNote) : "", busyNote, ...owners]), true);
   };
 
-  /** `armed`: the armed button's second click. The selection is read again here; a change that needs more asks. */
-  const bulk = async (action: Action, armed = false) => {
-    const now = assess(action);
-    const { ids, byId, level } = now;
-    if (ids.length === 0 || busy) return;
+  /**
+   * Runs `action` on `ids` with per-row progress; the ids that succeeded. Detaches go one at a time: each is fenced
+   * by the project revision the one before advanced.
+   */
+  const runBulk = async (action: Action, ids: readonly string[], byId: ReadonlyMap<string, AgentRow>): Promise<string[]> => {
     const starts = action === "start" || action === "restoreStart";
-    if ((level === "dialog" || (level === "armed" && !armed)) && !(await confirmBulk(action, now))) return;
     setProgress((prev) => {
       const next = { ...prev };
       for (const id of ids) {
@@ -489,23 +578,93 @@ export function AgentList({
       }
       return next;
     });
-    setSelected(new Set());
-    anchor.current = null;
     const update = (id: string, patch: Partial<Progress>) => setProgress((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id]!, ...patch } } : prev));
     const operationId = action === "start" || action === "stop" || action === "restoreStart"
       ? beginOperation(hostId, OPERATION_KIND[action], ids.map(id => ({key: id, name: byId.get(id)!.name}))) : null;
-    // Detaches go one at a time: each is fenced by the project revision the one before advanced.
+    const ok: string[] = [];
+    const deleted: string[] = [];
     await runLimited(ids, action === "detach" || starts ? 1 : START_CONCURRENCY, async (id) => {
       update(id, { phase: "running" });
       try {
         if (action === "detach") await members!.detach(id);
-        else if (operationId) await trackedOperationItem({operationId, key: id}, () => perform(action, byId.get(id)!, hostId));
-        else await perform(action, byId.get(id)!, hostId);
-        update(id, { phase: "done", error: undefined });
+        else if (operationId) {
+          await trackedOperationItem({operationId, key: id}, () => perform(action, byId.get(id)!, hostId));
+          update(id, { phase: "done", error: undefined });
+        } else if (await perform(action, byId.get(id)!, hostId)) {
+          // Deleted, not archived: no 撤销 for it, and its row says so.
+          update(id, { phase: "done", error: undefined, deleted: true });
+          deleted.push(id);
+          return;
+        }
+        else update(id, { phase: "done", error: undefined });
+        ok.push(id);
       } catch (e) {
         update(id, isHostBusyActionPending(e) ? { phase: "hostBusy", error: undefined } : { phase: "failed", error: errorText(e) });
       }
     });
+    if (deleted.length) useApp.getState().notify(t("agents.deletedEmptyN", { n: deleted.length }));
+    return ok;
+  };
+
+  /**
+   * 撤销 of an unconfirmed stop / archive (owner 2026-12-05): the inverse for each one that succeeded — start again /
+   * restore (and start again those that were online) — and the rows lose their 已停止 / 已归档 mark.
+   */
+  const offerBulkUndo = (action: "stop" | "archive", ok: readonly string[], byId: ReadonlyMap<string, AgentRow>) => {
+    if (ok.length === 0) return;
+    const rowsOf = ok.map((id) => byId.get(id)!);
+    offerUndo(t(action === "stop" ? "undoToast.stoppedN" : "undoToast.archivedN", { n: ok.length }), async () => {
+      setProgress((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ok.includes(id))));
+      const failures: unknown[] = [];
+      // Starts one at a time, as the list's own starts.
+      await runLimited(rowsOf, action === "stop" ? 1 : START_CONCURRENCY, async (row) => {
+        try {
+          if (action === "stop") await useApp.getState().sessionAction(row.id, "cutex/runtime/online", { openVisibleTerminal: false }, hostId);
+          else await perform(row.session.runtime.status === "online" ? "restoreStart" : "restore", row, hostId);
+        } catch (e) {
+          failures.push(e);
+        }
+      });
+      if (failures.length) throw failures[0];
+    });
+  };
+
+  /** `armed`: the armed button's second click. The selection is read again here; a change that needs more asks. */
+  const bulk = async (action: Action, armed = false) => {
+    const now = assess(action);
+    const { ids, byId, level } = now;
+    if (ids.length === 0 || busy) return;
+    if (action === "detach") {
+      // owner 2026-12-05: no confirmation; the rows hide and 移出项目 is written when the 撤销 toast goes (deferWithUndo).
+      // Re-adding is not the inverse: cutex revokes a detached member's 副主管 grant, and a grant is not undone by a toast.
+      // A detach refused after the 7 s (became Director, already gone) shows its row again with the error.
+      setHidden((h) => new Set([...h, ...ids]));
+      setSelected(new Set());
+      anchor.current = null;
+      deferWithUndo(t("undoToast.detachedN", { n: ids.length }), async () => {
+        const ok = await runBulk(action, ids, byId);
+        // Detached rows stay hidden (no 已移出 row coming back); refused ones show again with their error.
+        setProgress((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !ok.includes(id))));
+        unhide(ids.filter((id) => !ok.includes(id)));
+      }, () => unhide(ids));
+      return;
+    }
+    if ((level === "dialog" || (level === "armed" && !armed)) && !(await confirmBulk(action, now))) return;
+    setSelected(new Set());
+    anchor.current = null;
+    if (action === "archive" && level === "none" && risk && (await hostDeletesEmptyOnArchive(hostId)) !== "off") {
+      deferWithUndo(t("agents.archivePending", { n: ids.length }), async () => {
+        const liveRows = sidebarOf(useApp.getState(), hostId)?.active ?? [];
+        const busyIds = new Set(liveRows.filter((s) => s.runtime.activeTurnId).map((s) => s.cutexSessionId));
+        if (ids.some((id) => busyIds.has(id) || ownedServicesNote(id, t, hostId))) throw new Error(t("agents.archiveChanged"));
+        await runBulk(action, ids, byId);
+      });
+      return;
+    }
+    const ok = await runBulk(action, ids, byId);
+    // owner 2026-12-05: idle stop / archive went without a confirmation, so they offer 撤销 (a confirmed one interrupted
+    // a turn or lost services: no exact inverse).
+    if ((action === "stop" || action === "archive") && level === "none") offerBulkUndo(action, ok, byId);
   };
 
   /**
@@ -518,10 +677,8 @@ export function AgentList({
       return <button disabled={disabled} onClick={() => void bulk(action)} className={`${BUTTON} ${face}`}>{label}</button>;
     }
     const count = now.ids.length;
-    const hint = action === "stop" ? t("agents.stopArmed", { count })
-      : action === "archive" ? t("agents.archiveArmed", { count })
-      : action === "detach" ? [t("agents.detachArmed", { count }), count < chosen.length ? t("agents.detachSkipsDirector") : ""].filter(Boolean).join(" ")
-      : t("agents.startArmed", { count });
+    // Only a start of more than START_CONFIRM_OVER arms now (owner 2026-12-05: stop / archive / 移出项目 offer 撤销).
+    const hint = t("agents.startArmed", { count });
     return (
       <ArmedButton shape={BUTTON} idle={face} hint={hint} resetKey={`${tab}:${now.ids.join(",")}`} testId={`agent-list-${action}`} onConfirm={() => void bulk(action, true)}>
         {label}
@@ -529,10 +686,18 @@ export function AgentList({
     );
   };
 
-  const move = (el: HTMLElement, delta: 1 | -1) => {
-    const all = [...(el.parentElement?.querySelectorAll<HTMLElement>("[data-agent-row]") ?? [])];
-    all[all.indexOf(el) + delta]?.focus();
+  // Unchanged rows still dispatch through the latest committed selection, host and project controls.
+  const actions: RowActions = {
+    toggle,
+    open,
+    menu(row) {
+      const current = live.get(row.id) ?? row;
+      const own = members && tab !== "archived" ? members.rowMenu(current) : [];
+      return withPageRows(own, agentMenu(current.session, t, hostId));
+    },
   };
+  const actionsRef = useRef(actions);
+  useLayoutEffect(() => { actionsRef.current = actions; });
 
   const tabs = (
     <Pill<AgentListTab>
@@ -556,7 +721,7 @@ export function AgentList({
       {renderHeader ? renderHeader(tabs) : <div className="px-4 pt-3">{tabs}</div>}
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
         <label className="flex min-w-40 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 focus-within:border-accent">
-          <Search size={13} className="shrink-0 text-subtle" />
+          <Icon name="search" className="shrink-0 text-subtle" />
           <input
             autoFocus={autoFocus}
             value={query}
@@ -595,31 +760,23 @@ export function AgentList({
             <Row
               key={row.id}
               row={row}
-              profileIcon={i < profileIcons}
+              iconQueue={iconQueue}
+              eager={i < EAGER_ICONS}
               live={live.get(row.id)}
               preview={activity[row.id]}
-              last={lastOf(row)}
+              lastLabel={relativeTime(lastOf(row))}
               progress={progressOf(row.id)}
               profileModels={profileModels}
               hostId={hostId}
               online={tab === "online"}
               checked={selected.has(row.id) && selectable(row.id)}
               selectable={selectable(row.id)}
-              onToggle={(e) => toggle(row.id, e)}
-              onOpen={() => open(row.id)}
-              onMove={move}
-              menu={() => {
-                const current = live.get(row.id) ?? row;
-                const own = members && tab !== "archived" ? members.rowMenu(current) : [];
-                // An entry the page puts on top (e.g. 轮换主管…) is not repeated in the agent menu.
-                const labels = new Set(own.flatMap((e) => (e && e !== "separator" ? [e.label] : [])));
-                const agent = agentMenu(current.session, t, hostId).filter((e) => !e || e === "separator" || !labels.has(e.label));
-                return own.length ? [...own, "separator", ...agent] : agent;
-              }}
+              actions={actionsRef}
             />
           ))
         )}
       </div>
+      {risk && <p className="px-4 py-1 text-xs text-warn-text">{t("agents.archiveRisk")}</p>}
       <div className={`flex items-center gap-2 border-t border-border bg-surface px-4 py-2 ${dialog ? "" : "sticky bottom-0 rounded-b-xl"}`}>
         <span className="min-w-0 flex-1 truncate text-xs text-muted">
           {[

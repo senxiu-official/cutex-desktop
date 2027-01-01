@@ -6,7 +6,7 @@
 // `claudeLaunchPermissionModes`) the new agent / quick chat can start in one of Claude Code's own
 // permission modes (`launch.claudePermissionMode`), shown with the composer's Claude mode names.
 import type { ProfileItem } from "../../../shared/ipc";
-import { CLAUDE_LAUNCH_MODES, launchFromForm, type ClaudeLaunchMode, type LaunchForm, type LaunchOverrides } from "../../../shared/launch";
+import { CLAUDE_LAUNCH_MODES, launchFromForm, type ClaudeLaunchMode, type LaunchEdits, type LaunchForm, type LaunchOverrides } from "../../../shared/launch";
 
 export const HUMAN_AGENT_CLAUDE_FEATURE = "human-agent-claude";
 
@@ -61,7 +61,7 @@ export function codexOnlyLaunch(launch: LaunchOverrides): LaunchOverrides {
 }
 
 /** Launch overrides for a Claude agent: model / effort (when Advanced was touched) and the picked mode. */
-export function claudeLaunchFromForm(form: LaunchForm, touched: boolean, mode: ClaudeLaunchMode | null = null, modes: readonly ClaudeLaunchMode[] | null = null): LaunchOverrides | undefined {
+export function claudeLaunchFromForm(form: LaunchForm, touched: boolean | LaunchEdits, mode: ClaudeLaunchMode | null = null, modes: readonly ClaudeLaunchMode[] | null = null): LaunchOverrides | undefined {
   return claudeOnlyLaunch({ ...launchFromForm(form, touched), ...(mode ? { claudePermissionMode: mode } : {}) }, modes);
 }
 

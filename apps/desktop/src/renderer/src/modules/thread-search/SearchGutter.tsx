@@ -2,7 +2,7 @@
 // open agent's own thread through cutex, results as snippets; a click jumps to the turn (lib/jump).
 import { isImeComposing } from "../../lib/ime";
 import { useEffect, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { ThreadSearchHit } from "../../../../shared/ipc";
 import { IconButton } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
@@ -11,12 +11,14 @@ import { hostApi, useApp, viewOf } from "../../store";
 import type { GutterBodyProps, GutterTriggerProps } from "../slots";
 import { searchErrorKind, searchTerm, splitSnippet } from "./model";
 import { keyVar } from "../../lib/keybindings";
+import { openModifiers } from "../../lib/openModifiers";
+import { openMessageSearch, useMessageSearchAvailable } from "../../lib/messageSearch";
 
 export function SearchTrigger({ open, toggle }: GutterTriggerProps) {
   const { t } = useI18n();
   return (
     <button onClick={toggle} aria-expanded={open} aria-label={t("thread-search.title")} title={t("thread-search.title")} className={`flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs ${open ? "bg-accent/10 text-accent" : "text-subtle hover:bg-hover"}`}>
-      <Search size={15} />
+      <Icon name="search" size="md" />
       <span>{t("thread-search.title")}</span>
     </button>
   );
@@ -83,11 +85,13 @@ function SearchBody({ hostId, sessionId, close, docked }: GutterBodyProps) {
     if (!docked) close();
   };
 
+  // 「在全部会话里搜」 (owner 2026-12-14, search entries design A): the same text on 消息搜索 (Ctrl/⌘: in a Shelf).
+  const everywhere = useMessageSearchAvailable();
   const count = results && !results.loading && results.hits.length > 0 ? t(results.cursor ? "thread-search.countMore" : "thread-search.count", { n: results.hits.length }) : null;
   return (
     <div className="space-y-1 p-1" data-thread-search="">
       <div className="flex items-center gap-1 border-b border-border px-1 py-1.5">
-        <Search size={13} className="shrink-0 text-subtle" />
+        <Icon name="search" className="shrink-0 text-subtle" />
         <input
           autoFocus
           aria-label={t("thread-search.placeholder")}
@@ -109,7 +113,7 @@ function SearchBody({ hostId, sessionId, close, docked }: GutterBodyProps) {
         />
         {count && <span className="shrink-0 text-caption/[inherit] text-subtle">{count}</span>}
         <IconButton label={t("thread-search.close")} onClick={close}>
-          <X size={13} />
+          <Icon name="close" />
         </IconButton>
       </div>
       {!threadId ? (
@@ -132,6 +136,13 @@ function SearchBody({ hostId, sessionId, close, docked }: GutterBodyProps) {
             </button>
           )}
         </div>
+      )}
+      {results && everywhere && (
+        <button type="button" data-thread-search-all="" onClick={(e) => { openMessageSearch({ q: results.term }, openModifiers(e), e.currentTarget); if (!docked) close(); }}
+          className="flex w-full min-w-0 items-center gap-1.5 border-t border-border px-2 pt-1.5 pb-1 text-left text-xs text-accent hover:underline">
+          <Icon name="messageSearch" size="xs" />
+          <span className="min-w-0 truncate">{t("thread-search.searchAll", { q: results.term })}</span>
+        </button>
       )}
     </div>
   );

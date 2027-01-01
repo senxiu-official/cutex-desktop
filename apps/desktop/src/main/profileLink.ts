@@ -7,6 +7,7 @@ import { safeStorage } from "electron";
 import { CutexApiError } from "@cutex-desktop/cutex-client";
 import { deviceScopeOf, hostUserAccessOf } from "../shared/users";
 import { PROFILE_ACCOUNT_LINK_FEATURE, type ProfileLinkHostSync, type ProfileLinkState } from "../shared/profileLink";
+import { systemKeyringAvailable, type SystemKeyringProbe } from "./systemKeyring";
 
 const ROUTE = "/v2/profile-link/secret";
 const SECRET = /^[A-Za-z0-9_-]{43}$/;
@@ -22,9 +23,7 @@ export interface ProfileLinkTarget {
   };
 }
 /** Injectable only from main/tests. Production defaults to Electron's OS-backed encryption. */
-export interface ProfileLinkEncryption {
-  isEncryptionAvailable(): boolean;
-  getSelectedStorageBackend?(): string;
+export interface ProfileLinkEncryption extends SystemKeyringProbe {
   encryptString(value: string): Buffer;
   decryptString(value: Buffer): string;
 }
@@ -90,11 +89,7 @@ export class ProfileLinkService {
     if (!this.#disposed) this.options.emit?.(this.view());
   }
   #encryptionReady(): void {
-    // Electron's backend selector is Linux-only; the injected test adapter may
-    // expose it on any platform. Never accept Linux's plaintext fallback.
-    const plaintext = (process.platform === "linux" || this.options.encryption !== undefined)
-      && this.#encryption.getSelectedStorageBackend?.() === "basic_text";
-    if (!this.#encryption.isEncryptionAvailable() || plaintext) throw new Error("storage_unavailable");
+    if (!systemKeyringAvailable(this.#encryption)) throw new Error("storage_unavailable");
   }
   #persist(secret: string): void {
     this.#encryptionReady();
@@ -115,9 +110,9 @@ export class ProfileLinkService {
     }
   }
   #load(): boolean {
-    if (this.#secret) return true;
     try {
       this.#encryptionReady();
+      if (this.#secret) { this.#error = undefined; return true; }
       let secret: string;
       let exists = true;
       try {
@@ -210,6 +205,7 @@ export class ProfileLinkService {
             set({ state: "error", code: "owner_local_required", secretId: null });
             continue;
           }
+          if (!this.#load()) { set({ state: "error", code: "storage_unavailable", secretId: null }); continue; }
           const pushed = replyStatus(await target.client.request("PUT", ROUTE, { secret }), false);
           if (!current()) continue;
           if (pushed?.disabled) { set({ state: "ineligible", code: "host_disabled", secretId: null }); continue; }

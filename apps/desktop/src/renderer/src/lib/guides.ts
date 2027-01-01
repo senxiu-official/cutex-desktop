@@ -56,6 +56,8 @@ export interface Guide {
 }
 
 const V02 = "0.2.0";
+/** The first build after 0.2.12-r328 (the 12-18 newcomer tips). */
+const V_1218 = "0.2.12-r329";
 
 export const GUIDES: readonly Guide[] = [
   { id: "onboarding", kind: "onboarding", since: "0.1.0", title: "onboarding.guide.onboarding.title", text: "onboarding.guide.onboarding.text", replay: () => openOnboarding({ kind: "intro" }) },
@@ -80,6 +82,13 @@ export const GUIDES: readonly Guide[] = [
   { id: "tip.service", kind: "tip", since: V02, title: "onboarding.guide.service.title", text: "onboarding.guide.service.text", anchor: "[data-cutex-ref=service], [data-service-link], [data-conv-item=network]" },
   { id: "tip.update", kind: "tip", since: V02, title: "onboarding.guide.update.title", text: "onboarding.guide.update.text", anchor: "[data-update-button], [data-host-switcher][data-hosts-version-differs]", settings: "updates" },
   { id: "tip.remote", kind: "tip", since: V02, title: "onboarding.guide.remote.title", text: "onboarding.guide.remote.text", anchor: "[data-host-switcher][data-hosts-remote]", settings: "hosts" },
+  // Newcomer pass (2026-12-18, plan F): the agent page's entry (its launcher or empty-Shelf tile, never the page's own
+  // layout), 要处理 once it holds something, the assistant entry's two clicks (hover: both entries are always on
+  // screen, so they wait until the pointer rests on them) and a new browser identity.
+  { id: "tip.agentPage", kind: "tip", since: V_1218, trigger: "hover", title: "onboarding.guide.agentPage.title", text: "onboarding.guide.agentPage.text", anchor: '[data-agent-page-quick], [data-side-launcher="conversation.agentView"], [data-shelf-tile="conversation.agentView"]' },
+  { id: "tip.ownerPins", kind: "tip", since: V_1218, title: "onboarding.guide.ownerPins.title", text: "onboarding.guide.ownerPins.text", anchor: '[data-owner-pins-trigger][data-owner-pins-count], [data-quick-bar-icon="bookmarks.pinsGutter"], [data-owner-pins-tray]', when: (el) => !el.hasAttribute("data-quick-bar-icon") || !!el.querySelector("[data-quick-bar-badge]") },
+  { id: "tip.assistantEntry", kind: "tip", since: V_1218, trigger: "hover", title: "onboarding.guide.assistantEntry.title", text: "onboarding.guide.assistantEntry.text", anchor: '[data-titlebar-entry="personal-assistants.nav"]' },
+  { id: "inline.browser.identity", kind: "inline", since: V_1218, title: "onboarding.guide.browserIdentity.title", text: "onboarding.guide.browserIdentity.text" },
   // Panel guides (lib/panelGuides, loaded when asked for): only on request; 帮助 opens them on the panel in view.
   ...(["shelf", "tray", "sidebar", "conversation"] as const).map(
     (panel): Guide => ({ id: `panel.${panel}`, kind: "panel", panel, since: V02, title: `onboarding.panel.${panel}.title` as MessageKey, text: `onboarding.panel.${panel}.text` as MessageKey, replay: () => void import("./panelGuides").then((m) => m.openPanelGuide(helpRequest(panel))) }),
@@ -193,7 +202,16 @@ export function guideSeen(id: string): boolean {
   return state.seen.includes(id);
 }
 
+// Help needs evidence of a display. The persisted seen list also includes skipped,
+// covered and synced guides. A batch change cancels any pending replay feedback.
+const tipFeedback = new Set<(id: string | null) => void>();
+export function onTipFeedback(listener: (id: string | null) => void): () => void {
+  tipFeedback.add(listener);
+  return () => tipFeedback.delete(listener);
+}
+
 export function markGuideSeen(id: string): void {
+  if (guideById(id)?.kind === "tip") tipFeedback.forEach(listener => listener(id));
   const ids = [id, ...(guideById(id)?.covers ?? [])].filter((x) => !state.seen.includes(x));
   if (ids.length) save({ ...state, seen: [...state.seen, ...ids] });
 }
@@ -208,6 +226,7 @@ export function answerGuides(): void {
  * one added later shows again.
  */
 export function skipAllGuides(version: string | null): void {
+  tipFeedback.forEach(listener => listener(null));
   const ids = liveGuides(version).filter(prompting).map((g) => g.id);
   save({ schema: SCHEMA, asked: true, seen: [...new Set([...state.seen, ...ids])] });
   finishOnboarding(version);
@@ -216,6 +235,7 @@ export function skipAllGuides(version: string | null): void {
 
 /** 重置所有提示: tips and inline panels show again (the onboarding is replayed from 帮助, not reset here). */
 export function resetGuides(): void {
+  tipFeedback.forEach(listener => listener(null));
   // Panel guides keep their 「已看过」 (lib/panelGuides: `panel.<id>@<version>`): they never prompt.
   save({ schema: SCHEMA, asked: true, seen: state.seen.filter((id) => guideById(id)?.kind === "onboarding" || id.startsWith("panel.")) });
   writeHostChoice(null);
@@ -372,6 +392,7 @@ export function applyHostSkip(skippedThrough: string | null, version: string | n
   });
   const all = covered.length === live.length;
   hostSkippedBefore = true;
+  tipFeedback.forEach(listener => listener(null));
   save({ schema: SCHEMA, asked: all, seen: [...new Set([...state.seen, ...covered.map((g) => g.id)])] });
   if (covered.some((g) => g.kind === "onboarding")) finishOnboarding(version);
   return all;

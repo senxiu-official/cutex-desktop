@@ -88,6 +88,12 @@ export function resizeObserverFor(target: EventTarget | Node | Window | null | u
   return Observer ? new Observer(callback) : null;
 }
 
+/** A MutationObserver from `target`'s window. Null where there is none. */
+export function mutationObserverFor(target: EventTarget | Node | Window | null | undefined, callback: MutationCallback): MutationObserver | null {
+  const Observer = (ownerWindowOf(target) as Window & { MutationObserver?: typeof MutationObserver }).MutationObserver ?? (typeof MutationObserver === "undefined" ? undefined : MutationObserver);
+  return Observer ? new Observer(callback) : null;
+}
+
 /** An IntersectionObserver from `target`'s window. Null where there is none (tests). */
 export function intersectionObserverFor(target: EventTarget | Node | Window | null | undefined, callback: IntersectionObserverCallback, options?: IntersectionObserverInit): IntersectionObserver | null {
   const Observer = (ownerWindowOf(target) as Window & { IntersectionObserver?: typeof IntersectionObserver }).IntersectionObserver ?? (typeof IntersectionObserver === "undefined" ? undefined : IntersectionObserver);

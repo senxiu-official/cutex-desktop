@@ -8,12 +8,17 @@ import { USER_OWN_DEVICES_FEATURE, USERS_SELF_PROFILE_FEATURE, type OwnDevice } 
 import { bridge } from "../../bridge";
 import { useI18n } from "../../i18n";
 import { useHostAccess } from "../../lib/hostAccess";
-import { identityInitials, identityName } from "../../lib/identity";
+import { identityInitials, identityName, NEUTRAL_INITIALS } from "../../lib/identity";
 import { useAdoptedIdentity } from "../../lib/identityHosts";
 import { useIdentityPrefs } from "../../lib/identityPrefs";
 import { useMyHost } from "../../lib/myHost";
 import { settingsAnchorId } from "../../lib/settingsNav";
-import { useTargetApi, useTargetFeatures } from "../../lib/targetHost";
+import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
+import { ON_PAGE, usePagedList } from "../../lib/listPages";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { ListPreview } from "../ListPreview";
+import { ListSubPage, ListSubPageEmpty } from "../ListSubPage";
+import { ListPager } from "../ListPager";
 import { useUserAvatar } from "../../lib/userAvatars";
 import { useHostData } from "../../lib/useHostScope";
 import { useApp } from "../../store";
@@ -48,7 +53,7 @@ export function MeHereSection({ hostId }: { hostId: string }) {
   return (
     <Section id={settingsAnchorId("users-me")} title={t("users.me.title")}>
       <div className="flex items-center gap-3 py-2.5" data-testid="users-me">
-        <Avatar name={name} initial={identityInitials(name)} color="#868e96" picture={prefs.picture ?? picture} size={32} />
+        <Avatar name={name} initial={identityInitials(name)} color={NEUTRAL_INITIALS} picture={prefs.picture ?? picture} size={32} />
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex min-w-0 items-center gap-2 text-sm">
             <span className="truncate font-medium">{name}</span>
@@ -62,8 +67,9 @@ export function MeHereSection({ hostId }: { hostId: string }) {
   );
 }
 
-/** 你的设备 (a non-owner, assigned connection). */
-export function OwnDevicesSection({ hostId }: { hostId: string }) {
+/** 你的设备 (a non-owner, assigned connection). Long lists (owner 2026-12-19, docs/ui/long-list.md §0): the card shows
+ *  five (this computer first, then the most recently used) and 「全部（M）›」; `all`: the sub-page, every device, paged. */
+export function OwnDevicesSection({ hostId, all = false }: { hostId: string; all?: boolean }) {
   const { t } = useI18n();
   const api = useTargetApi();
   const access = useHostAccess(hostId);
@@ -113,14 +119,8 @@ export function OwnDevicesSection({ hostId }: { hostId: string }) {
       </Section>
     );
   }
-  return (
-    <Section id={settingsAnchorId("users-own-devices")} title={t("users.own.title")} hint={t("users.own.hint")}>
-      {error && <ErrorNote>{error}</ErrorNote>}
-      {devices === null && !error && <Loading rows={2} />}
-      {devices?.length === 0 && <EmptyState>{t("users.noDevices")}</EmptyState>}
-      {[...(devices ?? [])]
-        .sort((a, b) => (a.current !== b.current ? (a.current ? -1 : 1) : (Date.parse(b.lastUsedAt ?? "") || 0) - (Date.parse(a.lastUsedAt ?? "") || 0)))
-        .map((device) => (
+  const sorted = [...(devices ?? [])].sort((a, b) => (a.current !== b.current ? (a.current ? -1 : 1) : (Date.parse(b.lastUsedAt ?? "") || 0) - (Date.parse(a.lastUsedAt ?? "") || 0)));
+  const row = (device: OwnDevice) => (
           <SettingsGroup agents="access" source="host" key={device.tokenId}><ListRow
             key={device.tokenId}
             leading={<TokenIcon token={device} />}
@@ -128,7 +128,41 @@ export function OwnDevicesSection({ hostId }: { hostId: string }) {
             detail={<TokenDetail token={device} />}
             actions={<ArmedRemove label={t("users.revoke")} title={device.current ? t("remote.token.revokeOwn") : t("users.revokeHint")} armedLabel={t(device.current ? "users.own.removeCurrentArmed" : "users.revokeArmed")} disabled={busy} onRemove={() => void remove(device)} />}
           /></SettingsGroup>
-        ))}
+  );
+  if (all) return <OwnDevicesAll devices={sorted} loading={devices === null && !error} error={error} row={row} />;
+  const shown = sorted.slice(0, ON_PAGE);
+  return (
+    <Section id={settingsAnchorId("users-own-devices")} title={t("users.own.title")} hint={t("users.own.hint")}>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {devices === null && !error && <Loading rows={2} />}
+      {devices?.length === 0 && <EmptyState>{t("users.noDevices")}</EmptyState>}
+      {sorted.length > 0 && (
+        <ListPreview total={sorted.length} shown={shown.length} effect={{ agents: "access", source: "host" }} basis={t("list.basis.thisComputerRecent")} none={t("users.noDevices")}
+          summary={t("users.own.summary", { n: sorted.length })} onAll={() => useApp.getState().openSettings("access", { sub: "own-devices" })}>
+          {shown.map(row)}
+        </ListPreview>
+      )}
     </Section>
   );
+}
+
+function OwnDevicesAll({ devices, loading, error, row }: { devices: OwnDevice[]; loading: boolean; error: string | null; row(device: OwnDevice): React.ReactNode }) {
+  const { t } = useI18n();
+  const list = usePagedList(devices, { id: "access.ownDevices", text: (d) => [d.label, d.deviceName, d.current ? t("users.person.thisDesktop") : null] });
+  return (
+    <ListSubPage id={settingsAnchorId("users-own-devices-all")} query={list.query} onQuery={list.setQuery} placeholder={t("users.own.filter")}
+      order={t("list.basis.thisComputerRecent")} view={list.view}
+      notice={error ? <span>{error}</span> : undefined}
+      empty={loading ? <Loading rows={3} /> : list.matched.length ? undefined : <ListSubPageEmpty filtered={!!list.query.trim()}>{t("users.noDevices")}</ListSubPageEmpty>}
+      pager={<ListPager list={list} />}>
+      {list.rows.map(row)}
+    </ListSubPage>
+  );
+}
+
+/** 访问 → 你的设备: every device of yours on this host (the Settings host). */
+export function OwnDevicesSubPage() {
+  useScrollToSettingsAnchor();
+  const hostId = useTargetHostId();
+  return <OwnDevicesSection hostId={hostId} all />;
 }

@@ -80,8 +80,25 @@ export function releasePlatform(platform: string, arch: string): ReleasePlatform
 
 /** Package file and its top-level directory for a version on a platform. */
 export function packageNames(version: string, platform: ReleasePlatform): { archive: string; topDir: string } {
-  const topDir = `cutex-desktop-${version}-${platform}`;
+  return namedPackage(version, platform, usesRenamedLauncher(version));
+}
+
+/** The filename transition starts at 0.3.2 (its prereleases too): 0.3.1 is the bridge that 0.2.x updaters reach, so it keeps the old names. */
+export function usesRenamedLauncher(version: string): boolean {
+  const v = parseVersion(version);
+  return !!v && (v.major > 0 || v.minor > 3 || (v.minor === 3 && v.patch >= 2));
+}
+
+function namedPackage(version: string, platform: ReleasePlatform, renamed: boolean): { archive: string; topDir: string } {
+  const topDir = `${renamed ? "tethys-une" : "cutex-desktop"}-${version}-${platform}`;
   return { archive: `${topDir}.${platform === "linux-x64" ? "tar.gz" : "zip"}`, topDir };
+}
+
+export function launcherSegments(platform: string, renamed: boolean): string[] {
+  if (platform === "darwin") {
+    return renamed ? ["TethysUNE.app", "Contents", "MacOS", "TethysUNE"] : ["Cutex.app", "Contents", "MacOS", "Cutex"];
+  }
+  return [`${renamed ? "tethys-une" : "cutex"}${platform === "win32" ? ".exe" : ""}`];
 }
 
 export const SUMS_FILE = "SHA256SUMS";
@@ -138,10 +155,18 @@ export function parseLatestRelease(raw: unknown): LatestRelease | { reason: stri
 
 /** The four files an update needs from a release, with their sizes; or what is missing / too big. */
 export function updateAssets(release: LatestRelease, platform: ReleasePlatform): { archive: ReleaseAsset; archiveSig: ReleaseAsset; sums: ReleaseAsset; sumsSig: ReleaseAsset; topDir: string } | { reason: string } {
+  if (versionOfTag(release.tag) !== release.version) return { reason: "release tag does not match its version" };
   const { archive, topDir } = packageNames(release.version, platform);
+  const alternative = namedPackage(release.version, platform, !usesRenamedLauncher(release.version)).archive;
+  if (release.assets.some((asset) => asset.name === alternative)) {
+    return { reason: `release ${release.tag} has an unexpected package ${alternative}` };
+  }
   const find = (name: string, max: number): ReleaseAsset | string => {
-    const a = release.assets.find((x) => x.name === name);
+    const matches = release.assets.filter((x) => x.name === name);
+    const a = matches[0];
     if (!a) return `release ${release.tag} has no ${name}`;
+    if (matches.length !== 1) return `release ${release.tag} lists ${name} more than once`;
+    if (a.size <= 0) return `${name} is empty`;
     if (a.size > max) return `${name} is larger than ${max} bytes`;
     return a;
   };

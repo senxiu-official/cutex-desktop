@@ -6,7 +6,9 @@
 // project. An assistant cutex has not converted yet gets the migration preview (./ProjectRulesMigration) and keeps its
 // old cards read-only under it; a converted one can go back (恢复旧规则…, ./ProjectRulesRestore). Shown only on hosts
 // announcing the r306 contract (./ScopeAndRoles); others keep 项目范围 + 各项目的角色.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { keepInPlace } from "../../lib/markdownTables";
 import { useI18n } from "../../i18n";
 import { Button, InfoTip, Section } from "../../components/settings/Form";
 import type { PaView } from "../../../../shared/personalAssistants";
@@ -17,7 +19,7 @@ import { phase1 } from "./phase1Api";
 import { PA_CROSS_HOST_SCOPE_FEATURE, ruleChangeSides, type PaProjectFolder, type PaProjectRule, type PaProjectRulesPreview, type PaProjectRulesRestoreResult, type PaProjectRulesView, type PaResolutionItem, type PaRole } from "./phase1Contract";
 import { paErrorText, usePaTick, type PaHost } from "./paHooks";
 import { syncFoldersNow } from "./folderSync";
-import { missingRoles, ruleFolderIds, rulesEqual, useRuleText, type RuleText } from "./projectRulesModel";
+import { missingRoles, RESOLUTION_OTHERS_SHOWN, resolutionSummary, ruleFolderIds, rulesEqual, useRuleText, type RuleText } from "./projectRulesModel";
 import { ChangeRow, RuleEditor, type RemoteRuleChoices } from "./ProjectRulesParts";
 import { remoteRuleProjects, ruleHostCandidates, usePeerLabels, useRemoteSources } from "./remoteHosts";
 import { PA_PROJECT_SCOPE_FEATURE } from "./phase1Contract";
@@ -169,7 +171,7 @@ export function ProjectRulesCard({ hostId, view: pa, hosts, readOnly, legacy }: 
   );
   return (
     <div data-pa-project-rules="unified">
-      <Section title={title} actions={actions}>
+      <Section pin title={title} actions={actions}>
         {noteLine}
         {restoring && <ProjectRulesRestore hostId={hostId} assistantId={a.id} text={text} readOnly={readOnly} onClose={() => setRestoring(false)} onStale={() => (setRestoring(false), stale())}
           onDone={(r: PaProjectRulesRestoreResult) => (setRestoring(false), void load({ tone: "ok", text: r.voidedSelfEdits ? t("personal-assistants.prules.restore.doneVoided", { n: r.voidedSelfEdits }) : t("personal-assistants.prules.restore.done") }))} />}
@@ -256,6 +258,34 @@ function Resolution({ hostId, assistantId, view, text, changed, home }: { hostId
     }
   };
   const included = items?.filter((i) => i.effective.included).length ?? 0;
+  // Folded by default (owner 2026-12-16): the common outcome as one line, the other projects under it; 显示全部 opens the list.
+  const [open, setOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const foldable = !!items && resolutionSummary(items) !== null;
+  const summary = items && !open ? resolutionSummary(items) : null;
+  const toggle = () => {
+    const anchor = toggleRef.current;
+    const flip = () => flushSync(() => setOpen((o) => !o));
+    if (anchor) keepInPlace(anchor, flip);
+    else flip();
+  };
+  const row = (i: PaResolutionItem) => {
+    const h = text.hostOf(i.ref.instanceId);
+    const e = i.effective;
+    return (
+      <li key={refKey(i.ref)} className="flex min-w-0 items-center gap-2 px-3 py-1.5" data-pa-prules-project={i.ref.projectId} data-pa-prules-included={e.included ? e.role ?? "" : "out"}>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-ui/[inherit]">
+            {text.project(i.ref)}
+            <span className="text-subtle"> · {h?.label ?? i.ref.instanceId}</span>
+            {i.status !== "active" && <span className="ml-1.5 rounded bg-surface-2 px-1 text-caption/[inherit] text-subtle">{t(`personal-assistants.prules.status.${i.status}`)}</span>}
+          </span>
+          <span className="block truncate text-caption/[inherit] text-subtle">{text.reason(e.reason, e.winningRuleId, view.rules)}</span>
+        </span>
+        <span className={`shrink-0 text-caption/[inherit] ${e.included ? "font-medium" : "text-muted"}`}>{text.role(e.included ? e.role : null)}</span>
+      </li>
+    );
+  };
   return (
     <div className="mt-3" data-pa-prules-resolution={items ? items.length : "loading"}>
       <h4 className="mb-1 flex items-center gap-2 text-caption/[inherit] font-semibold text-subtle">
@@ -271,32 +301,36 @@ function Resolution({ hostId, assistantId, view, text, changed, home }: { hostId
         </div>
       )}
       {!items && !error && !incomplete && <div className="text-caption/[inherit] text-subtle">{t("personal-assistants.rail.loading")}</div>}
-      {items && (
+      {items && summary && (
+        <>
+          <div className="rounded-lg border border-border px-3 py-1.5 text-ui/[inherit]" data-pa-prules-summary={summary.count}>
+            {t("personal-assistants.prules.result.common", { n: summary.count, reason: text.reason(summary.common.effective.reason, summary.common.effective.winningRuleId, view.rules) ?? "", role: text.role(summary.common.effective.included ? summary.common.effective.role : null) })}
+          </div>
+          {summary.others.length > 0 && (
+            <>
+              <h5 className="mt-2 mb-1 text-caption/[inherit] text-subtle" data-pa-prules-others={summary.others.length}>{t("personal-assistants.prules.result.others", { n: summary.others.length })}</h5>
+              <ul className="divide-y divide-border rounded-lg border border-border">{summary.others.slice(0, RESOLUTION_OTHERS_SHOWN).map(row)}</ul>
+            </>
+          )}
+        </>
+      )}
+      {items && !summary && (
         <ul className="divide-y divide-border rounded-lg border border-border">
           {items.length === 0 && <li className="px-3 py-2 text-ui/[inherit] text-subtle">{t("personal-assistants.projectsNone")}</li>}
-          {items.map((i) => {
-            const h = text.hostOf(i.ref.instanceId);
-            const e = i.effective;
-            return (
-              <li key={refKey(i.ref)} className="flex min-w-0 items-center gap-2 px-3 py-1.5" data-pa-prules-project={i.ref.projectId} data-pa-prules-included={e.included ? e.role ?? "" : "out"}>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-ui/[inherit]">
-                    {text.project(i.ref)}
-                    <span className="text-subtle"> · {h?.label ?? i.ref.instanceId}</span>
-                    {i.status !== "active" && <span className="ml-1.5 rounded bg-surface-2 px-1 text-caption/[inherit] text-subtle">{t(`personal-assistants.prules.status.${i.status}`)}</span>}
-                  </span>
-                  <span className="block truncate text-caption/[inherit] text-subtle">{text.reason(e.reason, e.winningRuleId, view.rules)}</span>
-                </span>
-                <span className={`shrink-0 text-caption/[inherit] ${e.included ? "font-medium" : "text-muted"}`}>{text.role(e.included ? e.role : null)}</span>
-              </li>
-            );
-          })}
+          {items.map(row)}
           {cursor && (
             <li className="px-3 py-1.5 text-caption/[inherit]">
               <button type="button" className="press text-accent hover:underline disabled:opacity-50" disabled={paging} onClick={() => void more()} data-pa-prules-more="">{t("personal-assistants.pscope.loadMore")}</button>
             </li>
           )}
         </ul>
+      )}
+      {/* One button for both ways, so a manual expand / collapse keeps it where it was on screen (lib/markdownTables keepInPlace). */}
+      {items && foldable && (
+        <button ref={toggleRef} type="button" aria-expanded={open} data-pa-prules-toggle={open ? "open" : "folded"} onClick={toggle}
+          className="press mt-1.5 text-caption/[inherit] text-accent hover:underline">
+          {open ? t("personal-assistants.prules.result.collapse") : t("personal-assistants.prules.result.showAll", { total: items.length })}
+        </button>
       )}
     </div>
   );

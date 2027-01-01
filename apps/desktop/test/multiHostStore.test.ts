@@ -17,9 +17,9 @@ const mock = vi.hoisted(() => {
   const responses = new Map<string, (...args: unknown[]) => unknown>();
   // delivering: a hostsState notification is being handed to the listeners. Like preload, daemon
   // calls made meanwhile are refused (bindings are set once every listener ran); host calls are not.
-  const state = { focus: "local", delivering: false };
+  const state = { focus: "local", delivering: false, focusListReads: 0 };
   const HOST_CALLS = new Set(["hosts", "switchHost", "setScope", "reconnectHost", "connectHost", "setHostAutoConnect"]);
-  const make = (host: () => string) =>
+  const make = (host: () => string, focusBound = false) =>
     new Proxy({} as Record<string, (...args: unknown[]) => Promise<unknown>>, {
       get: (_target, method) => {
         if (typeof method !== "string" || method === "then") return undefined;
@@ -30,6 +30,7 @@ const mock = vi.hoisted(() => {
             return Promise.reject(new Error("host binding unavailable or changed"));
           }
           calls.push({ host: h, method, args });
+          if (focusBound && (method === "approvals" || method === "services")) state.focusListReads++;
           const respond = responses.get(`${h}:${method}`) ?? responses.get(method);
           // The startup handshake: preload hands the reply to the hostsState listeners first.
           if (method === "hosts" && respond)
@@ -47,7 +48,7 @@ const mock = vi.hoisted(() => {
         };
       },
     });
-  const api = make(() => state.focus);
+  const api = make(() => state.focus, true);
   const perHost = new Map<string, ReturnType<typeof make>>();
   const apiFor = (hostId: string) => {
     if (!perHost.has(hostId)) perHost.set(hostId, make(() => hostId));
@@ -149,6 +150,7 @@ beforeEach(async () => {
   epochs.local = 1;
   epochs[WORKSTATION] = 1;
   mock.state.focus = "local";
+  mock.state.focusListReads = 0;
   mock.listeners.clear();
   mock.calls.length = 0;
   mock.responses.clear();
@@ -339,7 +341,9 @@ describe("an agent of a host other than the focus (multi-host sidebar, P1 2a)", 
     await settle();
     expect(store.getState().views).toEqual({});
     expect(mock.calls.filter((c) => c.method === "unsubscribe").map((c) => [c.host, c.args[0]])).toEqual([[WORKSTATION, "b2"]]);
-    expect(store.getState().sessions[viewKey(WORKSTATION, "b2")]).toBeUndefined();
+    // Its feed closed, its copy kept in memory under its own host's key (owner 2026-12-10 「切回来立即显示」).
+    expect(store.getState().sessions[viewKey(WORKSTATION, "b2")]).toBeDefined();
+    expect(store.getState().sessions[viewKey("local", "b2")]).toBeUndefined();
   });
 
   // 2026-10-13 (host-a): a Workstation agent opened from a link in a Workstation agent's timeline (delegation card,
@@ -377,6 +381,28 @@ describe("an agent of a host other than the focus (multi-host sidebar, P1 2a)", 
     await store.getState().select("new-1", WORKSTATION);
     await settle();
     expect(store.getState().selectedHost).toBe(WORKSTATION);
+  });
+
+  it("keeps a confirmed host link on its original host even if the member has disappeared there", async () => {
+    const { translate } = await import("../src/renderer/src/i18n");
+    await start();
+    allDevices();
+    await settle();
+    const requireListedHost = { requireListedHost: true };
+    await store.getState().openAgent("w1", WORKSTATION, requireListedHost);
+    await settle();
+    expect(store.getState().selectedHost).toBe(WORKSTATION);
+    const selection = store.getState().selectedId;
+    mock.calls.length = 0;
+    await store.getState().openAgent("a1", WORKSTATION, requireListedHost);
+    expect(store.getState().notice?.text).toBe(translate("mention.agentUnknown"));
+    store.setState({ notice: null });
+    await store.getState().select("a1", WORKSTATION, requireListedHost);
+    expect(store.getState().notice?.text).toBe(translate("mention.agentUnknown"));
+    await settle();
+    expect(store.getState().selectedHost).toBe(WORKSTATION);
+    expect(store.getState().selectedId).toBe(selection);
+    expect(mock.calls.filter(call => call.method === "bootstrap")).toEqual([]);
   });
 
   it("outside 所有设备 an agent of the followed host is not re-routed (openAgent widens the scope instead)", async () => {
@@ -617,6 +643,99 @@ describe("runtime recovery after an offline-start conflict", () => {
   });
   async function open() { await start(); await store.getState().select("a1", "local"); await settle(); }
 
+  const stopped = {
+    source: "cutex", code: "revision_conflict", message: "a newer runtime stop superseded the queued start",
+    retryable: false, details: { reason: "runtime_intent_changed" },
+  };
+  const runtimeFailed = (params: Record<string, unknown> = {}) => cutex("a1", "cutex/runtime/failed", {
+    reason: "offline-submit", runtimeGeneration: 3, error: stopped, ...params,
+  });
+  it.each([stopped, { code: stopped.code, message: stopped.message }])("shows an offline-submit runtime failure before the queue-specific event (%#)", async issue => {
+    await open();
+    const { translate } = await import("../src/renderer/src/i18n");
+    const notice = translate("conversation.startCancelledByStop");
+    const view = () => store.getState().sessions[viewKey("local", "a1")]!;
+    sessionEvent("a1", runtimeFailed({ error: issue }));
+    await settle();
+    expect(view().startError).toBe(notice);
+    expect(view().startErrorQueueIds).toBeUndefined();
+    sessionEvent("a1", cutex("a1", "cutex/userInput/startFailed", { error: issue, queueIds: ["q1"] }));
+    sessionEvent("a1", runtimeFailed({ error: issue }));
+    await settle();
+    expect(view().startError).toBe(notice);
+    expect(view().startErrorQueueIds).toEqual(["q1"]);
+    expect(view().queue.map(item => item.queueId)).toEqual(["q1"]);
+    expect(mock.calls.filter(call => call.method === "sessionAction" || call.method === "submitInput")).toEqual([]);
+  });
+
+  it.each([
+    { reason: "manual" }, { reason: undefined }, { runtimeGeneration: 2 },
+    { error: { ...stopped, message: "session changed after the kit's confirmed stop" } },
+    { error: { ...stopped, code: "runtime_start_failed" } },
+    { error: { ...stopped, retryable: true } },
+    { error: { ...stopped, source: "app_server" } },
+    { error: { ...stopped, details: { reason: "another_conflict" } } },
+  ])("ignores unrelated and stale runtime failures (%#)", async params => {
+    await open();
+    sessionEvent("a1", runtimeFailed(params));
+    await settle();
+    expect(store.getState().sessions[viewKey("local", "a1")]?.startError).toBeNull();
+  });
+
+  it("ignores old runtime correlations and preserves a more specific queue failure on replay", async () => {
+    await open();
+    const old = runtimeFailed();
+    sessionEvent("a1", { ...old, correlation: { ...old.correlation, runtimeGeneration: 2 } });
+    expect(store.getState().sessions[viewKey("local", "a1")]?.startError).toBeNull();
+    sessionEvent("a1", failed());
+    sessionEvent("a1", runtimeFailed());
+    await settle();
+    const view = store.getState().sessions[viewKey("local", "a1")]!;
+    expect(view.startError).toBe(error);
+    expect(view.startErrorQueueIds).toEqual(["q1"]);
+  });
+
+  it.each([stopped, { code: stopped.code, message: stopped.message }])("localizes only the superseded offline start, including older events without details (%#)", async issue => {
+    await open();
+    const { translate } = await import("../src/renderer/src/i18n");
+    sessionEvent("a1", cutex("a1", "cutex/userInput/startFailed", { error: issue, queueIds: ["q1"] }));
+    await settle();
+    const view = store.getState().sessions[viewKey("local", "a1")]!;
+    expect(view.startError).toBe(translate("conversation.startCancelledByStop"));
+    expect(view.startError).not.toContain(stopped.message);
+    expect(view.startErrorQueueIds).toEqual(["q1"]);
+    expect(view.queue.map(item => item.queueId)).toEqual(["q1"]);
+    expect(mock.calls.filter(call => call.method === "sessionAction" || call.method === "submitInput")).toEqual([]);
+    sessionEvent("a1", started());
+    expect(store.getState().sessions[viewKey("local", "a1")]?.startError).toBeNull();
+  });
+  it.each([
+    { ...stopped, message: "session changed after the kit's confirmed stop" },
+    { ...stopped, message: error },
+    { ...stopped, source: "app_server" },
+    { ...stopped, retryable: true },
+    { ...stopped, message: stopped.message + " (other)" },
+    { ...stopped, code: "runtime_start_failed" },
+    { ...stopped, details: { reason: "another_conflict" } },
+    { message: stopped.message },
+  ])("preserves other start failures even when part of the refusal matches (%#)", async issue => {
+    await open();
+    sessionEvent("a1", cutex("a1", "cutex/userInput/startFailed", { error: issue, queueIds: ["q1"] }));
+    await settle();
+    expect(store.getState().sessions[viewKey("local", "a1")]?.startError).toBe(issue.message);
+  });
+
+  it("ignores an older generation's superseded start without overwriting a current failure", async () => {
+    await open();
+    sessionEvent("a1", failed());
+    const old = cutex("a1", "cutex/userInput/startFailed", { error: stopped, queueIds: ["old"] });
+    sessionEvent("a1", { ...old, correlation: { ...old.correlation, runtimeGeneration: 2 } });
+    await settle();
+    const view = store.getState().sessions[viewKey("local", "a1")]!;
+    expect(view.startError).toBe(error);
+    expect(view.startErrorQueueIds).toEqual(["q1"]);
+  });
+
   it("clears a startup failure when the current runtime starts a turn", async () => {
     await open();
     sessionEvent("a1", failed());
@@ -754,6 +873,25 @@ describe("runtime recovery after an offline-start conflict", () => {
     mock.responses.set("queueList", () => ({ items: [queued("q1")] }));
     await settle();
     expect(store.getState().sessions[viewKey("local", "a1")]?.startError).toBe(error);
+  });
+
+  it.each(["manual", "queued"])("keeps the confirmed endpoint refusal visible after a %s start, without retrying", async mode => {
+    await open();
+    const { translate } = await import("../src/renderer/src/i18n");
+    const message = "the confirmed same-service target route changed before launch";
+    const code = "runtime_start_failed";
+    const explanation = translate("sameService.routeChanged");
+    if (mode === "manual") {
+      mock.responses.set("sessionAction", () => { throw new Error(`${code}: ${message}`); });
+      await expect(store.getState().sessionAction("a1", "cutex/runtime/online")).rejects.toThrow(explanation);
+    } else {
+      sessionEvent("a1", cutex("a1", "cutex/userInput/startFailed", { error: { code, message }, queueIds: ["q1"] }));
+    }
+    await settle();
+    const view = store.getState().sessions[viewKey("local", "a1")];
+    expect(view?.startError).toBe(explanation);
+    if (mode === "queued") expect(view?.startErrorQueueIds).toEqual(["q1"]);
+    expect(mock.calls.filter(call => call.method === "sessionAction")).toHaveLength(mode === "manual" ? 1 : 0);
   });
 
   it("refreshes a rejected runtime action without replaying the mutation", async () => {
@@ -1147,6 +1285,107 @@ describe("r260 mixed-host live frames", () => {
 });
 
 describe("remote capabilities survive sidebar failures", () => {
+  const remote = () => store.getState().byHost[WORKSTATION]!;
+  const ownerCalls = () => mock.calls.filter(c => c.host === WORKSTATION && ["approvals", "services", "ownerNotifications"].includes(c.method));
+  const restricted = () => ({ featureList: FEATURES, user: { id: null, name: null, isOwner: false, pending: true, grant: null } });
+
+  it("loads all owner lists once capabilities arrive, even if the sidebar never settles", async () => {
+    let release!: (caps: unknown) => void;
+    mock.responses.set(`${WORKSTATION}:capabilities`, () => new Promise(resolve => { release = resolve; }));
+    mock.responses.set(`${WORKSTATION}:sidebar`, () => new Promise(() => {}));
+    await start();
+    expect(ownerCalls()).toHaveLength(0);
+    release({ featureList: FEATURES });
+    await settle();
+    expect(remote().sidebar).toBeNull();
+    expect(remote().approvals?.[0]?.approvalId).toBe("apr-t1");
+    expect(remote().services).toEqual([]);
+    expect(ownerCalls().map(c => c.method).sort()).toEqual(["approvals", "ownerNotifications", "services"]);
+  });
+
+  it("keeps services independent of a slow then failed approval read, and retries only that host", async () => {
+    let rejectRead!: () => void;
+    mock.responses.set(`${WORKSTATION}:approvals`, () => new Promise((_, reject) => {
+      rejectRead = () => reject(new Error("future_approval_read: private fixture detail"));
+    }));
+    await start();
+    expect(remote().services).toEqual([]);
+    expect(store.getState().approvalReads[WORKSTATION]).toBe("loading");
+    rejectRead();
+    await settle();
+    expect(remote().approvals).toBeNull();
+    expect(store.getState().approvalReads[WORKSTATION]).toEqual({ code: "future_approval_read" });
+    mock.responses.set("local:approvals", () => Promise.reject(new Error("host_unavailable: second private fixture detail")));
+    await store.getState().refreshApprovals();
+    expect(store.getState().approvalReads.local).toEqual({ code: "host_unavailable" });
+    mock.calls.length = 0;
+    mock.responses.set(`${WORKSTATION}:approvals`, () => [approval("retry", "w1")]);
+    await store.getState().refreshApprovalsOn(WORKSTATION);
+    expect(mock.calls.map(c => [c.host, c.method])).toEqual([[WORKSTATION, "approvals"]]);
+    expect(remote().approvals?.[0]?.approvalId).toBe("retry");
+    expect(store.getState().approvalReads[WORKSTATION]).toBeUndefined();
+    expect(store.getState().approvalReads.local).toEqual({ code: "host_unavailable" });
+  });
+
+  it("keeps the last successful snapshot on null or rejected refresh, including an empty list", async () => {
+    mock.responses.set("local:approvals", () => []);
+    await start();
+    mock.responses.set("local:approvals", () => null);
+    await store.getState().refreshApprovals();
+    expect(store.getState().approvals).toEqual([]);
+    expect(store.getState().approvalReads.local).toEqual({ code: "approval_list_unavailable" });
+    mock.responses.set(`${WORKSTATION}:approvals`, () => Promise.reject(new Error("retry")));
+    await store.getState().refreshApprovalsOn(WORKSTATION);
+    expect(remote().approvals?.[0]?.approvalId).toBe("apr-t1");
+    expect(store.getState().approvalReads[WORKSTATION]).toEqual({ code: null });
+  });
+
+  it("discards an old connection's initial failure after replacement", async () => {
+    let fail!: () => void;
+    mock.responses.set(`${WORKSTATION}:approvals`, () => new Promise((_, reject) => { fail = () => reject(new Error("gone")); }));
+    await start();
+    mock.responses.set(`${WORKSTATION}:approvals`, () => []);
+    epochs[WORKSTATION]!++;
+    transport.hosts("local");
+    await settle();
+    fail();
+    await settle();
+    expect(store.getState().approvalReads[WORKSTATION]).toBeUndefined();
+    expect(remote().approvals).toEqual([]);
+  });
+
+  it("ignores late bootstrap lists after access changes on the same connection", async () => {
+    let finish!: () => void;
+    const paused = new Promise<void>(resolve => { finish = resolve; });
+    mock.responses.set(`${WORKSTATION}:approvals`, async () => { await paused; return [approval("old", "w1")]; });
+    mock.responses.set(`${WORKSTATION}:services`, async () => { await paused; return { services: [{ slug: "old" }] }; });
+    await start();
+    mock.calls.length = 0;
+    mock.responses.set(`${WORKSTATION}:capabilities`, restricted);
+    fire("accessChanged", { hostId: WORKSTATION, epoch: `${WORKSTATION}-1` });
+    await settle();
+    finish();
+    await settle();
+    expect(ownerCalls()).toHaveLength(0);
+    expect(remote().features.has("owner-approvals")).toBe(false);
+    expect(remote().approvals).toBeNull();
+    expect(remote().services).toBeNull();
+    expect(store.getState().approvalReads[WORKSTATION]).toBeUndefined();
+  });
+
+  it.each([false, true])("only the latest capabilities may start owner reads (restricted: %s)", async (denied) => {
+    let release!: (value: unknown) => void;
+    mock.responses.set(`${WORKSTATION}:capabilities`, () => new Promise(resolve => { release = resolve; }));
+    await start();
+    mock.responses.set(`${WORKSTATION}:capabilities`, denied ? restricted : () => ({ featureList: FEATURES }));
+    transport.host(WORKSTATION, cutex("cutex.host", "cutex/components/updated", { name: "dsh-runtime", reason: "installed" }));
+    await settle();
+    expect(ownerCalls()).toHaveLength(denied ? 0 : 3);
+    release({ featureList: FEATURES });
+    await settle();
+    expect(ownerCalls()).toHaveLength(denied ? 0 : 3);
+  });
+
   it("publishes successful capabilities even when the initial sidebar request fails", async () => {
     mock.responses.set(`${WORKSTATION}:capabilities`, () => ({ featureList: [...FEATURES, "alarms-api"] }));
     mock.responses.set(`${WORKSTATION}:sidebar`, () => Promise.reject(new Error("temporary sidebar failure")));
@@ -1162,5 +1401,138 @@ describe("remote capabilities survive sidebar failures", () => {
     fire("daemonState", { hostId: WORKSTATION, epoch: `${WORKSTATION}-${epochs[WORKSTATION]}`, state: connected(WORKSTATION) });
     await settle();
     expect(store.getState().byHost[WORKSTATION]!.features.has("new-after-restart")).toBe(true);
+  });
+});
+
+describe("owner list recovery after the host feed jumps to a new tail", () => {
+  const listCalls = () => mock.calls.filter(c => c.method === "approvals" || c.method === "services");
+  const recover = (hostId: string, refreshLists?: string[], epoch = `${hostId}-1`, reason = "session_status_reconnected") =>
+    fire("hostResync", { hostId, epoch, reason, refreshLists });
+
+  it.each(["local", WORKSTATION])("recovers only the affected host (%s) and does not replay alerts", async host => {
+    await start();
+    mock.calls.length = 0;
+    mock.responses.set(`${host}:approvals`, () => [approval("new", host === "local" ? "a1" : "w1")]);
+    mock.responses.set(`${host}:services`, () => ({ services: [{ slug: "recovered" }] }));
+    recover(host, undefined, `${host}-1`, "cursor_expired");
+    await settle();
+    expect(listCalls()).toEqual([]);
+    recover(host, ["approvals", "services"]);
+    await settle();
+    expect(listCalls().map(c => [c.host, c.method])).toEqual([[host, "approvals"], [host, "services"]]);
+    const state = store.getState();
+    const target = host === "local" ? state : state.byHost[host]!;
+    expect(target.approvals?.map(a => a.approvalId)).toEqual(["new"]);
+    expect(target.services?.map(s => s.slug)).toEqual(["recovered"]);
+    expect(occurrences).toEqual([]);
+  });
+
+  it("ignores superseded and ordinary handshakes and recovers services independently", async () => {
+    await start();
+    mock.calls.length = 0;
+    recover(WORKSTATION, ["approvals", "services"], `${WORKSTATION}-0`);
+    recover(WORKSTATION, ["approvals", "services"], `${WORKSTATION}-1`, "access_changed");
+    recover(WORKSTATION);
+    await settle();
+    expect(listCalls()).toEqual([]);
+    mock.responses.set(`${WORKSTATION}:approvals`, () => Promise.reject(new Error("temporary failure")));
+    mock.responses.set(`${WORKSTATION}:services`, () => ({ services: [{ slug: "kept" }] }));
+    recover(WORKSTATION, ["approvals", "services"]);
+    await settle();
+    expect(store.getState().byHost[WORKSTATION]?.services?.[0]?.slug).toBe("kept");
+    expect(store.getState().byHost[WORKSTATION]?.approvals?.[0]?.approvalId).toBe("apr-t1");
+  });
+
+  it("requires both a recovery request and current capability for each list", async () => {
+    await start();
+    mock.calls.length = 0;
+    store.setState({ features: new Set(["services"]) });
+    recover("local", ["approvals"]);
+    await settle();
+    expect(listCalls()).toEqual([]);
+    recover("local", ["approvals", "services"]);
+    await settle();
+    expect(listCalls().map(c => c.method)).toEqual(["services"]);
+  });
+
+  // Batch 98 review probe: the focus moves while the recovery is still in flight.
+  function holdLocalRecovery() {
+    let releaseApprovals!: (rows: unknown) => void;
+    let releaseServices!: (rows: unknown) => void;
+    const approvals = new Promise(resolve => { releaseApprovals = resolve; });
+    const services = new Promise(resolve => { releaseServices = resolve; });
+    mock.responses.set("local:approvals", () => approvals);
+    mock.responses.set("local:services", () => services);
+    recover("local", ["approvals", "services"]);
+    return () => {
+      releaseApprovals([approval("from-local", "a1")]);
+      releaseServices({ services: [{ slug: "from-local" }] });
+    };
+  }
+
+  it("routes a late focus recovery to its still-connected slice and restores it on return", async () => {
+    await start();
+    const before = mock.state.focusListReads;
+    const release = holdLocalRecovery();
+    await settle();
+    // A focus-bound IPC response would be rejected by main on the switch below.
+    expect(mock.state.focusListReads).toBe(before);
+    transport.hosts(WORKSTATION);
+    await settle();
+    expect(store.getState().approvals?.map(a => a.approvalId)).toEqual(["apr-t1"]);
+    release();
+    await settle();
+    const s = store.getState();
+    expect(s.approvals?.map(a => a.approvalId)).toEqual(["apr-t1"]);
+    expect(s.services).toEqual([]);
+    expect(s.byHost.local?.approvals?.map(a => a.approvalId)).toEqual(["from-local"]);
+    expect(s.byHost.local?.services?.map(row => row.slug)).toEqual(["from-local"]);
+    // Assert the adopted state before a new read can mask the result.
+    transport.hosts("local");
+    expect(store.getState().approvals?.map(a => a.approvalId)).toEqual(["from-local"]);
+    expect(store.getState().services?.map(row => row.slug)).toEqual(["from-local"]);
+    await settle();
+    expect(store.getState().byHost[WORKSTATION]?.approvals?.map(a => a.approvalId)).toEqual(["apr-t1"]);
+    expect(occurrences).toEqual([]);
+  });
+
+  it.each(["local", WORKSTATION])("drops old local replies after replacing its connection while focused on %s", async focus => {
+    await start();
+    const release = holdLocalRecovery();
+    await settle();
+    mock.responses.set("local:approvals", () => [approval("fresh", "a1")]);
+    mock.responses.set("local:services", () => ({ services: [{ slug: "fresh" }] }));
+    epochs.local = 2;
+    transport.hosts(focus);
+    await settle();
+    release();
+    await settle();
+    const s = store.getState();
+    const local = focus === "local" ? s : s.byHost.local!;
+    expect(local.approvals?.map(a => a.approvalId)).toEqual(["fresh"]);
+    expect(local.services?.map(row => row.slug)).toEqual(["fresh"]);
+    const remote = focus === WORKSTATION ? s : s.byHost[WORKSTATION]!;
+    expect(remote.approvals?.map(a => a.approvalId)).toEqual(["apr-t1"]);
+  });
+
+  it("keeps a newer same-connection recovery and rejects in-flight reads on loss of access", async () => {
+    await start();
+    const release = holdLocalRecovery();
+    await settle();
+    mock.responses.set("local:approvals", () => [approval("fresh", "a1")]);
+    mock.responses.set("local:services", () => ({ services: [{ slug: "fresh" }] }));
+    recover("local", ["approvals", "services"]);
+    await settle();
+    release();
+    await settle();
+    expect(store.getState().approvals?.[0]?.approvalId).toBe("fresh");
+    expect(store.getState().services?.[0]?.slug).toBe("fresh");
+    const lost = holdLocalRecovery();
+    await settle();
+    store.setState({ features: new Set(), approvals: null, services: null });
+    lost();
+    await settle();
+    expect(store.getState().approvals).toBeNull();
+    expect(store.getState().services).toBeNull();
   });
 });

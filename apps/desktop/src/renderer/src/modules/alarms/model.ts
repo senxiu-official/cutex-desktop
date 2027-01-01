@@ -1,7 +1,10 @@
 // Pure helpers of the 闹钟 status category: which alarms an agent shows, time labels, who → whom.
 import type { InputRecord } from "@cutex-desktop/protocol";
+import { DIRECTOR_ALARM_PLACEHOLDER, directorRefOf, resolvedTarget, type DirectorTarget } from "../../lib/directorTarget";
 import type { AlarmView } from "../../../../shared/alarms";
 import { isTraditionalLocale, localeFallbacks, type AppLocale } from "../../../../shared/locales";
+
+export { alarmStateKey } from "../../lib/alarmState";
 
 /** Sent / cancelled alarms stay in the fold this long after their time. */
 export const RECENT_MS = 24 * 3_600_000;
@@ -24,10 +27,16 @@ export const atMs = (alarm: Pick<AlarmView, "at">): number => {
   return Number.isFinite(ms) ? ms : 0;
 };
 
+/** When an alarm last changed for the fold: its time, or a later retirement (a lost alarm retired days after it fired). */
+export const recentMs = (alarm: Pick<AlarmView, "at" | "retirement">): number => {
+  const retired = alarm.retirement ? Date.parse(alarm.retirement.at) : NaN;
+  return Number.isFinite(retired) ? Math.max(atMs(alarm), retired) : atMs(alarm);
+};
+
 export function agentAlarms(list: readonly AlarmView[], now: number): AgentAlarms {
   const pending = list.filter((a) => a.state === "scheduled").sort((a, b) => atMs(a) - atMs(b));
   const recent = list
-    .filter((a) => a.state !== "scheduled" && atMs(a) > now - RECENT_MS)
+    .filter((a) => a.state !== "scheduled" && recentMs(a) > now - RECENT_MS)
     .sort((a, b) => atMs(b) - atMs(a));
   return { pending, recent, nextAt: pending.length ? atMs(pending[0]!) : null };
 }
@@ -94,10 +103,15 @@ export function relativeParts(ms: number, now: number): { past: boolean; unit: R
 export const shortAgent = (id: string): string => (id.length > 12 ? `…${id.slice(-8)}` : id);
 
 /** Who set it and whom it wakes, as names; `self` = the agent set it for itself. */
-export function alarmParties(alarm: AlarmView): { from: string | null; to: string; self: boolean } {
-  const self = alarm.ownerCutexSessionId !== null && alarm.ownerCutexSessionId === alarm.targetCutexSessionId;
+export function alarmParties(alarm: AlarmView): { from: string | null; to: string; self: boolean; director: (DirectorTarget & { id: string | null }) | null } {
+  // An alarm for the project's Director (lib/directorTarget): whoever it resolves to, never "Director" or "…00000000".
+  // Without the targetRef (cutex could not read its Director routes) the placeholder id still says it is one.
+  const ref = directorRefOf(alarm.targetRef) ?? (alarm.targetCutexSessionId === DIRECTOR_ALARM_PLACEHOLDER ? { projectId: null } : null);
+  const target = ref ? resolvedTarget(alarm.targetCutexSessionId) : alarm.targetCutexSessionId;
+  const self = alarm.ownerCutexSessionId !== null && alarm.ownerCutexSessionId === target;
   const from = alarm.ownerKind === "human" ? null : (alarm.ownerName ?? shortAgent(alarm.ownerCutexSessionId ?? ""));
-  return { from, to: alarm.targetName ?? shortAgent(alarm.targetCutexSessionId), self };
+  if (ref) return { from, to: "", self, director: { ...ref, id: target } };
+  return { from, to: alarm.targetName ?? shortAgent(alarm.targetCutexSessionId), self, director: null };
 }
 
 /** Replace one alarm in a list (after a cancel), keeping the order. */
@@ -122,4 +136,22 @@ export type AlarmMessageTarget = { kind: "turn"; turnId: string } | { kind: "row
 export function alarmMessageTarget(record: Pick<InputRecord, "turnId"> | undefined): AlarmMessageTarget {
   if (!record) return { kind: "none" };
   return record.turnId ? { kind: "turn", turnId: record.turnId } : { kind: "row" };
+}
+
+/** The reasons cutex gives for a retirement that have words (alarms.retiredReason.*). */
+const RETIRED_REASONS = new Set(["queued_without_durable_bus_record"]);
+
+/** A retired alarm's who / when / why: the owner or an agent id (named by the caller), and the reason's words key. */
+export function retirementOf(alarm: Pick<AlarmView, "retirement">): { at: number | null; owner: boolean; agentId: string | null; reasonKey: `alarms.retiredReason.${string}` | null; reason: string } | null {
+  const r = alarm.retirement;
+  if (!r) return null;
+  const at = Date.parse(r.at);
+  const owner = r.actor === "owner";
+  return {
+    at: Number.isFinite(at) ? at : null,
+    owner,
+    agentId: owner || !r.actor ? null : r.actor,
+    reasonKey: RETIRED_REASONS.has(r.reason) ? `alarms.retiredReason.${r.reason}` : null,
+    reason: r.reason,
+  };
 }

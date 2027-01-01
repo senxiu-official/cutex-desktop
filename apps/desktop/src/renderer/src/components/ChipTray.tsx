@@ -26,11 +26,16 @@ import { newInstanceKey } from "../lib/openModifiers";
 // tray was never drawn, so it could not be found). No pin list (its module off): no tray.
 // Conversations are no chips any more (the agent keeps running in cutex; its pin is the shortcut). Shell code:
 // names no feature.
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { observeSync } from "../lib/syncResize";
 import { fitTray, foldUnits } from "../lib/trayFold";
-import { Check, Cog, GripHorizontal, GripVertical, Plus } from "lucide-react";
+import { Check, Cog, GripVertical, Plus } from "lucide-react";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
+import { useNeedsYouView } from "../lib/needsYouView";
+import { operationsSummary, useBackgroundOperations } from "../lib/backgroundOperations";
+import { useSidebarCollapsed } from "../lib/windowSidebar";
+import { CountBadge } from "./Tag";
 import { useI18n, type MessageKey } from "../i18n";
 import { useMenuOwner, type MenuEntry } from "../lib/contextMenu";
 import { panelSettingsItem } from "../lib/panelSettings";
@@ -41,12 +46,14 @@ import { usePanes } from "../lib/paneStore";
 import { conversationPanes, paneBinding } from "../lib/paneLayout";
 import { useStrips } from "../lib/convStrips";
 import { useTrayOpen } from "../lib/trayOpen";
+import { useTrayEntriesAtRail } from "../lib/railEntries";
 import { heldGeometry, roomGeometry, TRAY_HOLD_MS, TRAY_ROOM_GAP, useTrayRoom, type Box, type RoomGeometry } from "../lib/trayRoom";
 import { useFullscreen } from "../lib/panelFull";
 import { isTrayKey, trayDockPx, TRAY_DRAG_THRESHOLD, TRAY_EDGE_DWELL_MS, TRAY_EDGE_GRACE_MS, TRAY_EDGES, TRAY_MENU_OWNER, trayArrowStep, trayBand, trayDropEdge, trayPlacement, trayVertical, type TrayEdge, type TrayPlacement } from "../lib/trayModel";
 import { openTrayMenu } from "../lib/trayMenu";
 import { useTrayPinKeeper } from "../lib/trayPins";
-import { setTrayPrefs, useTrayPrefs } from "../lib/trayPrefs";
+import { setTrayPrefs, TRAY_MODE_LABEL, TRAY_MODES, useTrayPrefs } from "../lib/trayPrefs";
+import { useShownTrayMode } from "../lib/trayMode";
 import { hideTray, holdTray, publishTrayStage, releaseTray, revealTray, toggleTray, useTray, useTrayDrag, useTrayStage } from "../lib/trayStore";
 import type { AppSlotEntry } from "../modules/slots";
 import { ItemBoundary } from "../modules/Outlet";
@@ -165,7 +172,11 @@ export function TrayFrame({ hidden = false, children }: { hidden?: boolean; chil
   const stage = useTrayStage((s) => s.stage);
   // A panel in full screen (§24.16): the tray auto-hides (its handle stays) whatever 托盘常驻 says.
   const full = useFullscreen();
-  const persistent = useTrayPrefs((s) => s.persistent) && !full;
+  // 仅竖屏显示 resolves by this window's orientation (lib/trayMode).
+  const mode = useShownTrayMode();
+  const persistent = mode === "fixed" && !full;
+  // 托盘方式 off: no strip, no handle; Ctrl/⌘+J or the corner orb (TrayOrb) reveals it over the panes.
+  const off = mode === "off";
   const edge = useTrayPrefs((s) => s.edge);
   const revealed = useTray((s) => s.revealed);
   const target = useTrayDrag((s) => s.target);
@@ -175,7 +186,7 @@ export function TrayFrame({ hidden = false, children }: { hidden?: boolean; chil
   const dockCount = canPin ? (stage?.dockCount ?? 0) : 0;
   // What the Dock shows besides the pins (001): the agents on screen and those open in the tray.
   const extras = useDockExtras(canPin);
-  const placement: TrayPlacement = stage ? trayPlacement({ items: dockCount + extras, canPin, fullWindow: hidden || stage.fullWindow, persistent, desktopOn: stage.desktopOn, revealed }) : "none";
+  const placement: TrayPlacement = stage ? trayPlacement({ items: dockCount + extras, canPin, fullWindow: hidden || stage.fullWindow, persistent, desktopOn: stage.desktopOn, revealed, off }) : "none";
   // The desktop came back, the tray went or stays docked now: a reveal over the panes is over.
   useEffect(() => {
     if (placement !== "overlay" && useTray.getState().revealed) hideTray();
@@ -189,7 +200,27 @@ export function TrayFrame({ hidden = false, children }: { hidden?: boolean; chil
   const dockPx = trayDockPx(edge === "bottom" ? rows : 1);
   const roomMode = useRoomGeometry(frame, roomBand, roomWanted, !!stage?.desktopOn, dockPx);
   const room = roomWanted && roomMode.kind !== "band";
-  const band = room ? 0 : trayBand(placement, edge === "bottom" ? rows : 1);
+  const band = room ? 0 : trayBand(placement, edge === "bottom" ? rows : 1, off);
+  // The corner orb (owner 2026-12-14): the sidebar is hidden and the tray is not fixed — 需要你 and the tray from the
+  // window's bottom-left. Settings → 托盘 turns it off.
+  const orbPref = useTrayPrefs((s) => s.orb);
+  const sidebarHidden = useSidebarCollapsed();
+  const orbOn = orbPref && mode !== "fixed" && sidebarHidden && !full && !hidden && !!stage && !stage.fullWindow;
+  const [orbRight, setOrbRight] = useState(0);
+  // Off and not revealed, nothing of the tray is mounted: the shortcut still brings it up.
+  const win = useOwnerWindow();
+  const keyFree = off && placement === "none" && !hidden && !!stage && !stage.fullWindow;
+  useEffect(() => {
+    if (!keyFree) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!isTrayKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      revealTray("key");
+    };
+    win.addEventListener("keydown", onKey, true);
+    return () => win.removeEventListener("keydown", onKey, true);
+  }, [keyFree, win]);
   // Docked left / right the band narrows the row: the sidebar's automatic rail counts it (lib/workspaces).
   const here = useInWindow();
   useLayoutEffect(() => here(() => setTrayBandWidth(vertical ? band : 0)), [here, vertical, band]);
@@ -217,6 +248,13 @@ export function TrayFrame({ hidden = false, children }: { hidden?: boolean; chil
           // Not measured yet: laid out but not shown (useRoomGeometry places it before paint).
           style={{ left: 0, right: 0, bottom: TRAY_ROOM_GAP, height: dockPx, visibility: "hidden" }}
         >
+          {dock}
+        </div>
+      )}
+      {orbOn && <TrayOrb frame={frame} onGutter={setOrbRight} />}
+      {!room && off && placement === "overlay" && (
+        // From the orb (bottom edge): it opens beside the orb, not in the middle of the window.
+        <div data-tray-band="float" className="tray-band" style={vertical ? { width: 0 } : { height: 0, ...(orbOn && edge === "bottom" ? { justifyContent: "flex-start", paddingLeft: orbRight + 8 } : null) }}>
           {dock}
         </div>
       )}
@@ -387,14 +425,15 @@ function TrayDropZones({ target }: { target: TrayEdge }) {
 
 // ── The tray ────────────────────────────────────────────────────────────────────────────────────
 
-/** The tray's own menu (its grip, its background, the handle): 停靠在… › 底部 / 顶部 / 左侧 / 右侧, 托盘常驻. */
+/** The tray's own menu (its grip, its background, the handle, the orb): 停靠在… › 底部 / 顶部 / 左侧 / 右侧, 托盘方式 › 固定 / 自动隐藏 / 关闭. */
 function useFrameMenu(): MenuEntry[] {
   const { t } = useI18n();
-  const { edge, persistent } = useTrayPrefs();
+  const { edge, mode } = useTrayPrefs();
   const mark = (on: boolean) => (on ? <Check size={14} /> : <span className="inline-block w-[14px]" />);
   return [
     { label: t("pane.tray.dockAt"), submenu: TRAY_EDGES.map((e) => ({ label: t(`pane.tray.edge.${e}` as MessageKey), icon: mark(e === edge), onSelect: () => setTrayPrefs({ edge: e }) })), onSelect: () => {} },
-    { label: t("pane.tray.persistent"), icon: mark(persistent), onSelect: () => setTrayPrefs({ persistent: !persistent }) },
+    // 托盘方式 (owner 2026-12-14): it replaced the 托盘常驻 switch.
+    { label: t("pane.tray.mode"), submenu: TRAY_MODES.map((m) => ({ label: t(TRAY_MODE_LABEL[m]), icon: mark(m === mode), onSelect: () => setTrayPrefs({ mode: m }) })), onSelect: () => {} },
     // Panel settings go straight to the tray page; all settings uses the shell's usual entry.
     "separator",
     panelSettingsItem("tray"),
@@ -503,7 +542,10 @@ const ChipTray = memo(function ChipTray({ placement, edge, entry, dockCount, ext
     if (!n) setOverflowOpen(false);
   }, [n]);
   // Before the early return: the handle placement and the open tray must call the same hooks.
-  const moduleEntries = useSlot("tray.entry");
+  const slotEntries = useSlot("tray.entry");
+  // 托盘显示 关闭 with a Shelf Rail on screen: `shelfRail` entries are at the rail's bottom instead (lib/railEntries).
+  const atRail = useTrayEntriesAtRail();
+  const moduleEntries = useMemo(() => (atRail ? slotEntries.filter((e) => !e.item.shelfRail) : slotEntries), [atRail, slotEntries]);
 
   if (placement === "handle") return <TrayHandle label={t("pane.tray.reveal", { key: shortcut })} menu={frameMenu} />;
 
@@ -729,7 +771,7 @@ function TrayGrip({ vertical, menu }: { vertical: boolean; menu: MenuEntry[] }) 
     win.addEventListener("pointercancel", cancel);
     win.addEventListener("keydown", key, true);
   };
-  const Icon = vertical ? GripHorizontal : GripVertical;
+  const Icon = vertical ? ICONS.dragHandle : GripVertical;
   return (
     <button
       type="button"
@@ -754,6 +796,77 @@ function TrayGrip({ vertical, menu }: { vertical: boolean; menu: MenuEntry[] }) 
       }}
     >
       <Icon size={14} />
+    </button>
+  );
+}
+
+/** Where the orb sits: in the free margin left of the cards (wide window, centred column), or small at the window's corner. */
+const ORB_PX = 32;
+const ORB_SMALL_PX = 22;
+const ORB_INSET = 8;
+const ORB_CARDS = "[data-conv-card], section.ws-col[data-conv-pane], [data-shelf-card], [data-shelf-box]";
+
+/**
+ * The corner orb (owner 2026-12-14, preview layout-tray-rail v2): with the sidebar hidden and the tray not fixed, a
+ * round button at the work area's bottom-left with the 需要你 count (and a dot for a failed 后台操作). A click opens the
+ * tray beside it (需要你, 后台操作, apps, pins); right-click: the tray's menu. Settings → 托盘 turns it off.
+ * It sits in the margin left of the cards when there is one; otherwise it is smaller, at the corner (the card's
+ * rounded corner and padding are under it, not the composer's ＋).
+ */
+function TrayOrb({ frame, onGutter }: { frame: React.RefObject<HTMLDivElement | null>; onGutter(right: number): void }) {
+  const { t } = useI18n();
+  const { items } = useNeedsYouView();
+  const failed = useBackgroundOperations((s) => operationsSummary(s.operations).unreadFailure);
+  const revealed = useTray((s) => s.revealed);
+  const menu = useFrameMenu();
+  const [roomy, setRoomy] = useState(true);
+  // New / closed columns and Shelves: measure again (their own size changes are observed).
+  const layout = usePanes((s) => s.layout);
+  useLayoutEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      let left = box.right;
+      for (const c of el.querySelectorAll<HTMLElement>(ORB_CARDS)) {
+        if (c.closest("[hidden]")) continue;
+        const r = c.getBoundingClientRect();
+        if (r.width > 0 && r.bottom > box.bottom - ORB_PX - 2 * ORB_INSET) left = Math.min(left, r.left);
+      }
+      const fits = left - box.left >= ORB_PX + 2 * ORB_INSET;
+      setRoomy(fits);
+      onGutter(fits ? ORB_INSET + ORB_PX : ORB_SMALL_PX);
+    };
+    measure();
+    const ro = resizeObserverFor(el, measure);
+    ro?.observe(el);
+    for (const c of el.querySelectorAll<HTMLElement>(ORB_CARDS)) ro?.observe(c);
+    return () => ro?.disconnect();
+  }, [frame, onGutter, layout]);
+  const n = items.length;
+  // Only a red dot shows a failed 后台操作 (n = 0): the label says it too (review P3-5).
+  const label = [n > 0 ? t("tray.orb.count", { n }) : t("tray.orb.label"), failed && n === 0 ? t("tray.orb.failed") : null].filter(Boolean).join(" · ");
+  const size = roomy ? ORB_PX : ORB_SMALL_PX;
+  const inset = roomy ? ORB_INSET : 2;
+  return (
+    <button
+      type="button"
+      data-tray-orb={roomy ? "margin" : "corner"}
+      data-tip={label}
+      aria-label={label}
+      aria-expanded={revealed}
+      data-waiting={n > 0 ? "" : undefined}
+      className="press-icon tray-orb"
+      style={{ left: inset, bottom: inset, width: size, height: size }}
+      onClick={() => (useTray.getState().revealed ? hideTray() : revealTray("key"))}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        openTrayMenu(e.currentTarget, menu, { x: e.clientX, y: e.clientY });
+      }}
+    >
+      <Icon name="notification" size={roomy ? "md" : "xs"} aria-hidden />
+      {n > 0 && <CountBadge count={n} className={`absolute ${roomy ? "-top-1 -right-1" : "-top-1.5 -right-2"}`} />}
+      {failed && n === 0 && <span data-tray-orb-failed="" className="tray-operations-dot" />}
     </button>
   );
 }

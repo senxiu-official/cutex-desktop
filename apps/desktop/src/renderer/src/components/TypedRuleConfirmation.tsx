@@ -7,6 +7,7 @@ import { useI18n } from "../i18n";
 import { useTrackOverlay } from "../lib/openOverlays";
 import { isHTMLElement } from "../lib/ownerWindow";
 import { useOwnerDocument } from "../lib/ownerContext";
+import { dialogNative } from "../lib/dialogShell";
 
 const phraseFor = (draft: ApprovalRuleDraft) => `AUTO ${draft.subject.displayName || draft.subject.cutexSessionId} ${[...draft.highRiskKindsExplicit].sort().join(",")}`;
 
@@ -29,7 +30,7 @@ export function TypedRuleConfirmation({ draft, busy, close, submit }: { draft: A
     };
   }, []);
   return createPortal(
-    <dialog ref={dialog} aria-labelledby={title} onCancel={(event) => { event.preventDefault(); if (!busy) close(); }} className="fixed inset-0 m-auto w-[520px] max-w-[95vw] rounded-dialog border border-border bg-surface p-5 text-ui text-foreground shadow-e3 backdrop:bg-foreground/30">
+    <dialog ref={dialog} aria-labelledby={title} onCancel={(event) => { event.preventDefault(); if (!busy) close(); }} className={dialogNative({ width: "md", className: "p-5" })}>
       <h2 id={title} className="text-title">{t("approvals.rules.confirm.title")}</h2>
       <p className="mt-2 text-ui text-muted">{t("approvals.rules.confirm.hint")}</p>
       <code className="mt-3 block select-all break-all rounded-ctl bg-background px-3 py-2 text-meta">{phrase}</code>

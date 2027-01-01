@@ -1,17 +1,18 @@
 // Variants topic 「输入区收尾」 (owner 2026-10-18): the 排队顺序 host card's title row (C6) and two long
 // row hints. Mock title rows (static picker / chips, no host data); the rows use the real Form parts.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, LayoutGrid, Server } from "lucide-react";
 import { Section, SettingRow, Toggle } from "../components/settings/Form";
 
 type TitleStyle = "Q1" | "Q2" | "Q2a" | "Q2b" | "Q3" | "Q4";
 const TITLES: Record<TitleStyle, { name: string; note: string }> = {
-  Q1: { name: "Q1 现在", note: "标题 · 主机选择器（图标、圆点、HOST-A · 本机）· cutex 标签，一行里四样东西。" },
-  Q2: { name: "Q2 合成一个标签", note: "选择器和 cutex 标签合成一个标签「● HOST-A · cutex ▾」：点它换主机，悬停看说明。只有一台主机时没有 ▾。" },
-  Q2a: { name: "Q2a cutex 在前", note: "「cutex · ● HOST-A ▾」：先说存在哪（cutex），再说哪台主机。" },
-  Q2b: { name: "Q2b cutex 后端 在前", note: "「cutex 后端 · ● HOST-A ▾」：写明 cutex 是后端，长一点。" },
-  Q3: { name: "Q3 放到右端", note: "标题单独在左；右端一行淡字「存在 ● HOST-A 的 cutex ▾」，像卡片的操作按钮那样靠右。" },
-  Q4: { name: "Q4 放进卡片", note: "标题行只有标题；卡片第一行是一行小字「主机 ● HOST-A · cutex ▾」，下面是设置。" },
+  Q1: { name: "Q1 现在", note: `标题 · 主机选择器（图标、圆点、HOST-A · 本机）· ${CORE_NAME} 标签，一行里四样东西。` },
+  Q2: { name: "Q2 合成一个标签", note: `选择器和 ${CORE_NAME} 标签合成一个标签「● HOST-A · ${CORE_NAME} ▾」：点它换主机，悬停看说明。只有一台主机时没有 ▾。` },
+  Q2a: { name: `Q2a ${CORE_NAME} 在前`, note: `「${CORE_NAME} · ● HOST-A ▾」：先说存在哪（${CORE_NAME}），再说哪台主机。` },
+  Q2b: { name: "Q2b 后端在前", note: "「后端 · ● HOST-A ▾」：用角色说明设置存放在哪里。" },
+  Q3: { name: "Q3 放到右端", note: `标题单独在左；右端一行淡字「存在 ● HOST-A 的 ${CORE_NAME} ▾」，像卡片的操作按钮那样靠右。` },
+  Q4: { name: "Q4 放进卡片", note: `标题行只有标题；卡片第一行是一行小字「主机 ● HOST-A · ${CORE_NAME} ▾」，下面是设置。` },
 };
 
 const dot = <span className="size-1.5 shrink-0 rounded-full bg-ok" aria-hidden />;
@@ -24,16 +25,16 @@ function TitleRow({ style }: { style: TitleStyle }) {
       <div className="flex items-center gap-2">
         {title}
         <span className="inline-flex items-center gap-1.5 text-meta/[inherit] text-muted"><LayoutGrid size={12} />{dot}HOST-A · 本机</span>
-        <span className={`${chip} bg-accent/12 text-accent`}><Server size={11} />cutex</span>
+        <span className={`${chip} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME}</span>
       </div>
     );
   if (style === "Q2")
     return (
       <div className="flex items-center gap-2">
         {title}
-        <button type="button" className={`${chip} bg-accent/12 text-accent hover:bg-accent/20`} title="存在 HOST-A 后台运行的 cutex 里；点这里换主机">
+        <button type="button" className={`${chip} bg-accent/12 text-accent hover:bg-accent/20`} title={`存在 HOST-A 后台运行的 ${CORE_NAME} 里；点这里换主机`}>
           <Server size={11} />
-          {dot}HOST-A · cutex
+          {dot}HOST-A · {CORE_NAME}
           <ChevronDown size={11} />
         </button>
       </div>
@@ -42,9 +43,9 @@ function TitleRow({ style }: { style: TitleStyle }) {
     return (
       <div className="flex items-center gap-2">
         {title}
-        <button type="button" className={`${chip} bg-accent/12 text-accent hover:bg-accent/20`} title="存在 HOST-A 后台运行的 cutex 里；点这里换主机">
+        <button type="button" className={`${chip} bg-accent/12 text-accent hover:bg-accent/20`} title={`存在 HOST-A 后台运行的 ${CORE_NAME} 里；点这里换主机`}>
           <Server size={11} />
-          {style === "Q2a" ? "cutex" : "cutex 后端"}
+          {style === "Q2a" ? CORE_NAME : "后端"}
           <span className="opacity-60">·</span>
           {dot}HOST-A
           <ChevronDown size={11} />
@@ -56,7 +57,7 @@ function TitleRow({ style }: { style: TitleStyle }) {
       <div className="flex items-center gap-2">
         {title}
         <button type="button" className="ml-auto inline-flex items-center gap-1 text-meta/[inherit] text-subtle hover:text-foreground">
-          存在{dot}HOST-A 的 cutex
+          存在{dot}HOST-A 的 {CORE_NAME}
           <ChevronDown size={12} />
         </button>
       </div>
@@ -74,7 +75,7 @@ function QueueOrderCard({ style }: { style: TitleStyle }) {
         {style === "Q4" && (
           <div className="flex items-center gap-1.5 border-b border-border/60 py-2 text-caption/[inherit] text-subtle">
             <Server size={11} />
-            主机{dot}HOST-A · cutex
+            主机{dot}HOST-A · {CORE_NAME}
             <ChevronDown size={11} />
           </div>
         )}

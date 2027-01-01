@@ -19,10 +19,15 @@
 // until a queue list fetched after the response has it — or no longer has it (flushed / removed).
 // A failed send stays where it was with the error: retry (same id) / back into the composer / discard.
 // Pure, unit-tested (test/outbox.test.ts).
+import type { ExtraInput } from "../../../../shared/ipc";
 import type { EventCheckpoint, OwnerJoinDelegation, QueueItem, SubmitStrategy, UserInputSubmitResult } from "@cutex-desktop/protocol";
+import { isOwnerIngressReceipt } from "@cutex-desktop/protocol";
+import { isOwnerIngressWait } from "../../../../shared/ipcInput";
 import { messageImages } from "../../../../shared/input";
 import type { TimelineEntry, TimelineState } from "../timeline";
 import type { PendingSteer } from "./pendingSteers";
+import { errorCode, localInputLimit } from "../transientError";
+import { limitText } from "../inputLimit";
 
 export type OutboxPlacement = "turn" | "steer" | "queue";
 
@@ -42,7 +47,11 @@ export interface OutboxEntry {
   placement: OutboxPlacement;
   /** sending: waiting to dispatch or in flight. confirmed: cutex accepted it, the real item is not visible yet. */
   state: "sending" | "held" | "confirmed" | "failed";
-  heldBy?: "hostBusy";
+  /** Owner ingress uses held's event replay and cancellation rules until dispatch. */
+  ingressSequence?: number;
+  heldBy?: "hostBusy" | "maintenance" | (string & {});
+  /** heldBy maintenance: the host maintenance operation holding it. */
+  operationId?: string;
   heldSince?: string;
   heldUntil?: string;
   /** The daemon declared admission failed; an older HTTP acknowledgement cannot undo it. */
@@ -64,6 +73,8 @@ export interface OutboxEntry {
   error?: string;
   /** `error` is the backend's / transport's own words (no plain wording for it): a 详情 tooltip, not the row's text. */
   errorRaw?: boolean;
+  /** Failed without an answer from cutex after it left (bugs §3): it may have arrived — 送达未确认, not 发送失败. */
+  outcomeUnknown?: boolean;
   /** Confirmed "queued": cutex's queue item (shown as a normal queue row meanwhile). */
   queueItem?: QueueItem;
   /** Confirmed "started": the turn it started (text fallback for natives without the clientId echo). */
@@ -141,14 +152,23 @@ const replace = (list: readonly OutboxEntry[], id: string, fn: (e: OutboxEntry) 
 };
 
 /** Apply cutex's submit response. A no-op when the entry already left (its item arrived first). */
-export function confirmOutbox(list: readonly OutboxEntry[], id: string, result: UserInputSubmitResult | null, tick: number, now = Date.now()): OutboxEntry[] {
+export function confirmOutbox(list: readonly OutboxEntry[], id: string, result: UserInputSubmitResult | null, tick: number, now = Date.now(), sessionId?: string): OutboxEntry[] {
   return replace(list, id, (e) => {
     if (e.admissionFailed) return e;
+    // A held/queued/submitted event or a dedicated offline retry can settle a failed row directly.
+    if (e.outcomeUnknown && e.state === "failed" && result && ["held", "queued", "started", "steered"].includes(result.disposition))
+      e = { ...e, outcomeUnknown: undefined, error: undefined, errorRaw: undefined };
     switch (result?.disposition) {
+      case "received":
+        // A replay, failure, queue handoff or submit event may beat the POST.
+        if (e.state !== "sending") return e;
+        if (!sessionId || !isOwnerIngressReceipt(result, id, sessionId)) return { ...e, state: "failed", outcomeUnknown: true };
+        return { ...e, state: "held", placement: "turn", ingressSequence: result.sequence,
+          queueItem: undefined, stage: undefined, waitingForPrevious: false };
       case "held":
         // A terminal event can beat this HTTP response. Never regress it.
         if (e.state === "confirmed") return e;
-        return { ...e, state: "held", placement: "turn", heldBy: result.heldBy,
+        return { ...e, state: "held", placement: "turn", ingressSequence: undefined, heldBy: result.heldBy, operationId: result.operationId,
           heldSince: result.heldSince, heldUntil: result.heldUntil,
           queueItem: undefined, stage: undefined, waitingForPrevious: false };
       case "queued": {
@@ -166,9 +186,10 @@ export function confirmOutbox(list: readonly OutboxEntry[], id: string, result: 
         return e.placement === "turn"
           ? { ...e, state: "confirmed", acceptedAsSteer: true, error: undefined, confirmedTick: tick, confirmedAt: now, turnId: result.turnId ?? null, queueItem: undefined }
           : null;
-      // deduplicated: already there.
-      default:
+      case "deduplicated":
         return null;
+      default:
+        return e.state === "sending" ? { ...e, state: "failed", outcomeUnknown: true } : e;
     }
   });
 }
@@ -186,23 +207,47 @@ export function submitLandedPaused(result: UserInputSubmitResult | null | undefi
  * is full; the client already retried a few times, nothing was recorded) becomes `capacityText()`;
  * the code survives the IPC hop as the message prefix. Other errors keep their message.
  */
-/** cutex refusals of a non-owner's input (users-p2-access): shown in words, not as the raw code. */
-export type SendRefusal = "attachment_not_owned" | "input_type_not_allowed" | "owner_required";
+/** cutex refusals of a non-owner's input (users-p2-access), and a same-service switch whose source recovery is not
+ *  confirmed (retryable on the wire, but only taking the agent offline helps): shown in words, not as the raw code. */
+export type SendRefusal = "attachment_not_owned" | "input_type_not_allowed" | "owner_required" | "profile_switch_recovery_unconfirmed";
 
 export function sendErrorText(e: unknown, capacityText: () => string, refusalText?: (code: SendRefusal) => string): string {
   const message = e instanceof Error ? e.message : String(e);
+  const limit = localInputLimit(e);
+  if (limit) return limitText(limit);
   if (/(?:^|\s)idempotency_capacity_exceeded\b/.test(message)) return capacityText();
-  const refusal = refusalText && /(?:^|\s)(attachment_not_owned|input_type_not_allowed|owner_required)\b/.exec(message);
+  const refusal = refusalText && /(?:^|\s)(attachment_not_owned|input_type_not_allowed|owner_required|profile_switch_recovery_unconfirmed)\b/.exec(message);
   return refusal ? refusalText(refusal[1] as SendRefusal) : message;
 }
 
-export function failOutbox(list: readonly OutboxEntry[], id: string, error: string, errorRaw = false, admissionFailed = false): OutboxEntry[] {
-  return replace(list, id, (e) => ({ ...e, state: "failed", error, errorRaw: errorRaw || undefined, admissionFailed: admissionFailed || undefined }));
+export function failOutbox(list: readonly OutboxEntry[], id: string, error: string, errorRaw = false, admissionFailed = false, outcomeUnknown = false): OutboxEntry[] {
+  return replace(list, id, (e) => ({ ...e, state: "failed", error, errorRaw: errorRaw || undefined, admissionFailed: admissionFailed || undefined, outcomeUnknown: outcomeUnknown || undefined }));
+}
+
+/** Transport failures where the connection was never made: nothing left this computer. */
+const NOT_SENT = /\b(?:ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENETDOWN|EAI_AGAIN|ENOTFOUND|UND_ERR_CONNECT_TIMEOUT)\b/;
+/** cutex codes that say the outcome itself is unknown. */
+const UNKNOWN_CODES = new Set([
+  "request_outcome_unknown", "outcome_unknown", "user_input_outcome_unknown", "request_in_progress",
+  "user_input_in_progress", "owner_input_backlog_pending",
+]);
+
+/**
+ * Whether a submit that got no answer may still have arrived (bugs §3). A cutex code is an answer (a refusal: 发送失败),
+ * except its own outcome-unknown codes; a connection that was never made sent nothing; anything else (a reset, a
+ * timeout, an uncoded error after the request left) may have been accepted.
+ */
+export function sendOutcomeUnknown(e: unknown): boolean {
+  if (isOwnerIngressWait(e) || localInputLimit(e)) return false;
+  const code = errorCode(e);
+  if (code) return UNKNOWN_CODES.has(code);
+  const message = e instanceof Error ? e.message : String(e);
+  return !NOT_SENT.test(message);
 }
 
 /** Back to "sending" for a retry (same id: cutex dedupes it if the first attempt did land). */
 export function retryOutbox(list: readonly OutboxEntry[], id: string, strategy: SubmitStrategy, placement: OutboxPlacement): OutboxEntry[] {
-  return replace(list, id, (e) => ({ ...e, state: "sending", waitingForPrevious: false, error: undefined, errorRaw: undefined, strategy, placement, acceptedAsSteer: undefined, queueItem: undefined, confirmedTick: undefined, confirmedAt: undefined, stage: undefined, admissionFailed: undefined, heldBy: undefined, heldSince: undefined, heldUntil: undefined }));
+  return replace(list, id, (e) => ({ ...e, state: "sending", waitingForPrevious: false, error: undefined, errorRaw: undefined, outcomeUnknown: undefined, strategy, placement, acceptedAsSteer: undefined, queueItem: undefined, confirmedTick: undefined, confirmedAt: undefined, stage: undefined, admissionFailed: undefined, ingressSequence: undefined, heldBy: undefined, operationId: undefined, heldSince: undefined, heldUntil: undefined }));
 }
 
 export function markOutboxWaiting(list: readonly OutboxEntry[], id: string, waitingForPrevious: boolean): OutboxEntry[] {
@@ -224,9 +269,9 @@ export function markOutboxDispatched(list: readonly OutboxEntry[], id: string, n
 }
 
 export type OutboxStatusCopy = {
-  label: "outbox.held" | "outbox.confirmed" | "outbox.confirmedSilent" | "outbox.waiting" | "outbox.sending" | "outbox.stopping" | "outbox.checking";
-  hint: "outbox.heldHint" | "outbox.confirmedHint" | "outbox.waitingHint" | "outbox.sendingHint" | "outbox.stoppingHint" | "outbox.checkingHint";
-  vars?: { n: number };
+  label: "nextUp.state.sending.received" | "outbox.held" | "outbox.heldMaintenance" | "outbox.heldOther" | "outbox.confirmed" | "outbox.confirmedSilent" | "outbox.waiting" | "outbox.sending" | "outbox.stopping" | "outbox.checking";
+  hint: "outbox.heldHint" | "outbox.heldMaintenanceHint" | "outbox.confirmedHint" | "outbox.waitingHint" | "outbox.sendingHint" | "outbox.stoppingHint" | "outbox.checkingHint";
+  vars?: { n: number } | { code: string };
 };
 
 /**
@@ -236,7 +281,14 @@ export type OutboxStatusCopy = {
  * it is.
  */
 export function outboxStatusCopy(entry: OutboxEntry, opts: { silentSeconds?: number | null } = {}): OutboxStatusCopy {
-  if (entry.state === "held") return { label: "outbox.held", hint: "outbox.heldHint" };
+  if (entry.state === "held") {
+    if (entry.ingressSequence !== undefined) return { label: "nextUp.state.sending.received", hint: "outbox.heldHint" };
+    // Host maintenance (maintenance-mode-v1): no give-up time; it goes out once the maintenance ends.
+    if (entry.heldBy === "maintenance") return { label: "outbox.heldMaintenance", hint: "outbox.heldMaintenanceHint" };
+    // A hold this desktop has no words for: its code, as sent (memory feedback-show-unknown-codes).
+    if (entry.heldBy && entry.heldBy !== "hostBusy") return { label: "outbox.heldOther", hint: "outbox.heldHint", vars: { code: entry.heldBy } };
+    return { label: "outbox.held", hint: "outbox.heldHint" };
+  }
   if (entry.state === "confirmed") {
     if (opts.silentSeconds != null) return { label: "outbox.confirmedSilent", hint: "outbox.confirmedHint", vars: { n: opts.silentSeconds } };
     return { label: "outbox.confirmed", hint: "outbox.confirmedHint" };
@@ -262,7 +314,7 @@ function landed(e: OutboxEntry, timeline: TimelineState, queueIds: ReadonlySet<s
   // identical untagged message, or the turn's completion cannot consume it.
   // A positive persistence receipt remains delivery even if the turn is interrupted.
   if (e.acceptedAsSteer) return timeline.steerReceipts?.get(e.id)?.stage === "contextPersisted";
-  if (e.state === "held") return false;
+  if (e.state === "held" && e.ingressSequence === undefined) return false;
   if (!e.promoted && queueIds.has(e.id)) return true;
   if (e.state !== "confirmed") return false;
   if (e.placement === "queue") return queueTick !== null && e.confirmedTick !== undefined && queueTick > e.confirmedTick;
@@ -374,12 +426,12 @@ export function flushOutbox(
   if (typeof id !== "string" || params?.disposition !== "started" || (timeline && hasClientId(timeline, id))) return list as OutboxEntry[];
   const turnId = typeof params.turnId === "string" ? params.turnId : null;
   const current = list.find((e) => e.id === id);
-  if (!current || current.state === "failed") return list as OutboxEntry[];
+  if (!current || (current.state === "failed" && !current.outcomeUnknown)) return list as OutboxEntry[];
   if (current.placement === "turn" && current.state === "confirmed" && current.promoted && current.turnId === turnId && !current.acceptedAsSteer) return list as OutboxEntry[];
   return replace(list, id, (e) =>
-    e.state === "failed"
+    e.state === "failed" && !e.outcomeUnknown
       ? e
-      : { ...e, placement: "turn", state: "confirmed", promoted: true, acceptedAsSteer: undefined, turnId, error: undefined, queueItem: undefined, confirmedTick: tick, confirmedAt: e.confirmedAt ?? now, stage: undefined, waitingForPrevious: false },
+      : { ...e, placement: "turn", state: "confirmed", outcomeUnknown: undefined, promoted: true, acceptedAsSteer: undefined, turnId, error: undefined, queueItem: undefined, confirmedTick: tick, confirmedAt: e.confirmedAt ?? now, stage: undefined, waitingForPrevious: false },
   );
 }
 
@@ -416,7 +468,9 @@ export function pendingUserEntry(e: OutboxEntry): Extract<TimelineEntry, { kind:
   if (!entry) {
     // Its images as the message will show them (same thumbnails / file chips): nothing grows at the handoff.
     const images = messageImages(e.extra as { type: string }[]);
-    entry = { kind: "user", id: `pending:${e.id}`, text: e.text, turnId: e.turnId ?? "", clientId: e.id, ...(images.length ? { images } : {}) };
+    // Plain files (shared file transfer 1C): the same cards the sent message shows.
+    const files = ((e.extra ?? []) as ExtraInput[]).flatMap((x) => (x.type === "cutexFileUpload" ? [{ fileId: null, name: x.name, bytes: x.size, mime: x.mime, state: "available" as const }] : []));
+    entry = { kind: "user", id: `pending:${e.id}`, text: e.text, turnId: e.turnId ?? "", clientId: e.id, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) };
     pendingEntries.set(e, entry);
   }
   return entry;

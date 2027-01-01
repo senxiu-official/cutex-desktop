@@ -9,10 +9,10 @@ import { isTraditionalLocale } from "../../../shared/locales";
 export type TermPresetId = "default" | "daili" | "english" | "maid";
 
 /**
- * The terms a preset sets (and clears): all but the Shelf's word — a renamed Shelf stays as it is whatever
- * preset is picked, and does not make the wording "custom" (owner 2026-10-20, canvas principles §6).
+ * The terms a preset sets (and clears): all but the names of places (the Shelf, the front page) — a renamed one
+ * stays as it is whatever preset is picked, and does not make the wording "custom" (owner 2026-10-20, canvas principles §6).
  */
-export const PRESET_TERM_IDS: readonly TermId[] = TERM_IDS.filter((id) => id !== "shelf");
+export const PRESET_TERM_IDS: readonly TermId[] = TERM_IDS.filter((id) => id !== "shelf" && id !== "frontpage");
 
 export interface TermPreset {
   id: TermPresetId;
@@ -37,7 +37,7 @@ const MAID: Partial<Record<TermId, TermForms>> = {
 const MAID_ZH: Partial<Record<TermId, TermForms>> = Object.fromEntries(Object.entries(MAID).map(([id, f]) => [id, same(f!.one)]));
 
 // In Chinese the English words do not take a plural either (「3 个 agent」).
-const EN_AGENT_ZH: Partial<Record<TermId, TermForms>> = { agent: same("agent"), subagent: same("subagent"), parentagent: same("parent agent"), operator: same("operator") };
+const EN_AGENT_ZH: Partial<Record<TermId, TermForms>> = { agent: same("agent"), subagent: same("subagent"), parentagent: same("parent agent"), operator: same("deputy") };
 
 const ZH_PRESETS: TermPreset[] = [
   { id: "default", terms: {} },

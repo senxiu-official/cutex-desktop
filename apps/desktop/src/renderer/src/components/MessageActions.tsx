@@ -1,4 +1,5 @@
 import { requestFork } from "../lib/requestFork";
+import { Icon, ICON_SIZE } from "@cutex-desktop/ui-icons";
 // Action rows under messages (ZCode-like; UI review #15, side actions back inline 2026-10-15; design 040 step 10).
 // Agent reply: one row — on its left the turn's quiet status (「已回复 [avatar] Lead 的委托 #11 · 已完成」, the
 // `status` slot), on its right a small floating bar, the 操作栏 (`shadow-e2`, `rounded-ctl`); user bubble: the same
@@ -14,32 +15,35 @@ import { requestFork } from "../lib/requestFork";
 // the place of the pinned icon, or comes after a divider when picked from 「⋯」. Right-click entries stay available too.
 import { mentionPlainText } from "../lib/mentionWire";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronsDownUp, ChevronsUpDown, Copy, FileClock, GitFork, History, MessageSquareQuote, MoreHorizontal, PencilLine, Pin, PinOff } from "lucide-react";
 import type { AppSlotEntry, CutexRef } from "../modules/slots";
 import { useSlot } from "../modules/react";
 import { useHostEntryGate } from "../lib/hostGatingView";
 import { refActionApplies } from "../lib/refActionApplies";
 import { ownerWindowOf } from "../lib/ownerWindow";
+import { commitBeforePaint, sharedResizeObserver } from "../lib/resizeHub";
 import { getUiPrefs, setUiPref, useUiPrefs } from "../lib/prefs";
 import { layoutTurnBar, refPinId, turnBarCap, turnBarPins, withTurnBarPin, type TurnBar } from "../lib/turnBarPins";
 import { contextMenu, openMenuFrom, type MenuEntry } from "../lib/contextMenu";
 import { refActionRow } from "../lib/refActions";
 import type { MessageFold } from "../lib/foldView";
+import { historyKey, useActionLabel } from "../lib/actionProgress";
 import { useI18n } from "../i18n";
 import { ARMED_BUTTON, useArmed } from "../lib/armedConfirm";
 import { PRESS_ICON } from "./Button";
 import { quoteText, SESSION_FEATURES } from "../lib/menus";
+import { messageActions, messageFoldAction, type MessageAction, type MessageActionId } from "../lib/messageActions";
 import { copyQuietly } from "../lib/copyFeedback";
 import type { ReplyBar } from "../lib/replyActions";
 import { useApp } from "../store";
+import { INCOMING_REVIEW } from "../../../shared/incomingReview";
 import { convFeaturesOf, convNotify, useConvScope, useConvViewHost } from "../lib/conversationScope";
 import { canRewindFiles, lacks } from "../lib/agentFeatures";
 import { useAgentFeatures } from "../lib/agentFeaturesView";
 import { revertTexts } from "../lib/runtimeWording";
 import { structuralBlockText, structuralErrorText, useStructuralBlock } from "../lib/structuralGateView";
 import { turnRefNow } from "../lib/refServices";
+import { popoutBarAction } from "../lib/messagePopoutView";
 
-const ICON = 14;
 
 function IconButton({ title, label = title, onClick, disabled, children, menu }: { title: string; /** Its name when the tooltip says more (a hint, a reason). */ label?: string; onClick(): void; disabled?: boolean; children: ReactNode; /** Opens a menu at the button instead of `onClick`. */ menu?: (anchor: HTMLElement) => void }) {
   return (
@@ -66,18 +70,20 @@ function CopyButton({ text }: { text: string }) {
   }, [done]);
   return (
     <IconButton title={done ? t("reply.copied") : t("reply.copy")} onClick={() => void copyQuietly(text).then(() => setDone(true), () => {})}>
-      {done ? <Check size={ICON} className="text-accent" /> : <Copy size={ICON} />}
+      {done ? <Icon name="checked" className="text-accent" /> : <Icon name="copy" />}
     </IconButton>
   );
 }
 
 /** The armed confirm of a history-rewriting action picked from the 「…」 menu (it arms there, runs here). */
-function ArmedConfirm({ icon, title, label, onConfirm, onDone }: { icon: ReactNode; title: string; label: string; onConfirm(): Promise<void>; onDone(): void }) {
+function ArmedConfirm({ progressKey, icon, title, label, onConfirm, onDone }: { progressKey: string; icon: ReactNode; title: string; label: string; onConfirm(): Promise<void>; onDone(): void }) {
   const [busy, setBusy] = useState(false);
+  const { t } = useI18n();
+  const progress = useActionLabel(progressKey, t);
   return (
     <button
-      title={title}
-      disabled={busy}
+      title={progress ?? title}
+      disabled={busy || !!progress}
       onClick={() => {
         setBusy(true);
         void onConfirm().finally(() => (setBusy(false), onDone()));
@@ -85,7 +91,7 @@ function ArmedConfirm({ icon, title, label, onConfirm, onDone }: { icon: ReactNo
       className={`${ARMED_BUTTON} flex h-6 items-center gap-1 whitespace-nowrap`}
     >
       {icon}
-      {label}
+      {progress ?? label}
     </button>
   );
 }
@@ -100,12 +106,18 @@ const BAR = "inline-flex h-7 items-center rounded-ctl bg-background p-0.5 shadow
 /** Hover / keyboard focus of the message (`group`) shows the bar. */
 const ON_HOVER = "opacity-0 group-hover:opacity-100 focus-within:opacity-100";
 
-/** Fold / unfold by hand (long-message folding); nothing when there is nothing to fold. */
-function foldAction(fold: MessageFold | undefined, t: ReturnType<typeof useI18n>["t"]): BarAction | null {
-  if (!fold) return null;
-  if (fold.overflowing) return { id: "fold", label: t("fold.unfold"), icon: <ChevronsUpDown size={ICON} />, run: () => fold.setFolded(false) };
-  if (!fold.canFold) return null;
-  return { id: "fold", label: t("fold.fold"), icon: <ChevronsDownUp size={ICON} />, run: () => fold.setFolded(true) };
+function barActions(actions: MessageAction[], sessionId: string, hostId: string, text: string, handlers: Partial<Record<MessageActionId, () => void>>): BarAction[] {
+  const plain = mentionPlainText(text);
+  return actions.map((action) => {
+    const run = action.id === "copy" ? () => void copyQuietly(plain).catch(() => {})
+      : action.id === "quote" ? () => useApp.getState().insertIntoComposer(sessionId, quoteText(text), "append", undefined, hostId)
+      : handlers[action.id]!;
+    return {
+      id: action.id, label: action.label, icon: <Icon name={action.icon} />,
+      title: action.blocked ?? action.info, disabled: !!action.blocked, run,
+      button: action.id === "copy" ? <CopyButton text={plain} /> : undefined,
+    };
+  });
 }
 
 function Divider() {
@@ -139,13 +151,19 @@ function useTurnRefEntries(hostId: string | undefined): AppSlotEntry<"ref.action
 function useRowWidth(): [React.RefObject<HTMLDivElement | null>, number] {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  // From the shared observer's first report (after the frame's layout, before paint): reading clientWidth here forced a
+  // layout per reply bar as a conversation mounted (delegation 995aa8: ~0.34 s of a 100-turn switch).
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    setWidth(el.clientWidth);
-    const Observer = ownerWindowOf(el).ResizeObserver;
-    if (!Observer) return;
-    const observer = new Observer(() => setWidth(el.clientWidth));
+    if (!ownerWindowOf(el).ResizeObserver) {
+      setWidth(el.clientWidth);
+      return;
+    }
+    const observer = sharedResizeObserver(() => {
+      const next = el.clientWidth;
+      commitBeforePaint(() => setWidth(next));
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
@@ -160,7 +178,7 @@ function setTurnBarPin(bar: TurnBar, id: string, on: boolean, inline: readonly s
 function Pinned({ id, unpin, children }: { id: string; unpin(): void; children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <span className="contents" data-bar-pin={id} onContextMenu={contextMenu(() => [{ label: t("turnBar.unpin"), icon: <PinOff size={ICON} />, onSelect: unpin }])}>
+    <span className="contents" data-bar-pin={id} onContextMenu={contextMenu(() => [{ label: t("turnBar.unpin"), icon: <Icon name="unpin" />, onSelect: unpin }])}>
       {children}
     </span>
   );
@@ -175,7 +193,7 @@ function RefBarButton({ entry, cref, build, pinned }: { entry: AppSlotEntry<"ref
   const conv = useConvScope();
   const state = entry.item.useState?.(cref);
   if (!pinned && !state?.active) return null;
-  const Icon = entry.item.icon;
+  const Glyph = entry.item.icon;
   const label = state?.tooltip ? `${t(state?.titleKey ?? entry.item.titleKey)} · ${state.tooltip}` : state?.disabledReason ?? t(state?.titleKey ?? entry.item.titleKey);
   return (
     <button
@@ -193,7 +211,7 @@ function RefBarButton({ entry, cref, build, pinned }: { entry: AppSlotEntry<"ref
         void Promise.resolve().then(() => entry.item.run(current)).catch((error) => convNotify(conv, error instanceof Error ? error.message : String(error), "error"));
       }}
     >
-      <Icon size={ICON} className={state?.active ? "fill-current" : undefined} />
+      <Glyph size={ICON_SIZE.sm} className={state?.active ? "fill-current" : undefined} />
     </button>
   );
 }
@@ -231,7 +249,7 @@ function PinnedBar({ bar, own, build, width, armed }: { bar: TurnBar; own: BarAc
   const openMore = (anchor: HTMLElement) => {
     const current = build?.() ?? null;
     const row = (id: string, on: boolean): MenuEntry => {
-      const toggle = { on, onIcon: <Pin size={13} className="fill-current" />, offIcon: <Pin size={13} />, onLabel: t("turnBar.unpin"), offLabel: t("turnBar.pin"), onToggle: (next: boolean) => pin(id, next) };
+      const toggle = { on, onIcon: <Icon name="pin" className="fill-current" />, offIcon: <Icon name="pin" />, onLabel: t("turnBar.unpin"), offLabel: t("turnBar.pin"), onToggle: (next: boolean) => pin(id, next) };
       const a = ownById.get(id);
       if (a) return { label: a.label, icon: a.icon, disabled: a.disabled, title: a.title, onSelect: a.run, toggle };
       const e = refById.get(id);
@@ -251,7 +269,7 @@ function PinnedBar({ bar, own, build, width, armed }: { bar: TurnBar; own: BarAc
       {/* 「⋯」 while it holds something not on the bar (an action, a pin that did not fit). */}
       {(layout.menuRest.length > 0 || layout.menuPinned.length > layout.shown.length) && (
         <IconButton title={t("gutter.more")} onClick={() => {}} menu={openMore}>
-          <MoreHorizontal size={ICON} />
+          <Icon name="more" />
         </IconButton>
       )}
       {armedAtEnd && (
@@ -265,7 +283,7 @@ function PinnedBar({ bar, own, build, width, armed }: { bar: TurnBar; own: BarAc
 }
 
 /** Under the last message of a finished agent turn. */
-export function ReplyActions({ sessionId, bar, readOnly, fold, status }: { sessionId: string; bar: ReplyBar; readOnly: boolean; fold?: MessageFold; /** The turn's quiet status line at the row's start (components/DelegationRows RepliedBadge `inline`). */ status?: ReactNode }) {
+export function ReplyActions({ sessionId, itemId, bar, readOnly, fold, status }: { sessionId: string; /** The reply's timeline item: 在浮窗中打开 (module message-popout) shows it; absent while the module is off. */ itemId?: string; bar: ReplyBar; readOnly: boolean; fold?: MessageFold; /** The turn's quiet status line at the row's start (components/DelegationRows RepliedBadge `inline`). */ status?: ReactNode }) {
   const { t } = useI18n();
   const agent = useAgentFeatures(sessionId);
   const conv = useConvScope();
@@ -275,7 +293,7 @@ export function ReplyActions({ sessionId, bar, readOnly, fold, status }: { sessi
   // Claude agents: 回退 can also restore the files from Claude Code's checkpoints (claude-rewind-files).
   const canRevertFiles = useApp((s) => canRewindFiles(agent, convFeaturesOf(conv, s))) && canRevert;
   // DSH keeps no file checkpoints (cutex: filesRestored false, rewindFiles refused): say so, never offer files.
-  const revertHint = revertTexts(agent?.runtime).revertHint;
+  const texts = revertTexts(agent?.runtime);
   const [withFiles, setWithFiles] = useState(false);
   // A busy Claude agent refuses revert, and fork without forkWhileBusy (lib/structuralGate): shown
   // disabled with the reason.
@@ -287,28 +305,40 @@ export function ReplyActions({ sessionId, bar, readOnly, fold, status }: { sessi
   const [armed, setArmed] = useArmed(blocked);
   const report = useReport();
   const [rowRef, width] = useRowWidth();
+  const begin = (files: boolean) => {
+    if (convFeaturesOf(conv, useApp.getState()).has(INCOMING_REVIEW)) {
+      void useApp.getState().revertTo(sessionId, bar.nextTurnId!, { hostId, ...(files ? { rewindFiles: true } : {}) }).catch(report);
+    } else {
+      setWithFiles(files);
+      setArmed(true);
+    }
+  };
   const fork = () => {
     setForking(true);
     requestFork(sessionId, bar.turnId, hostId).catch(report).finally(() => setForking(false));
   };
-  const own = [
-    { id: "copy", label: t("reply.copy"), icon: <Copy size={ICON} />, run: () => void copyQuietly(bar.text).catch(() => {}), button: <CopyButton text={bar.text} /> },
-    canFork && { id: "fork", label: t("reply.fork"), icon: <GitFork size={ICON} />, disabled: forking || !!forkBlocked, title: forkBlocked ?? undefined, run: fork },
-    foldAction(fold, t),
-    !readOnly && { id: "quote", label: t("reply.quote"), icon: <MessageSquareQuote size={ICON} />, run: () => useApp.getState().insertIntoComposer(sessionId, quoteText(bar.text), "append", undefined, hostId) },
-    canRevert && { id: "revert", label: t("reply.revert"), icon: <History size={ICON} />, disabled: !!blocked, title: blocked ?? t(revertHint, { n: bar.laterTurns }), run: () => (setWithFiles(false), setArmed(true)) },
-    canRevertFiles && { id: "revertFiles", label: t("reply.revertWithFiles"), icon: <FileClock size={ICON} />, disabled: !!blocked, title: blocked ?? t("reply.revertFilesHint", { n: bar.laterTurns }), run: () => (setWithFiles(true), setArmed(true)) },
-  ].filter((a): a is BarAction => !!a);
+  const folding = messageFoldAction(fold);
+  const actions = messageActions({
+    kind: "agent", text: bar.text, turnId: bar.turnId, nextTurnId: bar.nextTurnId, count: bar.laterTurns,
+    readOnly, canFork, canRevert, canRewindFiles: canRevertFiles, texts, fold: folding, blocked,
+    forkBlocked: forking ? t("common.loading") : forkBlocked,
+  }, t);
+  const own = barActions(actions, sessionId, hostId, bar.text, {
+    fold: folding?.toggle, fork, revert: () => begin(false), revertFiles: () => begin(true),
+  });
+  if (itemId) own.push(popoutBarAction({ hostId, sessionId, itemId, role: "agent" }, t));
   const files = withFiles && canRevertFiles;
+  const target = armed && actions.find((action) => action.id === (files ? "revertFiles" : "revert"));
   const confirm =
-    armed && canRevert && !blocked
+    target && target.armed && !target.blocked
       ? {
-          id: files ? "revertFiles" : "revert",
+          id: target.id,
           node: (
             <ArmedConfirm
-              icon={files ? <FileClock size={ICON} /> : <History size={ICON} />}
-              title={t(files ? "reply.revertFilesHint" : revertHint, { n: bar.laterTurns })}
-              label={t(files ? "reply.revertFilesArmed" : "reply.revertArmed", { n: bar.laterTurns })}
+              progressKey={historyKey(hostId, sessionId)}
+              icon={<Icon name={target.icon} />}
+              title={target.info ?? target.label}
+              label={target.armed}
               onDone={() => setArmed(false)}
               onConfirm={() => useApp.getState().revertTo(sessionId, bar.nextTurnId!, { hostId, ...(files ? { rewindFiles: true } : {}) }).catch(report)}
             />
@@ -332,29 +362,35 @@ export function ReplyActions({ sessionId, bar, readOnly, fold, status }: { sessi
  * Under a user bubble, right-aligned, on hover. `dropped`: turns an edit & resend removes. `blocked`:
  * why edit & resend (a revert) is not possible right now (a busy Claude agent), shown disabled.
  */
-export function UserActions({ sessionId, text, extra, turnId, dropped, canRevert, blocked, fold }: { sessionId: string; text: string; /** Its image / skill input items (back in the composer with the text). */ extra?: unknown[]; turnId: string | null; dropped: number; canRevert: boolean; blocked?: string | null; fold?: MessageFold }) {
+export function UserActions({ sessionId, itemId, text, extra, turnId, dropped, canRevert, blocked, fold }: { sessionId: string; /** The message's timeline item: 在浮窗中打开 (module message-popout); absent while the module is off. */ itemId?: string; text: string; /** Its image / skill input items (back in the composer with the text). */ extra?: unknown[]; turnId: string | null; dropped: number; canRevert: boolean; blocked?: string | null; fold?: MessageFold }) {
   const { t } = useI18n();
   const [armed, setArmed] = useArmed(blocked ?? null);
   const report = useReport();
   const hostId = useConvViewHost(sessionId);
+  const conv = useConvScope();
   const texts = revertTexts(useAgentFeatures(sessionId)?.runtime);
   const [rowRef, width] = useRowWidth();
-  const plain = mentionPlainText(text);
-  const canEdit = canRevert && !!turnId;
-  const own = [
-    !!text && { id: "copy", label: t("reply.copy"), icon: <Copy size={ICON} />, run: () => void copyQuietly(plain).catch(() => {}), button: <CopyButton text={plain} /> },
-    canEdit && { id: "editResend", label: t("menu.editResend"), icon: <PencilLine size={ICON} />, disabled: !!blocked, title: blocked ?? t(texts.editResendHint), run: () => setArmed(true) },
-    foldAction(fold, t),
-  ].filter((a): a is BarAction => !!a);
+  const folding = messageFoldAction(fold);
+  const actions = messageActions({ kind: "user", text, turnId, count: dropped, canRevert, blocked, texts, fold: folding }, t);
+  const own = barActions(actions, sessionId, hostId, text, {
+    fold: folding?.toggle,
+    editResend: () => {
+      if (convFeaturesOf(conv, useApp.getState()).has(INCOMING_REVIEW)) void useApp.getState().editAndResend(sessionId, turnId!, text, hostId, extra).catch(report);
+      else setArmed(true);
+    },
+  });
+  if (itemId) own.push(popoutBarAction({ hostId, sessionId, itemId, role: "user" }, t));
+  const target = armed && actions.find((action) => action.id === "editResend");
   const confirm =
-    armed && canEdit && !blocked
+    target && target.armed && !target.blocked
       ? {
-          id: "editResend",
+          id: target.id,
           node: (
             <ArmedConfirm
-              icon={<PencilLine size={ICON} />}
-              title={t(texts.editResendHint)}
-              label={t("reply.editResendArmed", { n: dropped })}
+              progressKey={historyKey(hostId, sessionId)}
+              icon={<Icon name={target.icon} />}
+              title={target.info ?? target.label}
+              label={target.armed}
               onDone={() => setArmed(false)}
               onConfirm={() => useApp.getState().editAndResend(sessionId, turnId!, text, hostId, extra).catch(report)}
             />

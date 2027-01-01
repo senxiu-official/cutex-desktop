@@ -9,7 +9,7 @@ import { parseKnownIssues, type KnownIssueEntry, type KnownIssuesDoc, type Known
 import { bridge } from "../../bridge";
 import type { MessageKey } from "../../i18n";
 import { INSTALL_GUIDE_URL } from "../../lib/firstRun";
-import { PROJECT_REPO_URL } from "../../lib/update";
+import { PROJECT_REPO_URL, RELEASE_BLOB } from "../../../../shared/project";
 
 /** The list compiled into this build (an invalid file would fail test/aboutModule.test.tsx). */
 export const BUNDLED_KNOWN_ISSUES: KnownIssuesDoc = parseKnownIssues(bundledJson) ?? { schema: 1, issues: [] };
@@ -50,7 +50,6 @@ export function useKnownIssues(): KnownIssuesView {
   return knownIssuesView(result);
 }
 
-const RELEASE_BLOB = `${PROJECT_REPO_URL}/blob/release`;
 /** The known issues document on GitHub (release branch): the section's secondary 「在 GitHub 上查看」 link. */
 export const KNOWN_ISSUES_URL = `${RELEASE_BLOB}/docs/KNOWN-ISSUES.md`;
 /**

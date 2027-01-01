@@ -5,10 +5,11 @@
 // the security area with the list on a detail page under 协作). Required: a share made from the composer must always be
 // visible and revocable. Everything is shown only on a host with `mention-grants-v1`; older hosts look as before.
 import { defineModule } from "../slots";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { lazyPage } from "../../lib/lazyPage";
 import { GRANTS_ANCHOR, GRANTS_PAGE } from "../../lib/mentionGrantNav";
 import { MENTION_GRANTS_FEATURE } from "@cutex-desktop/cutex-client/mentions";
-import { Share2 } from "lucide-react";
+
 
 const Entry = lazyPage(() => import("./GrantsSettings").then((m) => m.GrantsEntry));
 const Page = lazyPage(() => import("./GrantsSettings").then((m) => m.GrantsPage));
@@ -26,7 +27,7 @@ export default defineModule({
     ],
     "settings.page": [
       { id: "mention-grants.page", page: GRANTS_PAGE, group: "agents", order: 410, navParent: "collab", backLink: { page: "collab", labelKey: "agent-config.collab" },
-        icon: Share2, titleKey: "mention-grants.settings.page", hintKey: "mention-grants.settings.pageHint", source: "host", requires: { capabilities: [MENTION_GRANTS_FEATURE] }, Page,
+        icon: ICONS.grant, titleKey: "mention-grants.settings.page", hintKey: "mention-grants.settings.pageHint", source: "host", requires: { capabilities: [MENTION_GRANTS_FEATURE] }, Page,
         keywords: ["mention-grants.settings.revoke", "mention-grants.settings.children"] },
     ],
   },

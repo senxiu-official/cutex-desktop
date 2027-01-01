@@ -23,7 +23,21 @@ function checkout(dir: string): void {
 }
 
 function run(args: string[], env: Record<string, string> = {}) {
-  return spawnSync("bash", [script, ...args], { encoding: "utf8", env: { ...process.env, CUTEX_DESKTOP_PORTABLE_BASE: "", CUTEX_DEV_NODE_DIR: bin, ...env } });
+  return spawnSync("bash", [script, ...args], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      HOME: root,
+      CUTEX_DESKTOP_PORTABLE_BASE: "",
+      CUTEX_DEV_NODE_DIR: bin,
+      TETHYS_UNE_DESKTOP_PORTABLE_BASE: undefined,
+      TETHYS_UNE_DEV_NODE_DIR: undefined,
+      CUTEX_TEST_APPARMOR_SYSCTL: join(root, "missing-sysctl"),
+      CUTEX_TEST_APPARMOR_ETC: join(root, "etc"),
+      CUTEX_TEST_APPARMOR_POLICY: join(root, "policy"),
+      ...env,
+    },
+  });
 }
 
 beforeEach(() => {
@@ -32,7 +46,7 @@ beforeEach(() => {
   mkdirSync(bin);
   writeFileSync(
     join(bin, "node"),
-    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo v24.1.0; exit 0; fi\nif [ "$1" = "scripts/package-portable.mjs" ]; then mkdir -p "$2"; if [ -n "$FAKE_LAUNCHER" ]; then : > "$2/cutex"; chmod +x "$2/cutex"; fi; exit 0; fi\nexit 3\n',
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo v24.1.0; exit 0; fi\nif [ "$1" = "scripts/package-portable.mjs" ]; then mkdir -p "$2"; if [ -n "$FAKE_LAUNCHER" ]; then mkdir -p "$2/Cutex.app/Contents/MacOS"; touch "$2/cutex" "$2/Cutex.app/Contents/MacOS/Cutex"; chmod +x "$2/cutex" "$2/Cutex.app/Contents/MacOS/Cutex"; fi; exit 0; fi\nexit 3\n',
   );
   writeFileSync(join(bin, "corepack"), '#!/bin/sh\nexit "${FAKE_COREPACK_EXIT:-0}"\n');
   chmodSync(join(bin, "node"), 0o755);
@@ -42,6 +56,32 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe.skipIf(process.platform === "win32")("install-portable.sh", () => {
+  it("prefers explicit new variables, accepts legacy ones and keeps --base first", () => {
+    const base = join(root, "应用 base");
+    checkout(join(base, "src"));
+    const legacy = { CUTEX_DESKTOP_PORTABLE_BASE: base, FAKE_LAUNCHER: "1" };
+    expect(run([], legacy).status).toBe(0);
+    const both = {
+      ...legacy, CUTEX_DESKTOP_PORTABLE_BASE: join(root, "absent"),
+      CUTEX_DEV_NODE_DIR: join(root, "wrong"), TETHYS_UNE_DEV_NODE_DIR: bin,
+      TETHYS_UNE_DESKTOP_PORTABLE_BASE: base,
+    };
+    expect(run([], both).status).toBe(0);
+    expect(run(["--base", base], { ...both, TETHYS_UNE_DESKTOP_PORTABLE_BASE: "unused" }).status).toBe(0);
+    expect(existsSync(join(base, "current", "cutex"))).toBe(true);
+  });
+
+  it("keeps the default path for an explicitly empty new base", () => {
+    const base = join(root, "Applications", "cutex-desktop");
+    checkout(join(base, "src"));
+    const result = run([], {
+      TETHYS_UNE_DESKTOP_PORTABLE_BASE: "", CUTEX_DESKTOP_PORTABLE_BASE: join(root, "unused"),
+      TETHYS_UNE_DEV_NODE_DIR: bin, FAKE_LAUNCHER: "1",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(join(base, "current", "cutex"))).toBe(true);
+  });
+
   it("keeps a developer tree's edited lockfile (--source) and refuses", () => {
     const base = join(root, "base");
     const dev = join(root, "dev tree");

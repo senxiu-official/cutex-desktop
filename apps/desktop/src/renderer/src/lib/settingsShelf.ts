@@ -117,14 +117,34 @@ function update(patch: Partial<SettingsShelfState>, persist = false): void {
   if (persist) save(useSettingsShelf.getState());
 }
 
+// Only a mounted account editor can install this hook. Keep the draft and menu
+// dependencies out of the shelf store. Cancel must leave focus and history intact.
+type ProfileGuard = (proceed: () => void) => void;
+let profileGuard: ProfileGuard | undefined;
+export function guardProfileDraft(guard: ProfileGuard): () => void {
+  profileGuard = guard;
+  return () => { if (profileGuard === guard) profileGuard = undefined; };
+}
+export function beforeProfileExit(proceed: () => void): void {
+  if (profileGuard && useSettingsShelf.getState().open) profileGuard(proceed);
+  else proceed();
+}
+
 /** Opens the Shelf on a page (an open Shelf switches page; side / width / maximised stay as they were). */
-export function openSettingsShelf(params: PageParams): void {
-  update({ open: true, params: { ...params }, win: currentWindow() });
+export function openSettingsShelf(params: PageParams, prepare?: () => void): void {
+  const win = currentWindow();
+  const open = () => {
+    prepare?.();
+    update({ open: true, params: { ...params }, win });
+  };
+  const current = useSettingsShelf.getState();
+  if (params.tab === "profiles" && params.profile && current.params.profile === params.profile && !params.sub && current.win === win) open();
+  else beforeProfileExit(open);
 }
 
 /** Closes the Shelf (its layout is kept for next time). */
 export function closeSettingsShelf(): void {
-  if (useSettingsShelf.getState().open) update({ open: false });
+  if (useSettingsShelf.getState().open) beforeProfileExit(() => update({ open: false }));
 }
 
 /** The page params without a sub-page (a host switch: Profiles of another host). */

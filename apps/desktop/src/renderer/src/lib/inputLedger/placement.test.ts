@@ -53,6 +53,34 @@ describe("placeMissingRecords", () => {
       expect(placeMissingRecords([{ ...r, turnId: "b" }], segTurns, turns).trailing, state).toEqual([]);
     }
   });
+  // Owner 2026-12-29: three delegation results sat below every new message for hours. The runtime exited right after the
+  // turn that read them, so their records stayed `accepted`; once that turn was outside the loaded page, the unknown
+  // turn counted as "not finished".
+  describe("an unsettled record bound to a turn that is not loaded", () => {
+    const unsettled = INPUT_STATES.filter(s => !(INPUT_SETTLED_STATES as readonly string[]).includes(s));
+    const stuck = (patch: Partial<InputRecord> = {}) => record("stuck", { kind: "delegationResult", state: "accepted", turnId: "gone", timelineItemId: "item-stuck", createdAt: iso(T0 - 600_000), since: iso(T0 - 560_000), ...patch });
+    it.each(unsettled)("%s: a later turn started, so it is history — hidden with the older page, never at the end", state => {
+      const placed = placeMissingRecords([stuck({ state })], segTurns, turns, r => Date.parse(r.createdAt) < T0);
+      expect(placed).toEqual({ before: new Map(), end: [], trailing: [] });
+    });
+    it("no older page (its turn was reverted): inline by its send time", () => {
+      const placed = placeMissingRecords([stuck({ createdAt: iso(T0 + 90_000), since: iso(T0 + 100_000) })], segTurns, turns);
+      expect(ids(placed.before.get(2))).toEqual(["stuck"]);
+      expect([...placed.end, ...placed.trailing]).toEqual([]);
+    });
+    it("a new message's turn never lands above it: stays inline as turns are added", () => {
+      const later = [...turns, turn("d", "completed", S0 + 300), turn("e", "inProgress", S0 + 400)];
+      const placed = placeMissingRecords([stuck({ createdAt: iso(T0 + 200_000), since: iso(T0 + 201_000) })], [...segTurns, "d", "e"], later);
+      expect(ids(placed.before.get(4))).toEqual(["stuck"]);
+      expect(placed.trailing).toEqual([]);
+    });
+    it("its turn has not arrived yet: still on its way at the end", () => {
+      expect(ids(placeMissingRecords([stuck({ since: iso(T0 + 121_000) })], segTurns, turns).trailing)).toEqual(["stuck"]);
+      // Turn starts are whole seconds: one within the same second is not proof of a later turn.
+      expect(ids(placeMissingRecords([stuck({ since: iso(T0 + 120_400) })], segTurns, turns).trailing)).toEqual(["stuck"]);
+      expect(ids(placeMissingRecords([stuck()], ["a"], [{ ...turn("a", "completed", S0), startedAt: null }]).trailing)).toEqual(["stuck"]);
+    });
+  });
   it.each(INPUT_SETTLED_STATES)("settled %s never trails: inline at its turn, or by send time without one", state => {
     const withTurn = record("w", { state, turnId: "b", createdAt: iso(T0 + 60_000) });
     const noTurn = record("n", { state, createdAt: iso(T0 + 90_000) });

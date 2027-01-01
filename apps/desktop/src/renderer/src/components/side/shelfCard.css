@@ -73,6 +73,7 @@
 .shelf-card[data-shelf-card="rail-top"] [data-shelf-body] > .shell-card,
 .shelf-card[data-shelf-card="rail-top"] [data-shelf-body] > div > .contents:first-child > .shell-card {
   border-top: 0;
+  --card-border-top: 0px;
   border-top-left-radius: 0;
   border-top-right-radius: 0;
 }
@@ -127,4 +128,44 @@
 :root[data-side-dragging] .shelf-capsule,
 :root[data-side-dragging] .shelf-capsule [data-shelf-pane] {
   cursor: grabbing;
+}
+
+/* `tray.entry` items at the rail's bottom while the tray is off (components/side/RailTrayEntries, owner 2026-12-16):
+   the rail's button look (ShelfRail BTN) — 34 px, muted, a hover tint, no lift — instead of the tray's 40 px tiles.
+   Nothing shows (every entry returned null): the box goes, and ⋯ takes the bottom again. */
+.shelf-rail-entries:empty {
+  display: none;
+}
+.shelf-rail-entries:not(:empty) + [data-shelf-menu] {
+  margin-top: 0;
+  margin-left: 0;
+}
+.shelf-rail-entries .tray-item {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md);
+  color: var(--fg-muted);
+  transition: background-color var(--motion-short) var(--ease-standard), color var(--motion-short) var(--ease-standard);
+}
+.shelf-rail-entries .tray-item:hover {
+  transform: none;
+  background: var(--hover);
+  color: var(--fg);
+}
+.shelf-rail-entries .tray-item[data-tray-text] {
+  flex-direction: column;
+  gap: 0;
+  width: 34px;
+  min-width: 34px;
+  height: auto;
+  min-height: 34px;
+  padding: 2px;
+}
+.shelf-rail-entries.flex-row .tray-item[data-tray-text] {
+  flex-direction: row;
+  width: auto;
+  height: 34px;
+  min-height: 0;
+  gap: 4px;
+  padding: 0 6px;
 }

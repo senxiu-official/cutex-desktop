@@ -5,21 +5,24 @@
 // the reason on the chip; on a host without `mention-grants-v1` nothing of this exists (old-host behaviour unchanged).
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}:${JSON.stringify(vars)}` : key) }) }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const resolve = vi.fn();
 const prepare = vi.fn();
-vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => ({ mentionGrantResolve: resolve, mentionGrantPrepare: prepare }) }));
+const getSettings = vi.fn(async () => ({ agentSecurity: { externalAgents: [] as { project: string; agent: string }[] } }));
+vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => ({ mentionGrantResolve: resolve, mentionGrantPrepare: prepare, getSettings }) }));
 
 const store = await import("../src/renderer/src/lib/mentionGrantStore");
+const { AgentMentionChip } = await import("../src/renderer/src/components/AgentMentionChip");
 const { MentionGrantBadge } = await import("../src/renderer/src/components/MentionGrantBadge");
 const { failureText, useGrantMenu } = await import("../src/renderer/src/lib/mentionGrantMenu");
 const { useMentionGrantsComposer } = await import("../src/renderer/src/lib/useMentionGrantsComposer");
+const { mentionWireText, wireForSend } = await import("../src/renderer/src/lib/mentionWire");
 const { useApp } = await import("../src/renderer/src/store");
-const { artifactLinkMarkdown, chipIdOf, composerMentionTokens, draftKeyOf, grantResourceKey } = await import("@cutex-desktop/cutex-client/mentions");
+const { agentMentionMarkdown, artifactLinkMarkdown, chipIdOf, composerMentionTokens, draftKeyOf, grantResourceKey } = await import("@cutex-desktop/cutex-client/mentions");
 
 const ME = { hostId: "local", sessionId: "cutex.ag-me" };
 const OTHER = { hostId: "local", sessionId: "cutex.ag-other" };
@@ -215,6 +218,95 @@ describe("the badge and its menu", () => {
   });
 });
 
+// Owner 2026-12-15: D-cleaner (another project) was shared 可查看 once; the next @ showed no menu, so it could not be
+// raised to 发消息. The badge stays, names what the agent already has, and its menu raises it or leads to lowering.
+describe("an agent the recipient already has access to", () => {
+  let host: HTMLDivElement, root: Root;
+  beforeEach(() => { host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
+  afterEach(() => { act(() => root.unmount()); host.remove(); document.body.innerHTML = ""; });
+  const menu = () => document.querySelector<HTMLElement>("[data-grant-menu]");
+  const level = (l: string) => menu()!.querySelector<HTMLButtonElement>(`[data-grant-level="${l}"]`)!;
+
+  it("keeps a badge saying 已可查看; its menu marks 当前, greys lower levels, raises to 发消息, and links to lowering", async () => {
+    const { currentLevel, shownLevel } = await import("../src/renderer/src/lib/mentionGrantMenu");
+    resolve.mockImplementation(ready(["see"]));
+    const key = store.addChip(DRAFT, ME, { kind: "agent", agent: OTHER }, "D-cleaner");
+    await flush();
+    const chip = () => store.useMentionGrants.getState().drafts[DRAFT]![key]!;
+    expect(chip().check.state).toBe("sufficient");
+    expect([currentLevel(chip()), shownLevel(chip())]).toEqual(["view", "view"]);
+    await act(async () => root.render(h(MentionGrantBadge, { draft: DRAFT, grantKey: key, recipient: ME, recipientName: "Alice", name: "D-cleaner" })));
+    const badge = host.querySelector<HTMLButtonElement>("[data-grant-badge]")!;
+    expect(badge.dataset.grantState).toBe("current");
+    expect(badge.textContent).toContain("mention-grants.chip.current");
+    act(() => badge.click());
+    expect(menu()!.querySelector("[data-grant-current]")!.closest("[data-grant-level]")!.getAttribute("data-grant-level")).toBe("view");
+    expect(level("view").getAttribute("aria-checked")).toBe("true");
+    expect(level("reference").disabled).toBe(false);
+    // Raise: 发消息 with 应用; the recheck says it adds access, so the send carries it.
+    act(() => level("message").click());
+    act(() => menu()!.querySelector<HTMLButtonElement>("[data-grant-apply]")!.click());
+    await flush();
+    expect(chip()).toMatchObject({ level: "message", check: { state: "ready", existing: ["see"] } });
+    expect(currentLevel(chip())).toBe("view");
+    const plan = await store.planGrantSend(DRAFT, ME, new Set([key]));
+    if (plan.kind !== "ready") throw new Error(plan.kind);
+    expect(plan.mentionGrants.items[0]!.intent.rights).toEqual(["see", "message"]);
+    // Lowering goes through 共享的访问 (cutex has no update; a revoke then a new share).
+    const openSettings = vi.fn();
+    useApp.setState({ openSettings } as never);
+    act(() => host.querySelector<HTMLButtonElement>("[data-grant-badge]")!.click());
+    act(() => menu()!.querySelector<HTMLButtonElement>("[data-grant-lower]")!.click());
+    expect(openSettings).toHaveBeenCalledTimes(1);
+    expect(menu()).toBeNull();
+  });
+
+  // The menu once looped (a fresh target object per store read): render it with a real sidebar.
+  it("offers 长期允许 for an agent outside the recipient's project, or says it is already listed", async () => {
+    const sidebar = { active: [], retired: [], hostRows: { [ME.sessionId]: { projectId: "p-e" }, [OTHER.sessionId]: { projectId: "p-d" } }, projects: { projects: [{ project_id: "p-e", presentation: { display_name: "cutex-E" } }] } };
+    useApp.setState({ sidebar } as never);
+    onTestFinished(() => useApp.setState({ sidebar: null } as never));
+    resolve.mockImplementation(ready(["see"]));
+    const key = store.addChip(DRAFT, ME, { kind: "agent", agent: OTHER });
+    await flush();
+    await act(async () => root.render(h(MentionGrantBadge, { draft: DRAFT, grantKey: key, recipient: ME, recipientName: "Alice", name: "D-cleaner" })));
+    act(() => host.querySelector<HTMLButtonElement>("[data-grant-badge]")!.click());
+    await flush();
+    const entry = menu()!.querySelector<HTMLElement>("[data-grant-long-term]")!;
+    expect(entry.tagName).toBe("BUTTON");
+    expect(entry.textContent).toContain('"project":"cutex-E"');
+    act(() => useGrantMenu.setState({ open: null }));
+    getSettings.mockResolvedValueOnce({ agentSecurity: { externalAgents: [{ project: "p-e", agent: OTHER.sessionId }] } });
+    act(() => host.querySelector<HTMLButtonElement>("[data-grant-badge]")!.click());
+    await flush();
+    expect(menu()!.querySelector<HTMLElement>("[data-grant-long-term]")!.dataset.grantLongTerm).toBe("listed");
+  });
+
+  it("a level below what it already has is greyed with why", async () => {
+    resolve.mockImplementation(ready(["see", "message"]));
+    const key = store.addChip(DRAFT, ME, { kind: "agent", agent: OTHER });
+    await flush();
+    await act(async () => root.render(h(MentionGrantBadge, { draft: DRAFT, grantKey: key, recipient: ME, recipientName: "Me", name: "Other" })));
+    act(() => host.querySelector<HTMLButtonElement>("[data-grant-badge]")!.click());
+    expect(level("view").disabled).toBe(true);
+    expect(level("view").title).toContain("mention-grants.levelBelowCurrent");
+    expect(level("message").querySelector("[data-grant-current]")).not.toBeNull();
+    expect(level("delegate").disabled).toBe(false);
+  });
+
+  it("a requested menu (改权限) opens once its badge is on screen", async () => {
+    const { requestGrantMenu } = await import("../src/renderer/src/lib/mentionGrantMenu");
+    resolve.mockImplementation(ready(["see"]));
+    const key = store.addChip(DRAFT, ME, { kind: "agent", agent: OTHER });
+    requestGrantMenu(DRAFT, key);
+    expect(useGrantMenu.getState().open).toBeNull();
+    await flush();
+    await act(async () => root.render(h(MentionGrantBadge, { draft: DRAFT, grantKey: key, recipient: ME, recipientName: "Me", name: "Other" })));
+    expect(useGrantMenu.getState()).toMatchObject({ open: { draft: DRAFT, key }, pending: null });
+    expect(menu()).not.toBeNull();
+  });
+});
+
 describe("an older host", () => {
   it("has no sharing: no badge, the paste is the ordinary paste, artifact links stay text", async () => {
     useApp.setState({ features: new Set(["workspace-fs"]) } as never);
@@ -257,5 +349,199 @@ describe("an older host", () => {
     expect(block.preventDefault).not.toHaveBeenCalled();
     expect(store.useMentionGrants.getState().offers[DRAFT]).toHaveLength(1);
     act(() => root.unmount());
+  });
+});
+
+describe("mention grant host identity", () => {
+  const evaSessionId = "cutex.11111111-2222-4333-8444-555555555555";
+  const instance = `ci-${"c".repeat(32)}`;
+  const otherInstance = `ci-${"d".repeat(32)}`;
+  const localLink = agentMentionMarkdown("Local", OTHER.sessionId);
+  const qualified = agentMentionMarkdown("Remote", OTHER.sessionId, "fixture", instance);
+  const row = (cutexSessionId: string, displayName: string) => ({ cutexSessionId, displayName });
+  const sidebar = (active: ReturnType<typeof row>[]) => ({ active, retired: [], hostRows: {}, projects: null });
+  function seedCollision() {
+    const remoteDaemon = { ...connected(FAR_ID), instanceId: instance };
+    const anotherDaemon = { ...connected("another-fixture"), instanceId: otherInstance };
+    useApp.setState({
+      features: new Set(["mention-grants-v1"]),
+      sidebar: sidebar([row(ME.sessionId, "Local Recipient"), row(OTHER.sessionId, "Local")]),
+      byHost: {
+        remote: { daemon: remoteDaemon, sidebar: sidebar([row(ME.sessionId, "Wrong Recipient"), row(OTHER.sessionId, "Remote")]) },
+        spare: { daemon: anotherDaemon, sidebar: sidebar([row(OTHER.sessionId, "Another")]) },
+      },
+      hosts: { active: "local", hosts: [
+        { id: "local", label: "local" },
+        { id: "remote", label: "fixture", conn: { epoch: "epoch-a", daemon: remoteDaemon } },
+        { id: "spare", label: "fixture", conn: { epoch: "epoch-b", daemon: anotherDaemon } },
+      ] },
+    } as never);
+  }
+  function seedEva(local: boolean, remote: boolean) {
+    seedCollision();
+    useApp.setState(state => ({
+      sidebar: { ...state.sidebar!, active: local ? [row(evaSessionId, "LocalTwin")] : [] },
+      byHost: { ...state.byHost, remote: { ...state.byHost.remote!, sidebar: {
+        ...state.byHost.remote!.sidebar!, active: remote ? [row(evaSessionId, "FarAgent")] : [],
+      } } },
+      hosts: { ...state.hosts!, hosts: state.hosts!.hosts.map(host => host.id === "remote" ? { ...host, label: "remote" } : host) },
+    } as never));
+  }
+  async function mount(text: string) {
+    const element = document.createElement("div");
+    const root = createRoot(element);
+    onTestFinished(() => { act(() => root.unmount()); });
+    let result!: ReturnType<typeof useMentionGrantsComposer>;
+    const Probe = ({ value }: { value: string }) => { result = useMentionGrantsComposer({ ...ME, text: value }); return null; };
+    const draw = (value: string) => act(async () => root.render(h(Probe, { value })));
+    await draw(text);
+    return { get api() { return result; }, draw };
+  }
+  const clip = (value: string) => ({ clipboardData: { getData: () => value }, preventDefault: vi.fn() });
+
+  it.each([true, false])("keeps a legacy @remote link separate from the local twin (remote row verified: %s)", async (verified) => {
+    seedEva(true, verified);
+    resolve.mockImplementation(ready());
+    prepare.mockResolvedValue({ ok: true, value: { preparationId: "fixture-prep" } });
+    const id = evaSessionId;
+    const link = `[@FarAgent@remote](cutex:agent/${id}@remote)`;
+    const probe = await mount(link);
+    expect([...probe.api.cited]).toEqual(verified ? [`agent:remote/${id}`] : []);
+    const event = clip(link);
+    const inserted = vi.fn();
+    await act(async () => { expect(probe.api.paste(event as never, inserted)).toBe(verified); });
+    await flush();
+    expect(mentionWireText(link, ME.hostId, ME.sessionId)).toBe(link);
+    const chips = store.useMentionGrants.getState().drafts[DRAFT] ?? {};
+    expect(Object.hasOwn(chips, `agent:local/${id}`)).toBe(false);
+    if (verified) {
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+      expect(inserted).toHaveBeenCalledExactlyOnceWith(`${link} `);
+      expect(Object.keys(chips)).toEqual([`agent:remote/${id}`]);
+      expect(resolve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        resource: { kind: "agent", agent: { hostId: FAR_ID, sessionId: id } },
+      }));
+      await act(async () => { expect(await probe.api.plan()).toMatchObject({ kind: "ready" }); });
+      expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ intent: expect.objectContaining({
+        resource: { kind: "agent", agent: { hostId: FAR_ID, sessionId: id } },
+      }) }));
+    } else {
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(inserted).not.toHaveBeenCalled();
+      expect(Object.keys(chips)).toEqual([]);
+      expect(await probe.api.plan()).toEqual({ kind: "none" });
+      expect(resolve).not.toHaveBeenCalled();
+      expect(prepare).not.toHaveBeenCalled();
+    }
+  });
+
+  it("leaves a bare link alone in a conversation that has no matching session", async () => {
+    seedEva(false, true);
+    const bare = `[@FarAgent](cutex:agent/${evaSessionId})`;
+    const probe = await mount(bare);
+    const event = clip(bare);
+    const insert = vi.fn();
+    expect(probe.api.paste(event as never, insert)).toBe(false);
+    await flush();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
+    expect(Object.keys(store.useMentionGrants.getState().drafts[DRAFT] ?? {})).toEqual([]);
+    expect([...probe.api.cited]).toEqual([]);
+    expect(wireForSend(ME.hostId, ME.sessionId, bare)).toBe(bare);
+    expect(await probe.api.plan()).toEqual({ kind: "none" });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("copies a bare remote chip and grants only remote after local paste (local twin: %s)", async (local) => {
+    seedEva(local, true);
+    resolve.mockImplementation(ready());
+    prepare.mockResolvedValue({ ok: true, value: { preparationId: "fixture-prep" } });
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    onTestFinished(() => { document.getSelection()?.removeAllRanges(); act(() => root.unmount()); element.remove(); });
+    await act(async () => root.render(h(AgentMentionChip, { hostId: "remote", id: evaSessionId, name: "FarAgent", interactive: false })));
+
+    const chip = element.querySelector<HTMLElement>("[data-agent-mention]")!;
+    const copied = `[@FarAgent@remote](cutex:agent/${evaSessionId}@remote/${instance})`;
+    expect(chip.getAttribute("data-mention-host")).toBe("remote");
+    expect(chip.getAttribute("data-agent-mention-wire")).toBe(copied);
+    const range = document.createRange();
+    range.selectNodeContents(chip.querySelector("[data-agent-mention-name]")!);
+    const selection = document.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+    const clipboard = { setData: vi.fn() };
+    const copy = new Event("copy", { bubbles: true, cancelable: true });
+    Object.defineProperty(copy, "clipboardData", { value: clipboard });
+    chip.dispatchEvent(copy);
+    expect(copy.defaultPrevented).toBe(true);
+    expect(clipboard.setData).toHaveBeenCalledWith("text/plain", copied);
+    const copiedText = clipboard.setData.mock.calls.find(([type]) => type === "text/plain")![1] as string;
+
+    const probe = await mount("");
+    const event = clip(copiedText);
+    const insert = vi.fn();
+    await act(async () => { expect(probe.api.paste(event as never, insert)).toBe(true); });
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(insert).toHaveBeenCalledExactlyOnceWith(`${copied} `);
+    const draft = `请看 ${insert.mock.calls[0]![0]}`;
+    await probe.draw(draft);
+    const remoteKey = `agent:remote/${evaSessionId}`;
+    expect(Object.keys(store.useMentionGrants.getState().drafts[DRAFT] ?? {})).toEqual([remoteKey]);
+    expect([...probe.api.cited]).toEqual([remoteKey]);
+    expect(wireForSend(ME.hostId, ME.sessionId, draft)).toBe(`请看 ${copied} `);
+    const resource = { kind: "agent", agent: { hostId: FAR_ID, sessionId: evaSessionId } };
+    expect(resolve).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resource }));
+    await act(async () => { expect(await probe.api.plan()).toMatchObject({ kind: "ready" }); });
+    expect(prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ intent: expect.objectContaining({ resource }) }));
+
+    await act(async () => useApp.setState(state => ({ byHost: { ...state.byHost, remote: { ...state.byHost.remote!, sidebar: null } } })));
+    expect([...probe.api.cited]).toEqual([]);
+    expect(await probe.api.plan()).toEqual({ kind: "none" });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(wireForSend(ME.hostId, ME.sessionId, draft)).toBe(`请看 ${copied} `);
+  });
+
+  it("keeps unknown and ambiguous label-only references verbatim and excludes them from the send plan", async () => {
+    seedCollision();
+    resolve.mockImplementation(ready());
+    store.addChip(DRAFT, ME, { kind: "agent", agent: OTHER });
+    await flush();
+    resolve.mockClear();
+    const absent = agentMentionMarkdown("Ghost", OTHER.sessionId, "unknown");
+    const ambiguous = agentMentionMarkdown("Remote", OTHER.sessionId, "fixture");
+    const probe = await mount(`${absent} ${ambiguous}`);
+    for (const text of [absent, ambiguous, `${absent} ${ambiguous}`]) {
+      const event = clip(text);
+      expect(probe.api.paste(event as never, vi.fn())).toBe(false);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+    }
+    expect(probe.api.recipientName).toBe("Local Recipient");
+    expect(probe.api.offers).toEqual([]);
+    expect(await probe.api.plan()).toEqual({ kind: "none" });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it("shares the exact same-host or verified remote session and drops a remote citation after it goes away", async () => {
+    seedCollision();
+    resolve.mockImplementation(ready());
+    prepare.mockResolvedValue({ ok: true, value: { preparationId: "fixture-prep" } });
+    const probe = await mount(`${localLink} ${qualified}`);
+    const insert = vi.fn();
+    await act(async () => {
+      expect(probe.api.paste(clip(localLink) as never, insert)).toBe(true);
+      expect(probe.api.paste(clip(qualified) as never, insert)).toBe(true);
+    });
+    expect(insert.mock.calls).toEqual([[`${localLink} `], [`${qualified} `]]);
+    expect(resolve.mock.calls.map(([body]) => body.resource.agent.hostId)).toEqual([LOCAL_ID, FAR_ID]);
+    await act(async () => { expect(await probe.api.plan()).toMatchObject({ kind: "ready" }); });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    prepare.mockClear();
+    await act(async () => useApp.setState(state => ({ byHost: { ...state.byHost, remote: { ...state.byHost.remote!, sidebar: null } } })));
+    await act(async () => { expect(await probe.api.plan()).toMatchObject({ kind: "ready", items: [{ resource: { kind: "agent", agent: OTHER } }] }); });
+    expect(prepare).not.toHaveBeenCalled();
   });
 });

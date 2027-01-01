@@ -35,12 +35,13 @@ describe("same-host owner browser control", () => {
     expect(f.api.grantAgent).toHaveBeenCalledExactlyOnceWith(scope.tabKey, selected.sessionId, settings, undefined, { guestId: "guest-1", pageGeneration: 1 });
     expect(f.api.agents.mock.invocationCallOrder[0]!).toBeLessThan(f.api.grantAgent.mock.invocationCallOrder[0]!);
   });
-  it("identifies the separate agent login pool without claiming owner-login reuse", async () => {
+  it("describes the identity whose logins the tab will use", async () => {
     const f = setup({ pool: "agent" }), confirm = vi.fn(async () => true);
     await f.controller.grant(scope, selected, settings, confirm);
     expect(confirm).toHaveBeenCalledWith(selected.name, "agent");
-    expect(browserOwnerUiEn["browser.owner.confirmOwner"]).toContain("reuses");
-    expect(browserOwnerUiEn["browser.owner.confirmAgent"]).toContain("separate");
+    expect(browserOwnerUiEn["browser.owner.confirmOwner"]).toContain("use the tab’s current {{owner}} identity and its website logins");
+    expect(browserOwnerUiEn["browser.owner.confirmAgent"]).toContain("use this tab’s current {{agent}} identity");
+    expect(browserOwnerUiEn["browser.owner.confirmAgent"]).not.toContain("{{owner}}");
   });
   it.each(["disabled", "epoch", "guest", "tab", "host", "pool", "closed", "lease", "page", "url", "title"])("refuses grant if %s changes during confirmation", async change => {
     const f = setup(), decision = deferred<boolean>();

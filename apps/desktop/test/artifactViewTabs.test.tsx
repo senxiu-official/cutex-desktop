@@ -25,6 +25,8 @@ vi.mock("../src/renderer/src/modules/artifacts/store", async (importOriginal) =>
   loadDiff: () => new Promise(() => {}),
 }));
 vi.mock("../src/renderer/src/modules/artifacts/PageFrame", () => ({ PageFrame: () => h("div", { "data-testid": "page-frame" }) }));
+// Icons as data attributes (the 出处 test checks which names carry one).
+vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
 vi.mock("../src/renderer/src/components/DocumentPreview", () => ({ DocumentPreview: ({ name }: { name: string }) => h("div", { "data-testid": "document", "data-name": name }) }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -55,8 +57,9 @@ function version(mediaType: string, sourcePath: string): ArtifactVersion {
   } as ArtifactVersion;
 }
 
-function renderView(name: string, mediaType: string, sourcePath: string): string {
-  const v = version(mediaType, sourcePath);
+function renderView(name: string, mediaType: string, sourcePath: string, opts: { pane?: string; producer?: ArtifactVersion["producer"]; hostId?: string } = {}): string {
+  const v = { ...version(mediaType, sourcePath), ...(opts.producer ? { producer: opts.producer } : {}) };
+  const hostId = opts.hostId ?? HOST;
   const detail: ArtifactDetail = {
     artifact: {
       artifactId: ID,
@@ -73,8 +76,8 @@ function renderView(name: string, mediaType: string, sourcePath: string): string
     },
     versions: [v],
   };
-  useArtifactCache.setState({ details: { [`${HOST}|${ID}`]: detail }, errors: {} });
-  const props = { instance: { id: "t", state: { ref: `${ID}@latest`, pane: "preview" } }, hostId: HOST, setState: () => {}, open: () => {} };
+  useArtifactCache.setState({ details: { [`${hostId}|${ID}`]: detail }, errors: {} });
+  const props = { instance: { id: "t", state: { ref: `${ID}@latest`, pane: opts.pane ?? "preview" } }, hostId, setState: () => {}, open: () => {} };
   const host = document.createElement("div");
   const root = createRoot(host);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a minimal SideBodyProps
@@ -134,9 +137,38 @@ describe("artifact view tabs with a generic stored media type", () => {
     expect(html).toContain('data-testid="document" data-name="paper.pdf"');
   });
 
+  it("出处: the publisher as the library shows it; a Profile this host knows has its avatar, the model stays words (identity C3)", async () => {
+    const { noteProfileLooks, resetProfileLooksForTest } = await import("../src/renderer/src/lib/profileLooks");
+    noteProfileLooks(HOST, [{ id: "work", name: "Work", model: null, cliKind: "codex", appearance: {}, appearanceRevisions: {}, avatarEtag: null, introPortraitEtag: null } as never]);
+    try {
+      const producer = (profile: string) => ({ kind: "agent", sessionId: "cutex.ag-pub", displayName: "Publisher", profile, model: "gpt-x", turnId: null, askId: null, runtimeGeneration: null }) as unknown as ArtifactVersion["producer"];
+      const doc = (html: string) => Object.assign(document.createElement("div"), { innerHTML: html });
+      const known = doc(renderView("notes", "text/plain", "/w/notes.txt", { pane: "source", producer: producer("work") }));
+      expect([...known.querySelectorAll("[data-entity-icon]")].map((e) => `${e.getAttribute("data-entity-icon")}:${e.getAttribute("data-entity-id")}`)).toEqual(["agent:cutex.ag-pub", "profile:work"]);
+      expect(known.querySelector("[data-artifact-runtime]")?.textContent).toBe("work · gpt-x");
+      const unknown = doc(renderView("notes", "text/plain", "/w/notes.txt", { pane: "source", producer: producer("gone") }));
+      expect([...unknown.querySelectorAll("[data-entity-icon]")].map((e) => e.getAttribute("data-entity-icon"))).toEqual(["agent"]);
+      expect(unknown.querySelector("[data-artifact-runtime]")?.textContent).toBe("gone · gpt-x");
+      // The owner's own version: words, no icon.
+      const owner = doc(renderView("notes", "text/plain", "/w/notes.txt", { pane: "source" }));
+      expect(owner.querySelector("[data-entity-icon]")).toBeNull();
+    } finally { resetProfileLooksForTest(); }
+  });
+
   it("a JPEG stored as octet-stream under a label name is previewed as an image", () => {
     const html = renderView("Holiday photo", "application/octet-stream", "D:\\pics\\IMG_0001.JPG");
     expect(html).not.toContain("artifacts.binary");
     expect(html).toContain("artifacts.loading");
+  });
+
+  it("scopes attribution candidates to the artifact's host", () => {
+    const producer: ArtifactVersion["producer"] = {
+      kind: "auto", sessionId: null, displayName: null, runtimeGeneration: null, turnId: null, askId: null,
+      profile: null, model: null, attribution: "ambiguous",
+      candidates: [{ sessionId: "cutex.ag-candidate", displayName: "Candidate", turnId: null }],
+    };
+    const html = renderView("notes", "text/plain", "/w/notes.txt", { pane: "source", producer, hostId: "remote" });
+    const doc = Object.assign(document.createElement("div"), { innerHTML: html });
+    expect(doc.querySelector('[data-entity-id="cutex.ag-candidate"]')?.getAttribute("data-entity-host")).toBe("remote");
   });
 });

@@ -12,6 +12,11 @@ function reference(value: DelegationRef): DelegationRef {
   if (!value || typeof value !== "object" || Object.keys(value).some(k => k !== "hostId" && k !== "id")) throw new Error("bad delegation reference");
   return { hostId: delegationId(value.hostId), id: delegationId(value.id) };
 }
+function agendaSelection(b: { decision: string; agenda?: unknown; expectedBindingRevision?: unknown }): { agenda: string; expectedBindingRevision?: number } {
+  const agenda = b.agenda;
+  if (b.decision !== "approve" || typeof agenda !== "string" || !agenda.trim() || agenda.length > 160 || /[\u0000-\u001f\u007f]/.test(agenda)) throw new Error("bad agenda selection");
+  return b.expectedBindingRevision === undefined ? { agenda } : { agenda, expectedBindingRevision: revision(b.expectedBindingRevision) };
+}
 /** Rebuild allowlisted body at BOTH renderer/main and HTTP boundaries. Never replace actionId or CAS. */
 export function delegationControlRoute(request: DelegationControlRequest): { method: "POST" | "PUT"; path: string; body: Record<string, unknown>; capability: DelegationCapability } {
   if (!request || typeof request !== "object" || !request.body) throw new Error("bad delegation request");
@@ -35,7 +40,10 @@ export function delegationControlRoute(request: DelegationControlRequest): { met
     case "decision": {
       const b = request.body;
       if (!["approve", "deny"].includes(b.decision) || !/^sha256:[a-f0-9]{64}$/.test(b.expectedDigest) || (b.decisionNote !== null && typeof b.decisionNote !== "string")) throw new Error("bad routing decision");
-      return route(`/v2/delegation-approvals/${delegationId(request.approvalId)}/decision`, { decision: b.decision, expectedDigest: b.expectedDigest, expectedRevision: revision(b.expectedRevision), decisionNote: b.decisionNote }, DELEGATION_CAPABILITIES.routing);
+      // project-agendas-v1: the agenda chosen on the card rides in the same request (批准 only; the binding revision only with it).
+      const agenda = b.agenda === undefined ? {} : agendaSelection(b);
+      if (b.agenda === undefined && b.expectedBindingRevision !== undefined) throw new Error("bad agenda selection");
+      return route(`/v2/delegation-approvals/${delegationId(request.approvalId)}/decision`, { decision: b.decision, expectedDigest: b.expectedDigest, expectedRevision: revision(b.expectedRevision), decisionNote: b.decisionNote, ...agenda }, DELEGATION_CAPABILITIES.routing);
     }
     case "stop": {
       if (!["descendants", "none"].includes(request.body.cascade) || typeof request.body.stopJobs !== "boolean") throw new Error("bad delegation stop");

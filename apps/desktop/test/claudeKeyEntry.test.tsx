@@ -22,6 +22,17 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 function apiAccount(present: boolean): ClaudeAccount {
   return { id: "ca-kimi8n3r2t", label: "Kimi", kind: "api", isDefault: false, home: "/home/o/.cutex/claude-accounts/ca-kimi8n3r2t", createdAt: null, api: { baseUrl: null, keyEnv: "ANTHROPIC_API_KEY", env: {}, apiKeyPresent: present }, status: null, loginCommand: null, profiles: [], sessions: { active: 0, online: 0, retired: 0 }, removable: true };
 }
+it("uses the current account's advertised login command and falls back on a host without evidence", () => {
+  const a = { ...apiAccount(false), kind: "subscription" as const, api: null };
+  const args = `human claude account login ${a.id}`;
+  for (const [reported, program] of [[`tethys-une-core ${args}`, "tethys-une-core"], [`cutex ${args}`, "cutex"], ["other", "cutex"], [null, "cutex"]] as const) {
+    const loginCommand = reported ? { cutex: reported, powershell: "ps", posix: "sh", claudeConfigDir: "/config" } : null;
+    act(() => root.render(h(AccountGuide, { account: { ...a, loginCommand }, onChecked: vi.fn(), onClose: vi.fn() })));
+    expect(host.querySelector("code")?.textContent).toBe(`${program} ${args}`);
+    if (reported) expect(host.querySelector('[role="toolbar"]')?.textContent).toContain(program);
+  }
+});
+
 const type = (input: HTMLInputElement, value: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));

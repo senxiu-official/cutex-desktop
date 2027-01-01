@@ -1,12 +1,25 @@
+import { APP_NAME } from "../../../shared/brand";
 import { DEFAULT_APP_ICON } from "../../../shared/appIcons";
+import { mockExtraRows } from "./listScale";
+import { slugifyProjectId } from "../lib/projectCreate";
 import { GEMINI_PLAYGROUND_MODELS } from "./mockGeminiModels";
 import { ownerDispositionSupport } from "../../../shared/ownerDispositions";
 import { mockAnsweredAsksFeatures, mockAnsweredAsksPage } from "./mockAnsweredAsks";
 import type { BrowserSitePermissionForget } from "../../../shared/browser";
+import type { BrowserNativeFeatureChanges } from "../../../shared/browserNativeTabs";
 import { mockLayoutInstance, mockUserLayoutApi, prepareMockLayout } from "./mockUserLayout";
 import { mockNotificationPage, mockNotificationRows, registerMockOwnerNotes } from "./mockNotificationPages";
+import { GEMINI_AUTHORITY_SCENE, applyGeminiApproval, mockGeminiApproval } from "./mockGeminiAuthority";
+import { GEMINI_AUTHORITY_METHOD } from "../../../shared/geminiAuthority";
+import { NOTICE_DEDUPE_SCENE, NOTICE_DEDUPE_START, noticeDedupeTurn } from "./mockNoticeDedupe";
+import { SERVICE_NOTICES_SCENE, serviceNoticeBusSnapshot, serviceNoticeTurn } from "./mockServiceNotices";
+import { STUCK_RESULTS_SCENE, STUCK_TURN, stuckResultItems } from "./mockStuckResults";
 import { createMockInputLedger, inputLedgerMockEnabled, LEDGER_SCENES, type LedgerScene } from "./mockInputLedger";
+import { systemInputBusSnapshot } from "./mockSystemInputs";
+import { IDLE_STALL_SCENE, idleStallNextStep } from "./mockIdleStall";
+import { identityItems } from "./mockAgentIdentity";
 import { mockDebug } from "./mockDebug";
+import { LONG_LISTS, longListAgoMs, longListExtra, longListHex, longListSlug, mockLongLists } from "./longListsBatch1";
 import { EFFORT_SETTINGS, effortModelOption, effortModelsView, effortObserved, effortRuntimeDefaults } from "./mockEffort";
 import { mockImageCache } from "./mockImageCache";
 import { IMAGE_HEAVY, IMAGE_HEAVY_SESSION, prepareImageHeavy, imageHeavyThread, imageHeavyResponse, imageHeavyMedia, imageHeavyFile, imageHeavyDelay } from "./devImageHeavy";
@@ -24,12 +37,15 @@ import { installSteerBusyMock } from "./mockSteerBusy";
 // `modules/<id>/mock.ts` (dev/mockTypes.ts ModuleMock), collected by dev/mockModules.ts and merged in
 // below through `core` — a new module adds its own mock.ts and never edits this file.
 import { AGENT_PAUSE_CHANGED, AGENT_PAUSE_FEATURE, type AgentPause, type AgentPauseResult } from "../../../shared/agentPause";
+import { PA_PARITY_FEATURE } from "../../../shared/personalAssistants";
 import { mockRemoteCloseShell } from "./mockRemoteClose";
-import type { ProfileAppearanceRevisions, ProfilePatch } from "../../../shared/ipc";
+import type { DaemonApi, ProfileAppearanceRevisions, ProfilePatch } from "../../../shared/ipc";
 import type { CutexBuild, LiveDeltaFrame, ProfileImageKind } from "@cutex-desktop/cutex-client";
 import type { EventEnvelope, GuidesPreferences, QueueItem, SessionBootstrap, SessionResource } from "@cutex-desktop/protocol";
 import { mockFrames } from "./mockFrames";
 import { mockModuleDev, mockModulePacks } from "./mockModulePacks";
+import { mockVoice } from "./mockVoice";
+import { mockBitmap, mockBitmapUrl, mockIconPacks } from "./mockIconPacks";
 import { mockPortraitCollections } from "./mockPortraitCollections";
 import type { DesktopApi, ExtraInput, SubmitOptions, DesktopEvents, ModelOption, PreloadBridge, ProfilePreset, QuotaGauge, QuotaReaderConfig, SessionSandboxExtras, ShellState, SidebarSnapshot, UnavailableModel, UpdateStatus } from "../../../shared/ipc";
 import { HOST_TAGGED_EVENTS, MESSAGES_WAKE_METHOD } from "../../../shared/ipc";
@@ -38,16 +54,20 @@ import { mergedText, planQueueMerge, queueMergeErrorMessage } from "../../../sha
 import { queueSteerErrorMessage, queueSteerRawDetail } from "../../../shared/queueSteer";
 import { HOST_PALETTE, normalizeHostGroups, normalizeSshTargets, scopeAfterRemoval, scopeHosts, type HostConnView, type HostOwner, type SshConnectAs, type ViewScope } from "../../../shared/hosts";
 import { BUILTIN_THREAD_DEFAULTS, LAUNCH_FIELDS, THREAD_KINDS, type LaunchPermissions, type NewThreadDefaults } from "../../../shared/launch";
+import { domesticPresets } from "../../../shared/firstChat";
 import { presetById } from "../lib/profilePresets";
 import { familyOfModel } from "../../../shared/portraitPacks";
 import type { ProfileTransferWarning } from "../../../shared/profileTransfer";
 import { classifySshPrompt, type SshPromptAnswer, type SshPromptView } from "../../../shared/sshPrompt";
 import { fileNameType } from "../../../shared/localFiles";
 import { MOCK_BASE_FEATURES, MOCK_NEW_FEATURES, mockScenarioFeatures } from "./mockFeatures";
+import { mockSameService } from "./mockSameService";
 import { mockNameHistory, mockRename, mockRestoreRefusal, seedMockNames } from "./mockAgentRename";
-import { mockAttentionApi, mockAttentionTurnEnded, mockAttentionTurnStarted, mockAttentionUnbound, mockPaNeedsChanged, setMockPaNeeds, startMockAttention } from "./mockAttention";
+import { mockMemberScopes, mockSetMemberScope } from "./mockMemberScope";
+import { mockAttentionApi, mockAttentionTurnEnded, mockAttentionTurnStarted, mockAttentionUnbound, mockAttentionUntilKnown, mockPaNeedsChanged, mockWorkflowNeedsChanged, setMockPaNeeds, setMockWorkflowNeeds, settleMockOwnerPerson, startMockAttention, type MockWorkflowNeed } from "./mockAttention";
 import { mockCreatorPathsRefusal, mockReapprovePaths } from "./mockCreatorPaths";
 import { mockRetiredModelRefusal, mockRetiredModelSave } from "./mockRetiredModel";
+import { directoryRootWire } from "../../../shared/directoryRootBlock";
 import { mockPromote } from "./mockQuickChatPromote";
 import { mockProjectColor } from "./mockProjectColor";
 import { AGY_SCENE, bindNewSession, variantApi, variantCreate, variantFields, variantPatch, VARIANTS_SCENE } from "./mockProfileVariants";
@@ -57,25 +77,35 @@ import type { ResetCredit, ResetCreditsView } from "../../../shared/resetCredits
 import { resetScheduleBody, resetScheduleViewOf, type ResetSchedulePolicy, type ResetScheduleView } from "../../../shared/resetCreditSchedule";
 import { MODULE_MOCKS } from "./mockModules";
 import { mockClaudeRules, mockRememberClaudeRules, mockSetClaudeRules, soraPendingApproval } from "./mockClaudePermissions";
-import { mockLaunchArt } from "./mockLaunchArt";
 import { mockFontPack } from "./mockFontPack";
+import { mockGpuStatus } from "./mockGpuStatus";
 import { BLOCKING_REASONS, type IdleReason } from "../../../shared/stopIdle";
 import { registerMockTokenList, renameMockToken, revokeMockToken, scopeMockToken } from "./mockTokenNames";
 import type { MockCore, MockEvents, MockProfileRef } from "./mockTypes";
+import { FILES_SCENE, mockFilesMessage } from "./mockFileUploads";
 import { mockAutoPickPreview } from "./mockAutoPick";
 import { autoFamily } from "../../../shared/profileAutoPick";
 import { applyContrast, applyDarkPalette, applyLightPalette, applyTheme } from "../lib/theme";
 import { applyAccent, DEFAULT_ACCENT, parseAccentPref } from "../lib/accent";
 import { MEDIA_BLOBS_SCENE, installDevMediaBlobs, mediaBlobsThread, mockEventBlob, mockMediaImageAction, prepareMediaBlobs } from "./devMediaBlobs";
 import { IMAGE_SWITCH_SCENE, imageSwitchMedia, imageSwitchThread, installDevImageSwitch } from "./devImageSwitch";
-import { MENTION_AGENTS_SCENE, MENTION_REMOTE_ID, installDevMentionAgents, mentionAgentsThread } from "./devMentionAgents";
+import { AGENT_ROWS_SCENE, ROWS_HOST, agentRowsThread, installDevAgentRows } from "./devAgentRows";
+import { AGENT_LINKS_SCENE, MENTION_AGENTS_SCENE, MENTION_REMOTE_ID, agentLinksThread, installDevMentionAgents, mentionAgentsThread } from "./devMentionAgents";
 import { IMAGE_PATH_STEER_SCENE, IMAGE_PATH_STEER_READABLE, IMAGE_PATH_STEER_UNAVAILABLE, imagePathSteerThread } from "./devImagePathSteer";
 import { mockDeskBridge } from "./mockDesks";
 import { mockPresenterBridge } from "./mockPresenter";
 import { mockSessionSearch, type MockSearchTurn } from "./mockSessionSearch";
+import { mockUninstall } from "./mockUninstall";
+import { patchSearchTool, searchToolOffered, searchToolValue } from "./mockProfileSearchTool";
+import { patchedSandboxPolicy, sandboxExtrasOf, type SandboxPolicy } from "./mockSandboxExtras";
+import type { SessionForkResult } from "../../../shared/sessionFork";
+import { mockProjectDelete, mockProjectDeleteAction, mockProjectDeletePreview, type MockDeleteProject } from "./mockProjectDelete";
+import { mockRegisterExternalWorktree, mockWorktreeRows, MOCK_HEAD_SHA, mockForkRuntimeRefused, mockWorktreeBegin, mockWorktreeClean, mockWorktreeFinish, mockWorktreeMake, mockWorktreeOf } from "./mockWorktrees";
 import { MOCK_DIAG_KAI_ITEMS, MOCK_DIAG_SORA_TURNS, mockDiagOnlineRefusal, startMockDiagTaskEvents, withMockClaudeDiagnostics } from "./mockClaudeDiagnostics";
 
 /** cutex profile-presets-v2 `GET /v2/profile-presets` (src/profiles/providers.rs presets_json). */
+const SWITCH_LOCKED = typeof location !== "undefined" ? new URLSearchParams(location.search).get("switchlocked") : null;
+const SWITCH_ALL = typeof location !== "undefined" && new URLSearchParams(location.search).has("switchall");
 const mp = (id: string, label: string, providerId: string, baseUrl: string | null, defaultModel: string | null, family: string | null, familyLabel: string | null, extra: { aliases?: string[]; quotaReader?: string; modelCatalog?: boolean; webSearch?: string | null; toolSchemaCompat?: "strict" | null } = {}) => ({
   id, aliases: extra.aliases ?? [], label, providerId, baseUrl, baseUrlRequired: baseUrl === null, defaultModel, providerFamily: family, providerFamilyLabel: familyLabel,
   // profile-generic-switches: `quotaReader` per preset; `autoQuota` = it is set.
@@ -83,6 +113,8 @@ const mp = (id: string, label: string, providerId: string, baseUrl: string | nul
 });
 const MOCK_GLM_FAMILY = "Zhipu GLM (Z.ai / BigModel)";
 const MOCK_PRESETS: ProfilePreset[] = [
+  mp("qwen", "Qwen", "qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen3.8-flash", "qwen", "Qwen"),
+  mp("zhipu-api", "GLM", "zhipu-api", "https://open.bigmodel.cn/api/v1", "glm-5.3", "zhipu", MOCK_GLM_FAMILY),
   mp("deepseek", "DeepSeek", "deepseek", "https://api.deepseek.com/", "deepseek-flash", "deepseek", "DeepSeek", { quotaReader: "deepseek_balance", modelCatalog: true, webSearch: "disabled" }),
   mp("zai", "Z.ai (GLM Coding Plan)", "zai", "https://api.z.ai/api/v1", "glm-5.3", "zhipu", MOCK_GLM_FAMILY, { aliases: ["glm", "z.ai"], quotaReader: "zhipu_coding_plan", modelCatalog: true }),
   mp("zhipu", "Zhipu BigModel (GLM Coding Plan)", "zhipu", "https://open.bigmodel.cn/api/v1", "glm-5.3", "zhipu", MOCK_GLM_FAMILY, { aliases: ["bigmodel"], quotaReader: "zhipu_coding_plan", modelCatalog: true }),
@@ -94,7 +126,7 @@ const MOCK_PRESETS: ProfilePreset[] = [
   mp("minimax-cn", "MiniMax (China)", "minimax", "https://api.minimaxi.com/v1", "MiniMax-M3.1-Flash-Preview", "minimax", "MiniMax", { modelCatalog: true }),
   mp("xai", "xAI (Grok)", "xai", "https://api.x.ai/v1", "grok-4.7", "xai", "xAI (Grok)", { aliases: ["grok", "x.ai"], modelCatalog: true, webSearch: "disabled" }),
   mp("openrouter", "OpenRouter", "openrouter", "https://openrouter.ai/api/v1", null, "openrouter", "OpenRouter", { quotaReader: "openrouter_key" }),
-  mp("openai", "OpenAI API", "openai-api", "https://api.openai.com/v1", null, "openai-api", "OpenAI API"),
+  mp("openai", "OpenAI API", "openai-api", "https://api.openai.com/v1", "gpt-5-mini", "openai-api", "OpenAI API"),
   mp("gemini", "Gemini (OpenAI-compatible relay)", "gemini", null, "gemini-3.8-flash-tiered", null, null, { aliases: ["google"], webSearch: "disabled", toolSchemaCompat: "strict" }),
   mp("custom", "Custom (OpenAI Responses compatible)", "custom", null, null, null, null),
 ];
@@ -104,13 +136,112 @@ const MOCK_PRESETS: ProfilePreset[] = [
 const LIVE_DELTAS = typeof location !== "undefined" && mockScenarioFeatures(location.search).includes("live-text-deltas");
 /** `?legacy` in the preview URL: behave like a cutex without quick chats / new-thread defaults. */
 /** `?gitBusy=N`: git status reads answered busy so far. */
+/** `?gitUntracked`: n untracked files, nearly all under agent-home/<agent>/<run>/, a few at the top; no tracked change. */
+let untrackedCache: { n: number; status: import("../../../shared/ipc").GitStatus } | null = null;
+function mockUntrackedStatus(n: number): import("../../../shared/ipc").GitStatus {
+  if (untrackedCache?.n === n) return untrackedCache.status;
+  const agents = ["alice", "eva", "mika", "sora", "lead"];
+  const top = ["notes.md", "scratch.py", "figures/draft-1.png", "figures/draft-2.png"].slice(0, Math.min(4, n));
+  const files: import("../../../shared/ipc").GitFileStatus[] = top.map((path) => ({ path, origPath: null, status: "untracked", staged: false, added: path.endsWith(".png") ? null : 40, deleted: 0 }));
+  for (let i = 0; files.length < n; i++) {
+    const agent = agents[i % agents.length]!;
+    const run = `run-${String(Math.floor(i / 500)).padStart(3, "0")}`;
+    files.push({ path: `agent-home/${agent}/${run}/cell-${String(i).padStart(6, "0")}.json`, origPath: null, status: "untracked", staged: false, added: 189, deleted: 0 });
+  }
+  const status = { isRepo: true, branch: "main", upstream: null, ahead: 0, behind: 0, head: { sha: "9f2c41ab", subject: "Fit the annual report figures" }, files };
+  untrackedCache = { n, status };
+  return status;
+}
 let gitBusyReads = 0;
 const LEGACY = typeof location !== "undefined" && new URLSearchParams(location.search).has("legacy");
+/** `?slowidle=<ms>`: the idle listing (下线空闲的…) answers that late; `?idlefail`: it fails (the dialog's 重试). */
+const IDLE_SLOW_MS = typeof location !== "undefined" ? Number(new URLSearchParams(location.search).get("slowidle") ?? 0) || 0 : 0;
+let idleFail = typeof location !== "undefined" && new URLSearchParams(location.search).has("idlefail");
+/** `?movedCwd`: the scratch agent registered on C: and moved to D: (cutex `cwd` = registration, `runtimeDefaults.managedCwd` = the folder it works in). */
+const MOVED_CWD = typeof location !== "undefined" && new URLSearchParams(location.search).has("movedCwd");
+/** `?archiveTimeout`: a project archive / restore's first reply is lost after the write (lib/projectArchive retries with the same id). */
+const ARCHIVE_TIMEOUT = typeof location !== "undefined" && new URLSearchParams(location.search).has("archiveTimeout");
+// ?archivedLazy: the shown host's archived agents are read on demand, as main does (sessionDeltaCatalog): the sidebar
+// has `archivedPending` until `sidebarLoadArchived`, which reads them after a moment and announces `sidebarChanged`.
+const ARCHIVED_LAZY = typeof location !== "undefined" && new URLSearchParams(location.search).has("archivedLazy");
+let archivedRead = !ARCHIVED_LAZY;
+/** Project archive / restore answers by action id (cutex replays the first answer for the same id and request). */
+const mockProjectActions = new Map<string, { request: string; answer: unknown }>();
+const mockTimedOut = new Set<string>();
+/** The members a project's archive took (its restore brings these back), by project id. */
+const mockArchivedBy = new Map<string, string[]>();
+/** A cutex refusal as it reaches the renderer (`<code>: <message>`, CutexApiError over IPC); 5xx is what main marks unknown. */
+/** dev/mockProjectDelete's view of the mock projects: find, archive (the mock's own mutation), remove. */
+function mockDeleteHooks(bridge: Partial<Pick<DaemonApi, "projectMutation">>) {
+  const all = () => [...(snapshot.projects?.projects ?? []), ...(snapshot.projects?.archived_projects ?? [])];
+  return {
+    find(projectId: string): MockDeleteProject | null {
+      const p = all().find((x) => x.project_id === projectId);
+      if (!p) return null;
+      const archived = p.lifecycle === "archived" || (snapshot.projects?.archived_projects ?? []).includes(p);
+      return { projectId, name: p.presentation.display_name || projectId, archived, workspaceRoot: p.workspace_root ?? null, members: (p.active_member_count ?? 0) + (p.archived_member_count ?? 0) };
+    },
+    async archive(projectId: string): Promise<void> {
+      const p = snapshot.projects?.projects.find((x) => x.project_id === projectId);
+      if (p) await bridge.projectMutation!(projectId, { authorityEpoch: p.authority_epoch, projectRevision: p.project_revision ?? 0 }, { kind: "archive" });
+    },
+    remove(projectId: string): void {
+      if (!snapshot.projects) return;
+      snapshot = { ...snapshot, projects: { ...snapshot.projects, projects: snapshot.projects.projects.filter((x) => x.project_id !== projectId), archived_projects: (snapshot.projects.archived_projects ?? []).filter((x) => x.project_id !== projectId) } };
+    },
+  };
+}
+
+function mockCutexError(status: number, code: string): Error {
+  return new Error(status >= 500 ? `outcome_unknown: ${code}: the reply was lost (mock)` : `${code}: refused (mock)`);
+}
+/**
+ * cutex project-archive-members: `archive_members: true` archives the project's live members one by one, a busy one and
+ * (for the preview) the second / third idle one are skipped with a reason (the third with a code this app does not know);
+ * the restore of that project restores the ones it archived. Without the field: no `member_changes`.
+ */
+function mockMemberLifecycle(projectId: string, op: { kind: "archive"; archive_members?: true } | { kind: "restore" }): Record<string, unknown> {
+  const move = (id: string, retire: boolean) => {
+    const from = retire ? snapshot.active : snapshot.retired;
+    const s = from.find((x) => x.cutexSessionId === id);
+    if (!s) return;
+    const next = { ...s, lifecycle: retire ? "retired" : "active", retiredAt: retire ? new Date().toISOString() : null, runtime: { ...s.runtime, status: "offline", appServerConnected: false, activeTurnId: null } } as SessionResource;
+    snapshot = retire
+      ? { ...snapshot, active: snapshot.active.filter((x) => x.cutexSessionId !== id), retired: [...snapshot.retired, next] }
+      : { ...snapshot, retired: snapshot.retired.filter((x) => x.cutexSessionId !== id), active: [...snapshot.active, next] };
+  };
+  const change = (id: string, status: string, reason?: string) => ({ cutex_session_id: id, action_id: `project-member-${id}`, status, ...(reason ? { reason } : {}) });
+  if (op.kind === "restore") {
+    const ids = mockArchivedBy.get(projectId);
+    if (!ids) return {};
+    mockArchivedBy.delete(projectId);
+    ids.forEach((id) => move(id, false));
+    return { member_changes: ids.map((id) => change(id, "restored")) };
+  }
+  if (!op.archive_members) return {};
+  const members = snapshot.active.filter((s) => snapshot.hostRows[s.cutexSessionId]?.projectId === projectId);
+  let idle = 0;
+  const changes = members.map((s) => {
+    if (s.runtime.activeTurnId) return change(s.cutexSessionId, "skipped", "project_member_busy_or_runtime_unverified");
+    idle++;
+    if (idle === 2) return change(s.cutexSessionId, "skipped", "project_member_open_delegations");
+    if (idle === 3) return change(s.cutexSessionId, "skipped", "project_member_preview_new_rule");
+    return change(s.cutexSessionId, "archived");
+  });
+  const archived = changes.filter((c) => c.status === "archived").map((c) => c.cutex_session_id);
+  archived.forEach((id) => move(id, true));
+  mockArchivedBy.set(projectId, archived);
+  return { member_changes: changes };
+}
 /** `?tellRevision`: Eva's demo sends come from agent_tell calls, one a delegation revision (lib/sentToolPairs). */
 const TELL_REVISION_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("tellRevision");
 const TELL_NO_ID = typeof location !== "undefined" && new URLSearchParams(location.search).has("tellNoId");
 const BUBBLES_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("bubbles");
+// `?popoutscene[=<session>]`: the conversation (Eva's by default) shows everything a message popout renders.
+const POPOUT_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("popoutscene") ? new URLSearchParams(location.search).get("popoutscene") || "eva" : null;
 const PACREATE_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("pacreate");
+// `?pachat`: Kai's conversation as a personal-assistant chat (modules/personal-assistants/mock.ts paChatThread).
+const PACHAT_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("pachat");
 /** `?pa=xh` (modules/personal-assistants/mock.ts): Kai's conversation shows its cross-host request deliveries. */
 const XH_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).get("pa") === "xh";
 /** `&tellGap=<ms>`: how long a call stays running after its bus event (default 0.7 s; longer to look at the gap). */
@@ -187,20 +318,34 @@ const hasMockImages = (extra: readonly unknown[]) => extra.some((x) => { const t
  * no update source. `?fresh` = cutex not installed (no config / token), `?fresh=stopped` = installed
  * but not running, `?fresh=empty` = running with nothing in it yet, `?fresh=nohost` = no host at all
  * (macOS without a local cutex, main/localHost.ts: the add-SSH-host guide; best with `?platform=darwin`).
+ * 开始使用 (owner 2026-12-09): `?fresh=unauthorized` = cutex runs but refuses the desktop's token (401);
+ * `?fresh=nomodel` = running, no agents, one Profile (omega) without a model — its catalog still lists models.
  */
-const FRESH: "notInstalled" | "stopped" | "empty" | "noHost" | null = (() => {
+const FRESH: "notInstalled" | "stopped" | "empty" | "noHost" | "unauthorized" | "noModel" | null = (() => {
   if (typeof location === "undefined") return null;
   const q = new URLSearchParams(location.search);
   if (!q.has("fresh")) return null;
   const v = q.get("fresh");
-  return v === "stopped" ? "stopped" : v === "empty" ? "empty" : v === "nohost" ? "noHost" : "notInstalled";
+  return v === "stopped" ? "stopped" : v === "empty" ? "empty" : v === "nohost" ? "noHost" : v === "unauthorized" ? "unauthorized" : v === "nomodel" ? "noModel" : "notInstalled";
 })();
+/** A fresh first run whose local cutex runs and answers (`empty`, `noModel`). */
+const mockLoggedOut = new Set<string>();
+const FRESH_UP = FRESH === "empty" || FRESH === "noModel";
+/**
+ * `?modelRefused` (开始使用 P0-3): creating an agent without `launch.model` is refused as cutex does for a Profile whose
+ * effective model is missing — `profile_model_unset`, or the older `unsupported_profile` with `?modelRefused=old`.
+ * `?startBubble`: projects have no Director, so 开始使用 still has 「项目团队」 left (the sidebar bubble; set
+ * localStorage `cutex-desktop.start` `{"fresh":true}`).
+ */
+const MODEL_REFUSED: "new" | "old" | null = typeof location === "undefined" || !new URLSearchParams(location.search).has("modelRefused") ? null : new URLSearchParams(location.search).get("modelRefused") === "old" ? "old" : "new";
+const START_BUBBLE_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("startBubble");
 /** `?platform=darwin|linux|win32`: the platform the mock bridge reports (⌘ / Ctrl labels, title bar); default win32. */
 const MOCK_PLATFORM: NodeJS.Platform = (() => {
   const v = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("platform");
   return v === "darwin" || v === "linux" ? v : "win32";
 })();
 /** The local daemon a fresh first run sees before cutex runs (main/daemon.ts: unreachable + setup). */
+const FRESH_REFUSED = { kind: "error" as const, baseUrl: "http://127.0.0.1:24270", status: 401, message: "unauthorized: valid cutex management authentication is required" };
 const FRESH_DOWN = { kind: "unreachable" as const, baseUrl: "http://127.0.0.1:24270", message: "connect ECONNREFUSED 127.0.0.1:24270", setup: FRESH === "stopped" ? ("notRunning" as const) : ("notInstalled" as const) };
 
 
@@ -219,13 +364,17 @@ const MOCK_SETTINGS: Record<string, Record<string, unknown>> = {
   // ?kimiAgent: a Kimi Code chat (workspace-write, enforced by Kimi's own tool approval).
   kimi: { model: "kimi-k2.5", modelProvider: "kimi", effort: "high", approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: true } },
 };
-/** session-sandbox-extras view of a mock agent (from its profile's live thread settings). */
+/** Mock forks (session-fork-reminder): their source and reminder state, changed by PUT. */
+const MOCK_LIMITED_REMINDERS = typeof location === "undefined" || !new URLSearchParams(location.search).has("forkUnlimitedOnly");
+const MOCK_FORKS: Record<string, { source: string; name: string | null; dismissed: boolean; at: string | null; remainingCount?: number | null }> = {
+  mika: { source: "eva", name: "Eva", dismissed: false, at: null },
+  lead: { source: "mika-old", name: null, dismissed: false, at: null },
+};
+
+/** session-sandbox-extras view of a mock agent (from its profile's live thread settings; rules in ./mockSandboxExtras). */
 function mockSandboxExtras(sessionId: string): SessionSandboxExtras {
   const profile = profileOf(sessionId);
-  const policy = (MOCK_SETTINGS[profile]?.sandboxPolicy ?? {}) as { type?: string; networkAccess?: boolean; writableRoots?: string[] };
-  const workspace = policy.type === "workspaceWrite";
-  const reason = profile === "claude" ? "unsupported_runtime" : workspace ? null : "sandbox_not_workspace_write";
-  return { cutexSessionId: sessionId, sandbox: workspace ? "workspace-write" : policy.type === "readOnly" ? "read-only" : "danger-full-access", networkAccess: !!policy.networkAccess, writableRoots: policy.writableRoots ?? [], editable: !reason, reason };
+  return sandboxExtrasOf(sessionId, profile, MOCK_SETTINGS[profile]?.sandboxPolicy as SandboxPolicy | undefined);
 }
 const effortsOf = (...e: string[]) => e;
 const RAW_MODELS: Record<string, Omit<ModelOption, "inputModalities">[]> = {
@@ -327,7 +476,10 @@ const MOCK_QUOTA: Record<string, QuotaGauge[]> = {
     gauge("primary", "GLM", { windowLabel: "5h", remainingPercent: 62, resetAt: inHours(2.3) }),
     gauge("extra-0", "GLM", { windowLabel: "7d", remainingPercent: 18, resetAt: inHours(70) }),
   ],
-  omega: [gauge("primary", "DS", { kind: "balance", balance: "¥18.42", displayLabel: "余额" })],
+  // ?origcur (modules/usage/mock ORIGINAL_CURRENCY): the balance says its currency and its USD value (cutex usage-pricing).
+  omega: [gauge("primary", "DS", typeof location !== "undefined" && new URLSearchParams(location.search).has("origcur")
+    ? { kind: "balance", balance: "¥45.20", displayLabel: "余额", balanceCurrency: "CNY", balanceUsd: { amount: 6.28, rate: 7.2, rateDate: new Date().toISOString().slice(0, 10), rateSource: "auto" } }
+    : { kind: "balance", balance: "¥18.42", displayLabel: "余额" })],
   // Identity menu → 用量: one nearly used up, one untouched.
   Kimi: [
     gauge("primary", "Kimi", { windowLabel: "5h", remainingPercent: 7, resetAt: inHours(0.6) }),
@@ -365,6 +517,19 @@ function mockResetCredits(profile: string): ResetCreditsView {
       { id: "rc_mock_2", title: "Usage reset", description: null, status: "available", grantedAt: now - 86400, expiresAt: now + 86400 * 26, resetsLeft: 1 },
     ];
     return { ...base, provider: "codex", supported: true, unsupportedReason: null, availableCount: left, credits: rows.slice(rows.length - left) };
+  }
+  // `?resetCredits=many|soon|none` (screenshots of the popover's 重置券 detail): the claude account's credits in that state.
+  const shape = profile === "claude" && typeof location !== "undefined" ? new URLSearchParams(location.search).get("resetCredits") : null;
+  if (shape === "many" || shape === "soon" || shape === "none") {
+    const rows: ResetCredit[] = shape === "none" ? [] : shape === "soon"
+      ? [{ id: "grant_soon", title: "Limit reset", description: null, status: "available", grantedAt: now - 86400 * 6, expiresAt: now + 3600 * 5 + 1200, resetsLeft: 1, usableNow: true }]
+      : [
+          { id: "grant_soon", title: "Limit reset", description: "Service disruption make-good", status: "available", grantedAt: now - 86400 * 6, expiresAt: now + 3600 * 20, resetsLeft: 1, usableNow: true },
+          { id: "grant_max", title: "Max plan bonus", description: "Monthly plan credit", status: "available", grantedAt: now - 86400 * 2, expiresAt: now + 86400 * 9 + 3600 * 3, resetsLeft: 2, resetsTotal: 3, usableNow: true },
+          { id: "grant_keep", title: null, description: null, status: "available", grantedAt: now - 86400 * 30, expiresAt: null, resetsLeft: 1, usableNow: true },
+        ];
+    const count = shape === "many" ? 5 : rows.length;
+    return { ...base, provider: "claude", supported: true, unsupportedReason: null, availableCount: count, account: { id: "default" }, offered: true, eligible: true, atLimit: false, credits: rows, detailsComplete: shape !== "many" };
   }
   if (profile === "claude" || profile === "claude-work") {
     const left = profile === "claude" ? (mockResetLeft.claude ?? 0) : 0;
@@ -535,16 +700,27 @@ if (typeof location !== "undefined" && new URLSearchParams(location.search).has(
     mockProfiles[name] = { ...structuredClone(base), name, color: colors[i % colors.length]! };
   }
 }
+// `?longLists=N` (docs/ui/long-list.md §6): N accounts in all, so the 账号 page gets its pager past 20.
+for (const extra of mockExtraRows((i) => `list-account-${String(i).padStart(3, "0")}`, Object.keys(mockProfiles).length)) mockProfiles[extra] = { ...structuredClone(mockProfiles.gamma!), name: extra, color: null };
 // `?moreprofiles` (New Agent opening, 2026-11-27): Codex with 4 Profiles and Claude with 5, a normal window fits them all.
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("moreprofiles")) {
   for (const [base, names] of [["gamma", ["gamma-work", "gamma-lab", "gamma-old"]], ["claude-work", ["ceobe", "sample", "demo"]]] as const) {
     for (const name of names) mockProfiles[name] = { ...structuredClone(mockProfiles[base]!), name, color: null };
   }
 }
+// ?mentions: a Profile named like an agent (owner 2026-12-11 「@Amiya」).
+if (typeof location !== "undefined" && new URLSearchParams(location.search).has("sameService")) {
+  mockProfiles.gamma!.allowSwitch = true;
+  mockProfiles["GPT Studio"] = { ...structuredClone(mockProfiles.omega!), name: "GPT Studio", config: { model: "gpt-5.5", modelProvider: "studio", providerBaseUrl: "https://api.example.com/v1" } };
+  mockProfiles["GPT Lab"] = { ...structuredClone(mockProfiles["GPT Studio"]), name: "GPT Lab", allowSwitch: false };
+}
+if (typeof location !== "undefined" && new URLSearchParams(location.search).has("mentions")) mockProfiles.Amiya = { ...structuredClone(mockProfiles.gamma!), name: "Amiya", color: "#c0607a" };
 /** profile-auto-pick inputs (dev/mockAutoPick). */
 // Opt-in fork review profiles keep unrelated mock snapshots unchanged.
 if (!LEGACY && new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("forkprofile")) {
   mockProfiles["gamma-fork"] = { ...structuredClone(mockProfiles.gamma!), name: "gamma-fork", allowSwitch: true };
+  mockProfiles["omega-lab"] = { ...structuredClone(mockProfiles.omega!), name: "omega-lab", allowSwitch: true };
+  MOCK_SETTINGS["omega-lab"] = structuredClone(MOCK_SETTINGS.omega!);
   if (mockProfiles["claude-work"]) mockProfiles["claude-work"].allowSwitch = true;
 }
 
@@ -633,7 +809,7 @@ const mockLookAppearance = (name: string) => (LEGACY ? {} : { avatarThemes: mock
 const MOCK_PROFILE_IDS: Record<string, string> = typeof location !== "undefined" && new URLSearchParams(location.search).has("profilementions")
   ? { Ada: "54138256-6444-4908-8106-c6e96d7f9ee0", relay: "9b1d3c40-2f7e-4c61-a0d8-5e6f7a8b9c0d" } : {};
 const mockProfileName = (ref: string) => Object.keys(MOCK_PROFILE_IDS).find(name => MOCK_PROFILE_IDS[name] === ref) ?? ref;
-const mockProfileItem = (name: string, hostId = "local") => {
+const mockProfileItem = (name: string, hostId = "local", detail = false) => {
   const p = mockProfiles[name]!;
   const c = p.config as Record<string, string | number | null>;
   return {
@@ -644,12 +820,14 @@ const mockProfileItem = (name: string, hostId = "local") => {
     ...(MODEL_CONTEXT_V1_SCENE ? v1ItemFields(p.cliKind, c) : {}),
     // ?mcb: an API-key Profile without a catalog is not migrated yet (the first model edit creates the catalog).
     ...(MODEL_CONTEXT_B_SCENE && p.authKind === "apiKey" && p.models.length === 0 ? { modelContextSettingsV1: false } : {}),
-    authPresent: p.authKind === "apiKey" ? p.apiKeyPresent : p.authKind === "chatgpt", authKind: p.authKind, ...mockPlanLabel(p), isDefault: name === mockSettings.defaultProfile,
+    authPresent: p.authKind === "apiKey" ? p.apiKeyPresent : p.authKind === "chatgpt" && !mockLoggedOut.has(name), authKind: mockLoggedOut.has(name) ? "none" : p.authKind, ...mockPlanLabel(p), isDefault: name === mockSettings.defaultProfile,
     appearance: { color: p.color, effectiveColor: p.color, providerCategory: null, ...mockLookAppearance(name), ...mockLinkedLook(name, hostId).patch }, quotaEnabled: p.authKind === "apiKey", ...mockLookFields(name),
     ...(Object.prototype.hasOwnProperty.call(mockLinkedLook(name, hostId).images, "avatar") ? { avatarEtag: mockLinkedLook(name, hostId).images.avatar?.etag ?? null } : {}),
     ...(Object.prototype.hasOwnProperty.call(mockLinkedLook(name, hostId).images, "intro-portrait") ? { introPortraitEtag: mockLinkedLook(name, hostId).images["intro-portrait"]?.etag ?? null } : {}),
     ...(LEGACY ? {} : { appearanceRevisions: mockLinkRevisions(name, hostId) }),
-    allowSessionSwitch: p.allowSwitch ?? p.authKind === "apiKey", lastUsedAt: null,
+    // ?switchlocked=<name>: that account cannot be switched to (the 切换账号 list greys it with the reason); ?switchall: every
+    // account allows it (Kai on claude then lists claude-work, on another Claude provider account: greyed with that reason).
+    allowSessionSwitch: SWITCH_LOCKED === name ? false : SWITCH_ALL ? true : (p.allowSwitch ?? p.authKind === "apiKey"), lastUsedAt: null,
     // profile-switch-family: Responses-API key profiles swap among themselves; chat-wire relay is its own.
     ...(LEGACY ? {} : mockFamily(p)),
     // profile-native-subagents / profile-agent-approval
@@ -657,9 +835,9 @@ const mockProfileItem = (name: string, hostId = "local") => {
     // profile-auto-pick: 「参与自动选择」 (default off)
     ...(LEGACY ? {} : { autoPick: !!p.autoPick }),
     // delegation-tools: effective delegation_wait (default Codex on, Claude off)
-    ...(LEGACY ? {} : { delegationWait: p.delegationWait ?? p.cliKind !== "claude" }),
+    ...(LEGACY ? {} : { delegationWait: p.delegationWait ?? false }),
     // profile-search-tool: Codex API-key profiles only (owner switch, default off)
-    ...(LEGACY ? {} : { searchTool: p.cliKind !== "claude" && p.authKind === "apiKey" && !!p.searchTool }),
+    ...(LEGACY ? {} : { searchTool: searchToolValue(p) }),
     // profile-generic-switches: Codex profiles bool, Claude null
     ...(LEGACY ? {} : { privateChatgptAuthFile: p.cliKind === "claude" ? null : !!p.privateAuthFile, toolSchemaCompat: p.cliKind === "claude" ? null : (p.toolSchemaCompat ?? null) }),
     // profile-image-history-trim: Codex profiles {maxInline, keep} | null (off), Claude null
@@ -670,7 +848,7 @@ const mockProfileItem = (name: string, hostId = "local") => {
     ...moduleProfileFields(mockProfileRef(name)),
     ...(LEGACY ? {} : { modelDisplayNames: { ...(p.modelNames ?? {}) } }),
     // profile-runtime-variants (?variants, dev/mockProfileVariants.ts).
-    ...variantFields(p, [...snapshot.active, ...snapshot.retired]),
+    ...variantFields(p, [...snapshot.active, ...snapshot.retired], detail ? MODULE_MOCKS : []),
   };
 };
 /** cutex r222: the auto quota reader follows the base URL host (relay /usage, DeepSeek / Moonshot balance); other hosts have none. */
@@ -689,7 +867,7 @@ const MOCK_QUOTA_READERS: Record<string, string> = { GLM: "usage_endpoint", omeg
 /** Saved quota-config drafts (preview session only). */
 const mockQuotaConfigs: Record<string, { preset: string; primary: QuotaReaderConfig; extras: QuotaReaderConfig[] }> = {};
 const mockProfileRef = (name: string): MockProfileRef => ({ id: name, name, cliKind: mockProfiles[name]!.cliKind ?? "codex" });
-const mockProfileDetail = (name: string, hostId = "local") => {
+const mockProfileDetail = (name: string, hostId = "local", detailGet = false) => {
   const p = mockProfiles[name]!;
   const keys = ["model", "modelProvider", "forcedLoginMethod", "modelReasoningEffort", "modelReasoningSummary", "updatePlanEnabled", "webSearch", "modelCatalogJson", "modelContextWindow", "modelAutoCompactTokenLimit", ...(MODEL_CONTEXT_V1_SCENE ? ["modelAutoCompactPercent"] : []), "providerName", "providerBaseUrl", "providerEnvKey", "providerWireApi", "requestMaxRetries", "streamMaxRetries", "streamIdleTimeoutMs", "websocketConnectTimeoutMs", "requiresOpenaiAuth", "supportsWebsockets"];
   const claude = p.cliKind === "claude";
@@ -700,15 +878,15 @@ const mockProfileDetail = (name: string, hostId = "local") => {
     : { allowSessionSwitch: true, apiKey: p.authKind === "apiKey", color: true, model: true, modelReasoningEffort: true, modelContextWindow: true, modelAutoCompactTokenLimit: true, modelProvider: p.authKind === "apiKey", providerOptions: p.authKind === "apiKey" };
   const agentOptions = LEGACY
     ? {}
-    : { nativeSubagentsExplicit: claude ? null : (p.nativeSubagents ?? null), nativeSubagentsDefault: claude ? null : true, ...(claude ? { agentTurnQuestions: p.turnQuestions ?? "decide" } : {}), planLabelManual: p.planLabel ?? null, delegationWaitExplicit: p.delegationWait ?? null, delegationWaitDefault: !claude, // claude-tool-defaults
+    : { nativeSubagentsExplicit: claude ? null : (p.nativeSubagents ?? null), nativeSubagentsDefault: claude ? null : true, ...(claude ? { agentTurnQuestions: p.turnQuestions ?? "decide" } : {}), planLabelManual: p.planLabel ?? null, delegationWaitExplicit: p.delegationWait ?? null, delegationWaitDefault: false, // claude-tool-defaults
         claudeAllowWriteExplicit: claude ? (p.claudeWrite ?? null) : null, claudeAllowWriteDefault: claude ? true : null, claudeAllowExecExplicit: claude ? (p.claudeExec ?? null) : null, claudeAllowExecDefault: claude ? true : null, claudeFileCheckpointingExplicit: claude ? (p.claudeCheckpoints ?? null) : null, claudeFileCheckpointingDefault: claude ? false : null };
   const agentEditable = LEGACY ? {} : { nativeSubagents: !claude, agentUseRequiresApproval: true, delegationWait: true, ...(claude ? { agentTurnQuestions: true, claudeTools: true, claudeFileCheckpointing: true } : {}), planLabel: true, privateChatgptAuthFile: !claude, toolSchemaCompat: !claude, imageHistoryTrim: !claude };
   // profile-reasoning-summary: OpenAI-family Codex profiles only (DeepSeek-style ones strip the key).
-  const summaryEditable = LEGACY ? {} : { modelReasoningSummary: !claude && p.config.modelProvider === "openai", updatePlanEnabled: !claude, webSearch: !claude, searchTool: !claude && p.authKind === "apiKey", ...(MODEL_CONTEXT_V1_SCENE ? { modelAutoCompactPercent: !claude } : {}) };
+  const summaryEditable = LEGACY ? {} : { modelReasoningSummary: !claude && p.config.modelProvider === "openai", updatePlanEnabled: !claude, webSearch: !claude, searchTool: searchToolOffered(p), ...(MODEL_CONTEXT_V1_SCENE ? { modelAutoCompactPercent: !claude } : {}) };
   // claude-profile-default-model: the Claude default (built-in sonnet) is editable; no newSessionDefaults override in the mock.
   const claudeModel = LEGACY || !claude ? {} : { claudeProfileModel: (p.config.model as string) ?? "sonnet", claudeNewSessionModel: null, claudeBuiltinDefaultModel: "sonnet" };
   if (claude && !LEGACY) (agentEditable as Record<string, boolean>).claudeDefaultModel = true;
-  return { ...mockProfileItem(name, hostId), ...(!Object.prototype.hasOwnProperty.call(mockLinkFields(name, hostId), "accountLinkState") ? {} : { accountLink: mockAccountLinks.get(`${hostId}/${name}`) ?? null }), model: (p.config.model as string) ?? (claude ? "sonnet" : null), detail: { ...claudeModel, config, apiKeyPresent: p.apiKeyPresent, allowSessionSwitchExplicit: p.allowSwitch, allowSessionSwitchDefault: p.authKind === "apiKey", catalogEditable: p.authKind === "apiKey" || (!LEGACY && !claude), editable: { ...editable, ...agentEditable, ...summaryEditable }, ...agentOptions } } as never;
+  return { ...mockProfileItem(name, hostId, detailGet), ...(!Object.prototype.hasOwnProperty.call(mockLinkFields(name, hostId), "accountLinkState") ? {} : { accountLink: mockAccountLinks.get(`${hostId}/${name}`) ?? null }), model: (p.config.model as string) ?? (claude ? "sonnet" : null), detail: { ...claudeModel, config, apiKeyPresent: p.apiKeyPresent, allowSessionSwitchExplicit: p.allowSwitch, allowSessionSwitchDefault: p.authKind === "apiKey", catalogEditable: p.authKind === "apiKey" || (!LEGACY && !claude), editable: { ...editable, ...agentEditable, ...summaryEditable }, ...agentOptions } } as never;
 };
 if (MODEL_CONTEXT_B_SCENE) bSeed(mockProfiles as unknown as Record<string, { config: Record<string, unknown>; models: BRow[] }>);
 const mockModelsView = (ref: string) => {
@@ -803,6 +981,35 @@ const mockThreadDefaults: NewThreadDefaults = {
  * older cutex without the fields. `?heavyread=pending`: this machine saved 6 while 4 runs (管理服务重启后生效);
  * `?heavyread=fail`: every save is refused. `mockHeavyReadRestart(host)` = the Management service restarted.
  */
+/**
+ * Host project workspace root (cutex project-workspace-root): where new projects go. Default ~/.cutex-project-workspaces
+ * expanded per host. cutex refuses a relative path, one inside .cutex, or a network location (a UNC path here).
+ * `?pwroot=fail`: every save is refused; `?pwroot=network`: every save is refused as a network location.
+ */
+const mockProjectRoots = new Map<string, string | null>();
+const projectRootDefault = (hostId: string) => (hostId === "local" ? "C:\\Users\\sam\\.cutex-project-workspaces" : "/home/sam/.cutex-project-workspaces");
+const projectRootView = (hostId: string) => ({ root: mockProjectRoots.get(hostId) ?? projectRootDefault(hostId), configuredRoot: mockProjectRoots.get(hostId) ?? null });
+const projectRootApi = (hostId: string): Pick<DesktopApi, "projectWorkspaceRoot" | "setProjectWorkspaceRoot"> => ({
+  async projectWorkspaceRoot() {
+    if (LEGACY) throw new Error("404 route_not_found: management v2 route not found");
+    await new Promise((r) => setTimeout(r, 120));
+    return projectRootView(hostId);
+  },
+  async setProjectWorkspaceRoot(root) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (new URLSearchParams(location.search).get("pwroot") === "fail") throw new Error("500 internal: could not save the project workspace root");
+    const networkRefusal = "400 project_workspace_root_network: project workspace root must be on a local disk, not a network location";
+    if (new URLSearchParams(location.search).get("pwroot") === "network" && root !== null) throw new Error(networkRefusal);
+    if (root !== null) {
+      if (/^(\\\\|\/\/)/.test(root)) throw new Error(networkRefusal); // \\server\share or //server/share
+      if (!/^([A-Za-z]:[\\/]|\/)/.test(root)) throw new Error("400 invalid_project_workspace_root: root must be an absolute path");
+      if (/[\\/]\.cutex([\\/]|$)/i.test(root)) throw new Error("400 project_workspace_root_inside_cutex_home: root must be outside the cutex home");
+    }
+    mockProjectRoots.set(hostId, root);
+    console.info("[mock] PUT /v2/settings/project-workspace-root", { hostId, root });
+    return projectRootView(hostId);
+  },
+});
 const HEAVY_READ_SCENE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("heavyread") : null;
 const mockHeavyRead = new Map<string, { override: number | null; auto: number; active: number } | null>([
   ["local", { override: HEAVY_READ_SCENE === "pending" ? 6 : null, auto: 4, active: 4 }],
@@ -856,7 +1063,7 @@ function session(id: string, name: string, over: { status?: string; turn?: strin
     hostId: "HOST-A",
     displayName: name,
     threadName: null,
-    cwd: over.cwd ?? "D:\\Apps\\cutex-desktop",
+    cwd: MOVED_CWD && id === "scratch" ? "C:\\Users\\sam\\.cutex\\project-workspaces\\blue-archive-local" : over.cwd ?? "D:\\Apps\\cutex-desktop",
     profile: over.profile ?? "omega",
     configuredProfile: over.profile ?? "omega",
     launchedProfile: over.profile ?? "omega",
@@ -883,7 +1090,7 @@ function session(id: string, name: string, over: { status?: string; turn?: strin
       lastEventAt: new Date(Date.now() - Math.random() * 3_600_000).toISOString(),
       lastError: null,
     },
-    runtimeDefaults: MOCK_SPEED[id] && !LEGACY ? { serviceTier: MOCK_SPEED[id] } : null,
+    runtimeDefaults: MOVED_CWD && id === "scratch" ? { managedCwd: "D:\\Projects\\blue-archive-local" } : MOCK_SPEED[id] && !LEGACY ? { serviceTier: MOCK_SPEED[id] } : null,
     activity,
     focus: null,
     management: null,
@@ -987,7 +1194,9 @@ function dshSession(): SessionResource {
     capabilities: { experimentalApi: true, features: DSH_R264
       ? { turnSteer: false, threadFork: false, threadRevert: false, threadDelete: false, contextOccupancy: true, billingUsage: false, textInputOnly: true, imageInput: false }
       : { turnSteer: false, threadFork: true, threadRevert: true, threadDelete: true, contextOccupancy: true, billingUsage: DSH_BILLING, textInputOnly: false, imageInput: true } }, extensions: [],
-  } }, runtime: { ...base.runtime, backend: "dsh", threadSettings: MOCK_SETTINGS.dsh! } };
+  } }, runtime: { ...base.runtime, backend: "dsh", threadSettings: MOCK_SETTINGS.dsh! },
+    // Its own sandbox / approval (composer permission menu, runtime-create-permissions-v1); the Kimi chat has none saved (默认设置).
+    runtimeDefaults: { ...(base.runtimeDefaults ?? {}), sandboxMode: "workspace-write", approvalPolicy: "on-request" } };
 }
 /** r308 `?variants&agy`: an Antigravity-kind Profile and a Gemini agent mid-turn (thinking, a tool, an approval; busy sends queue). */
 /** `&agyQueue`: no pending approval, so the composer (and its busy-send queue hint) shows. */
@@ -996,8 +1205,12 @@ function agySession(): SessionResource {
   const base = session("agy-agent", "Gemini-Lab", { profile: "gemini-google", turn: "agy-turn-2", tool: "$ pnpm exec vitest run test/quota.test.ts" });
   return { ...base, native: { threadId: "thread-agy-agent", schema: {
     protocol: "antigravity-acp-subset", majorVersion: 1, version: "1.4.0", sha256: "", channel: "experimental",
-    capabilities: { experimentalApi: true, features: { turnInterrupt: true, turnSteer: false, imageInput: true, textInputOnly: false, threadSettingsUpdate: true, contextOccupancy: true, threadFork: false, threadRevert: false, threadDelete: false, billingUsage: false } }, extensions: [],
-  } }, runtime: { ...base.runtime, backend: "antigravity", threadSettings: MOCK_SETTINGS["gemini-google"]! } };
+    capabilities: { experimentalApi: true, features: { turnInterrupt: true, turnSteer: false, imageInput: true, textInputOnly: false, threadSettingsUpdate: true, contextOccupancy: true, threadFork: false, threadRevert: false, threadDelete: false, billingUsage: false, ...(NO_FEATURES.has("runtime-create-permissions-v1") ? {} : { osSandbox: false }) } }, extensions: [],
+  } }, runtime: { ...base.runtime, backend: "antigravity", threadSettings: MOCK_SETTINGS["gemini-google"]! },
+    // An r327 host's migrated pair (never: Gemini rejects tools that need approval); the composer menu changes it.
+    runtimeDefaults: { ...(base.runtimeDefaults ?? {}), sandboxMode: "workspace-write", approvalPolicy: "never" },
+    // `?agyAuthority[=native]`: who approves Gemini's own tools (dev/mockGeminiAuthority, PROVISIONAL contract).
+    ...(GEMINI_AUTHORITY_SCENE ? { acpApproval: mockGeminiApproval() } : {}) } as SessionResource;
 }
 function agyTurns() {
   const at = Date.now() / 1000;
@@ -1016,11 +1229,12 @@ function agyTurns() {
   ];
 }
 // r266 (?variants): a Kimi-kind Profile signed in with the Kimi account "Work" (modules/kimi-accounts/mock.ts).
-// Composer profile/model mentions: deterministic data, no credentials or provider requests.
+// Composer profile/model mentions: deterministic data, no credentials or provider requests. Catalog display names as a
+// real host gives them, so the chips read 「Ada · GPT-6 Astra」 and the raw id only shows in the hover.
 const PROFILE_MENTION_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("profilementions");
 if (PROFILE_MENTION_SCENE) {
   mockProfiles.Ada = { name: "Ada", authKind: "chatgpt", apiKeyPresent: false, color: "#7966db", allowSwitch: null,
-    config: { model: "gpt-6.1-sol" }, models: [mockModel("gpt-6.1-sol", 400_000), mockModel("gpt-6-astra", 400_000, { supportedReasoningEfforts: ["low", "high", "max"], defaultReasoningEffort: "high" }), mockModel("gpt-6-luna", 400_000, { supportedReasoningEfforts: [], defaultReasoningEffort: null })] };
+    config: { model: "gpt-6.1-sol" }, models: [mockModel("gpt-6.1-sol", 400_000, { displayName: "GPT-6.1 Sol" }), mockModel("gpt-6-astra", 400_000, { displayName: "GPT-6 Astra", supportedReasoningEfforts: ["low", "high", "max"], defaultReasoningEffort: "high" }), mockModel("gpt-6-luna", 400_000, { displayName: "GPT-6 Luna", supportedReasoningEfforts: [], defaultReasoningEffort: null })] };
 }
 if (VARIANTS_SCENE && AGY_SCENE) mockProfiles["gemini-google"] = { name: "gemini-google", cliKind: "antigravity", authKind: "none", apiKeyPresent: false, color: "#4285f4", allowSwitch: null, config: {}, models: [] };
 if (VARIANTS_SCENE) mockProfiles["kimi-work"] = { name: "kimi-work", cliKind: "kimi", kimiAccount: "ka-work7k2m9q", authKind: "none", apiKeyPresent: false, color: "#1f1f1f", allowSwitch: null, config: {}, models: [] };
@@ -1033,13 +1247,27 @@ if (DSH_SCENE) mockProfiles.dsh = { name: "dsh", cliKind: "dsh", authKind: "none
 // cutex-client mentions/agentMentions), one with an emoji avatar, one with a name that needs markdown escaping; Kai's thread then
 // has an owner message mentioning both (as the wire form the composer sends).
 const PA_REQ_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("pareq");
+// ?bubblementions (owner 2026-12-11): Kai's first owner message carries agent, Profile (one unknown) and project mentions plus
+// a link and inline code, to compare in a skinned bubble (?bubbleMine / ?bubbleMine=night, with ?mentions for the agents).
+const BUBBLE_MENTIONS = typeof location !== "undefined" && new URLSearchParams(location.search).has("bubblementions");
+// ?bubbleartifact (owner 2026-12-12): Kai's first owner message cites an artifact and an agent as Markdown links, with
+// the same artifact link inside inline code and a code fence (they stay text), to compare with and without ?bubbleMine.
+const BUBBLE_ARTIFACT = typeof location !== "undefined" && new URLSearchParams(location.search).has("bubbleartifact");
 const MENTION_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("mentions");
 const MENTION_ASTRA = "cutex.ag-astra";
 const MENTION_STRIP = "cutex.41194d0d-0000-4000-8000-000000000001";
 // The owner's clipped names (2026-11-06): an @ and a j / y descender at the chip's edges.
 const MENTION_JASMINE = "cutex.41194d0d-0000-4000-8000-000000000002";
 const MENTION_VELOCITY = "cutex.41194d0d-0000-4000-8000-000000000003";
+// The owner's case (2026-12-11): typing @Amiya lists agents named Amiya-… and one named Amiya, and the Profile Amiya.
+const MENTION_AMIYA = ["cutex.ag-amiya-model-review", "cutex.ag-amiya", "cutex.ag-amiya-shoes-2"] as const;
 function mentionSessions(): SessionResource[] {
+  const amiya = [session(MENTION_AMIYA[0], "Amiya-model-review", { profile: "gamma", output: "模型评审写完了。", idle: 90 }),
+    session(MENTION_AMIYA[1], "Amiya", { profile: "claude", output: "鞋子的图修好了。", idle: 80 }),
+    session(MENTION_AMIYA[2], "Amiya-shoes-2", { profile: "Amiya", output: "第二版。", idle: 70 })].map((s) => ({ ...s, formalAgentName: s.displayName }));
+  return [...amiya, ...mentionSessionsBase()];
+}
+function mentionSessionsBase(): SessionResource[] {
   const astra = session(MENTION_ASTRA, "Astra", { profile: "pro", output: "在看 composer 的提及芯片。", idle: 4 });
   const strip = session(MENTION_STRIP, "next-strip-linger", { profile: "pro", output: "strip 的停留时间调好了。", idle: 30 });
   const jasmine = session(MENTION_JASMINE, "dev-jasmine", { profile: "pro", output: "跑完了。", idle: 2 });
@@ -1084,6 +1312,77 @@ function badgeRowSessions(): SessionResource[] {
     { ...session("badge-violet", "Violet-Badge", { profile: "gamma", idle: 15 }), badge: { text: "副总", tint: "violet" } } as SessionResource,
   ];
 }
+// `?tables` (会话中的表格, owner 2026-12-15): Anna's conversation is a reply with a long table (cut by the height cap,
+// its own 展开) and a wide one (scrolls sideways), for components/MarkdownTableToggles.
+const TABLES_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("tables");
+function tablesThread(): MockThread {
+  const now = Math.floor(Date.now() / 1000);
+  const services = ["gateway", "auth", "billing", "search", "storage", "mailer", "scheduler", "metrics", "audit", "cache", "queue", "reports", "notifier", "importer", "exporter", "webhooks", "profiles", "sessions", "uploads", "thumbnails", "billing-sync", "ledger"];
+  const long = [
+    "| # | 服务 | 负责人 | 状态 | p95 (ms) |",
+    "| --- | --- | --- | --- | --- |",
+    ...services.map((name, i) => `| ${i + 1} | ${name} | ${["Alden", "Mika", "Sora", "Lead"][i % 4]} | ${i % 5 === 3 ? "降级" : "正常"} | ${120 + ((i * 37) % 180)} |`),
+  ];
+  const cols = ["区域", "1 月", "2 月", "3 月", "4 月", "5 月", "6 月", "7 月", "8 月", "9 月", "10 月", "11 月", "12 月", "合计", "同比"];
+  const wide = [
+    `| ${cols.join(" | ")} |`,
+    `| ${cols.map(() => "---").join(" | ")} |`,
+    ...["华北", "华东", "华南", "西部"].map((r, i) => `| ${r} | ${cols.slice(1, 13).map((_, m) => (1200 + i * 310 + m * 47).toLocaleString("en")).join(" | ")} | ${(16800 + i * 3900).toLocaleString("en")} | +${4 + i}.${i}% |`),
+  ];
+  return {
+    thread: {
+      id: "thread-d-anna",
+      turns: [{
+        id: "tables-t1", status: "completed", startedAt: now - 240, completedAt: now - 60,
+        items: [
+          { type: "userMessage", id: "tb-u1", content: [{ type: "text", text: "把各服务的状态和各区域的月度数据列成表格。" }] },
+          { type: "agentMessage", id: "tb-a1", text: ["各服务的当前状态：", "", ...long, "", "各区域的月度数据：", "", ...wide, "", "降级的服务都在排查中。"].join("\n") },
+        ],
+      }],
+    },
+  } as unknown as MockThread;
+}
+// `?codexpages` (owner 2026-12-10): Eva's conversation is a Codex reply with ChatGPT Space page cards — one titled by the
+// turn's chatgpt_space result, one by the reply's own link, one with neither (generic name and id); an unknown
+// `::site-preview{…}` line and a fenced marker stay text.
+const CODEX_PAGES_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("codexpages");
+function codexPagesThread(): MockThread {
+  const now = Math.floor(Date.now() / 1000);
+  const page = (id: string, tool: string, pageId: string, title: string) => ({ type: "mcpToolCall", id, server: "codex_apps", tool, status: "completed", durationMs: 2100, arguments: { title },
+    result: { content: [], structuredContent: { metadata: { page_id: pageId, title, url: `https://chatgpt.com/space/${pageId}`, access: "owner" } }, _meta: null } });
+  return {
+    thread: {
+      id: "thread-eva",
+      turns: [{
+        id: "codex-pages-t1", status: "completed", startedAt: now - 240, completedAt: now - 60,
+        items: [
+          { type: "userMessage", id: "cp-u1", content: [{ type: "text", text: "把这次的迁移计划和检查清单整理成 ChatGPT 页面。" }] },
+          page("cp-m1", "chatgpt_space.create_page", "page_7f3a91c04e", "存储迁移计划（2027 Q1）"),
+          page("cp-m2", "chatgpt_space.create_page", "page_b25e0d7713", "Checklist"),
+          { type: "agentMessage", id: "cp-a1", text: [
+            "已经在你的 Space 里建好两个页面：",
+            "",
+            "::page-preview{page_id=\"page_7f3a91c04e\"}",
+            "",
+            "检查清单单独放一页，方便逐项打勾：[上线前检查清单](https://chatgpt.com/space/page_b25e0d7713)",
+            "",
+            "::page-preview{page_id=\"page_b25e0d7713\"}",
+            "",
+            "上次的回顾页也在：",
+            "",
+            "::page-preview{page_id=\"page_0c4d2a9e51\"}",
+            "",
+            "::site-preview{site_id=\"site_unknown\"}",
+            "",
+            "```text",
+            "::page-preview{page_id=\"page_7f3a91c04e\"}",
+            "```",
+          ].join("\n") },
+        ],
+      }],
+    },
+  } as unknown as MockThread;
+}
 const INLINE_CHIPS_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("inlinechips");
 const INLINE_CHIPS_AGENTS: [string, string][] = [["wuwa-director", "GLM"], ["wuwa-db-scout", "claude"], ["wuwa-rotation-scout", "omega"]];
 function inlineChipsThread(): MockThread {
@@ -1110,6 +1409,17 @@ function inlineChipsThread(): MockThread {
   } as unknown as MockThread;
 }
 
+// ?autoOnline (r331): every agent reports autoOnlineOnBoot (personal assistants on); the update changes it.
+const AUTO_ONLINE_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("autoOnline");
+// ?startLock (主人启动锁): eva and mika start locked. Values (each answers after 3 s, so the panel can be closed first):
+// =slow succeeds; =denied / =unknown refuse (known / unknown code); =lost applies the change but the answer is lost;
+// =unread is =lost and then the host's sessions cannot be read for 20 s (the outcome stays unknown until a read works).
+const START_LOCK_SCENE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("startLock") : null;
+let startLockUnreadUntil = 0;
+const startLockUnread = () => { if (Date.now() < startLockUnreadUntil) throw new Error("connect ECONNREFUSED (mock ?startLock=unread)"); };
+// ?loginitem: what the mock system reports for 开机时自动打开 (components/settings/OpenAtLoginRow).
+const LOGIN_SCENE = typeof location !== "undefined" ? new URLSearchParams(location.search).get("loginitem") : null;
+let mockLoginItem: import("../../../shared/loginItem").LoginItemState = LOGIN_SCENE === "side" ? { blocked: "sideInstance", enabled: true, startHidden: false } : LOGIN_SCENE === "dev" ? { blocked: "devRun", enabled: false, startHidden: false } : LOGIN_SCENE === "disabled" ? { blocked: null, enabled: false, startHidden: false, disabledBySystem: true } : { blocked: null, enabled: LOGIN_SCENE === "on" || LOGIN_SCENE === "hidden", startHidden: LOGIN_SCENE === "hidden" };
 let snapshot: SidebarSnapshot = {
   active: [
     ...(OVERLOAD_RETRY_SCENE ? [session(OVERLOAD_RETRY_SESSION, "自动重试预览")] : []),
@@ -1137,10 +1447,22 @@ let snapshot: SidebarSnapshot = {
     quickChat("chat-rust", "Rust 生命周期报错", 3, { output: "这个 borrow 的问题在于返回值活得比 buf 久…" }),
     quickChat("chat-trip", "东京三日行程", 180, { output: "第二天建议先去浅草寺，人少。" }),
   ],
-  retired: [session("old1", "old-refactor", { lifecycle: "retired", status: "offline" })],
+  // A member replaced under the same name (member_replace) leaves a retired namesake: a 委托 row to "Mika" still resolves the live
+  // one (owner 2026-12-09, lib/viewHost rowByName).
+  retired: [session("old1", "old-refactor", { lifecycle: "retired", status: "offline" }), session("mika-old", "Mika", { profile: "GLM", lifecycle: "retired", status: "offline" })],
   projects: {
     schema: "cutex/human-management-projects/v1",
     projects: [
+      // `?projectNoRoot` (owner 2026-12-09): an empty 「测试2」 without a 项目目录 blocks new members until one is set.
+      ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("projectNoRoot") ? [{
+        project_id: "test2",
+        authority_epoch: 1,
+        director_cutex_session_id: null,
+        presentation: { display_name: "测试2", badge_label: "测", color: "cyan" },
+        active_member_count: 0,
+        lifecycle: "active" as const,
+        project_revision: 1,
+      }] : []),
       {
         project_id: "desktop",
         workspace_root: "D:\\Apps\\cutex-desktop",
@@ -1158,7 +1480,11 @@ let snapshot: SidebarSnapshot = {
         presentation: { display_name: "waveline", badge_label: "W", color: "magenta", ...(LEGACY ? {} : { icon: { kind: "emoji" as const, value: "🌊" } }) },
         active_member_count: 1,
         lifecycle: "active",
+        // No folder yet (null from the host): the project page marks 设置 (owner 2026-12-09).
+        workspace_root: null,
       },
+      // `?longLists=N` (long lists batch 2): N projects in all (项目议程's host cards, the project pickers).
+      ...mockExtraRows((i) => ({ project_id: `list-proj-${i}`, authority_epoch: 1, presentation: { display_name: `lab-project-${String(i).padStart(3, "0")}`, badge_label: "L", color: "gray" }, active_member_count: 0, lifecycle: "active", workspace_root: `D:\\lab\\p${i}` }), 3),
     ],
     archived_projects: [
       {
@@ -1171,6 +1497,17 @@ let snapshot: SidebarSnapshot = {
         lifecycle: "archived",
         project_revision: 3,
       },
+      // `?projectIdConflict` (owner 2026-12-09): an archived 「测试」 holds the id a new 「测试」 would get.
+      ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("projectIdConflict") ? [{
+        project_id: slugifyProjectId("测试"),
+        authority_epoch: 1,
+        director_cutex_session_id: null,
+        presentation: { display_name: "测试", badge_label: "测", color: "cyan" },
+        active_member_count: 0,
+        archived_member_count: 0,
+        lifecycle: "archived" as const,
+        project_revision: 2,
+      }] : []),
     ],
   },
   hostRows: {
@@ -1190,8 +1527,30 @@ let snapshot: SidebarSnapshot = {
     "chat-trip": { ...hostRow("chat-trip", null), kind: "Session" },
   },
 };
+if (typeof location !== "undefined" && new URLSearchParams(location.search).has("revertInbox")) {
+  snapshot.active.unshift(session("review-a", "A", { profile: "omega", output: "接口说明和测试清单", idle: 60 }));
+  snapshot.hostRows!["review-a"] = hostRow("review-a", "desktop");
+}
 // ?rename: the agents get their own names and a seeded rename history (dev/mockAgentRename.ts).
 if (typeof location !== "undefined" && mockScenarioFeatures(location.search).includes("formal-agent-name-rename-v1")) seedMockNames(snapshot);
+if (AUTO_ONLINE_SCENE) for (const s of snapshot.active) s.autoOnlineOnBoot = s.cutexSessionId === "kai";
+// ?stopIdleOpen: the 下线空闲的智能体 dialog opens for the whole host once the app is up (preview only: the dialog is
+// otherwise behind a context menu).
+if (typeof location !== "undefined" && new URLSearchParams(location.search).has("stopIdleOpen")) {
+  setTimeout(() => void Promise.all([import("../lib/stopIdle"), import("../store")]).then(([idle, { useApp }]) => {
+    const hostId = useApp.getState().hosts?.active ?? "local";
+    idle.openStopIdle({ hostId, label: idle.hostLabel(hostId) });
+  }), 2500);
+}
+if (START_LOCK_SCENE !== null) for (const s of snapshot.active) s.ownerStartLocked = s.cutexSessionId === "eva" || s.cutexSessionId === "mika";
+// ?catalogstale (cutex r331): gamma's catalog changed after Eva and Lead started — Lead idle, Eva working (重启 disabled).
+const CATALOG_STALE_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("catalogstale");
+if (CATALOG_STALE_SCENE) {
+  for (const s of snapshot.active) {
+    if (s.cutexSessionId !== "eva" && s.cutexSessionId !== "lead") continue;
+    s.runtime = { ...s.runtime, status: "online" as typeof s.runtime.status, effectiveModel: "gpt-5.5", modelCatalog: { profileId: "gamma", launchedSha256: "a1".repeat(32), currentSha256: "b2".repeat(32), restartRequired: true }, ...(s.cutexSessionId === "eva" ? { activeTurnId: "turn-4" } : {}) };
+  }
+}
 
 /**
  * Many offline agents (全部 agent list / compact sidebar rows): mostly AUTO_… and a… names, so the
@@ -1228,14 +1587,26 @@ const desktopOffline = [
   offlineAgent("d-beta", "Beta", 95, { tool: "✎ Sidebar.tsx" }),
   offlineAgent("d-akari", "Akari", 300, { claude: true, model: "opus", note: "Claude：读 ZCode 组件，列出可移植的" }),
   offlineAgent("d-anna", "Anna", 1600, { output: "i18n 的 en 文案补齐了。" }),
-  offlineAgent("d-auto-ui", "AUTO_ui-review", 4000),
+  // A runtime status a newer cutex sends that this app does not know (owner 2026-12-06): 「其他运行状态（starting）」.
+  (() => { const a = offlineAgent("d-auto-ui", "AUTO_ui-review", 4000); return { ...a, runtime: { ...a.runtime, status: "hibernating" } }; })(), // a runtime status this app does not know: 其他运行状态（hibernating）
   offlineAgent("d-auto-e2e", "AUTO_e2e-smoke", 9000, { note: "冒烟测试：新建 agent → 发消息 → 归档" }),
   offlineAgent("d-fail-x", "AUTO_fail-start", 20000),
 ];
+// Archived projects never show as a group (owner report 2026-12-06). proto is archived but proto-notes was not archived
+// with it: under 独立智能体, tagged 项目已归档. side-lab is archived the way an older host lists it (in `projects`,
+// lifecycle "archived"). lab-frozen has a lifecycle this app does not know: listed with 其他状态（frozen）.
+const leftInArchived = [
+  offlineAgent("proto-notes", "proto-notes", 2200, { output: "原型的结论整理好了。" }),
+  offlineAgent("side-notes", "side-notes", 3100),
+  offlineAgent("frozen-1", "frozen-runner", 700),
+];
 /** Runtime restore candidates (restoreCandidates): online before the mock unclean stop 25 min ago. */
+const RESTORE_REASONS = typeof location !== "undefined" && new URLSearchParams(location.search).has("restorereasons");
+const RESTORE_WAITING = typeof location !== "undefined" ? new URLSearchParams(location.search).get("restorewaiting") : null;
 const RESTORE_IDS = ["rei", "d-ayumi", "d-beta", "d-fail-x"];
 const RESTORE_AT = Date.now() - 25 * 60_000;
 let restoreDismissed = false;
+let restoreReads = 0;
 const archivedMore = [
   offlineAgent("old2", "AUTO_old-migration", 30000, { lifecycle: "retired", note: "v3 → v4 数据迁移（已完成）", output: "迁移完成，共 1,204 条记录。" }),
   offlineAgent("old3", "atlas-v1", 60000, { lifecycle: "retired", claude: true }),
@@ -1246,12 +1617,23 @@ const archivedMore = [
 ];
 snapshot = {
   ...snapshot,
-  active: [...snapshot.active, ...desktopOffline, ...independentOffline].map(withMockClaudeDiagnostics),
+  active: [...snapshot.active, ...desktopOffline, ...independentOffline, ...leftInArchived].map(withMockClaudeDiagnostics),
+  projects: snapshot.projects && {
+    ...snapshot.projects,
+    projects: [
+      ...snapshot.projects.projects,
+      { project_id: "side-lab", authority_epoch: 2, director_cutex_session_id: null, presentation: { display_name: "cutex-side", badge_label: "CS", color: "green" }, active_member_count: 1, lifecycle: "archived" },
+      { project_id: "lab-frozen", authority_epoch: 1, director_cutex_session_id: null, presentation: { display_name: "lab-frozen", badge_label: "LF", color: "orange" }, active_member_count: 1, lifecycle: "frozen" },
+    ],
+  },
   retired: [...snapshot.retired, ...archivedMore],
   hostRows: {
     ...snapshot.hostRows,
     ...Object.fromEntries(desktopOffline.map((s) => [s.cutexSessionId, hostRow(s.cutexSessionId, "desktop")])),
     old5: hostRow("old5", "proto"),
+    "proto-notes": hostRow("proto-notes", "proto"),
+    "side-notes": hostRow("side-notes", "side-lab"),
+    "frozen-1": hostRow("frozen-1", "lab-frozen"),
     ...Object.fromEntries(independentOffline.map((s) => [s.cutexSessionId, hostRow(s.cutexSessionId, null)])),
   },
 };
@@ -1549,6 +1931,8 @@ const mockAlarmSnapshot = (id: string) =>
 const inboxSnapshot = (id: string) => [
   ...(mockInbox.get(id) ?? []).map((m) => ({ messageId: m.messageId, fromCutexSessionId: m.from, toCutexSessionId: m.to, deliveryMode: m.kind === "note" ? "passive" : "after_turn", deliveryKind: m.kind, content: m.body, body: m.body, state: "pending", sender: { id: m.from, name: m.fromName, runtime: "codex" }, queuedAt: m.queuedAt })),
   ...mockAlarmSnapshot(id),
+  ...systemInputBusSnapshot(id),
+  ...serviceNoticeBusSnapshot(id),
 ];
 
 const now = Date.now() / 1000;
@@ -1623,8 +2007,10 @@ const threadRead = {
         completedAt: now - 840,
         items: [
           // Sent images: a pasted one (data URL) and one cutex stored on the host (read through hostFile);
-          // 编辑并重发 puts them back into the composer with the text.
-          { type: "userMessage", id: "u1", content: [{ type: "text", text: "把侧边栏改成 IM 风格，按项目分组。" }, { type: "image", url: PNG_1PX }, { type: "text", text: "附件引用：cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11" }], attachmentRefs: [{ ref: "cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11", mime: "image/png", size: 2123, inputIndex: 1 }] },
+          // 编辑并重发 puts them back into the composer with the text. The Claude / Kimi / DSH adapters join the text parts
+          // (cutex 附件引用 lines included) and put the images after (owner 2026-12-04: those lines must not show).
+          ...(FILES_SCENE ? [mockFilesMessage()] : []),
+          { type: "userMessage", id: "u1", content: [{ type: "text", text: "把侧边栏改成 IM 风格，按项目分组。\n附件引用：cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11\n附件引用：cutex:attachment/7c2e3a51-9d2f-4b68-8e4c-3a8f1d0b2c22" }, { type: "image", url: PNG_1PX }, { type: "image", url: PNG_1PX }] },
           { type: "commandExecution", id: "c1", command: "rg -n \"Sidebar\" apps/desktop/src", status: "completed", aggregatedOutput: "apps/desktop/src/renderer/src/components/Sidebar.tsx:1: ..." },
           {
             type: "agentMessage",
@@ -1635,6 +2021,9 @@ const threadRead = {
               "1. 每个**项目**下分 `在线` / `离线` 两层；",
               "2. 已归档的 agent 移到 *设置 → 归档*；",
               "3. 独立 agent 放到最后。",
+              "",
+              // A path written as inline code (owner 2026-12-16): right-click offers 打开 / 在文件夹中显示 / 复制路径 (lib/pathMenu).
+              "截图在 `.claude/previews/sidebar-im/`，参考图在 `image-references/cafe-stile/`，入口是 `apps/desktop/src/renderer/src/App.tsx:12`。",
               "",
               "排序逻辑在 [sidebar.ts](apps/desktop/src/renderer/src/lib/sidebar.ts:42)，设计见 [DESIGN.md](docs/DESIGN.md#L115)。",
               "",
@@ -1679,15 +2068,19 @@ const threadRead = {
           { type: "agentMessage", id: "a31", text: "测试有一个失败：flush 时没校验队列 revision，两个 flush 并发会重复投递。我加一个 CAS 检查。" },
           { type: "fileChange", id: "f31", status: "completed", changes: [{ path: "src/management/v2/user_input.rs" }, { path: "src/management/v2/server.rs" }] },
           { type: "commandExecution", id: "c34", command: "cargo test --lib management::v2::user_input", status: "completed", exitCode: 0, durationMs: 38000, aggregatedOutput: "test result: ok. 41 passed; 0 failed" },
+          // 「查看项目记忆 · …」 (modules/projects/MemoryReadRow): Claude Read of the index and an entry, a Grep of the directory.
+          { type: "dynamicToolCall", id: "r31", namespace: "claude", tool: "Read", arguments: { file_path: "C:\\Users\\sam\\.cutex\\projects\\desktop-5a3c9e17d2b4\\memory\\MEMORY.md" }, status: "completed", contentItems: [{ type: "inputText", text: "- [Plain words](feedback-plain-words.md) — owner wants plain words in reports, no jargon" }], success: true, durationMs: 30 },
+          { type: "dynamicToolCall", id: "r32", namespace: "claude", tool: "Read", arguments: { file_path: "C:\\Users\\sam\\.cutex\\projects\\desktop-5a3c9e17d2b4\\memory\\feedback-plain-words.md" }, status: "completed", contentItems: [{ type: "inputText", text: "Write reports in plain words." }], success: true, durationMs: 30 },
+          { type: "dynamicToolCall", id: "r33", namespace: "claude", tool: "Grep", arguments: { pattern: "flush", path: "C:\\Users\\sam\\.cutex\\projects\\desktop-5a3c9e17d2b4\\memory" }, status: "completed", contentItems: [{ type: "inputText", text: "No matches found" }], success: true, durationMs: 60 },
           // 「更新项目记忆 · …」 (modules/projects/MemoryEditRow): Claude Write of a new entry, Edit of one, the index line.
           { type: "fileChange", id: "f32", status: "completed", changes: [{ path: "C:\\Users\\sam\\.cutex\\projects\\desktop-5a3c9e17d2b4\\memory\\feedback-flush-cas.md", kind: { type: "add" }, diff: "---\nname: feedback-flush-cas\ndescription: queue flush checks the revision with a CAS\nmetadata:\n  type: feedback\n---\n\nTwo concurrent flushes delivered twice: dispatch now compares the queue revision first.\n\n**Why:** test user_input::flush_respects_revision failed.\n**How to apply:** any new flush path goes through dispatch_queue_flush.\n" }] },
           { type: "commandExecution", id: "c35", command: "cargo test --lib management::v2", status: "completed", exitCode: 0, durationMs: 52000, aggregatedOutput: "test result: ok. 212 passed; 0 failed" },
           { type: "fileChange", id: "f33", status: "completed", changes: [{ path: "C:\\Users\\sam\\.cutex\\projects\\desktop-5a3c9e17d2b4\\memory\\feedback-plain-words.md", kind: { type: "update", move_path: null }, diff: "@@ -6,3 +6,3 @@\n Write reports in plain words.\n \n-**How to apply:** short sentences, name the decision first.\n+**How to apply:** short sentences, name the decision first; test counts as numbers.\n" }] },
           { type: "fileChange", id: "f34", status: "completed", changes: [{ path: "C:\\Users\\sam\\.cutex\\projects\\desktop-5a3c9e17d2b4\\memory\\MEMORY.md", kind: { type: "update", move_path: null }, diff: "@@ -1,3 +1,4 @@\n+- [Flush CAS](feedback-flush-cas.md) — queue flush checks the revision with a CAS\n - [Plain words](feedback-plain-words.md) — owner wants plain words in reports, no jargon\n - [Decisions](decisions.md) — architecture choices the team agreed on\n - [Windows ACL](windows-acl.md) — why dev homes live under the user profile\n" }] },
           { type: "subAgentActivity", id: "sa1", kind: "started", agentThreadId: "thread-sub-explorer", agentPath: "/root/explorer" },
-          { type: "collabAgentToolCall", id: "s30", tool: "spawnAgent", status: "completed", senderThreadId: "thread-eva", receiverThreadIds: ["thread-sub-explorer"], prompt: "找出所有调用 queue flush 的地方，列出每处是否校验了 revision。只读，不要改代码。", model: null, reasoningEffort: null, agentsStates: { "thread-sub-explorer": { status: "running", message: null } } },
+          { type: "collabAgentToolCall", id: "s30", tool: "spawnAgent", status: "completed", senderThreadId: "thread-eva", receiverThreadIds: ["thread-sub-explorer"], prompt: "找出所有调用 queue flush 的地方，列出每处是否校验了 revision。只读，不要改代码。", model: "gpt-5.4", reasoningEffort: "medium", agentsStates: { "thread-sub-explorer": { status: "running", message: null } } },
           { type: "subAgentActivity", id: "sa2", kind: "started", agentThreadId: "thread-sub-acl", agentPath: "/root/acl_checker" },
-          { type: "collabAgentToolCall", id: "s31", tool: "spawnAgent", status: "completed", senderThreadId: "thread-eva", receiverThreadIds: ["thread-sub-acl"], prompt: "并行检查 Windows 上 ACL 相关测试为什么不稳定", model: null, reasoningEffort: null, agentsStates: { "thread-sub-acl": { status: "running", message: "正在跑 task_service 测试…" } } },
+          { type: "collabAgentToolCall", id: "s31", tool: "spawnAgent", status: "completed", senderThreadId: "thread-eva", receiverThreadIds: ["thread-sub-acl"], prompt: "并行检查 Windows 上 ACL 相关测试为什么不稳定", model: "gpt-5.4", reasoningEffort: "high", agentsStates: { "thread-sub-acl": { status: "running", message: "正在跑 task_service 测试…" } } },
           { type: "collabAgentToolCall", id: "s32", tool: "wait", status: "completed", senderThreadId: "thread-eva", receiverThreadIds: ["thread-sub-explorer"], prompt: null, model: null, reasoningEffort: null, agentsStates: { "thread-sub-explorer": { status: "completed", message: "共 3 处调用 flush：server.rs:3830（未校验 revision）、user_input.rs:212（已校验）、queue_panel 的「立即发送」路径（未校验）。建议在 dispatch_queue_flush 统一加 expectedRevision。" } } },
           // A failed sub-agent: listed under 子代理 → 最近完成 (modules/subagents/mock.ts has its thread).
           { type: "collabAgentToolCall", id: "s33", tool: "spawnAgent", status: "completed", senderThreadId: "thread-eva", receiverThreadIds: ["thread-sub-bench"], prompt: "跑一遍 queue 的基准测试，对比 flush 加 CAS 前后的吞吐", model: null, reasoningEffort: null, agentsStates: { "thread-sub-bench": { status: "errored", message: "cargo bench 编译失败：缺少 criterion 依赖" } } },
@@ -1708,13 +2101,20 @@ const threadRead = {
           { type: "mcpToolCall", id: "m31dx6", server: "cutex", tool: "agent_delegate", status: "completed", arguments: { target: "state-surfaces-review", title: "核对接下来面板的状态文案", text: "## 目标\n按 registry 2.13 逐条核对「接下来」面板里每种状态的文案和按钮，列出与 registry 不一致的地方。\n\n## 范围\n- 只看 nextUpRegistry 里登记的 23 种状态，中英两种语言都要看\n- 对照 docs/design/next-up-registry.md 的「原话」一栏\n- 不改代码，只出清单\n\n## 交付\n1. 一张表：状态 id、当前文案、registry 原话、建议\n2. 截图放 .claude/previews/next-up-review/\n3. 标出需要主人决定的项", attachments: ["cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11"] }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, delegation: "delegation-9b2e41", target: "state-surfaces-review", title: "核对接下来面板的状态文案" }) }], structuredContent: null } },
           // owner-attachment-forward-v1: a tell that forwards the owner's image, and one cutex refused (another host's member).
           { type: "mcpToolCall", id: "m31dx7", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "mika", text: "主人发的竞态截图，看下第二个 flush", attachments: ["cutex:attachment/0c9e7a52-3b6d-4f18-a2c4-91d5e8f7b222"] }, result: { content: [{ type: "text", text: JSON.stringify({ ok: true, deliveryKind: "note", name: "Mika", to: "mika" }) }], structuredContent: null } },
+          // A member's 职责 set by the Director (owner 2026-12-28: hover the row → the tool card with the arguments and result
+          // as structured JSON; hover 「Mika」 in it → the agent card beside it).
+          { type: "mcpToolCall", id: "m31ms", server: "cutex", tool: "member_settings", status: "completed", durationMs: 200, arguments: { target: "Mika", scope: "审计：工具调用出错与智能体负担（含 Cutex System 系统消息清单与可关闭性），只出报告" }, result: { content: [{ type: "text", text: JSON.stringify({ actionId: "auto-c759e348f58f90d542372260540b83ad", ok: true, target: { cutexSessionId: "mika", name: "Mika", projectId: "desktop" }, scope: { before: null, after: "审计：工具调用出错与智能体负担（含 Cutex System 系统消息清单与可关闭性），只出报告" }, revision: 7, changed: ["scope"] }) }], structuredContent: null } },
           { type: "mcpToolCall", id: "m31dx8", server: "cutex", tool: "agent_delegate", status: "completed", arguments: { target: "remote-reviewer", title: "看截图", text: "看这张图", attachments: ["cutex:attachment/0c9e7a52-3b6d-4f18-a2c4-91d5e8f7b222"] }, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, status: "no_write", code: "attachmentForwardDenied", detail: "This image can only be forwarded to a local project member." }) }], structuredContent: null, isError: true } },
+          // R6 (peers): a wake the receiver refused for review (an older receiver names no switch), and a delegation whose
+          // receipt names the switch that held it (crossHost.receipt.blocker); both lead to that host's 跨主机设置.
+          { type: "mcpToolCall", id: "m31dx9", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "lab@workstation", text: "跑一下 nightly", wake: true }, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, status: "no_write", code: "wake_not_allowed", detail: "the receiver reviews this host's work first", details: { reason: "review", crossHost: { direction: "outbound", peer: { instanceId: "ci-7373682d376133663031633200000000", label: "workstation" }, receipt: { state: "failed", reason: "review" } } } }) }], structuredContent: null, isError: true } },
+          { type: "mcpToolCall", id: "m31dx10", server: "cutex", tool: "agent_delegate", status: "completed", arguments: { target: "lab@workstation", title: "重跑基准", text: "重跑 queue 基准" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, status: "no_write", code: "wake_not_allowed", detail: "held by the receiver's inbound policy", details: { reason: "policy", crossHost: { direction: "outbound", peer: { instanceId: "ci-7373682d376133663031633200000000", label: "workstation" }, receipt: { state: "failed", reason: "destinationRejected", blocker: { side: "destination", host: "workstation", switch: "inbound.assumedCaps" } } } } }) }], structuredContent: null, isError: true } },
           // Images another Director forwarded to this agent: one model saw them (v3 images), one could not (text fallback).
           { type: "functionCallOutput", id: "x-fwd-1", name: "external_event", namespace: "external",
             output: JSON.stringify({ source: { kind: "agent", id: "alden" }, type: "message", text: "Message Type: MESSAGE\nPayload:\n主人给的侧栏草图，按这个改。", images: [{ attachmentRef: "cutex:attachment/6b1d2f40-8c1e-4a57-9d3b-2f7e0c9a1b11", mime: "image/png", size: 2123, origin: { kind: "owner", sessionId: "alden", messageId: "msg-owner-1" } }] }),
             externalInputView: { schema: "cutex.agent-message.v1", data: { senderId: "alden", senderName: "Alden", deliveryMode: "after_turn" } } },
           { type: "functionCallOutput", id: "x-fwd-2", name: "external_event", namespace: "external",
-            output: JSON.stringify({ source: { kind: "agent", id: "alden" }, type: "message", text: "Message Type: MESSAGE\nPayload:\nTethys 上主人发的报错截图。\n附件：cutex:attachment/8a7b6c5d-1e2f-4a3b-8c9d-0e1f2a3b4c55（此模型无法看图）", attachments: [{ attachmentRef: "cutex:attachment/8a7b6c5d-1e2f-4a3b-8c9d-0e1f2a3b4c55", mime: "image/jpeg", size: 184320, origin: { kind: "owner", hostId: "inst-remote", hostLabel: "Remote", sessionId: "alden", messageId: "msg-owner-2" } }, { attachmentRef: "cutex:attachment/9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b66", mime: "image/png", size: 96512, origin: { kind: "owner", hostId: "inst-remote", hostLabel: "Remote", sessionId: "alden", messageId: "msg-owner-2" } }] }),
+            output: JSON.stringify({ source: { kind: "agent", id: "alden" }, type: "message", text: "Message Type: MESSAGE\nPayload:\nRemote 上主人发的报错截图。\n附件：cutex:attachment/8a7b6c5d-1e2f-4a3b-8c9d-0e1f2a3b4c55（此模型无法看图）", attachments: [{ attachmentRef: "cutex:attachment/8a7b6c5d-1e2f-4a3b-8c9d-0e1f2a3b4c55", mime: "image/jpeg", size: 184320, origin: { kind: "owner", hostId: "inst-remote", hostLabel: "Remote", sessionId: "alden", messageId: "msg-owner-2" } }, { attachmentRef: "cutex:attachment/9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b66", mime: "image/png", size: 96512, origin: { kind: "owner", hostId: "inst-remote", hostLabel: "Remote", sessionId: "alden", messageId: "msg-owner-2" } }] }),
             externalInputView: { schema: "cutex.agent-message.v1", data: { senderId: "alden", senderName: "Alden", deliveryMode: "after_turn" } } },
           { type: "mcpToolCall", id: "m31e", server: "cutex", tool: "agent_tell", status: "completed", arguments: { to: "Alden", text: "release 构建好了，可以 smoke test" }, result: { content: [{ type: "text", text: JSON.stringify({ ok: false, status: "response_uncertain", code: "bus_timeout", detail: "agent bus did not confirm delivery within 10s; the note may or may not have arrived" }) }], structuredContent: null } },
           { type: "mcpToolCall", id: "m31f", server: "cutex", tool: "agent_create", status: "completed", arguments: { name: "release-checker" }, result: { content: [], structuredContent: { ok: false, status: "approval_required", state: "pendingReview", code: "approval_required", detail: "creating an agent needs the owner's approval" } } },
@@ -1733,12 +2133,17 @@ const threadRead = {
             externalInputView: { schema: "cutex.task-assignment.v1", data: { assignmentId: "as-9", taskId: "task-release", taskRevision: 1, projectId: "waveline", title: "发布说明里补上桌面端", coordinatorCutexSessionId: "wave-director", coordinatorName: "Wave-Director" } },
           },
           external("x31", "mika", "Mika", "queue 面板那边我已经接上新的 revision 字段了。"),
-          // Alarms as cutex sends them (owner 2026-12-02): a routing-approval alarm (one compact row, lib/alarmText) and a plain reminder.
-          mockAlarm("x31r", `[Project routing approval requested] ${JSON.stringify({ approvalId: "routing-approval-7f3a", briefPreview: "把 r289 的发布说明翻成英文。保留版本号和链接，术语按 GLOSSARY。", delegationId: "ask-7f3a", projectId: "cutex-desktop", requestDigest: "sha256:9c1e", requester: { hostId: "mock", id: "lead" }, revision: 1, target: { hostId: "mock", id: "mika" } })}
+          // Alarms as cutex sends them (owner 2026-12-02): a routing-approval alarm (one compact row, lib/alarmText) and a plain reminder. (cutex sends routing reviews with an approvals message id, which its items carry: lib/systemInputLine.)
+          mockAlarm("alarm-approval-x31r", `[Project routing approval requested] ${JSON.stringify({ approvalId: "routing-approval-7f3a", briefPreview: "把 r289 的发布说明翻成英文。保留版本号和链接，术语按 GLOSSARY。", delegationId: "ask-7f3a", projectId: "desktop", requestDigest: "sha256:9c1e", requester: { hostId: "mock", id: "lead" }, revision: 1, target: { hostId: "mock", id: "mika" } })}
+The owner must approve this routing before the delegation starts. Do not retry the delegation; wait for the decision.`),
+          // Owner 2026-12-05: one the Director already approved (with `?routingReviews`, its record says by whom).
+          mockAlarm("alarm-approval-x31r2", `[Project routing approval requested] ${JSON.stringify({ approvalId: "routing-approval-alarm-ok", briefPreview: "r297 发布前复核 STATUS 和 HISTORY。Director 指派且主人已批准实施。", delegationId: "ask-r297", projectId: "desktop", requestDigest: "sha256:4b2d", requester: { hostId: "mock", id: "mika" }, revision: 1, target: { hostId: "mock", id: "kai" } })}
 The owner must approve this routing before the delegation starts. Do not retry the delegation; wait for the decision.`),
           mockAlarm("x31p", "检查夜间构建结果，失败就把日志路径发给主人。"),
+          // ?identityEvents: cutex's agent identity events (dev/mockAgentIdentity).
+          ...identityItems(),
           ...(LEGACY ? [] : [externalV2("x31v2", "wave-director", "Wave-Director", "release notes 草稿放在 docs/release-notes.md 了，桌面端那一节留给你补。", "note", { narrowerCapabilities: true, replyOnly: true })]),
-          { type: "agentMessage", id: "a32", text: "修好了：flush 现在带 `expectedRevision`，并发 flush 会被拒绝而不是重复投递。测试 41/41 通过；ACL 不稳定的问题交给了一个子 agent 在查。\n\n文件链接：[issue report](</home/alex/.cutex/reports/issue 42.md>) · [ACL 笔记](~/notes/acl.md) · [日志](file:///C:/Users/sam/scratch/log.txt:12) · [队列代码](src/queue.rs:88) · [AGENTS](D:/Apps/cutex-desktop/AGENTS.md:3) · [vscode](vscode://file/x)\n\n验收材料：[完整验收记录](docs/acceptance/queue-flush/report.md) · [配置](package.json) · [截图](docs/acceptance/queue-flush/flush-before.png) · [参考图文件夹](image-references/cafe-stile) · [项目目录](/home/alex/projects)\n\n![修复后的队列面板](C:/Users/sam/Pictures/flush-after.png)\n\n![架构图](docs/acceptance/queue-flush/arch.svg) ![旧截图](docs/acceptance/queue-flush/missing.png)" },
+          { type: "agentMessage", id: "a32", text: "修好了：flush 现在带 `expectedRevision`，并发 flush 会被拒绝而不是重复投递。测试 41/41 通过；ACL 不稳定的问题交给了一个子 agent 在查。\n\n文件链接：[issue report](</home/alex/.cutex/reports/issue 42.md>) · [ACL 笔记](~/notes/acl.md) · [日志](file:///C:/Users/sam/scratch/log.txt:12) · [队列代码](src/queue.rs:88) · [AGENTS](D:/Apps/cutex-desktop/AGENTS.md:3) · [成员名字样式演示](/D:/Apps/cutex-desktop/run/character-variant-preview/member-name-preview.html) · [vscode](vscode://file/x)\n\n验收材料：[完整验收记录](docs/acceptance/queue-flush/report.md) · [配置](package.json) · [截图](docs/acceptance/queue-flush/flush-before.png) · [参考图文件夹](image-references/cafe-stile) · [项目目录](/home/alex/projects)\n\n![修复后的队列面板](C:/Users/sam/Pictures/flush-after.png)\n\n![架构图](docs/acceptance/queue-flush/arch.svg) ![旧截图](docs/acceptance/queue-flush/missing.png)" },
         ],
       },
       // `?rows` (owner 2026-12-03 「为啥这些间距都不一样」): a reply, received notes in a row, then the next turn's work rows.
@@ -1753,6 +2158,8 @@ The owner must approve this routing before the delegation starts. Do not retry t
       {
         id: "turn-rows2", status: "completed", startedAt: now - 2600, completedAt: now - 2569,
         items: [
+          // The owner's 唤醒 for pending notes (cutex/agentBus/wake): the fixed owner input, drawn as a system line (components/BusWakeLine).
+          { type: "userMessage", id: "turn-rows2-wake", clientId: "agent-bus-wake-mock-rows2", content: [{ type: "text", text: "Read and handle the unread notes other agents left for you." }] },
           externalV2("rows-x1", "mika", "Mika", "给 long-session-ui 的历史字段已写入 docs/owner-attachment-forward-v2.md：每张图 origin.hostId / hostLabel。"),
           externalV2("rows-x2", "alden", "Alden", "角色 6a10e92e 剩余定向通过：纯库 2/2、工具目录规则 1/1、SQLite ratchet 1/1。"),
           externalV2("rows-x3", "mika", "Mika", "路由核对发现：CurrentProjectMembership 只有本机 session/project/revision，远端 asks 不带。"),
@@ -1878,7 +2285,7 @@ const kaiRead = {
         startedAt: Date.now() / 1000 - 600,
         completedAt: Date.now() / 1000 - 560,
         items: [
-          { type: "userMessage", id: "ku1", content: [{ type: "text", text: MENTION_SCENE ? String.raw`请 [@Astra](cutex:agent/cutex.ag-astra) 和 [@next-strip-linger](cutex:agent/cutex.41194d0d-0000-4000-8000-000000000001) 一起看一下 structuralGate 现在怎么处理忙碌的 Claude agent。另外让 [@dev-jasmine](cutex:agent/${MENTION_JASMINE}) 跑一遍测试，结果发给 [@chief-velocity](cutex:agent/${MENTION_VELOCITY})。` : "看一下 structuralGate 现在怎么处理忙碌的 Claude agent。" }] },
+          { type: "userMessage", id: "ku1", content: [{ type: "text", text: BUBBLE_ARTIFACT ? "[regression-report.md v4](cutex:artifact/af-3f9a1c2e7b8d4e05a1c2d3e4f5a6b7c8@4) 可以作为终稿了，我觉得。也给 [Astra](cutex:agent/cutex.ag-astra) 看一下。\n代码里不渲染：`[x v1](cutex:artifact/af-3f9a1c2e7b8d4e05a1c2d3e4f5a6b7c8@1)`\n```\n[y v1](cutex:artifact/af-3f9a1c2e7b8d4e05a1c2d3e4f5a6b7c8@1)\n```" : BUBBLE_MENTIONS ? "[@Astra](cutex:agent/cutex.ag-astra) 用 [profile: \"gamma\", name: \"gamma\"] 和 [profile: \"gone-profile\", name: \"Jasmine\"] 都可以，项目放进 [project: \"desktop\", name: \"cutex-desktop\", director: \"Eva\"]，链接 https://example.com 和 `code` 对照" : MENTION_SCENE ? String.raw`请 [@Astra](cutex:agent/cutex.ag-astra) 和 [@next-strip-linger](cutex:agent/cutex.41194d0d-0000-4000-8000-000000000001) 一起看一下 structuralGate 现在怎么处理忙碌的 Claude agent。另外让 [@dev-jasmine](cutex:agent/${MENTION_JASMINE}) 跑一遍测试，结果发给 [@chief-velocity](cutex:agent/${MENTION_VELOCITY})。` : "看一下 structuralGate 现在怎么处理忙碌的 Claude agent。" }] },
           { type: "agentMessage", id: "ka1", text: "忙时分叉和回退都灰掉；claude-r21 起分叉可以从实时记录里做，回退仍要等这一轮结束。" },
         ],
       },
@@ -1901,6 +2308,11 @@ const kaiRead = {
           { type: "agentMessage", id: "kpa", text: "发布清单和推送排查等你确认（就在上面，点发送即可）；每日汇总按规则已经直接交给主管了；托盘按钮那条已取消。" },
         ],
       }] : []),
+      // ?inputLedger&noticeDedupe (owner 2026-12-10): an ACP-shaped turn — notices as `<turn>:external:<n>` with cutexMessageId,
+      // the owner's message without its client id (dev/mockNoticeDedupe).
+      ...(NOTICE_DEDUPE_SCENE ? [noticeDedupeTurn(NOTICE_DEDUPE_START)] : []),
+      // ?serviceNotices (owner 2026-12-28): cutex-services SERVICE_CHANGED notices read in (dev/mockServiceNotices).
+      ...(SERVICE_NOTICES_SCENE ? [serviceNoticeTurn(Math.floor(Date.now() / 1000) - 920)] : []),
       {
         id: "kai-t2",
         status: "inProgress",
@@ -1926,6 +2338,7 @@ const waveRead = {
       completedAt: Date.now() / 1000 - (240 - i) * 600 + 40,
       items: [
         { type: "userMessage", id: `wu${i + 1}`, content: [{ type: "text", text: `第 ${i + 1} 轮：看一下 release-notes 的第 ${i + 1} 条。` }] },
+        ...(STUCK_RESULTS_SCENE && i === STUCK_TURN ? stuckResultItems() : []),
         { type: "commandExecution", id: `wc${i + 1}`, command: `rg -n "note-${i + 1}" docs`, status: "completed", exitCode: 0, durationMs: 120, aggregatedOutput: `docs/release-notes.md:${i + 1}: note-${i + 1}` },
         { type: "agentMessage", id: `wa${i + 1}`, text: `第 ${i + 1} 条已核对，措辞没问题。` },
       ],
@@ -2059,7 +2472,15 @@ const MOCK_PENDING: Record<string, { message: { id: number; method: string; para
   ],
   // Claude: a command approval offering "always allow in this project" (claudePermissionRules).
   sora: LEGACY ? [] : [soraPendingApproval("D:\\Apps\\cutex-desktop")],
+  // ?permreq: Alden asks for more permissions first (item/permissions/requestApproval; with ?scope=chat it needs 完全控制).
   alden: [
+    ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("permreq") ? [{
+      message: {
+        id: 47,
+        method: "item/permissions/requestApproval",
+        params: { threadId: "thread-alden", turnId: "turn-live", itemId: "p1", reason: "needs network to download the crate index", cwd: "D:\\Apps\\cutex-desktop\\upstream\\cutex", permissions: { network: { enabled: true } } },
+      },
+    }] : []),
     {
       message: {
         id: 42,
@@ -2101,6 +2522,21 @@ if (BADGE_ROW_SCENE) {
 
 /** Request ids answered in this preview: cutex would not re-send them on the next bootstrap. */
 const mockResolved = new Set<string>();
+
+// `?readstate&wfsteps` (cutex r349): two workflow runs whose hidden steps wait for native approvals. The steps' sessions
+// are not in the sidebar; the host files their approvals as unlistedNeeds with workflowStep / activityLink.
+const WF_STEPS_SCENE = typeof location !== "undefined" && new URLSearchParams(location.search).has("wfsteps");
+const WF_STEP_NEEDS: MockWorkflowNeed[] = WF_STEPS_SCENE ? [
+  { sessionId: "wf-step-tests", runId: "wf-run-release", name: "发布前检查", stepKey: "tests", callIndex: 0, label: "跑完整测试", requestId: 501, title: "发布前检查 · 跑完整测试 · cargo test --locked", at: new Date(Date.now() - 4 * 60_000).toISOString() },
+  { sessionId: "wf-step-notes", runId: "wf-run-release", name: "发布前检查", stepKey: "notes", callIndex: 2, label: null, requestId: "req-notes-7", title: "发布前检查 · Step 3 · 写入 CHANGELOG.md", at: new Date(Date.now() - 2 * 60_000).toISOString() },
+  { sessionId: "wf-step-digest", runId: "wf-run-digest", name: "周报汇总", stepKey: "digest", callIndex: 1, label: "汇总本周提交", requestId: 503, title: "周报汇总 · 汇总本周提交 · git log --since", at: new Date(Date.now() - 9 * 60_000).toISOString() },
+] : [];
+if (WF_STEPS_SCENE) {
+  MOCK_PENDING["wf-step-tests"] = [{ message: { id: 501, method: "item/commandExecution/requestApproval", params: { kind: "command", threadId: "thread-wf-step-tests", turnId: "t", itemId: "wf-c1", startedAtMs: Date.now(), environmentId: null, command: "cargo test --locked --workspace", cwd: "D:\\Apps\\cutex-desktop\\upstream\\cutex", reason: "the step runs the full test suite (outside the sandbox)", availableDecisions: ["accept", "decline", "cancel"] } } }];
+  MOCK_PENDING["wf-step-notes"] = [{ message: { id: "req-notes-7" as unknown as number, method: "item/fileChange/requestApproval", params: { threadId: "thread-wf-step-notes", turnId: "t", itemId: "wf-f1", startedAtMs: Date.now(), grantRoot: "D:\\Apps\\cutex-desktop", reason: "写入 CHANGELOG.md（在工作区根之外）" } } }];
+  MOCK_PENDING["wf-step-digest"] = [{ message: { id: 503, method: "item/commandExecution/requestApproval", params: { kind: "command", threadId: "thread-wf-step-digest", turnId: "t", itemId: "wf-c3", startedAtMs: Date.now(), environmentId: null, command: "git log --since=\"7 days ago\" --oneline", cwd: "D:\\Apps\\cutex-desktop", reason: "reads the repository history", availableDecisions: ["accept", "decline", "cancel"] } } }];
+  setMockWorkflowNeeds(() => WF_STEP_NEEDS.filter((n) => !mockResolved.has(String(n.requestId))));
+}
 
 // cutex display metadata (`cutex/session/metadata/update`).
 Object.assign(snapshot.active[0]!, { avatar: { kind: "emoji", value: "🦊" }, note: "desktop 总设计 · 盯 Management v2 合约" });
@@ -2192,9 +2628,15 @@ function mockThread(id: string): MockThread {
     ] } } as unknown as MockThread;
   }
   if (MENTION_AGENTS_SCENE && id === "eva") return mentionAgentsThread();
+  if (AGENT_LINKS_SCENE && id === "eva") return agentLinksThread();
+  if (AGENT_ROWS_SCENE && id === ROWS_HOST) return agentRowsThread() as unknown as MockThread;
   // `?bubbles` (owner 2026-11-30): Eva's and Kai's conversations are the personal-assistants module's request scenes.
-  if ((BUBBLES_SCENE && (id === "eva" || id === "kai")) || ((PACREATE_SCENE || XH_SCENE) && id === "kai")) { const scene = moduleThread(id); if (scene) return scene as MockThread; }
+  if ((BUBBLES_SCENE && (id === "eva" || id === "kai")) || ((PACREATE_SCENE || XH_SCENE || PACHAT_SCENE) && id === "kai")) { const scene = moduleThread(id); if (scene) return scene as MockThread; }
+  // `?popoutscene` (在浮窗中打开, modules/message-popout/mock).
+  if (POPOUT_SCENE && id === POPOUT_SCENE) return import.meta.glob<{ popoutSceneThread(): unknown }>("../modules/message-popout/mock.ts", { eager: true })["../modules/message-popout/mock.ts"]!.popoutSceneThread() as MockThread;
   if (INLINE_CHIPS_SCENE && id === "wuwa-director") return inlineChipsThread();
+  if (CODEX_PAGES_SCENE && id === "eva") return codexPagesThread();
+  if (TABLES_SCENE && id === "d-anna") return tablesThread();
   if (MEDIA_BLOBS_SCENE && id === "eva" && mediaBlobsThread()) return { thread: mediaBlobsThread()! };
   if (IMAGE_SWITCH_SCENE && id === "eva" && imageSwitchThread()) return imageSwitchThread()!;
   const fork = forkedFrom.get(id);
@@ -2249,6 +2691,16 @@ function perfImages(): Promise<string[]> {
   return perfImagePool;
 }
 let perfTurnsCache: { id: string }[] | null = null;
+// `&perflong`: each synthetic reply is a long Markdown answer (headings, a list, a table, code, a long paragraph), folded
+// (展开) at the default fold length: the shape of a busy standalone agent (delegation 727c85).
+const PERF_LONG = PERF_Q.has("perflong");
+function perfLongReply(i: number): string {
+  const para = "这一轮把 queue flush 的竞态从头到尾查了一遍，结论是问题出在比较和写入不在同一个临界区里。".repeat(4);
+  const bullets = Array.from({ length: 8 }, (_, r) => `- 第 ${r + 1} 处：\`dispatch_${r}\` 在持锁时读 **revision**，读完后才比较，期间另一个请求可能已经提交；改成在同一把锁里比较并写入。`).join("\n");
+  const rows = Array.from({ length: 6 }, (_, r) => `| \`src/mod${r}.rs\` | ${r * 7 + i} | ${r % 2 ? "通过" : "待查"} |`).join("\n");
+  const code = Array.from({ length: 18 }, (_, r) => `    let v${r} = store.get(${r}).map(|x| x.rev).unwrap_or_default(); // ${r}`).join("\n");
+  return `## 第 ${i + 1} 轮结果\n\n${para}\n\n### 改动点\n\n${bullets}\n\n### 文件\n\n| 文件 | 行 | 状态 |\n| --- | --- | --- |\n${rows}\n\n\`\`\`rust\nfn dispatch_queue_flush(store: &Store, rev: u64) -> Result<(), Conflict> {\n${code}\n    Ok(())\n}\n\`\`\`\n\n测试 41 个全部通过。`;
+}
 function perfTurns(n: number): { id: string }[] {
   if (perfTurnsCache) return perfTurnsCache;
   const t0 = now - 86_400 * 3;
@@ -2261,7 +2713,7 @@ function perfTurns(n: number): { id: string }[] {
       { type: "userMessage", id: `perf-u${i}`, content: [{ type: "text", text: `第 ${i + 1} 轮：检查 queue flush 的 revision 校验，顺便看一下 \`server.rs\` 里 dispatch 的调用点。` }, ...Array.from({ length: PERF_IMAGES }, (_, j) => ({ type: "image", url: `cutex-media:eva/${perfImageSha(i, j)}` }))] },
       { type: "reasoning", id: `perf-r${i}`, summary: [`**第 ${i + 1} 步**\n\n先确认调用点，再跑测试。`], content: [] },
       { type: "commandExecution", id: `perf-c${i}`, command: `rg -n "queue/flush" src --glob '*.rs' # ${i}`, status: "completed", exitCode: 0, durationMs: 120 + i, aggregatedOutput: "src/management/v2/server.rs:3830: fn dispatch_queue_flush(\nsrc/management/v2/user_input.rs:212: flush(" },
-      { type: "agentMessage", id: `perf-a${i}`, text: `第 ${i + 1} 轮结果：\n\n- flush 前比较 **expectedRevision**\n- 不一致时返回 \`conflict\`\n\n\`\`\`rust\nfn dispatch_queue_flush(rev: u64) -> Result<(), Conflict> {\n    if rev != current() { return Err(Conflict); }\n    Ok(())\n}\n\`\`\`\n\n测试 41 个全部通过。` },
+      { type: "agentMessage", id: `perf-a${i}`, text: PERF_LONG ? perfLongReply(i) : `第 ${i + 1} 轮结果：\n\n- flush 前比较 **expectedRevision**\n- 不一致时返回 \`conflict\`\n\n\`\`\`rust\nfn dispatch_queue_flush(rev: u64) -> Result<(), Conflict> {\n    if rev != current() { return Err(Conflict); }\n    Ok(())\n}\n\`\`\`\n\n测试 41 个全部通过。` },
       { type: "fileChange", id: `perf-f${i}`, status: "completed", changes: [{ path: "src/management/v2/user_input.rs" }] },
     ],
   }));
@@ -2710,7 +3162,24 @@ function agentTurnEnded(sessionId: string) {
   const p = agentPauses.get(sessionId);
   if (p?.phase === "pausing") setAgentPause(sessionId, { ...p, phase: "paused", pausedAt: new Date().toISOString() });
 }
+/** The session resource's pause reasons (cutex `pauseReasons`), replaced as a whole. */
+function setPauseReasons(sessionId: string, reasons: readonly Record<string, unknown>[] | undefined) {
+  const resource = snapshot.active.find((x) => x.cutexSessionId === sessionId);
+  if (!resource) return;
+  Object.assign(resource, { pauseReasons: reasons?.length ? [...reasons] : undefined, revision: resource.revision + 1 });
+  snapshot = { ...snapshot, active: [...snapshot.active] };
+}
 function resumeAgentMock(sessionId: string): AgentPauseResult {
+  // cutex r359: a maintenance pause stacked under the current pause becomes the agent's pause.
+  const was = agentPauses.get(sessionId);
+  const reasons = (snapshot.active.find((x) => x.cutexSessionId === sessionId) as { pauseReasons?: Record<string, unknown>[] } | undefined)?.pauseReasons;
+  const layer = was && reasons?.find((r) => r.kind === "maintenance" && typeof r.pauseId === "string" && r.pauseId !== was.pauseId);
+  if (was && layer) {
+    const at = typeof layer.requestedAt === "string" ? layer.requestedAt : new Date().toISOString();
+    setPauseReasons(sessionId, reasons!.filter((r) => r !== layer && r.pauseId !== was.pauseId).concat({ ...layer, kind: "maintenance", source: "maintenance" }));
+    return setAgentPause(sessionId, { cutexSessionId: sessionId, phase: "paused", requestedAt: at, pausedAt: at, by: "owner", pauseId: layer.pauseId as string, held: [] });
+  }
+  if (was && reasons?.length) setPauseReasons(sessionId, reasons.filter((r) => r.pauseId !== was.pauseId));
   const result = setAgentPause(sessionId, null);
   if (result.changed && !busy.has(sessionId)) flushQueue(sessionId);
   return result;
@@ -2808,6 +3277,8 @@ const MOCK_NEXT_STEP: Record<string, MockNextStep[]> = LEGACY
         busItem({ id: "ns-h-peer", deliveryKind: "tell", from: "builder@build-host", fromHost: "build-host", body: "nightly 构建通过，产物在 /srv/out/nightly", enqueuedAt: agoIso(180), timing: "nextStep" }),
         busItem({ id: "ns-h-job", deliveryKind: "bus", from: "Cutex Job Service", label: "Job job-7f3a exited (exit 0)", body: "Job job-7f3a exited (exit 0)", enqueuedAt: agoIso(220), timing: "afterTurn" }),
         busItem({ id: "ns-h-alarm", deliveryKind: "alarm", body: "每日构建检查", enqueuedAt: agoIso(250), timing: "afterTurn" }),
+        // A system alarm delivered as a bus message (owner 2026-12-05 screenshot): `from` is the service id.
+        busItem({ id: "ns-h-cutex-alarm", deliveryKind: "bus", from: "Cutex Alarm", body: "[Project routing approval] Mika → Alden 需要主人批准", enqueuedAt: agoIso(260), timing: "afterTurn" }),
       ],
       // Eva's notes / wake / alarm come from her bus inbox (inboxNextStep); this is the rest.
       eva: [askItem({ id: "ns-e-answer", deliveryKind: "answer", label: "找出所有 queue flush 调用点", from: "Helper", fromCutexSessionId: "helper", body: "一共 7 处，列表在 docs/flush-callers.md。", enqueuedAt: agoIso(200), timing: "nextStep" })],
@@ -2823,6 +3294,8 @@ const MOCK_NEXT_STEP: Record<string, MockNextStep[]> = LEGACY
 if (!LEGACY && typeof location !== "undefined" && new URLSearchParams(location.search).has("stuckreceipt")) {
   MOCK_NEXT_STEP["demo-done"] = [busItem({ id: "ns-d-stuck", deliveryKind: "tell", from: "Mika", fromCutexSessionId: "mika", body: "Claude Task 已结束：迁移脚本跑完了，结果在 out/migrate.log", enqueuedAt: agoIso(900), timing: "nextStep", waitReason: "nativeReceipt" })];
 }
+// `?idleStall`: Lead's stuck Claude Task notice (dev/mockIdleStall), cutex r359 nextStep.deliveryStall.
+if (!LEGACY && IDLE_STALL_SCENE) MOCK_NEXT_STEP["lead"] = [...(MOCK_NEXT_STEP["lead"] ?? []), idleStallNextStep(Date.now())];
 /** agentBus.wakeBusyWaitSecs of the mock (agent-bus mock default). */
 const MOCK_WAKE_WAIT_SECS = 120;
 /**
@@ -2863,6 +3336,17 @@ if (!LEGACY && !NO_AGENT_PAUSE && typeof location !== "undefined" && new URLSear
     pauseAgentMock("helper");
   }, 0);
 }
+if (!LEGACY && !NO_AGENT_PAUSE && typeof location !== "undefined" && new URLSearchParams(location.search).has("paPause")) {
+  const legacyAssistantPause = new URLSearchParams(location.search).get("paPause") === "legacy";
+  setTimeout(() => {
+    if (legacyAssistantPause) {
+      const at = new Date(Date.now() - 30_000).toISOString();
+      setAgentPause("alden", { cutexSessionId: "alden", phase: "paused", requestedAt: at, pausedAt: at, by: "owner", byCutexSessionId: "kai", pauseId: "assistant:mock" });
+    } else {
+      pauseAgentMock("alden", "personalAssistant", "kai");
+    }
+  }, 0);
+}
 // r276 tool-boundary scene: Eva retains her open turn; helper has no gate and waits for turn end.
 if (!LEGACY && !NO_AGENT_PAUSE && typeof location !== "undefined" && new URLSearchParams(location.search).has("toolpause")) {
   setTimeout(() => {
@@ -2873,6 +3357,27 @@ if (!LEGACY && !NO_AGENT_PAUSE && typeof location !== "undefined" && new URLSear
       held: [{ callId: "toolu_mock", tool: "Bash", turnId: "turn-4", since }] });
     if (!busy.has("helper")) busy.add("helper");
     setAgentPause("helper", { cutexSessionId: "helper", phase: "pausing", requestedAt: since, by: "owner", at: "turnEnd", toolGate: false, held: [] });
+  }, 0);
+}
+// ?offlinepause (delivery-queue incident 2026-12-26): an offline member the Director paused hours ago (离线时的暂停;
+// 启动运行时 brings it online still paused), a quota-guard pause, a maintenance pause while starting, and Eva's open turn held at a tool call with cutex runtime.pausedAtTool.
+if (!LEGACY && !NO_AGENT_PAUSE && typeof location !== "undefined" && new URLSearchParams(location.search).has("offlinepause")) {
+  setTimeout(() => {
+    const since = new Date(Date.now() - 30_000).toISOString();
+    const eva = snapshot.active.find(s => s.cutexSessionId === "eva");
+    if (eva) eva.runtime = { ...eva.runtime, activeTurnId: "turn-4", activeTurnObservedAt: since, pausedAtTool: true };
+    setAgentPause("eva", { cutexSessionId: "eva", phase: "paused", requestedAt: since, pausedAt: since, by: "owner", at: "toolBoundary", toolGate: true,
+      held: [{ callId: "toolu_mock", tool: "Bash", turnId: "turn-4", since }] });
+    // The first offline member: its Director paused it; the second: the quota guard (系统, its code on hover); the
+    // third: maintenance, its runtime starting (已暂停 · 启动中).
+    const [member, guarded, kit] = snapshot.active.filter(s => s.cutexSessionId !== "eva" && s.runtime.status === "offline" && snapshot.hostRows[s.cutexSessionId]?.projectId === "desktop");
+    const ago = (h: number) => new Date(Date.now() - h * 3600_000).toISOString();
+    if (member) setAgentPause(member.cutexSessionId, { cutexSessionId: member.cutexSessionId, phase: "paused", requestedAt: ago(8), by: "director", byCutexSessionId: "eva", held: [] });
+    if (guarded) setAgentPause(guarded.cutexSessionId, { cutexSessionId: guarded.cutexSessionId, phase: "paused", requestedAt: ago(2), by: "owner", pauseId: "quota-guard:5h-98", held: [] });
+    if (kit) {
+      kit.runtime = { ...kit.runtime, status: "starting" };
+      setAgentPause(kit.cutexSessionId, { cutexSessionId: kit.cutexSessionId, phase: "paused", requestedAt: ago(1), by: "owner", pauseId: "maintenance:r353", held: [] });
+    }
   }, 0);
 }
 const ownerKey = (sessionId: string, q: QueueItem) => ownerKeys.get(`${sessionId}|${q.queueId}`) ?? Date.parse(q.createdAt);
@@ -2920,6 +3425,15 @@ function heldNextStep(sessionId: string, item: MockNextStep): MockNextStep {
 const pauses = new Map<string, import("@cutex-desktop/protocol").QueuePause>();
 /** asks-pause-v2: the owner's 暂停委托; cleared by asksResume or the owner's next message (submit). */
 const asksPauses = new Map<string, import("@cutex-desktop/protocol").AsksPause>();
+function projectMockAsksPause(sessionId: string) {
+  const resource = snapshot.active.find((row) => row.cutexSessionId === sessionId);
+  if (!resource) return;
+  const pause = asksPauses.get(sessionId);
+  const reasons = (resource as { pauseReasons?: { kind: string }[] }).pauseReasons ?? [];
+  const next = [...reasons.filter((r) => r.kind !== "asks"), ...(pause ? [{ kind: "asks", source: "asks", since: pause.since, origin: pause.origin }] : [])];
+  const updated = { ...resource, pauseReasons: next, pauseReasonsAvailable: true, revision: resource.revision + 1 };
+  snapshot = { ...snapshot, active: snapshot.active.map((row) => row === resource ? updated : row) };
+}
 const setAsksPause = (sessionId: string, on: boolean, reason: "paused" | "resumed" | "ownerMessage") => {
   const was = asksPauses.get(sessionId);
   // 暂停委托 on a stop hold turns it into an explicit pause (the stop hold stays on it).
@@ -2927,6 +3441,7 @@ const setAsksPause = (sessionId: string, on: boolean, reason: "paused" | "resume
   if (on && changed) asksPauses.set(sessionId, { since: new Date().toISOString(), by: "owner", origin: "ownerPause", ...(was?.stopHold ? { stopHold: true } : {}) });
   if (!on) asksPauses.delete(sessionId);
   const asksPaused = asksPauses.get(sessionId) ?? null;
+  if (changed) projectMockAsksPause(sessionId);
   if (changed) emitCutex(sessionId, "cutex/asks/pauseChanged", { asksPaused, reason });
   return { asksPaused, changed };
 };
@@ -2936,6 +3451,7 @@ const stopHoldOn = (sessionId: string) => {
   const was = asksPauses.get(sessionId);
   if (was?.stopHold) return;
   asksPauses.set(sessionId, was ? { ...was, stopHold: true } : { since: new Date().toISOString(), by: "owner", origin: "ownerStop", stopHold: true });
+  projectMockAsksPause(sessionId);
   emitCutex(sessionId, "cutex/asks/pauseChanged", { asksPaused: asksPauses.get(sessionId), reason: "ownerStop" });
 };
 /** Queue resume / a turn-starting owner message: the stop hold ends (an explicit pause stays). */
@@ -2944,6 +3460,7 @@ const stopHoldOff = (sessionId: string, reason: "resumed" | "ownerMessage") => {
   if (!was?.stopHold) return;
   if (was.origin === "ownerStop") asksPauses.delete(sessionId);
   else asksPauses.set(sessionId, { since: was.since, by: was.by, origin: was.origin });
+  projectMockAsksPause(sessionId);
   emitCutex(sessionId, "cutex/asks/pauseChanged", { asksPaused: asksPauses.get(sessionId) ?? null, reason });
 };
 if (!LEGACY) {
@@ -2980,6 +3497,46 @@ if (PROJECT_PAUSE_SCENE) {
   if (lead) Object.assign(lead, { agentPause: leadPause });
 }
 
+// ?workunknown: r355's shape of a turn whose model is thinking (no streamed deltas yet, or just after its tools): an
+// open turn with workState "unknown". Its row still shows 运行中 (owner 2026-12-28).
+if (typeof location !== "undefined" && new URLSearchParams(location.search).has("workunknown")) {
+  for (const id of ["d-ayumi", "d-beta"]) {
+    const s = snapshot.active.find(x => x.cutexSessionId === id);
+    if (s) {
+      s.runtime = { ...s.runtime, status: "online", appServerConnected: true, connectionReason: null, activeTurnId: `${id}-thinking`, activeTurnObservedAt: agoIso(1), workState: "unknown" };
+      s.workState = "unknown";
+    }
+  }
+}
+
+// ?runtimeproblem=runtime_disconnected (or another connectionReason). Leave a stale
+// turn in the snapshot to exercise the desktop's compatibility path.
+const runtimeProblem = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("runtimeproblem");
+if (runtimeProblem && ["session_offline", "runtime_disconnected", "runtime_binding_mismatch", "runtime_closing", "runtime_stopped"].includes(runtimeProblem)) {
+  const eva = snapshot.active.find(s => s.cutexSessionId === "eva");
+  if (eva) {
+    eva.runtime = { ...eva.runtime, status: runtimeProblem === "runtime_disconnected" ? "online" : "offline",
+      connectionReason: runtimeProblem, appServerConnected: false, activeTurnId: "turn-4", workState: "generating" };
+    queues.set("eva", [mockQueued("核对今天的测试结果", 200)]);
+  }
+}
+
+// ?sidebarpauses: Lead is online with only an asks pause. Kai has a maintenance and an asks pause.
+// Add &projectpause to exercise all three layers, or &leftover for a hold left by the last upgrade.
+if (!LEGACY && typeof location !== "undefined" && new URLSearchParams(location.search).has("sidebarpauses")) {
+  for (const id of ["lead", "kai"]) asksPauses.set(id, { since: agoIso(9), by: "owner", origin: "ownerPause" });
+  const kai = snapshot.active.find((row) => row.cutexSessionId === "kai");
+  const pause: AgentPause = { cutexSessionId: "kai", phase: "paused", requestedAt: agoIso(12), by: "owner", pauseId: "maintenance:preview" };
+  agentPauses.set("kai", pause);
+  if (kai) {
+    const reasons = (kai as { pauseReasons?: unknown[] }).pauseReasons ?? [];
+    const maintenanceActive = !new URLSearchParams(location.search).has("leftover");
+    const reason = { ...pause, kind: "maintenance", source: "maintenance", maintenanceActive };
+    Object.assign(kai, { agentPause: pause, pauseReasons: [...reasons, reason] });
+  }
+}
+for (const id of asksPauses.keys()) projectMockAsksPause(id);
+
 // claude-quota-auto-continue: Sora hit its usage limit; cutex continues it ~23 min from now.
 type MockQuotaView = import("../../../shared/quotaContinue").QuotaContinueView;
 const quotaViews = new Map<string, MockQuotaView>();
@@ -2995,18 +3552,60 @@ if (!LEGACY) {
 // `?quotaHistory`: Kai's own last quota continuation (2026-11-18), unrelated to any delegation shown to it now.
 if (typeof location !== "undefined" && new URLSearchParams(location.search).has("quotaHistory"))
   quotaViews.set("kai", { cutexSessionId: "kai", enabled: true, pending: null, last: { at: "2026-11-18T05:41:00Z", result: "fired", reason: "started", resetAt: null } });
-const quotaViewOf = (sessionId: string): MockQuotaView => quotaViews.get(sessionId) ?? { cutexSessionId: sessionId, enabled: true, pending: null, last: null };
+// `?quotaSkip[=<agent>]`: a Codex agent (Mika by default) hit a limit with nothing to wait for (workspace credits used
+// up), so cutex did not schedule a continuation.
+const QUOTA_SKIP = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("quotaSkip");
+if (QUOTA_SKIP !== null)
+  quotaViews.set(QUOTA_SKIP || "mika", { cutexSessionId: QUOTA_SKIP || "mika", enabled: true, pending: null, last: { at: agoIso(3 * 60), result: "skipped", reason: "creditsDepleted", resetAt: null } });
+// quota-auto-continue-layers-v1: the agent's own setting over its account's over the global one. Each stored view keeps
+// its own `setting`; `enabled` / `source` / `account` are worked out when read. `?quotaLayers=off` sets the global switch off.
+type MockQuotaSetting = import("../../../shared/quotaContinue").QuotaSetting;
+const quotaDefaultsMock = {
+  global: typeof location === "undefined" || new URLSearchParams(location.search).get("quotaLayers") !== "off",
+  accounts: new Map<string, MockQuotaSetting>(typeof location !== "undefined" && new URLSearchParams(location.search).has("quotaLayers") ? [["claude", "on"]] : []),
+};
+/** The account (profile) each agent follows: the Claude agents the `claude` profile, the others `gamma`. */
+const quotaAccountOf = (sessionId: string) => {
+  const name = sessionId === "sora" || sessionId.startsWith("claude") ? "claude" : "gamma";
+  return { id: MOCK_PROFILE_IDS[name] ?? name, name };
+};
+function quotaLayered(view: MockQuotaView): MockQuotaView {
+  if (LEGACY) return view;
+  const setting: MockQuotaSetting = view.setting ?? (view.enabled ? "inherit" : "off");
+  const account = quotaAccountOf(view.cutexSessionId);
+  const own = quotaDefaultsMock.accounts.get(account.id) ?? "inherit";
+  const [enabled, source] = setting !== "inherit" ? [setting === "on", "agent" as const] : own !== "inherit" ? [own === "on", "account" as const] : [quotaDefaultsMock.global, "global" as const];
+  return { ...view, setting, enabled, source, account };
+}
+const quotaViewOf = (sessionId: string): MockQuotaView => quotaLayered(quotaViews.get(sessionId) ?? { cutexSessionId: sessionId, enabled: true, pending: null, last: null });
+function quotaDefaultsView(): import("../../../shared/quotaContinue").QuotaDefaults {
+  return { hostId: "mock", global: quotaDefaultsMock.global, accounts: ["gamma", "claude", "relay"].filter((n) => mockProfiles[n]).map((n) => ({ accountId: MOCK_PROFILE_IDS[n] ?? n, name: n, setting: quotaDefaultsMock.accounts.get(MOCK_PROFILE_IDS[n] ?? n) ?? "inherit" })) };
+}
+/** The agent's own setting (PATCH {setting}); stopping it cancels a pending continuation. */
+function quotaSetSetting(sessionId: string, setting: MockQuotaSetting) {
+  const stored = quotaViews.get(sessionId) ?? { cutexSessionId: sessionId, enabled: true, pending: null, last: null };
+  let next: MockQuotaView = quotaLayered({ ...stored, setting });
+  if (!next.enabled && stored.pending) next = { ...next, pending: null, last: { at: new Date().toISOString(), result: "cancelled", reason: "disabled", resetAt: stored.pending.resetAt } };
+  quotaViews.set(sessionId, next);
+  emit("hostEvent", envelope("cutex.host", { source: "cutex", correlation: {}, cutex: { method: "cutex/quotaAutoContinue/changed", params: { cutexSessionId: sessionId, reason: next.enabled ? "enabled" : "disabled", quotaAutoContinue: structuredClone(next), hostId: "mock" } } }));
+  return { ok: true as const, view: structuredClone(next) };
+}
+/** A layer changed: cancel what it stops, then say so (cutex/quotaAutoContinue/defaultsChanged). */
+function quotaDefaultsChanged(reason: "global" | "account"): void {
+  for (const [id, view] of quotaViews) if (view.pending && !quotaViewOf(id).enabled) quotaCancel(id, "disabled");
+  emit("hostEvent", envelope("cutex.host", { source: "cutex", correlation: {}, cutex: { method: "cutex/quotaAutoContinue/defaultsChanged", params: { ...quotaDefaultsView(), reason } } }));
+}
 /** cutex: the owner's message / stop / offline ends a pending continuation (host event). */
 function quotaCancel(sessionId: string, reason: string): MockQuotaView | null {
   const view = quotaViews.get(sessionId);
   if (!view?.pending) return null;
   const next: MockQuotaView = { ...view, pending: null, last: { at: new Date().toISOString(), result: "cancelled", reason, resetAt: view.pending.resetAt } };
   quotaViews.set(sessionId, next);
-  emit("hostEvent", envelope("cutex.host", { source: "cutex", correlation: {}, cutex: { method: "cutex/quotaAutoContinue/changed", params: { cutexSessionId: sessionId, reason: "cancelled", quotaAutoContinue: structuredClone(next), hostId: "mock" } } }));
-  return next;
+  const shown = quotaLayered(next);
+  emit("hostEvent", envelope("cutex.host", { source: "cutex", correlation: {}, cutex: { method: "cutex/quotaAutoContinue/changed", params: { cutexSessionId: sessionId, reason: "cancelled", quotaAutoContinue: structuredClone(shown), hostId: "mock" } } }));
+  return shown;
 }
 const mockAccounts = new Map<string, import("../../../shared/ipc").ProfileAccountView>();
-const mockLoggedOut = new Set<string>();
 const mockLogins = new Map<string, { login: import("../../../shared/ipc").ProfileLogin; polls: number }>();
 const mockNotify = new Map<string, import("../../../shared/ipc").NotificationLevel>();
 /** fs/file body for image paths (message thumbnails): PNG drawn on a canvas, SVG as utf8 text. */
@@ -3082,6 +3681,8 @@ async function wakeTurn(sessionId: string) {
   busy.add(sessionId);
   currentTurn.set(sessionId, turnId);
   nativeEvent(sessionId, "turn/started", { turn: { id: turnId, status: "inProgress", startedAt: Date.now() / 1000 } });
+  // cutex submits the wake as an owner input with a fixed text and an `agent-bus-wake-` client id (lib/busWake).
+  nativeEvent(sessionId, "item/completed", { turnId, item: { type: "userMessage", id: `u-wake-${seq}`, clientId: `agent-bus-wake-mock-${seq}`, content: [{ type: "text", text: "Read and handle the unread notes other agents left for you." }] } });
   await sleep(300);
   const n = readInbox(sessionId, turnId);
   await sleep(900);
@@ -3200,8 +3801,10 @@ const ALPHA = "ssh-ae3e47b1";
 const WORKSTATION_CUTEX_BUILD: CutexBuild = { ...MOCK_CUTEX_BUILD, release: "r217", commit: "46bbfcc0e1d2c3b4a5968778695a4b3c2d1e0f9a" };
 /** …and so lacks notes and side chats (like the real r225): per-host gating of the notes / side-chat entries. */
 // `?searchlegacy`: workstation's cutex predates session-search-v1 (its sidebar search stays name / preview only).
-const WORKSTATION_MISSING_FEATURES: readonly string[] = ["notes", "side-chat", ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("searchlegacy") ? ["session-search-v1"] : []), ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("copyLegacy") ? ["fs-file-transfer-v1"] : []), ...(OLD_SERVICES ? ["services-organize"] : [])];
-const withoutWorkstationGaps = (featureList: string[]) => featureList.filter((f) => !WORKSTATION_MISSING_FEATURES.includes(f));
+const WORKSTATION_MISSING_FEATURES: readonly string[] = ["notes", "side-chat", ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("searchlegacy") ? ["session-search-v1"] : []), ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("copyLegacy") ? ["fs-file-transfer-v1"] : []), ...(OLD_SERVICES ? ["services-organize"] : []), ...(typeof location !== "undefined" && new URLSearchParams(location.search).get("paSuspended") === "nolinks" ? ["peers-v2"] : [])];
+const WORKSTATION_OLDER_PA = typeof location !== "undefined" && new URLSearchParams(location.search).get("paParity") === "mixed";
+const withoutWorkstationGaps = (featureList: string[]) => featureList.filter((f) =>
+  !WORKSTATION_MISSING_FEATURES.includes(f) && (!WORKSTATION_OLDER_PA || f !== PA_PARITY_FEATURE));
 /** What such a cutex answers on the notes / side-chat routes. */
 const routeNotFound = async (): Promise<never> => { throw new Error("route_not_found: management v2 route not found"); };
 /**
@@ -3215,11 +3818,14 @@ const MOCK_SELF_FINGERPRINT = "116df1968daccae0";
 /** 用令牌连接: who the imported token is on the shared host (user ema, two projects, may send). */
 const MOCK_TOKEN_USER: import("../../../shared/users").HostUserAccess = { isOwner: false, pending: false, userId: "u-ema", name: "ema", displayName: "Ema", grant: { projects: ["proj-thesis", "proj-lab-notes"], standaloneAgents: [], send: true }, scope: "full" };
 const MOCK_OTHER_OWNER: HostOwner = { displayName: "ema", fingerprint: "6060078263515bfd", confirmed: true, source: "firstRootClaim" };
-const OWNER_UNCONFIRMED = typeof location !== "undefined" && new URLSearchParams(location.search).has("ownerunconfirmed");
+// `?readstate=unconfirmed` (dev/mockAttention): the owner is unconfirmed too, and confirming it settles the refusal.
+const OWNER_UNCONFIRMED = typeof location !== "undefined" && (new URLSearchParams(location.search).has("ownerunconfirmed") || new URLSearchParams(location.search).get("readstate") === "unconfirmed");
 const mockOwners: Record<string, HostOwner | null> = {
   local: OWNER_UNCONFIRMED ? { displayName: null, fingerprint: null, confirmed: false, source: null } : { displayName: "Sam", fingerprint: MOCK_SELF_FINGERPRINT, confirmed: true, source: "firstRootClaim" },
-  [WORKSTATION]: MOCK_OTHER_OWNER,
+  // `?ownerPair=…` (peers mock, same-owner pairing): workstation is this owner's too, so it is listed under 我的主机.
+  [WORKSTATION]: typeof location !== "undefined" && new URLSearchParams(location.search).has("ownerPair") ? { displayName: "Sam", fingerprint: MOCK_SELF_FINGERPRINT, confirmed: true, source: "firstRootClaim" } : MOCK_OTHER_OWNER,
 };
+settleMockOwnerPerson(() => !!mockOwners.local?.confirmed);
 const mockOwnerOf = async (hostId: string): Promise<HostOwner | null> => (LEGACY ? null : structuredClone(mockOwners[hostId] ?? null));
 /** PUT / DELETE /v2/users/owner-person: this machine's root credential only. */
 async function mockSetOwner(hostId: string, publicKey: string | null): Promise<import("../../../shared/users").UsersResult<HostOwner | null>> {
@@ -3238,7 +3844,7 @@ let mockHosts: MockHosts = FRESH ? {
   startOn: "last",
   hosts: FRESH === "noHost" ? [] : [
     { id: "local", kind: "local", label: "my-laptop", target: null, remotePort: null, cutexPath: null, paired: true, lastConnectedAt: null, autoConnect: true, color: HOST_PALETTE[0], platform: null,
-      conn: { epoch: mockEpoch("local"), tunnel: null, daemon: FRESH === "empty" ? { kind: "connected", baseUrl: "mock://", hostId: "my-laptop" } : FRESH_DOWN, cutexBuild: FRESH === "empty" ? MOCK_CUTEX_BUILD : null } },
+      conn: { epoch: mockEpoch("local"), tunnel: null, daemon: FRESH_UP ? { kind: "connected", baseUrl: "mock://", hostId: "my-laptop" } : FRESH === "unauthorized" ? FRESH_REFUSED : FRESH_DOWN, cutexBuild: FRESH_UP ? MOCK_CUTEX_BUILD : null } },
   ],
   groups: [],
   tunnel: null,
@@ -3252,9 +3858,10 @@ let mockHosts: MockHosts = FRESH ? {
       conn: { epoch: mockEpoch("local"), tunnel: null, daemon: { kind: "connected", baseUrl: "mock://", hostId: "HOST-A" }, cutexBuild: MOCK_CUTEX_BUILD } },
     { id: WORKSTATION, kind: "ssh", label: "workstation", target: "workstation", targets: ["workstation", "workstation-lan"], remotePort: 24270, cutexPath: "cutex", paired: true, lastConnectedAt: iso(26 * 3600), autoConnect: MULTI_HOST !== null || OLD_SERVICES || XH_SCENE, color: HOST_PALETTE[1], platform: "linux", tokenId: MOCK_WORKSTATION_TOKEN.id, connectAs: "owner" },
     { id: ALPHA, kind: "ssh", label: "alpha", target: "alex@alpha", targets: ["alex@alpha"], remotePort: 24270, cutexPath: "cutex", paired: true, lastConnectedAt: iso(3 * 86400), autoConnect: true, color: HOST_PALETTE[2], platform: "macos", connectAs: "owner" },
+    // `?longLists=N`: the hosts are made up to N below, in one place (dev/longListsBatch1; docs/ui/long-list.md §6).
   ],
-  // P2 mock: one group (this machine + workstation; Settings → 主机 → 分组 edits it).
-  groups: [{ id: "grp-work0001", name: "工作", hosts: ["local", WORKSTATION] }],
+  // P2 mock: one group (this machine + workstation; Settings → 主机 → 分组 edits it). `?longLists=N`: N groups in all.
+  groups: [{ id: "grp-work0001", name: "工作", hosts: ["local", WORKSTATION] }, ...mockExtraRows((i) => ({ id: `grp-list${String(i).padStart(4, "0")}`, name: `分组 ${i}`, hosts: ["local"] }), 1)],
   tunnel: null,
   weakSecretStorage: false,
 };
@@ -3294,6 +3901,18 @@ if (ROUTE_SCENE && !FRESH) {
   };
 }
 if (OLD_SERVICES && !FRESH && !NO_LOCAL) mockHosts = { ...mockHosts, scope: { kind: "group", id: "grp-work0001" } };
+// `?longLists=N` (dev/longListsBatch1): Settings → 主机 lists N hosts — the extra ones are SSH hosts not connected now
+// (no autoConnect), last connected over the past two months or never.
+if (LONG_LISTS !== null && !FRESH) {
+  const platforms = ["linux", "windows", "macos", null] as const;
+  const extra = Array.from({ length: longListExtra(mockHosts.hosts.length) }, (_, i): MockHosts["hosts"][number] => {
+    const name = longListSlug(i).replace(/-\d+$/, "");
+    const label = i % 4 === 1 ? `${name}-gpu` : i % 4 === 2 ? `lab-${name}` : name;
+    const target = i % 3 ? `sam@${label}` : label;
+    return { id: `ssh-${longListHex(17, i, 8)}`, kind: "ssh", label: `${label}-${i + 1}`, target, targets: [target], remotePort: 24270, cutexPath: "cutex", paired: i % 9 !== 4, lastConnectedAt: i % 7 === 3 ? null : iso(longListAgoMs(i) / 1000), autoConnect: false, color: HOST_PALETTE[1 + (i % (HOST_PALETTE.length - 1))], platform: platforms[i % platforms.length]!, connectAs: i % 5 === 2 ? "member" : "owner" };
+  });
+  mockHosts = { ...mockHosts, hosts: [...mockHosts.hosts, ...extra] };
+}
 /** The focus host of a scope without a member: this machine, or (no local host) the first host. */
 const mockFallbackFocus = () => (mockHosts.hosts.some((h) => h.id === "local") ? "local" : (mockHosts.hosts[0]?.id ?? "local"));
 const mockSwitchTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -3348,7 +3967,7 @@ function mockConnect(id: string) {
   emitOn(id, "daemonState", mockDaemonOf(id));
   const later = (fn: () => void, ms: number) => mockSwitchTimers.set(id, setTimeout(() => mockConn(id)?.epoch === epoch && fn(), ms));
   later(() => {
-    if (host.kind === "local" && FRESH && FRESH !== "empty") return setMockDaemon(FRESH_DOWN, id);
+    if (host.kind === "local" && FRESH && !FRESH_UP) return setMockDaemon(FRESH === "unauthorized" ? FRESH_REFUSED : FRESH_DOWN, id);
     if (host.kind === "local") return setMockDaemon({ kind: "connected", baseUrl: "mock://", hostId: FRESH ? "my-laptop" : "HOST-A" }, id);
     if (id === ALPHA) {
       // Never reachable: the tunnel times out and retries every 15 s.
@@ -3441,7 +4060,8 @@ function remoteApi(hostId: string, rootApi: DesktopApi): Partial<DesktopApi> {
     async listProfiles() {
       return { defaultProfile: "gamma", profiles: ["gamma", "claude", "relay"].filter((n) => mockProfiles[n]).map((n) => mockProfileItem(n, hostId)) };
     },
-    async getProfile(name) { return mockProfileDetail(name, hostId); },
+    async getProfile(name) { return mockProfileDetail(name, hostId, true); },
+    ...projectRootApi(hostId),
     // Its own heavy-read slots (another automatic number; alpha: an older cutex without them).
     async getSettings() {
       const { heavyReadConcurrency: _h, heavyReadConcurrencyDefault: _hd, heavyReadConcurrencyActive: _ha, heavyReadConcurrencyOptions: _ho, ...shared } = await rootApi.getSettings();
@@ -3518,12 +4138,16 @@ function remoteApi(hostId: string, rootApi: DesktopApi): Partial<DesktopApi> {
   };
 }
 /** `bridge.apiFor`: the shown host = `api`; another connected host = the shared world with its own sidebar / daemon state / approvals / notes. */
+const switchMock = (host: () => string) => mockSameService(host, () => Object.keys(mockProfiles).map(name => mockProfileItem(name, host())),
+  sessionId => (host() === "local" ? snapshot : remoteSnapshot()).active.find(row => row.cutexSessionId === sessionId));
+
 function mockApiFor(api: DesktopApi, hostId: string): DesktopApi {
   if (hostId === mockHosts.active) return api;
   const emitRemote = (method: string, params: Record<string, unknown>) => emitOn(hostId, "hostEvent", hostEnvelope(hostId, "cutex.host", method, params));
   const own: Partial<DesktopApi> = {
     ...mockUserLayoutApi(hostId, (section, revision) => emitRemote("cutex/users/me/layoutChanged", { docKey: "owner", section, revision })),
-    ...(hostId === "local" ? {} : Object.assign({}, ...MODULE_MOCKS.map(({ mock }) => mock.remote?.(hostId, emitRemote) ?? {}))),
+    ...switchMock(() => hostId),
+    ...(hostId === "local" ? {} : Object.assign({}, ...MODULE_MOCKS.map(({ mock }) => mock.remote?.(hostId, emitRemote, core.selectedRuntimeVersion) ?? {}))),
     ...(hostId === "local" ? {} : remoteApi(hostId, api)),
     ...(hostId === WORKSTATION ? {
       async capabilities() {
@@ -3541,8 +4165,9 @@ function mockApiFor(api: DesktopApi, hostId: string): DesktopApi {
         return c && { ...c, ...(c.user ? { user: mockConnectionUser(hostId) } : {}) };
       },
     } : {}),
-    // ?readstate: other hosts are multi-person hosts this device is not bound on (dev/mockAttention).
-    ...mockAttentionUnbound,
+    // ?readstate: other hosts are multi-person hosts this device is not bound on (dev/mockAttention); ?readstate=unbound:
+    // workstation until it knows this desktop's key.
+    ...(hostId === WORKSTATION ? mockAttentionUntilKnown(hostId) : mockAttentionUnbound),
     async daemonState() {
       return mockDaemonOf(hostId);
     },
@@ -3556,11 +4181,13 @@ function mockApiFor(api: DesktopApi, hostId: string): DesktopApi {
       return mockSetOwner(hostId, null);
     },
     async sidebar() {
+      startLockUnread();
       // A copy, like the IPC reply: the renderer keeps unchanged sessions' previous objects (lib/sidebarShare).
       return structuredClone(hostId === "local" ? moduleSidebar({ ...snapshot, retired: snapshot.retired.map(retiredProjection) }) : remoteSnapshot());
     },
     // The mock lists its archived agents from the start (no archivedPending).
     async sidebarLoadArchived() {},
+    async sessionWork() { return null; },
     async subscribe(sessionId, from) {
       await api.subscribe(sessionId, from);
       mockViewHosts.set(sessionId, hostId);
@@ -3709,8 +4336,16 @@ if (IMAGE_STEER) {
   currentTurn.set("kai", "kai-t2");
 }
 const core: MockCore = {
+  selectedRuntimeVersion: (name) => MODULE_MOCKS.find(({ mock }) => mock.selectedRuntimeVersion)?.mock.selectedRuntimeVersion?.(name) ?? null,
+  setRevertPause: (id, paused) => paused ? pauseAgentMock(id) : resumeAgentMock(id),
+  setAgentPause: (id, pause, reasons) => {
+    if (reasons !== undefined) setPauseReasons(id, reasons);
+    return pause ? setAgentPause(id, pause) : resumeAgentMock(id);
+  },
   ownerNotificationPages: { register: registerMockOwnerNotes, rows: mockNotificationRows, page: mockNotificationPage },
+  longLists: mockLongLists,
   legacy: LEGACY,
+  profileRecords: { name: mockProfileName, remove: (name) => { delete mockProfiles[name]; } },
   projectRecords: () => snapshot,
   emit,
   emitCutex(sessionIds, method, params) {
@@ -3788,6 +4423,24 @@ function withModuleApis(coreApi: Partial<DesktopApi> & ThisType<DesktopApi>): De
 // (e.g. tip.tray, tip.update, tip.minorAgent; combine with ?shelves for tip.shelf); `?help` = Settings → 帮助;
 // `?onboarding=ask` = the automatic onboarding on a new device (asks first).
 /** Preview scenarios accept query strings and shareable hash parameters; hash wins on conflicts. */
+/** The mock host's project MCP layers (cutex ~/.cutex/scoped-mcp.json): the 桌面 project starts with two servers. */
+const mockProjectMcp = new Map<string, { servers: Record<string, Record<string, unknown>>; revision: number; updatedAt: string | null; conflicted?: boolean }>();
+function mockProjectMcpLayer(projectId: string) {
+  let layer = mockProjectMcp.get(projectId);
+  if (!layer) {
+    layer = projectId === "desktop"
+      ? { servers: { playwright: { command: "npx", args: ["-y", "@playwright/mcp"] }, github: { url: "https://api.githubcopilot.com/mcp/", http_headers: { Authorization: "Bearer mock-secret" } } }, revision: 1, updatedAt: "2026-12-20T03:15:00Z" }
+      : { servers: {}, revision: 0, updatedAt: null };
+    mockProjectMcp.set(projectId, layer);
+  }
+  return layer;
+}
+/** cutex shows env / header values as `<redacted>`. */
+function mockRedactMcp(servers: Record<string, Record<string, unknown>>): Record<string, Record<string, unknown>> {
+  const hide = (m: unknown) => (m && typeof m === "object" ? Object.fromEntries(Object.keys(m).map((k) => [k, "<redacted>"])) : m);
+  return Object.fromEntries(Object.entries(servers).map(([name, c]) => [name, { ...c, ...(c.env ? { env: hide(c.env) } : {}), ...(c.http_headers ? { http_headers: hide(c.http_headers) } : {}) }]));
+}
+
 export function previewScenarioParams(source: Pick<Location, "search"> & Partial<Pick<Location, "hash">> = location): URLSearchParams {
   const params = new URLSearchParams(source.search);
   const hash = new URLSearchParams((source.hash ?? "").replace(/^#\??/, ""));
@@ -3911,6 +4564,14 @@ export function installMockBridge(): void {
     for (const name of Object.keys(mockProfiles)) delete mockProfiles[name];
     (mockSettings as { defaultProfile: string | null }).defaultProfile = null;
   }
+  // ?fresh=nomodel: one Profile, signed in, without a model (a fresh Codex sign-in, a custom endpoint left empty).
+  if (FRESH === "noModel") {
+    for (const name of Object.keys(mockProfiles)) if (name !== "omega") delete mockProfiles[name];
+    // With ?modelRefused the list still shows a model (a variant / Profile mismatch): only the create is refused.
+    if (!MODEL_REFUSED) delete mockProfiles.omega!.config.model;
+    (mockSettings as { defaultProfile: string | null }).defaultProfile = "omega";
+  }
+  if (START_BUBBLE_SCENE && snapshot.projects) snapshot.projects.projects = snapshot.projects.projects.map((p) => ({ ...p, director_cutex_session_id: null }));
   if (LIVE_DELTAS) {
     (window as unknown as { __cutexMockLiveDeltas: unknown }).__cutexMockLiveDeltas = {
       stream: mockLiveStream,
@@ -3951,7 +4612,7 @@ export function installMockBridge(): void {
   // ?ws=start|project|split|replace|popup: the workspaces (dev/devWorkspaces.ts; `&wsDrag=shelf|edge|conv` holds a row mid-drag).
   if (/[?&]ws=/.test(location.search)) void import("./devWorkspaces").then((m) => m.installDevWorkspaces(new URLSearchParams(location.search)));
   // Identity menu: the OS account name is the owner's default name (`?longname`: a very long one).
-  let multiWindowMigration = true;
+let multiWindowMigration = true;
   prepareMockLayout();
   // ?keySchemes[=builtin|nosync|legacy]: shortcut schemes in Settings → 键盘快捷键 (dev/mockKeySchemes.ts).
   if (/[?&]keySchemes\b/.test(location.search)) void import("./mockKeySchemes").then((m) => m.installMockKeySchemes(new URLSearchParams(location.search).get("keySchemes") ?? ""));
@@ -3988,6 +4649,8 @@ export function installMockBridge(): void {
     debug: mockDebug(MOCK_PLATFORM, event => emit("debug", event)),
     imageCache: mockImageCache(),
     platform: MOCK_PLATFORM,
+    // 卸载 cutex (docs/deploy/UNINSTALL.md): canned only, never removes or starts anything (dev/mockUninstall; macOS answers unsupportedPlatform).
+    uninstall: mockUninstall(MOCK_PLATFORM),
     // ?platform=darwin: the title bar keeps clear of the traffic lights (no real buttons in a browser).
     ...(MOCK_PLATFORM === "darwin" ? { window: { control: async () => {}, setChrome: async () => {}, nativeControls: "left" as const } } : {}),
     // ?caption (Windows): the window buttons the app draws (components/WindowControls, owner 2026-12-02), as in Electron
@@ -3998,12 +4661,27 @@ export function installMockBridge(): void {
     shell: {
       async setMemoryHost(value) { shellState.prefs.memoryHost = value; return structuredClone(shellState); },
       remoteCopies: (request) => import("../modules/remote-copies/mock").then(m => m.mockCopyRequest(request)),
+      fileUploads: (request) => import("./mockFileUploads").then(m => { m.seedMockFiles(mockHosts.active, (views) => emit("fileUploads", views)); return m.mockFileUploadRequest(request) as never; }),
+      addFiles: (hostId, sessionId, files) => import("./mockFileUploads").then(m => { m.seedMockFiles(mockHosts.active, (views) => emit("fileUploads", views)); return m.mockAddFiles(hostId, sessionId, files); }),
       // By name, as main decides for a file without the executable bit (main/localFiles.ts).
       async filePathInfo(_hostId, path) { const type = fileNameType(path); return type === "script" || type === "program" ? { canOpen: false, runnable: type } : { canOpen: true }; },
       async filePath(hostId, path, action) { console.info("[mock local file]", hostId, action, path); },
       ...remoteCloseShell,
+      alertDisplays: () => import("../modules/notifications/mock").then((m) => m.mockAlertDisplays(shellState)),
+      setAlertDisplay: (value) => import("../modules/notifications/mock").then((m) => m.mockSetAlertDisplay(shellState, value)),
+      popoutDisplays: () => import("../modules/message-popout/mock").then((m) => m.mockPopoutDisplays(shellState)),
+      setPopoutDisplay: (value) => import("../modules/message-popout/mock").then((m) => m.mockSetPopoutDisplay(shellState, value)),
       async state() {
         return structuredClone(shellState);
+      },
+      // 开机时自动打开 (main/loginItem.ts): `?loginitem=side|dev|on|hidden|disabled` sets what the "system" reports.
+      async loginItem() {
+        return structuredClone(mockLoginItem);
+      },
+      async setLoginItem(enabled, startHidden) {
+        if (mockLoginItem.blocked) throw new Error(`login_item_blocked: ${mockLoginItem.blocked}`);
+        mockLoginItem = { blocked: null, enabled, startHidden: enabled && startHidden };
+        return structuredClone(mockLoginItem);
       },
       async setCloseBehavior(value) {
         shellState.prefs.closeBehavior = value;
@@ -4019,6 +4697,10 @@ export function installMockBridge(): void {
         shellState.prefs = multiWindowChange(shellState.prefs, false, { kind: "set", value }).prefs;
         return structuredClone(shellState);
       },
+      // 项目看板 retired (lib/boardRetired): `?boardUsed` = this device used the old window (its prefs file exists).
+      async boardWasUsed() {
+        return /[?&]boardUsed\b/.test(location.search);
+      },
       async migrateMultiWindow(value) {
         const next = multiWindowChange(shellState.prefs, multiWindowMigration, { kind: "migrate", value });
         multiWindowMigration = next.migrationOpen;
@@ -4032,14 +4714,15 @@ export function installMockBridge(): void {
         shellState.prefs.terms = value;
       },
       async setAttention(count) {
-        document.title = count > 0 ? `(${count}) Cutex` : "Cutex";
+        document.title = count > 0 ? `(${count}) ${APP_NAME}` : APP_NAME;
       },
       async logError(entry) {
         console.info("[mock error log]", entry);
       },
       async openLogs() {},
+      async openUpdateLog() {},
       async openQuickstart() {
-        console.info("[mock] open docs/QUICKSTART.md");
+        console.info("[mock] open README.md");
       },
       async quit() {
         console.info("[mock] quit");
@@ -4065,8 +4748,8 @@ export function installMockBridge(): void {
         return structuredClone(shellState);
       },
     },
-    launchArt: mockLaunchArt(),
     fontPack: mockFontPack(),
+    gpuStatus: mockGpuStatus(),
     update: {
       async state() {
         return structuredClone(update);
@@ -4319,9 +5002,16 @@ export function installMockBridge(): void {
         return mockBrowse(path);
       },
       async sidebar() {
+        startLockUnread();
+        if (!mockRemote() && !archivedRead) return structuredClone(moduleSidebar({ ...snapshot, retired: [], partial: true, archivedPending: { count: snapshot.retired.length } }));
         return structuredClone(mockRemote() ? remoteSnapshot() : moduleSidebar({ ...snapshot, retired: snapshot.retired.map(retiredProjection) }));
       },
-      async sidebarLoadArchived() {},
+      // The mock lists its archived agents from the start, except with ?archivedLazy.
+      async sidebarLoadArchived() {
+        if (mockRemote() || archivedRead) return;
+        setTimeout(() => { archivedRead = true; emitOn(mockHosts.active, "sidebarChanged", { reason: "archived" }); }, 1500);
+      },
+      async sessionWork() { return null; },
       async bootstrap(id, turnLimit) {
         if (MEDIA_BLOBS_SCENE && id === "eva") await prepareMediaBlobs();
         // `?notesslow`: Eva's first history page takes 3 s (an agent with many owner notes opened over a slow link).
@@ -4382,6 +5072,20 @@ export function installMockBridge(): void {
       },
       async subscribe(sessionId) {
         mockViewHosts.delete(sessionId);
+        // ?queuedStartStopped[=runtime]: replay either failure separately on offline Rei.
+        const stopped = sessionId === "rei" && typeof location !== "undefined"
+          ? new URLSearchParams(location.search).get("queuedStartStopped") : null;
+        if (stopped !== null) {
+          const error = { source: "cutex", code: "revision_conflict", message: "a newer runtime stop superseded the queued start",
+            retryable: false, details: { reason: "runtime_intent_changed" } };
+          if (stopped === "runtime") {
+            setTimeout(() => emitCutex(sessionId, "cutex/runtime/failed", { reason: "offline-submit", error }), 200);
+          } else {
+            const item = mockQueued("检查一下刚才的测试结果", 10);
+            queues.set(sessionId, [item]);
+            setTimeout(() => emitCutex(sessionId, "cutex/userInput/startFailed", { queueIds: [item.queueId], error }), 200);
+          }
+        }
         if (LIVE_DELTAS && sessionId === "eva" && !liveDemoPlayed) {
           liveDemoPlayed = true;
           const mode = new URLSearchParams(location.search).get("live-deltas");
@@ -4611,10 +5315,28 @@ export function installMockBridge(): void {
       async setQuotaAutoContinue(sessionId, enabled) {
         const view = quotaViewOf(sessionId);
         if (view.enabled === enabled) return { ok: true as const, view: structuredClone(view) };
-        const next: MockQuotaView = enabled ? { ...view, enabled } : { ...view, enabled, pending: null, last: view.pending ? { at: new Date().toISOString(), result: "cancelled", reason: "disabled", resetAt: view.pending.resetAt } : view.last };
-        quotaViews.set(sessionId, next);
-        emit("hostEvent", envelope("cutex.host", { source: "cutex", correlation: {}, cutex: { method: "cutex/quotaAutoContinue/changed", params: { cutexSessionId: sessionId, reason: enabled ? "enabled" : "disabled", quotaAutoContinue: structuredClone(next), hostId: "mock" } } }));
-        return { ok: true as const, view: structuredClone(next) };
+        return quotaSetSetting(sessionId, enabled ? "on" : "off");
+      },
+      async setQuotaAutoContinueSetting(sessionId, setting) {
+        return quotaSetSetting(sessionId, setting);
+      },
+      async quotaAutoContinueDefaults() {
+        return LEGACY ? null : quotaDefaultsView();
+      },
+      async setQuotaAutoContinueGlobal(global) {
+        if (quotaDefaultsMock.global !== global) {
+          quotaDefaultsMock.global = global;
+          quotaDefaultsChanged("global");
+        }
+        return { ok: true as const, defaults: quotaDefaultsView() };
+      },
+      async setQuotaAutoContinueAccount(accountId, setting) {
+        if ((quotaDefaultsMock.accounts.get(accountId) ?? "inherit") !== setting) {
+          if (setting === "inherit") quotaDefaultsMock.accounts.delete(accountId);
+          else quotaDefaultsMock.accounts.set(accountId, setting);
+          quotaDefaultsChanged("account");
+        }
+        return { ok: true as const, defaults: quotaDefaultsView() };
       },
       async cancelQuotaAutoContinue(sessionId) {
         return { ok: true as const, view: structuredClone(quotaCancel(sessionId, "owner") ?? quotaViewOf(sessionId)) };
@@ -4686,18 +5408,32 @@ export function installMockBridge(): void {
       },
       // session-sandbox-extras: network / extra writable roots of a workspace-write agent, pushed to the
       // live thread (thread/settings/updated) like cutex does.
+      // session-fork-reminder (r338): Mika is a fork of Eva (visible), Lead a fork of the archived old Mika (id only).
+      // `?nofeat=session-fork-reminder`: a host before r338 (the page shows what this device remembers, no action).
+      async forkReminder(sessionId) {
+        const f = MOCK_FORKS[sessionId];
+        return f ? { isFork: true, sourceSessionId: f.source, sourceName: f.name, reminderDismissed: f.dismissed, remainingCount: f.remainingCount, limitedReminderSupported: MOCK_LIMITED_REMINDERS, updatedAt: f.at, updatedBy: f.at ? "owner" : null }
+          : { isFork: false, sourceSessionId: null, sourceName: null, reminderDismissed: false, updatedAt: null, updatedBy: null };
+      },
+      async setForkReminder(sessionId, body) {
+        const f = MOCK_FORKS[sessionId];
+        if (!f) throw new Error("session_not_fork");
+        const dismissed = body.reminderDismissed ?? false;
+        const remainingCount = body.reminderPolicy?.limit ?? null;
+        if (f.dismissed !== dismissed || f.remainingCount !== remainingCount) {
+          f.dismissed = dismissed;
+          f.remainingCount = remainingCount;
+          f.at = new Date().toISOString();
+        }
+        return { reminderDismissed: f.dismissed, remainingCount: f.remainingCount, limitedReminderSupported: MOCK_LIMITED_REMINDERS, updatedAt: f.at, updatedBy: f.at ? "owner" : null };
+      },
       async sessionSandboxExtras(sessionId) {
         return mockSandboxExtras(sessionId);
       },
       async setSessionSandboxExtras(sessionId, patch) {
         const current = mockSandboxExtras(sessionId);
-        if (!current.editable) throw new Error(current.reason === "unsupported_runtime" ? "Claude agents use their own write / command rules" : "network access and extra writable directories apply only to workspace-write");
-        const roots = patch.writableRoots?.map((r) => r.replace(/[\\/]+$/, "") || r);
-        if (roots?.some((r) => !/^(\/|[A-Za-z]:[\\/])/.test(r))) throw new Error("writableRoots entries must be absolute paths");
-        if (roots?.some((r) => /[\\/]\.cutex([\\/]|$)/.test(r))) throw new Error("writable root is inside the cutex home");
         const profile = profileOf(sessionId);
-        const policy = (MOCK_SETTINGS[profile]?.sandboxPolicy ?? {}) as Record<string, unknown>;
-        const next = { ...policy, networkAccess: patch.networkAccess ?? current.networkAccess, writableRoots: roots ? [...new Set(roots)] : current.writableRoots };
+        const next = patchedSandboxPolicy(current, MOCK_SETTINGS[profile]?.sandboxPolicy as SandboxPolicy | undefined, patch);
         MOCK_SETTINGS[profile] = { ...MOCK_SETTINGS[profile], sandboxPolicy: next };
         setTimeout(() => nativeEvent(sessionId, "thread/settings/updated", { threadSettings: MOCK_SETTINGS[profile] }), 150);
         return { ...mockSandboxExtras(sessionId), changed: true, live: { status: "applied" as const } };
@@ -4710,8 +5446,21 @@ export function installMockBridge(): void {
       },
       async updateThreadSettings(sessionId, _threadId, patch) {
         const profile = profileOf(sessionId);
+        // r324 Claude runtime: a model switch while the turn runs waits for the next turn (lib/pendingSettings); the
+        // running mock turn never ends, so the switch stays pending (「下一回合生效」 beside the pickers).
+        const running = !!snapshot.active.find((s) => s.cutexSessionId === sessionId)?.runtime.activeTurnId;
+        if (profile === "claude" && running && "model" in patch) {
+          // The adapter's model status (claude/runtime/statusChanged modelObservation): the saved pair is pending.
+          const now = MOCK_SETTINGS[profile] ?? {};
+          setTimeout(() => nativeEvent(sessionId, "claude/runtime/statusChanged", { modelObservation: {
+            requestedModel: patch.model, requestedEffort: patch.effort ?? now.effort ?? null, effectiveModel: now.model ?? null, effectiveEffort: now.effort ?? null, appliesToNextTurn: true,
+            observedForRequestedModel: null, lastObservedModel: null,
+          } }), 150);
+          return { appliesOn: "nextTurn" as const };
+        }
         MOCK_SETTINGS[profile] = { ...MOCK_SETTINGS[profile], ...patch };
         nativeEvent(sessionId, "thread/settings/updated", { threadSettings: MOCK_SETTINGS[profile] });
+        return {};
       },
       async quotaConfig(profile) {
         const reader = (label: string, over: Record<string, unknown> = {}) => ({
@@ -4793,17 +5542,24 @@ export function installMockBridge(): void {
         const all = ["AGENTS.md", "PLAN.md", "docs/DESIGN.md", "docs/research/zcode-ui.md", "apps/desktop/src/main/daemon.ts", "apps/desktop/src/main/index.ts"];
         return { query: q, results: all.filter((p) => p.toLowerCase().includes(q.toLowerCase())).map((path) => ({ path, score: 1 })) };
       },
-      async gitStatus() {
+      async gitStatus(scope) {
         broadRootRefusal();
+        // managed-worktrees-create-v1: a worktree session reports its own `cutex/…` branch at the base, nothing changed yet.
+        const worktree = scope?.kind === "session" ? mockWorktreeOf(scope.id) : null;
+        if (worktree) return { isRepo: true, branch: worktree.branch, upstream: null, ahead: 0, behind: 0, head: { sha: worktree.baseSha, subject: "Usage page" }, files: [] };
         // `?gitBusy`: the host answers git_status_busy (owner 2026-11-16); `?gitBusy=N`: only the first N reads.
         const busy = new URLSearchParams(location.search).get("gitBusy");
         if (busy !== null && (busy === "" || gitBusyReads++ < Number(busy))) {
           await new Promise((r) => setTimeout(r, 200));
           throw new Error("Error invoking remote method 'cutex-desktop:invoke': CutexApiError: git_status_busy: git status is busy; retry shortly");
         }
+        // `?gitUntracked` (owner 2026-12-03): a repo whose agents' folder is not git-ignored — no tracked change and
+        // ~150k untracked files under agent-home/ (`?gitUntracked=N` for N), each with the line count a host sends.
+        const untrackedAsked = new URLSearchParams(location.search).get("gitUntracked");
+        if (untrackedAsked !== null) return mockUntrackedStatus(untrackedAsked === "" ? 147_510 : Number(untrackedAsked));
         return {
-          isRepo: true, branch: "main", upstream: null, ahead: 0, behind: 0, head: { sha: "6b1d8bd0", subject: "Usage page" },
-          files: [
+          isRepo: true, branch: "main", upstream: null, ahead: 0, behind: 0, head: { sha: MOCK_HEAD_SHA, subject: "Usage page" },
+          files: mockWorktreeClean() ? [] : [
             { path: "apps/desktop/src/main/daemon.ts", origPath: null, status: "modified", staged: false, added: 31, deleted: 2 },
             { path: "docs/DESIGN.md", origPath: null, status: "modified", staged: false, added: 12, deleted: 1 },
             { path: "apps/desktop/src/renderer/src/lib/paneLayout.ts", origPath: null, status: "modified", staged: false, added: 8, deleted: 3 },
@@ -4832,6 +5588,7 @@ export function installMockBridge(): void {
       async profileLoginStatus(profile, loginId) {
         const entry = mockLogins.get(loginId)!;
         if (entry.login.status === "pending" && ++entry.polls >= 3) {
+          mockLoggedOut.delete(profile);
           entry.login = { ...entry.login, status: "succeeded", authUrl: null, finishedAt: new Date().toISOString() };
           mockAccounts.set(profile, { account: { loggedIn: true, authMode: "chatgpt", email: "owner@example.com", planType: "pro", lastRefresh: null, authFilePresent: true }, supportedLoginTypes: ["chatgpt", "apiKey"], activeLogin: null });
         }
@@ -4898,6 +5655,13 @@ export function installMockBridge(): void {
       async renameFormalAgent(id, request) {
         return mockRename(snapshot, id, request);
       },
+      // cutex project-member-scope-v1 (dev/mockMemberScope): members' 职责.
+      async memberScopes() {
+        return mockMemberScopes(snapshot);
+      },
+      async memberScopeSet(projectId, sessionId, scope) {
+        return mockSetMemberScope(snapshot, projectId, sessionId, scope);
+      },
       // ?readstate: cross-device read state (design 061, dev/mockAttention); without it the routes answer 404.
       ...mockAttentionApi,
       async formalNameHistory(id, before) {
@@ -4911,6 +5675,13 @@ export function installMockBridge(): void {
       },
       async createAgent(request) {
         if (request.launch) console.info("[mock] POST /v2/human/agents launch", request.launch);
+        // managed-worktrees-create-v1: the same requestId replays the first success; the scenario may refuse first.
+        const { requestId: worktreeRequestId, ...worktreePayload } = request;
+        if (request.worktree) {
+          console.info("[mock] POST /v2/human/agents worktree", request.worktree, worktreeRequestId);
+          const replay = await mockWorktreeBegin<{ cutexSessionId: string }>(worktreeRequestId, worktreePayload, request.worktree.baseSha);
+          if (replay) return replay;
+        }
         // profile-auto-pick: "auto:<family>" picks among the family's opted-in profiles (bare "auto" refused).
         let profilePick = null;
         if (request.profile === "auto") throw new Error("provider_required: 'auto' needs a provider: pass profile \"auto:<provider>\"");
@@ -4926,16 +5697,51 @@ export function installMockBridge(): void {
         // cutex before human-agent-claude (?legacy) refuses Claude profiles here.
         const requested = profilePick?.picked ?? request.profile ?? mockSettings.defaultProfile;
         if (LEGACY && requested && mockProfiles[requested]?.cliKind === "claude") throw new Error("unsupported_profile: Claude subscription profiles are not supported by this creator");
+        // ?fresh=nomodel / ?modelRefused: no model anywhere (request, variant, Profile) — cutex refuses the create.
+        if ((FRESH === "noModel" || MODEL_REFUSED) && !request.launch?.model?.trim() && (MODEL_REFUSED || !mockProfiles[requested ?? ""]?.config.model)) {
+          await new Promise((r) => setTimeout(r, 300));
+          throw new Error(MODEL_REFUSED === "old" ? `unsupported_profile: effective selected model missing for profile '${requested}'` : `profile_model_unset: profile '${requested}' has no model; pass launch.model or set the Profile's model`);
+        }
         const id = request.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-        const base = snapshot.active[0] ?? sessionTemplate;
+        const template = snapshot.active[0] ?? sessionTemplate;
+        // Empty mock hosts have no existing session to inherit a model or working directory from.
+        const base = FRESH_UP && !snapshot.active.length && request.launch?.model ? {
+          ...template, cwd: request.cwd || "C:\\Users\\sam\\.cutex\\scratch",
+          runtime: { ...template.runtime, threadSettings: { model: request.launch.model,
+            modelProvider: requested ? mockProfiles[requested]?.config.modelProvider : null,
+            approvalPolicy: request.launch.approvalPolicy, sandboxPolicy: { type: "workspaceWrite" } } },
+        } : template;
         // profile-runtime-variants: the binding is fixed here (dev/mockProfileVariants.ts).
         const launchBinding = bindNewSession(requested ? mockProfiles[requested] : undefined, request.variantId, id);
         const bound = launchBinding ? { launchBinding, ...(launchBinding.runtime === "dsh" ? { native: { threadId: null, schema: dshSession().native.schema } } : {}) } : {};
         if (LEGACY && request.avatarMode) throw new Error("unsupported field: avatarMode");
+        // runtime-create-permissions-v1: an older host refuses sandbox / approval for DSH and Gemini (Kimi took them since r266).
+        const createPermissions = !LEGACY && !NO_FEATURES.has("runtime-create-permissions-v1");
+        if (!createPermissions && (launchBinding?.runtime === "dsh" || launchBinding?.runtime === "antigravity") && (request.launch?.sandbox || request.launch?.approvalPolicy)) throw new Error("unsupported_launch_option: DSH profiles do not accept Codex or Claude permission options");
         snapshot = { ...snapshot, active: [...snapshot.active, { ...base, ...bound, cutexSessionId: id, displayName: request.name, avatar: null, avatarMode: request.avatarMode ?? null, profile: requested, configuredProfile: requested, launchedProfile: requested, createdAt: new Date().toISOString(), runtime: { ...base.runtime, ...(launchBinding?.runtime === "dsh" ? { backend: "dsh" } : {}), status: request.start ? "online" : "offline", activeTurnId: null } }], hostRows: { ...snapshot.hostRows, [id]: { ...(snapshot.hostRows[base.cutexSessionId] ?? hostRowTemplate), projectId: request.projectId ?? null } } };
         // agent-create-effort-fallback: GLM's profile default `max` → the model's `high` (design 028 (c)).
         const effortFallback = requested === "GLM" && !request.launch?.reasoningEffort ? { model: "glm-5.3", requested: "max", used: "high", reason: "not_offered_by_model" } : null;
-        return { cutexSessionId: id, effortFallback, profilePick };
+        // runtime-create-permissions-v1: what the runtime does instead of the resolved pair (cutex's own sentences).
+        const permissionFallback = !createPermissions ? null
+          : launchBinding?.runtime === "antigravity" ? "Antigravity uses its native Default mode. Cutex applies the approval policy to requests sent by the runtime. Antigravity does not provide a Cutex workspace sandbox."
+          : requested && mockProfiles[requested]?.cliKind === "claude" && !request.launch?.claudePermissionMode && request.launch?.sandbox === "workspace-write" ? "Claude uses its Default mode and native tool approval. Claude does not provide a workspace sandbox."
+          : null;
+        if (request.worktree) {
+          const sourceCwd = request.cwd ?? snapshot.projects?.projects.find((p) => p.project_id === request.projectId)?.workspace_root ?? base.cwd ?? "/work/cutex-desktop";
+          const worktree = mockWorktreeMake(id, sourceCwd, request.name, request.worktree.baseSha);
+          snapshot = { ...snapshot, active: snapshot.active.map((r) => r.cutexSessionId === id ? { ...r, cwd: worktree.path, managedCwd: null, runtimeDefaults: r.runtimeDefaults ? { ...r.runtimeDefaults, managedCwd: null } : r.runtimeDefaults } as SessionResource : r) };
+        }
+        const result = { cutexSessionId: id, effortFallback, profilePick, permissionFallback };
+        if (request.worktree) mockWorktreeFinish(worktreeRequestId, worktreePayload, result);
+        return result;
+      },
+      // managed-worktrees-ownership-v1 (dev/mockWorktrees): rows per project / session, external registration.
+      async worktrees(filter) {
+        return mockWorktreeRows(filter);
+      },
+      async registerExternalWorktree(request) {
+        const s = [...snapshot.active, ...snapshot.retired].find((x) => x.cutexSessionId === request.cutexSessionId);
+        return mockRegisterExternalWorktree(request, s?.displayName ?? request.cutexSessionId);
       },
       async profileAutoPick(query) {
         if (LEGACY) throw new Error("not_found: GET /v2/profile-auto-pick");
@@ -4955,7 +5761,7 @@ export function installMockBridge(): void {
         return { defaultProfile: mockSettings.defaultProfile, profiles: Object.values(mockProfiles).map((p) => mockProfileItem(p.name)) };
       },
       async getProfile(name) {
-        return mockProfileDetail(name);
+        return mockProfileDetail(name, "local", true);
       },
       async profileImage(profileId, kind) {
         if (LEGACY) return null;
@@ -5020,10 +5826,7 @@ export function installMockBridge(): void {
         }
         if (agentUseRequiresApproval !== undefined) p.agentApproval = agentUseRequiresApproval;
         if (delegationWait !== undefined) p.delegationWait = delegationWait;
-        if (searchTool !== undefined) {
-          if (searchTool && (p.cliKind === "claude" || p.authKind !== "apiKey")) throw new Error("invalid_request: searchTool applies to Codex API-key profiles only");
-          p.searchTool = searchTool;
-        }
+        if (searchTool !== undefined) patchSearchTool(p, searchTool);
         if (toolSchemaCompat !== undefined) {
           if (LEGACY) throw new Error("invalid_request: unknown field toolSchemaCompat");
           if (toolSchemaCompat !== null && toolSchemaCompat !== "off" && toolSchemaCompat !== "strict") throw new Error("invalid_request: toolSchemaCompat must be off, strict or null");
@@ -5115,6 +5918,7 @@ export function installMockBridge(): void {
       async getSettings() {
         return settingsView();
       },
+      ...projectRootApi("local"),
       async patchAgentSecurity(patch) {
         if (LEGACY) throw new Error("400 invalid_request: unsupported field agentSecurity");
         const keyOf = (l: [string, string]) => [...l].sort().join("|");
@@ -5145,6 +5949,12 @@ export function installMockBridge(): void {
       // a running turn blocks; every 5th waits for its own delegations, the Director is a caution.
       async idleRuntimes({ minIdleSecs, projectId }) {
         if (LEGACY) return null;
+        if (IDLE_SLOW_MS) await new Promise((resolve) => setTimeout(resolve, IDLE_SLOW_MS));
+        // ?idlefail: the first listing fails, 重试 then lists.
+        if (idleFail) {
+          idleFail = false;
+          throw new Error("connect ECONNREFUSED 127.0.0.1:24270");
+        }
         const directors = new Set((snapshot.projects?.projects ?? []).map((p) => p.director_cutex_session_id).filter(Boolean));
         const now = Date.now();
         const agents = snapshot.active
@@ -5159,14 +5969,14 @@ export function installMockBridge(): void {
             if (i % 5 === 1) reasons.push("awaitingDelegations");
             if (directors.has(s.cutexSessionId)) reasons.push("director");
             if (i % 6 === 2) reasons.push("ownsServices");
-            // Explicit-launch agents without a reusable reviewed launch: only the owner starts them again.
-            if (i % 3 !== 1) reasons.push("ownerStartOnly");
             const blocked = reasons.some((r) => BLOCKING_REASONS.has(r));
             const caution = reasons.some((r) => r === "awaitingDelegations" || r === "director");
             return {
               cutexSessionId: s.cutexSessionId, name: s.displayName, projectId: project, runtime: s.runtime.backend === "claude_subscription" ? "claude" as const : "codex" as const,
               idleSince: new Date(now - idleSecs * 1000).toISOString(), idleSecs,
               verdict: blocked ? "blocked" as const : caution ? "caution" as const : "stoppable" as const, reasons,
+              // 主人启动锁 (?startLock): cutex lists it only when on.
+              ...(s.ownerStartLocked ? { ownerStartLocked: true } : {}),
             };
           })
           .filter((a) => !projectId || a.projectId === projectId);
@@ -5186,12 +5996,27 @@ export function installMockBridge(): void {
       // AUTO_fail-start one refuses like a profile without credentials).
       async restoreCandidates() {
         if (LEGACY) return null;
+        restoreReads++;
+        if (RESTORE_WAITING === "complete" && restoreReads === 2 && !restoreDismissed) {
+          const resumed = new Set(RESTORE_IDS.slice(0, 2));
+          snapshot = { ...snapshot, active: snapshot.active.map(agent => resumed.has(agent.cutexSessionId)
+            ? { ...agent, runtime: { ...agent.runtime, status: "online", runtimeGeneration: agent.runtime.runtimeGeneration + 1 } }
+            : agent) };
+          emit("sidebarChanged", { reason: "refresh" });
+        }
         const items = restoreDismissed
           ? []
           : RESTORE_IDS.flatMap((id, i) => {
               const s = snapshot.active.find((x) => x.cutexSessionId === id);
               if (!s || s.runtime.status === "online") return [];
-              return [{ cutexSessionId: id, displayName: s.displayName ?? id, lastOnlineAt: new Date(RESTORE_AT - (i + 1) * 600_000).toISOString() }];
+              const waiting = RESTORE_WAITING && i < 2 && (RESTORE_WAITING !== "complete" || restoreReads === 1);
+              if (RESTORE_WAITING && !waiting && (RESTORE_WAITING !== "mixed" || i !== 2)) return [];
+              // ?restorereasons (r331): the first three failed to go online at boot — two known codes and an unknown one (never online: no time).
+              const failure = RESTORE_WAITING ? (waiting ? (i === 0 ? "admission_busy" : "maintenance_in_progress") : "runtime_not_online")
+                : RESTORE_REASONS ? ["maintenance_in_progress", "workspace_migration_wait_timeout", "agent_bus_unavailable", ...(new URLSearchParams(location.search).get("restorereasons") === "all" ? ["runtime_not_online"] : [])][i] : undefined;
+              const lastOnlineAt = RESTORE_WAITING || (failure && i === 0) ? null : new Date(RESTORE_AT - (i + 1) * 600_000).toISOString();
+              return [{ cutexSessionId: id, displayName: s.displayName ?? id, lastOnlineAt,
+                ...(failure ? { autoOnlineFailure: failure } : {}), ...(waiting ? { autoOnlineWaiting: true as const } : {}) }];
             });
         return { hostId: "HOST-A", uncleanSince: items.length ? new Date(RESTORE_AT + 90_000).toISOString() : null, reason: items.length ? "host_rebooted" : null, items };
       },
@@ -5244,10 +6069,35 @@ export function installMockBridge(): void {
           if (pathsChanged) throw new Error(pathsChanged);
           const retired = s.runtime.status !== "online" ? mockRetiredModelRefusal(id) : null;
           if (retired) throw new Error(retired);
+          // `?dirblocked` (with `?dirproblems`): the temporary directory the agent is bound to changed (shared/directoryRootBlock).
+          if (s.runtime.status !== "online" && new URLSearchParams(location.search).has("dirblocked")) throw new Error(directoryRootWire({ code: "directory_changed", details: { reasonCode: "directory_changed", kind: "runtimeTempRoot", rootId: "root-e-cutextemp", recoveryActions: ["rebind", "resetSessions"] } })!);
           // A new runtime occurrence: cutex advances runtimeGeneration on every launch.
-          if (s.runtime.status !== "online") s.runtime = { ...s.runtime, status: "online" as typeof s.runtime.status, runtimeGeneration: s.runtime.runtimeGeneration + 1 };
+          // A fresh start reads the Profile catalog configured now (r331).
+          if (runtimeProblem && id === "eva") s.runtime = { ...s.runtime, status: "offline", connectionReason: null, workState: "idle", activeTurnId: null, appServerConnected: true };
+          if (s.runtime.status !== "online") s.runtime = { ...s.runtime, status: "online" as typeof s.runtime.status, runtimeGeneration: s.runtime.runtimeGeneration + 1, ...(s.runtime.modelCatalog ? { modelCatalog: { ...s.runtime.modelCatalog, launchedSha256: s.runtime.modelCatalog.currentSha256, restartRequired: false } } : {}) };
         } else if (method === "cutex/runtime/offline") {
+          // r331 restart: requireIdle refuses a working agent (cutex runtime_not_idle); the answer carries what online is fenced by.
+          if (params.requireIdle === true && (busy.has(id) || s.runtime.activeTurnId)) throw new Error("runtime_not_idle: the agent is working (mock)");
           s.runtime = { ...s.runtime, status: "offline" as typeof s.runtime.status, activeTurnId: null };
+          if (params.requireIdle === true) {
+            s.revision += 1;
+            snapshot = { ...snapshot };
+            return { status: "offline", runtimeGeneration: s.runtime.runtimeGeneration, runtimeUpdatedAt: new Date().toISOString() };
+          }
+        } else if (method === "cutex/session/autoOnlineOnBoot/update") {
+          s.autoOnlineOnBoot = params.enabled === true;
+        } else if (method === "cutex/session/ownerStartLock/update") {
+          if (START_LOCK_SCENE) await new Promise((r) => setTimeout(r, 3000));
+          if (START_LOCK_SCENE === "unread") { s.ownerStartLocked = params.enabled === true; s.revision += 1; snapshot = { ...snapshot }; startLockUnreadUntil = Date.now() + 20_000; throw new Error("socket hang up ECONNRESET (mock)"); }
+          if (START_LOCK_SCENE === "lost") { s.ownerStartLocked = params.enabled === true; s.revision += 1; snapshot = { ...snapshot }; throw new Error("socket hang up ECONNRESET (mock)"); }
+          if (START_LOCK_SCENE === "denied") throw new Error("cutex_method_denied: only the owner with full access can change this startup setting");
+          if (START_LOCK_SCENE === "unknown") throw new Error("start_lock_store_busy: the session store is settling (mock)");
+          s.ownerStartLocked = params.enabled === true;
+          s.revision += 1;
+          snapshot = { ...snapshot };
+          return { ownerStartLocked: s.ownerStartLocked };
+        } else if (method === GEMINI_AUTHORITY_METHOD) {
+          (s as { acpApproval?: Record<string, unknown> }).acpApproval = applyGeminiApproval((s as { acpApproval?: Record<string, unknown> }).acpApproval, params);
         } else if (method === MESSAGES_WAKE_METHOD) {
           // Owner 唤醒: only an idle agent with pending notes starts a turn.
           const pendingNotes = mockInbox.get(id)?.length ?? 0;
@@ -5257,6 +6107,8 @@ export function installMockBridge(): void {
         }
         s.revision += 1;
         snapshot = { ...snapshot };
+        // The update answers with the session's new acpApproval (docs/acp-approval-authority.md).
+        if (method === GEMINI_AUTHORITY_METHOD) return { acpApproval: (s as { acpApproval?: Record<string, unknown> }).acpApproval };
         return method === "cutex/session/metadata/update" ? { revision: s.revision, avatar: s.avatar ?? null, avatarMode: s.avatarMode ?? null } : {};
       },
       async reapproveSessionPaths(id) {
@@ -5288,17 +6140,28 @@ export function installMockBridge(): void {
         if (scene) return { requestedModel: model, observedForRequestedModel: model, observedModels: [scene], lastObservedModel: scene };
         return { requestedModel: model, observedForRequestedModel: model, observedModels: [answered[model] ?? model], lastObservedModel: answered[model] ?? model };
       },
+      // project-permanent-delete-v1 (dev/mockProjectDelete; ?projectDeleteBlocked, ?projectDeleteInterrupt, ?projectDeleteRetry).
+      async projectDeletePreview(projectId) {
+        return mockProjectDeletePreview(projectId, mockDeleteHooks(this));
+      },
+      async projectDeleteAction(projectId, digest, blocker, action) {
+        return mockProjectDeleteAction(projectId, digest, blocker, action, mockDeleteHooks(this));
+      },
+      async projectDelete(projectId, request) {
+        return mockProjectDelete(projectId, request, mockDeleteHooks(this));
+      },
       async projectLifecycle(projectId, expected, kind) {
         try { await this.projectMutation!(projectId, expected, { kind }); return { outcome: "done" }; }
         catch (e) { return { outcome: "refused", code: e instanceof Error ? e.message : String(e) }; }
       },
-      async projectMutation(projectId, _expected, op) {
+      async projectMutation(projectId, _expected, op, opts) {
         if ("presentation" in op && op.presentation) mockProjectColor(op.presentation.color, LEGACY);
         // project-optional-director. Preview failure paths: a project name containing "fail" is
         // refused; assigning an agent whose id contains "fail" as Director is refused.
         if (op.kind === "create_project") {
           const list = snapshot.projects!.projects;
-          if (list.some((x) => x.project_id === projectId) || op.presentation.display_name.includes("fail")) throw new Error(`conflict: project_id_already_used (${projectId})`);
+          // As cutex answers through cutex-client: the code, then cutex's own "conflict: …" message (archived ids too).
+          if ([...list, ...(snapshot.projects!.archived_projects ?? [])].some((x) => x.project_id === projectId) || op.presentation.display_name.includes("fail")) throw new Error("conflict: conflict: project_id_already_used");
           // project-create-workspace-root: a path containing "missing" doesn't exist (created with the flag).
           if (op.workspace_root?.includes("missing") && !op.create_workspace_root) throw new Error(`invalid_request: workspace_root_not_found`);
           const base = list[0]!;
@@ -5357,14 +6220,31 @@ export function installMockBridge(): void {
         }
         // archive / restore move the project between the two lists (archived = hidden from the sidebar).
         if (op.kind === "archive" || op.kind === "restore") {
+          // cutex replays the first answer for the same action id and request (a retry after a lost reply).
+          const actionId = opts?.actionId;
+          const request = JSON.stringify({ projectId, op });
+          const replay = actionId ? mockProjectActions.get(actionId) : undefined;
+          if (replay) {
+            if (replay.request !== request) throw mockCutexError(409, "action_id_payload_conflict");
+            return structuredClone(replay.answer);
+          }
           const from = op.kind === "archive" ? snapshot.projects!.projects : (snapshot.projects!.archived_projects ?? []);
           const moved = from.find((x) => x.project_id === projectId);
           if (!moved) throw new Error(op.kind === "archive" ? "project_is_archived" : "project_is_active");
+          // A fresh id after the first write went through: the revision moved on (「项目已改变」).
+          if (_expected.projectRevision !== (moved.project_revision ?? 0)) throw mockCutexError(409, "project_revision_conflict");
           const next = { ...moved, lifecycle: op.kind === "archive" ? "archived" : "active", project_revision: (moved.project_revision ?? 0) + 1 };
           const active = snapshot.projects!.projects.filter((x) => x.project_id !== projectId);
           const archived = (snapshot.projects!.archived_projects ?? []).filter((x) => x.project_id !== projectId);
           snapshot = { ...snapshot, projects: { ...snapshot.projects!, projects: op.kind === "restore" ? [...active, next] : active, archived_projects: op.kind === "archive" ? [...archived, next] : archived } };
-          return {};
+          const answer = mockMemberLifecycle(projectId, op);
+          if (actionId) mockProjectActions.set(actionId, { request, answer: structuredClone(answer) });
+          // `?archiveTimeout`: the first reply of each confirm is lost after the write (the retry must reuse the id).
+          if (ARCHIVE_TIMEOUT && actionId && !mockTimedOut.has(actionId)) {
+            mockTimedOut.add(actionId);
+            throw mockCutexError(504, "gateway_timeout");
+          }
+          return answer;
         }
         const p = snapshot.projects?.projects.find((x) => x.project_id === projectId);
         if (!p) throw new Error("unknown project");
@@ -5389,6 +6269,21 @@ export function installMockBridge(): void {
         snapshot = { ...snapshot };
         return {};
       },
+      async projectIconPicture(projectId, version) {
+        const pic = snapshot.projects?.projects.find(p => p.project_id === projectId)?.presentation.icon_picture;
+        const dataUrl = pic && [pic.version, pic.light_version, pic.dark_version].includes(version) && mockBitmapUrl(version);
+        return dataUrl ? { dataUrl } : null;
+      },
+      async putProjectIconPicture(projectId, { picture, icon, expectedPresentationRevision }) {
+        const p = snapshot.projects?.projects.find(x => x.project_id === projectId);
+        if (!p || LEGACY || (p.presentation.revision ?? 0) !== expectedPresentationRevision) throw new Error("project changed");
+        const icon_picture = picture && {
+          mode: picture.mode, version: await mockBitmap(picture.image),
+          dark_version: picture.dark && await mockBitmap(picture.dark), light_version: picture.light && await mockBitmap(picture.light),
+        };
+        p.presentation = { ...p.presentation, icon_picture, ...(icon !== undefined && { icon }), revision: expectedPresentationRevision + 1 };
+        snapshot = { ...snapshot };
+      },
       async projectPresentation(projectId, _expected, presentation) {
         const color = mockProjectColor(presentation.color, LEGACY);
         const p = snapshot.projects?.projects.find((x) => x.project_id === projectId);
@@ -5399,7 +6294,27 @@ export function installMockBridge(): void {
         return {};
       },
       async projectMcp(projectId) {
-        return { servers: projectId === "desktop" ? { playwright: { command: "npx", args: ["-y", "@playwright/mcp"] } } : {}, revision: 1, updatedAt: null };
+        const layer = mockProjectMcpLayer(projectId);
+        return { servers: mockRedactMcp(layer.servers), revision: layer.revision, updatedAt: layer.updatedAt };
+      },
+      // cutex scoped_mcp: the whole layer replaced; `<redacted>` keeps the stored value at the same path; a stale
+      // revision answers revision_conflict (`?projectMcpConflict`: the first save always meets one).
+      async setProjectMcp(projectId, servers, expectedRevision) {
+        const layer = mockProjectMcpLayer(projectId);
+        if (new URLSearchParams(location.search).has("projectMcpConflict") && !layer.conflicted) {
+          layer.conflicted = true;
+          layer.revision += 1;
+        }
+        if (expectedRevision !== layer.revision) return { ok: false, code: "revision_conflict", message: "the scoped MCP config changed; reload and retry", currentRevision: layer.revision };
+        const restore = (value: unknown, old: unknown): unknown => {
+          if (value === "<redacted>") return old;
+          if (value && typeof value === "object" && !Array.isArray(value)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, restore(v, (old as Record<string, unknown> | undefined)?.[k])]));
+          return value;
+        };
+        layer.servers = Object.fromEntries(Object.entries(servers).map(([name, config]) => [name, restore(config, layer.servers[name]) as Record<string, unknown>]));
+        layer.revision += 1;
+        layer.updatedAt = new Date().toISOString();
+        return { ok: true, view: { servers: mockRedactMcp(layer.servers), revision: layer.revision, updatedAt: layer.updatedAt } };
       },
       async pickFolder() {
         if (mockRemote()) throw new Error("the active host is remote: use the in-app folder browser");
@@ -5413,6 +6328,11 @@ export function installMockBridge(): void {
       async openExternal(url) {
         window.open(url, "_blank");
       },
+      async openServiceExternal(slug, path) {
+        if (mockRemote()) throw new Error("service_remote: the service runs on another host");
+        console.info("[mock] openServiceExternal", slug, path);
+      },
+      ...switchMock(() => mockHosts.active),
       async switchProfile(_sessionId, profile) {
         return { status: "switched", from: "omega", to: profile };
       },
@@ -5444,13 +6364,17 @@ export function installMockBridge(): void {
         return {
           ...(LEGACY ? {} : { cutexBuild: MOCK_CUTEX_BUILD }),
           hostId: (() => { const d = mockDaemonOf(mockHosts.active); return d.kind === "connected" ? d.hostId : "HOST-A"; })(),
-          featureList: ((list: string[]) => (mockHosts.active === WORKSTATION ? withoutWorkstationGaps(list) : list).filter((f) => !NO_FEATURES.has(f)))([...remoteFeatures, ...MOCK_BASE_FEATURES, ...mockScenarioFeatures(location.search), ...mockAnsweredAsksFeatures(), ...((MEDIA_BLOBS_SCENE || IMAGE_HEAVY || IMAGE_SWITCH_SCENE) && !LEGACY ? ["event-media-blobs"] : []), ...(LEGACY ? [] : MOCK_NEW_FEATURES.filter((f) => !(OLD_RIDEALONG && f === "admission-ridealong-detail") && (IMAGE_STEER || f !== "image-input-steering"))), ...(LEGACY || NO_AGENT_PAUSE ? [] : [AGENT_PAUSE_FEATURE])]),
+          featureList: ((list: string[]) => (mockHosts.active === WORKSTATION ? withoutWorkstationGaps(list) : list).filter((f) => !NO_FEATURES.has(f)))([...remoteFeatures, ...(runtimeProblem ? ["runtime-connection-reason"] : []), ...MOCK_BASE_FEATURES, ...mockScenarioFeatures(location.search), ...mockAnsweredAsksFeatures(), ...((MEDIA_BLOBS_SCENE || IMAGE_HEAVY || IMAGE_SWITCH_SCENE) && !LEGACY ? ["event-media-blobs"] : []), ...(LEGACY ? [] : MOCK_NEW_FEATURES.filter((f) => !(OLD_RIDEALONG && f === "admission-ridealong-detail") && (IMAGE_STEER || f !== "image-input-steering"))), ...(LEGACY || NO_AGENT_PAUSE ? [] : [AGENT_PAUSE_FEATURE])]),
           ...(LEGACY ? {} : { user: mockConnectionUser() }),
         };
       },
       async profileQuota(profile) {
         // ?legacy: cutex without a native ChatGPT source → the composer falls back to readRateLimits.
         if (LEGACY && profile === "gamma") return [];
+        // ?claudePeer (modules/claude-accounts/mock.ts): this host has no quota reading for `claude`.
+        if (profile === "claude" && new URLSearchParams(location.search).has("claudePeer")) return [];
+        // ?claudeToken (modules/claude-accounts/mock.ts): `claude` keeps a 3-day-old stale reading.
+        if (profile === "claude" && new URLSearchParams(location.search).has("claudeToken")) return (MOCK_QUOTA.claude ?? []).map((g) => ({ ...g, stale: true, observedAt: Math.floor(Date.now() / 1000) - 3 * 86_400 }));
         // Base URL moved to a host without an automatic reader: cutex answers the primary gauge with that error.
         const shown = MOCK_QUOTA[profile]?.[0];
         const noAuto = shown ? mockAutoQuotaError(profile) : null;
@@ -5542,15 +6466,29 @@ export function installMockBridge(): void {
         // profile-generic-switches: a preset's reader starts on, only on the preset's own base URL.
         if (!LEGACY && api && preset?.quotaReader && (!request.baseUrl || request.baseUrl === preset.baseUrl)) MOCK_QUOTA_READERS[request.name] = preset.quotaReader;
         if (request.kind === "chatgpt") mockLoggedOut.add(request.name);
-        console.info("[mock] POST /v2/profiles", request);
+        // Do not log profile payloads. They can carry write-only keys.
         return mockProfileDetail(request.name);
       },
       ...variantApi((n) => mockProfiles[n], (n) => mockProfileDetail(n), () => [...snapshot.active, ...snapshot.retired]),
+      async startDefaultClaudeLogin() { return false; },
+      async cancelDefaultClaudeLogin() {},
+      async profileLoginHints() {
+        if (LEGACY) return null;
+        const hint = PERF_Q.get("firstChatHint");
+        return { codexAuthPresent: hint === "chatgpt", claudeCredentialsPresent: hint === "claude", openaiApiKeyPresent: hint === "openai", anthropicApiKeyPresent: hint === "anthropic" };
+      },
+      async checkProfileKey({preset}) {
+        if (LEGACY) return null;
+        if (PERF_Q.has("firstChatReject")) return { status: "failed", failureKind: "key_invalid", connection: "rejected", responses: "unknown", balance: { status: "unknown" }, retryable: false };
+        return { status: "ok", failureKind: null, connection: "verified", responses: preset === "anthropic" ? "not_applicable" : "supported", balance: { status: "available", amount: "12.80", currency: "CNY" }, retryable: false };
+      },
       async profilePresets() {
         // cutex profile-presets-v2's list (src/profiles/providers.rs presets_json); `?legacy`: no such route
         // (the form then uses FALLBACK_PRESETS, an older cutex's list).
         if (LEGACY) return null;
-        return structuredClone(MOCK_PRESETS);
+        // `?firstChatPresets=deepseek,moonshot-cn` (or `none`): of 国产模型's four, the host has only these.
+        const kept = PERF_Q.get("firstChatPresets")?.split(",");
+        return structuredClone(MOCK_PRESETS.filter((p) => !kept || kept.includes(p.id) || !(domesticPresets as readonly string[]).includes(p.id)));
       },
       async ccSwitchImportList() {
         if (LEGACY) return null;
@@ -5604,16 +6542,37 @@ export function installMockBridge(): void {
         if (!src) throw new Error("session_not_found");
         if (request.profile && LEGACY) throw new Error("invalid_request: unsupported profile field");
         if (request.profile && !mockProfiles[request.profile]) throw new Error("profile_not_found");
+        // managed-worktrees-create-v1: ACP forks have no cwd of their own (cutex refuses before anything is made).
+        const { requestId: worktreeRequestId, ...worktreePayload } = request;
+        if (request.worktree) {
+          if (mockForkRuntimeRefused(src)) { await new Promise((r) => setTimeout(r, 300)); throw new Error("worktree_runtime_unsupported: this runtime cannot fork into a separate worktree"); }
+          const replay = await mockWorktreeBegin<SessionForkResult>(worktreeRequestId, { sessionId, ...worktreePayload }, request.worktree.baseSha);
+          if (replay) return replay;
+        }
         if (request.profile && new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("forkerror") === "signature") throw new Error("fork_history_signature_rejected: The target account rejected encrypted reasoning or a thinking signature in this fork's copied history. The fork and source are preserved; no history was stripped or deleted.");
         const id = `${sessionId}-fork-${Date.now().toString(36)}`;
         const name = request.name ?? `${src.displayName} (fork)`;
         const fork: SessionResource = { ...structuredClone(src), avatarMode: src.avatarMode ?? null, avatar: src.avatarMode === "inherit" ? null : src.avatar, profile: request.profile ?? src.profile, configuredProfile: request.profile ?? src.configuredProfile, launchedProfile: request.profile ?? src.launchedProfile, cutexSessionId: id, displayName: name, displayNameOverride: name, lifecycle: "active", native: { threadId: `thread-${id}`, schema: null }, runtime: { ...src.runtime, activeTurnId: null } };
         forkedFrom.set(id, { from: sessionId, afterTurnId: request.afterTurnId ?? null });
+        fork.runtime.threadSettings = {
+          ...(request.profile ? MOCK_SETTINGS[request.profile] : src.runtime.threadSettings),
+          ...(request.model ? { model: request.model } : {}),
+          ...(request.reasoningEffort ? { effort: request.reasoningEffort } : {}),
+        };
+        const policy = request.reminderPolicy;
+        MOCK_FORKS[id] = { source: sessionId, name: src.displayName ?? null, at: null, dismissed: policy?.mode === "off",
+          remainingCount: policy?.mode === "firstN" ? policy.limit ?? 3 : policy?.mode === "first" ? 1 : null };
+        if (request.worktree) {
+          const worktree = mockWorktreeMake(id, src.cwd || "/work/cutex-desktop", name, request.worktree.baseSha);
+          Object.assign(fork, { cwd: worktree.path, managedCwd: null, runtimeDefaults: fork.runtimeDefaults ? { ...fork.runtimeDefaults, managedCwd: null } : fork.runtimeDefaults });
+        }
         snapshot = { ...snapshot, active: [...snapshot.active, fork], hostRows: { ...snapshot.hostRows, [id]: { ...(snapshot.hostRows[sessionId] ?? hostRow(id, null)), id } } };
         console.info("[mock] cutex/session/fork", sessionId, request);
         const warning = new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("forkwarning");
         const warnings = warning === "size" ? [{ code: "fork_history_size_unavailable", message: "Size measurement failed; fork preserved." }] : warning === "restart" ? [{ code: "claude_runtime_restart_failed", message: "Source runtime restart failed.", runtimeState: "failed", restartError: "ProviderError" }] : warning ? [{ code: "future_warning", message: "Future follow-up warning." }] : [];
-        return { cutexSessionId: id, ...(!LEGACY ? { historyBytes: warning === "size" ? null : 8 * 1024 ** 2, warnings, coldCache: !!request.profile && request.profile !== src.profile, profile: request.profile ?? src.profile, sourceProfile: src.profile, forkBoundaryNote: "Copied obligations remain with the source session." } : {}) };
+        const forkResult: SessionForkResult = { cutexSessionId: id, ...(!LEGACY ? { historyBytes: warning === "size" ? null : 8 * 1024 ** 2, warnings, coldCache: !!request.profile && request.profile !== src.profile, profile: request.profile ?? src.profile, sourceProfile: src.profile, forkBoundaryNote: "Copied obligations remain with the source session." } : {}) };
+        if (request.worktree) mockWorktreeFinish(worktreeRequestId, { sessionId, ...worktreePayload }, forkResult);
+        return forkResult;
       },
       async deleteSession(sessionId) {
         if (mockHiddenRefs.delete(sessionId)) return { ok: true };
@@ -5635,6 +6594,8 @@ export function installMockBridge(): void {
         if (sessionId === "sora" && reply && "result" in reply) mockRememberClaudeRules("D:\\Apps\\cutex-desktop", reply.result);
         const params = (MOCK_PENDING[sessionId] ?? []).find((p) => String(p.message.id) === String(requestId))?.message.params as { threadId?: string } | undefined;
         nativeEvent(sessionId, "serverRequest/resolved", { threadId: params?.threadId ?? `thread-${sessionId}`, requestId });
+        // A workflow step's approval answered (?wfsteps): the host's 需要你 for that step goes.
+        if (WF_STEP_NEEDS.some((n) => n.sessionId === sessionId)) mockWorkflowNeedsChanged(sessionId);
       },
       async startReview(sessionId, _threadId, target) {
         unsupportedFor(sessionId, "review");
@@ -5672,6 +6633,8 @@ export function installMockBridge(): void {
       async pickImages() {
         return [{ path: "C:\\Users\\sam\\Pictures\\screenshot.png", name: "screenshot.png", size: 182_000, preview: PNG_1PX }];
       },
+      async readPickedImage() { throw Error("image_unavailable"); },
+      async releasePickedImages() {},
     }),
   };
   // A remote host shown: its own approvals / owner notes (`remoteApi`); HOST-A keeps the module mocks.
@@ -5693,16 +6656,26 @@ export function installMockBridge(): void {
   // Signed module packs: the preview plays main's store; the pilot pack is really built + imported (dev/mockModulePacks.ts).
   bridge.modulePacks = mockModulePacks();
   bridge.moduleDev = mockModuleDev();
+  // 语音对话: phases on timers, no microphone (dev/mockVoice.ts; ?voice=connecting|proxy|denied|proxyFail|unavailable|elsewhere).
+  bridge.voice = mockVoice();
   // 完整头像主题: the catalogue, downloads and their progress events (dev/mockPortraitCollections.ts).
+  bridge.iconPacks = mockIconPacks();
   bridge.portraitCollections = mockPortraitCollections((view, packsChanged) => emit("portraitCollections", { view, packsChanged }));
   for (const { mock } of MODULE_MOCKS) if (mock.bridge) Object.assign(bridge, mock.bridge(core));
   if (SETTINGS_LISTS) {
-    let carrierFrameRate: 15 | 30 = 15;
+    let carrierFrameRate: 15 | 30 = 15, nativeTabs = false, nativeHeldTabs = false;
+    let nativeFeatures: BrowserNativeFeatureChanges = {};
     let sites = Array.from({ length: 12 }, (_, i) => ({ pool: i % 4 === 3 ? "agent" as const : "owner" as const, origin: `https://site-${String(i + 1).padStart(2, "0")}.example`, permission: i % 2 ? "camera" as const : "notifications" as const, allow: i % 3 !== 0, updatedAt: 0 }));
     const known: Record<string, unknown> = {
       externalPages: async () => ({ stored: true, forced: false }),
       systemProxy: async () => ({ enabled: false }),
       carrierFrameRate: async (frameRate?: 15 | 30) => ({ frameRate: carrierFrameRate = frameRate ?? carrierFrameRate }),
+      // Route C phase 2 preview: `?nativeTabs` shows 「原生网页标签」 (Windows-only in the app).
+      nativeTabs: async (enabled?: boolean, held?: boolean, features?: BrowserNativeFeatureChanges) => ({
+        enabled: nativeTabs = enabled ?? nativeTabs, held: nativeHeldTabs = nativeTabs && (held ?? nativeHeldTabs),
+        features: nativeFeatures = { ...nativeFeatures, ...features }, supported: new URLSearchParams(location.search).has("nativeTabs"),
+      }),
+      native: async () => null,
       sitePermissions: async (forget?: BrowserSitePermissionForget) => {
         sites = forget === "all" ? [] : forget ? sites.filter((s) => s.pool !== forget.pool || s.origin !== forget.origin) : sites;
         return structuredClone(sites);
@@ -5716,7 +6689,8 @@ export function installMockBridge(): void {
   void import("./mockCopies").then(m => m.startCopyPreview());
   if (MEDIA_BLOBS_SCENE) installDevMediaBlobs(core);
   if (IMAGE_SWITCH_SCENE) installDevImageSwitch(core);
-  if (MENTION_AGENTS_SCENE) installDevMentionAgents(core);
+  if (MENTION_AGENTS_SCENE || AGENT_LINKS_SCENE) installDevMentionAgents(core);
+  if (AGENT_ROWS_SCENE) installDevAgentRows(core);
   // `?pa=xh`: the workstation is a connected host, so a remote request card names it from the host list.
   if (MULTI_HOST !== null || OLD_SERVICES || XH_SCENE) mockConnect(WORKSTATION);
   mockConnect(ALPHA);
@@ -5742,6 +6716,17 @@ function slowMock(api: Record<string, unknown>): void {
       const ms = Number(read("cutex-mock-latency")) || 0;
       if (ms > 0) await new Promise((r) => setTimeout(r, ms));
       if (read("cutex-mock-fail").split(",").includes(name)) throw new Error(`mock: ${name} failed (ssh tunnel closed)`);
+      return (fn as (...a: unknown[]) => unknown).apply(api, args);
+    };
+  }
+  // "cutex-mock-quota-latency" = ms added to the quota popover's reads (gauges, curve, 谁在用, 重置券, profile list, 切换账号 checks): a real
+  // host answers them late, so the popover's loading shapes and in-place updates show (quota-popover jitter probe).
+  for (const name of ["profileQuota", "quotaHistory", "quotaAttribution", "profileResetCredits", "profileList", "listProfiles", "readRateLimits", "claudeAccounts", "sameServiceTargets"]) {
+    const fn = api[name];
+    if (typeof fn !== "function") continue;
+    api[name] = async (...args: unknown[]) => {
+      const ms = Number(read("cutex-mock-quota-latency")) || 0;
+      if (ms > 0) await new Promise((r) => setTimeout(r, ms));
       return (fn as (...a: unknown[]) => unknown).apply(api, args);
     };
   }

@@ -84,7 +84,7 @@ describe("the certificate notice in a tab", () => {
     const notice = q("[data-browser-owner-notice]")!;
     expect(notice.getAttribute("data-browser-owner-notice")).toBe("certificate");
     expect(notice.textContent).toContain("browser.ownerNotice.certificate(10.0.0.1)");
-    expect(q("[data-browser-owner-notice-open]")!.title).toContain("AB:CD");
+    expect(q("[data-browser-owner-notice-open]")!.dataset.tip).toContain("AB:CD");
     act(() => q("[data-browser-owner-notice-open]")!.click());
     await flush();
     expect(fakes.hostApi.openOwnerNotice).toHaveBeenCalledWith("instance-1", "cert-1");

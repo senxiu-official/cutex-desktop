@@ -71,7 +71,64 @@ if (typeof location !== "undefined" && new URLSearchParams(location.search).has(
 // Waiting delegations (ids of the delegations mock): Eva's two running builds; `?jobwaiters=fail` = the host could not read
 // them. `?jobv1`: a Job Service before r296 (no activeList / readOutputTail: totals, waiters and the tail are absent).
 const JOB_Q = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+const TOOL_SCENE = JOB_Q.has("jobtools");
+const TOOL_AGENT = "demo-cluster";
+const toolJobs = TOOL_SCENE ? [
+  job(TOOL_AGENT, "demo-cluster-r3", "exited", 300, {
+    jobId: `job_${"a0".repeat(16)}`,
+    actionId: "check-job-service", command: "node verify-jobs.mjs", exitCode: 0, tookSeconds: 3,
+  }),
+  job(TOOL_AGENT, "demo-cluster-r3", "registered", 280, {
+    jobId: `job_${"b0".repeat(16)}`,
+    actionId: "register-scheduler-job", source: "nci", remoteId: "1000001.gadi-pbs", cwd: null,
+  }),
+] as const : null;
+if (toolJobs) jobs.push(...toolJobs);
+
+function toolThread(sessionId: string) {
+  if (!toolJobs || sessionId !== TOOL_AGENT) return null;
+  const [toolJob, toolRemote] = toolJobs;
+  const invoke = (tool: string, args: object, body: object, { legacy = false, isError = false } = {}) => ({
+    type: "mcpToolCall", id: `jobtools-${tool}${isError ? "-error" : ""}`, tool, arguments: args,
+    server: "cutex_job", status: "completed", durationMs: 120,
+    result: { isError, structuredContent: legacy ? null : body, content: [{ type: "text", text: JSON.stringify(body) }] },
+  });
+  const local = { jobId: toolJob.jobId };
+  const remote = { jobId: toolRemote.jobId, state: toolRemote.state, external: { source: "nci", remoteId: toolRemote.remoteId } };
+  return { thread: { id: `thread-${sessionId}`, turns: [{
+    id: "jobtools-turn", status: "completed", startedAt: T0 - 320, completedAt: T0 - 270,
+    items: [
+      { type: "userMessage", id: "jobtools-user", content: [{ type: "text", text: "检查后台作业服务，并登记调度器上的作业。" }] },
+      invoke("submit", { actionId: toolJob.actionId, argv: ["node", "verify-jobs.mjs"] },
+        { status: "committed", job: { ...local, state: "queued" }, deduplicated: false }),
+      invoke("query", local, { ...local, state: "running" }, { legacy: true }),
+      invoke("read_output", { ...local, stream: "stdout" }, { ...local, stream: "stdout", text: "mock-output-private" }),
+      invoke("cancel", { ...local, expectedRevision: 1 }, { ...local, state: "exited", exitCode: 0 }),
+      invoke("prepare_remote", { source: "nci" }, {
+        source: "nci", expiresAt: T0 + 900, correlationToken: "mock-token-private", notificationAddress: "mock@example.test",
+      }),
+      invoke("register_remote", { source: "nci", remoteId: toolRemote.remoteId },
+        { status: "committed", job: remote, deduplicated: false }),
+      invoke("query", local, { ...local, state: "running", error: "mock-error-private" }, { isError: true }),
+      { type: "agentMessage", id: "jobtools-agent", text: "后台作业已结束，外部作业已登记。" },
+    ],
+  }] } };
+}
+
 const JOB_V1 = JOB_Q.has("jobv1") || JOB_Q.has("jobold");
+const TEXT_SEARCH = !JOB_V1 && !JOB_Q.has("jobids") && !JOB_Q.has("joblocal");
+if (JOB_Q.has("jobdeep")) {
+  if (JOB_Q.has("nciempty")) {
+    for (const row of jobs) if (row.source === "nci") Object.assign(row, { state: "exited", exitCode: 0 });
+  }
+  while (jobs.length < 403) jobs.push(job("lead", "Lead", "exited", jobs.length * 60, {
+    actionId: `batch-${jobs.length}`, command: `python batch.py --shard ${jobs.length}`, exitCode: 0, tookSeconds: 40,
+  }));
+  jobs.push(job("eva", "Eva", "exited", 14 * 86400, {
+    jobId: "job_41be8df120814abd972dcb8794ab1732", actionId: "monthly-report",
+    command: "python analysis.py --dataset ocean-2026", exitCode: 0, tookSeconds: 82, revision: 3,
+  }));
+}
 const WAITERS_FAIL = JOB_Q.get("jobwaiters") === "fail";
 if (JOB_Q.has("jobhistory")) {
   jobs[0]!.createdAt = T0 - 30 * 3600;
@@ -90,6 +147,7 @@ function remoteJobsOf(hostId: string): Map<string, JobRow> {
       job("wave", "Wave-Director", "exited", 90 * 60, { actionId: "waveline-build", command: "pnpm -r build", exitCode: 0, tookSeconds: 140, revision: 3, cwd: "/home/alex/projects/waveline" }),
       job("scratch", "scratch", "failed", 4 * 3600, { actionId: "gpu-probe", command: "nvidia-smi --query-gpu=name --format=csv", tookSeconds: 2, revision: 3, cwd: "/home/alex/scratch" }),
     ];
+    if (toolJobs) rows.push({ ...rows[0]!, jobId: toolJobs[0].jobId, command: "mock-other-host-same-id" });
     remoteJobs.set(hostId, (m = new Map(rows.map((j) => [j.jobId, j]))));
   }
   return m;
@@ -122,11 +180,12 @@ function mockJobApi(byId: Map<string, JobRow>) {
       await delay();
       if (JOB_V1 && (params.activeOnly || params.includeWaiters)) return { ok: false, code: "invalid_request", message: "Expected query, cursor and limit for Jobs" };
       const q = (params.query ?? "").toLowerCase();
+      if (q && JOB_Q.has("jobsearchfail")) return { ok: false, code: "job_service_unavailable", message: "job_service_unavailable" };
       const limit = params.limit ?? 50;
       const all = [...byId.values()];
       const rows = all
         .filter((j) => !params.activeOnly || jobActiveGroup(j) !== null)
-        .filter((j) => !q || [j.jobId, j.actionId, j.sessionId].some((s) => s.toLowerCase().includes(q)))
+        .filter((j) => !q || [j.jobId, j.actionId, j.sessionId, j.remoteId, ...(TEXT_SEARCH ? [j.remoteName, j.command, j.cwd] : [])].some((s) => s?.toLowerCase().includes(q)))
         .sort((a, b) => b.createdAt - a.createdAt || (a.jobId < b.jobId ? 1 : -1));
       const start = params.cursor ? Number(params.cursor.split(":")[1] ?? 0) : 0;
       const page = rows.slice(start, start + limit).map((j) => {
@@ -147,7 +206,9 @@ function mockJobApi(byId: Map<string, JobRow>) {
     async jobServiceCapabilities(): Promise<JobResult<JobServiceCapabilities>> {
       // `?jobold`: a Job Service before r289 (no closeFollowUp: 结束跟进 is a local mark on this device).
       const old = typeof location !== "undefined" && new URLSearchParams(location.search).has("jobold");
-      return ok({ schema: "cutex/job-service-capabilities/v1", humanOperations: ["list", "cancel", "readOutput", "markExternal", ...(old ? [] : ["closeFollowUp"]), ...(JOB_V1 ? [] : ["activeList", "readOutputTail"])], sources: ["nci"], externalNotifyFile: true });
+      if (JOB_Q.has("joblocal")) return ok({});
+      return ok({ schema: "cutex/job-service-capabilities/v1", humanOperations: ["list", "cancel", "readOutput", "markExternal", ...(old ? [] : ["closeFollowUp"]), ...(JOB_V1 ? [] : ["activeList", "readOutputTail"])], sources: ["nci"], externalNotifyFile: true,
+        ...(TEXT_SEARCH ? { listSearchFields: ["jobId", "actionId", "sessionId", "remoteId", "remoteName", "command", "cwd"] } : {}) });
     },
     async cancelJob(jobId: string, expectedRevision: number): Promise<JobResult<unknown>> {
       await delay();
@@ -225,8 +286,9 @@ function mockComponent(name: string, mode: string, windowsHost = false) {
   const STATES: Record<string, string> = { installing: "installing", needsUser: "needsUser", restartPending: "restartPending", degraded: "degraded", degradedWorking: "degraded", external: "external", notInManifest: "notInManifest" };
   const state = mode === "" || mode === "ready" || mode === "nocap" ? "ready" : (STATES[mode] ?? "missing");
   const indexed = INDEX_VERSIONS[name] && CINDEX ? INDEX_VERSIONS[name] : null;
+  const sourceBuild = CINDEX === "sourceBuild" && state === "ready" ? SOURCE_BUILDS[name] : undefined;
   // `?ext` on a needsUser adapter: the r3 adapter is the selected one whose dependencies fail (no r2 to fall back to).
-  const selected = EXT.length && EXT_FOR !== "candidate" && mode === "needsUser" && ADAPTER_NEXT[name] ? ADAPTER_NEXT[name]! : indexed && state === "ready" ? indexed[0]! : state === "ready" ? v.old : mode === "restartPending" ? v.next : mode === "degradedWorking" ? v.old : null;
+  const selected = sourceBuild?.selected ?? (EXT.length && EXT_FOR !== "candidate" && mode === "needsUser" && ADAPTER_NEXT[name] ? ADAPTER_NEXT[name]! : indexed && state === "ready" ? indexed[0]! : state === "ready" ? v.old : mode === "restartPending" ? v.next : mode === "degradedWorking" ? v.old : null);
   return {
     name,
     ...(name === "dsh-runtime" ? { dsh: { version: "0.2.1-rc.3", node: { minimum: "24.9.0", range: ">=24.9.0 <25", version: QUERY.get("dshNode") === "missing" ? null : "v24.21.0", ready: QUERY.get("dshNode") !== "missing" } } } : {}),
@@ -235,8 +297,8 @@ function mockComponent(name: string, mode: string, windowsHost = false) {
     state,
     selected,
     available: v.next,
-    origin: selected ? "signed" : null,
-    versions: indexed && selected ? indexed.map((version, i) => ({ version, pinnedBy: 3 - i, sizeBytes: v.size })) : selected ? [{ version: selected, pinnedBy: 3, sizeBytes: v.size }] : [],
+    origin: sourceBuild ? "source" : selected ? "signed" : null,
+    versions: sourceBuild ? [{ version: sourceBuild.selected, pinnedBy: 0, sizeBytes: v.size }] : indexed && selected ? indexed.map((version, i) => ({ version, pinnedBy: 3 - i, sizeBytes: v.size })) : selected ? [{ version: selected, pinnedBy: 3, sizeBytes: v.size }] : [],
     error: mode.startsWith("degraded") ? `${name} ${v.next}: did not answer within 10 s` : null,
     // Onboarding's needsUser fixture has a verified CLI, but is not signed in yet.
     steps: mode === "needsUser" ? (name === "claude-runtime" && QUERY.get("step") === "profile" ? STEPS[name]!.slice(1) : STEPS[name]!) : [],
@@ -253,7 +315,29 @@ function mockComponent(name: string, mode: string, windowsHost = false) {
       "claude-r34-source-546e26b7252d", "claude-r35-source-b202e43a79d6", "claude-r36-source-4739b3fb1e4e", "claude-r37-source-276d002d6b28",
       "claude-r39-source-c70709ed4cd9", "claude-r42-source-ab14892ee600", "claude-r47-source-bd71c6c1e579", "claude-r49-source-365fe1c1e525",
     ].map(version => ({ version, pinnedBy: version.startsWith("claude-r47") ? 54 : version.startsWith("claude-r42") ? 89 : 0, sizeBytes: 620_000_000 })) } : {}),
+    ...(ACP_EVA[name] ? acpEvaComponent(name) : {}),
   } as ComponentStatus;
+}
+
+/**
+ * `?runtimeAcpEva` (owner screenshot 2026-12-26, host-a): source-built Gemini / Kimi / DSH adapters from the r349 kit, on a
+ * host whose signed index channel is the private rehearsal channel `private-r269` (seq 3, 12-03), which lists DSH r3/r6 and
+ * Kimi r3/r5 only. Gemini's two agents are already on r10 (r1 / r3 kept by their repin undo records, see runtimes/mock.ts).
+ */
+const ACP_EVA: Record<string, { selected: string; active: number; channel: string[] }> = QUERY.has("runtimeAcpEva") ? {
+  "antigravity-runtime": { selected: "antigravity-r10-source-ac32c847bd87", active: 2, channel: [] },
+  "kimi-runtime": { selected: "kimi-r15-source-78bff3909402", active: 0, channel: ["kimi-r5", "kimi-r3"] },
+  "dsh-runtime": { selected: "dsh-r11-source-e1d6f050d7e3", active: 0, channel: ["dsh-r6", "dsh-r3"] },
+} : {};
+function acpEvaComponent(name: string): Record<string, unknown> {
+  const eva = ACP_EVA[name]!;
+  const release = (version: string) => ({ version, yanked: false, yankReason: null, compatible: true, incompatibleReason: null, requirements: {}, externalRuntime: null, externalRuntimeSha256: null });
+  return {
+    state: "ready", selected: eva.selected, available: null, origin: "source", error: null, steps: [],
+    versions: [{ version: eva.selected, pinnedBy: eva.active, activeAgentCount: eva.active, archivedAgentCount: 0, sizeBytes: null }],
+    index: { source: "componentIndex", channel: "private-r269", sequence: 3, publishedAt: "2026-12-03T11:34:59Z", fetchedAt: "2026-12-10T12:29:25Z", stale: false, staleReason: null,
+      recommended: eva.channel[0] ?? null, selectedYanked: false, releases: eva.channel.map(release) },
+  };
 }
 
 /**
@@ -286,6 +370,11 @@ const EXT_DIAG = QUERY.has("extDiag");
 const SRC_ONLY = QUERY.get("srcOnly");
 /** The adapter release that needs user-installed dependencies. */
 const ADAPTER_NEXT: Record<string, string> = { "dsh-runtime": "dsh-r3", "kimi-runtime": "kimi-r3" };
+// ?cindex=sourceBuild reproduces a source selection missing from the public channel.
+const SOURCE_BUILDS: Record<string, { selected: string; publicVersion: string }> = {
+  "dsh-runtime": { selected: "dsh-r10-source-69c04c89ffb5", publicVersion: "dsh-r6" },
+  "kimi-runtime": { selected: "kimi-r14-source-ede83a172813", publicVersion: "kimi-r5" },
+};
 /** The signed `cutex/external-runtime/v1` objects of the r3 adapters (as in cutex docs/contracts/component-index-v1.example.json). */
 const EXTERNAL_RUNTIME: Record<string, { rt: Record<string, unknown>; sha: string }> = {
   "dsh-runtime": {
@@ -340,18 +429,22 @@ function mockExternal(name: string, mode: string, windowsHost: boolean, selected
 }
 
 function mockIndex(name: string, selected: string | null): Record<string, unknown> {
-  if (!CINDEX || name === "job-service") return {};
+  // `?cindexNoClaude` (EVA 2026-12-09): the checked signed index (private-r269 seq 3) lists DSH and Kimi only.
+  if (name === "claude-runtime" && QUERY.has("cindexNoClaude"))
+    return { index: { source: "componentIndex", channel: "private-r269", sequence: 3, publishedAt: "2026-12-03T11:34:59Z", fetchedAt: isoAgo(2 * 86400), stale: false, staleReason: null, recommended: null, selectedYanked: false, releases: [] } };
+  if (!CINDEX || name === "job-service" || !INDEX_VERSIONS[name]) return {};
   const cur = selected ?? INDEX_VERSIONS[name]![0]!;
   const prev = INDEX_VERSIONS[name]![1]!;
-  const next = name === "dsh-runtime" ? "dsh-r3" : name === "kimi-runtime" ? "kimi-r3" : "claude-r12";
+  const sourceBuild = CINDEX === "sourceBuild" ? SOURCE_BUILDS[name] : undefined;
+  const next = sourceBuild?.publicVersion ?? (ADAPTER_NEXT[name] || "claude-r12");
   const req = name === "dsh-runtime" ? { upstream: "@deepseek-ai/dsh@0.2.1-rc.3", node: ">=24.9.0 <25" } : name === "kimi-runtime" ? { upstream: "@moonshot-ai/kimi-code@2.3.3", node: ">=24.9.0 <25", rg: "any" } : {};
   const yanked = CINDEX.startsWith("yanked");
-  const adapter = EXTERNAL_RUNTIME[name];
+  const adapter = sourceBuild ? undefined : EXTERNAL_RUNTIME[name];
   const bundled = { externalRuntime: null, externalRuntimeSha256: null };
   const nextIncompatible = CINDEX === "cutex" ? "capability:external-runtime-root-v2" : CINDEX === "incompatible" ? "platform" : null;
   const releases = [
     // `yankedGone`: the withdrawn default is no longer in the document; cutex still says selectedYanked.
-    ...(CINDEX === "yankedGone" ? [] : [{ version: cur, yanked, yankReason: yanked ? "session resume loses tool results on Windows (#412)" : null, compatible: true, incompatibleReason: null, requirements: {}, ...bundled }]),
+    ...(CINDEX === "yankedGone" || sourceBuild ? [] : [{ version: cur, yanked, yankReason: yanked ? "session resume loses tool results on Windows (#412)" : null, compatible: true, incompatibleReason: null, requirements: {}, ...bundled }]),
     { version: next, yanked: false, yankReason: null, compatible: !nextIncompatible, incompatibleReason: nextIncompatible, requirements: req, ...(adapter ? { externalRuntime: adapter.rt, externalRuntimeSha256: adapter.sha } : bundled) },
     { version: prev, yanked: false, yankReason: null, compatible: true, incompatibleReason: null, requirements: {}, ...bundled },
   ];
@@ -366,10 +459,15 @@ function mockIndex(name: string, selected: string | null): Record<string, unknow
   } };
 }
 
-function mockComponents(emitHost: (method: string, params: Record<string, unknown>) => void, settings?: Record<string, unknown>, windowsHost = false): Partial<DesktopApi> {
+function mockComponents(selectedVersion: (name: string) => string | null, emitHost: (method: string, params: Record<string, unknown>) => void, settings?: Record<string, unknown>, windowsHost = false): Partial<DesktopApi> {
   const modes: Record<string, string> = { "job-service": COMPONENT_MODE, "claude-runtime": CLAUDE_MODE };
-  const items = [mockComponent("job-service", COMPONENT_MODE), mockComponent("claude-runtime", CLAUDE_MODE), ...(!QUERY.has("legacy") ? [mockComponent("dsh-runtime", QUERY.get("dsh") ?? "missing", windowsHost), mockComponent("kimi-runtime", QUERY.get("kimi") ?? "missing", windowsHost)] : []), ...(!QUERY.has("legacy") && QUERY.has("agy") ? [mockComponent("antigravity-runtime", QUERY.get("agy") === "componentMissing" ? "missing" : "ready", windowsHost)] : [])];
-  if (QUERY.has("agy")) modes["antigravity-runtime"] = QUERY.get("agy") === "componentMissing" ? "missing" : "ready";
+  const runtimeCardSetupScenario = QUERY.get("runtimeCardSetup");
+  const agyMode = runtimeCardSetupScenario ? (runtimeCardSetupScenario === "manifest" ? "missing" : "notInManifest") : QUERY.get("agy") === "componentMissing" ? "missing" : "ready";
+  const showAgy = !QUERY.has("legacy") && (QUERY.has("agy") || QUERY.has("runtimeAcpEva") || runtimeCardSetupScenario !== null);
+  const items = [mockComponent("job-service", COMPONENT_MODE), mockComponent("claude-runtime", CLAUDE_MODE), ...(!QUERY.has("legacy") ? [mockComponent("dsh-runtime", QUERY.get("dsh") ?? "missing", windowsHost), mockComponent("kimi-runtime", QUERY.get("kimi") ?? "missing", windowsHost)] : []), ...(showAgy ? [mockComponent("antigravity-runtime", agyMode, windowsHost)] : [])];
+  if (showAgy) modes["antigravity-runtime"] = agyMode;
+  const agy = items.find((item) => item.name === "antigravity-runtime");
+  if (agy && agyMode === "notInManifest") agy.available = null;
   modes["dsh-runtime"] = QUERY.get("dsh") ?? "missing";
   modes["kimi-runtime"] = QUERY.get("kimi") ?? "missing";
   let operation: Record<string, unknown> | null = CLAUDE_MODE === "installing" ? { id: "cop-preview", name: "claude-runtime", action: "install", state: "running", step: "download", error: null } : null;
@@ -396,6 +494,10 @@ function mockComponents(emitHost: (method: string, params: Record<string, unknow
     async components() {
       await delay();
       if ((COMPONENT_MODE === "readError" || CLAUDE_MODE === "readError") && failedReads++ < 1) throw new Error("connect ECONNRESET");
+      if (agy && (agyMode === "notInManifest" || QUERY.has("geminiSetup"))) {
+        const selected = selectedVersion("antigravity-runtime");
+        if (selected) Object.assign(agy, { state: "ready", selected, origin: "signed", versions: [{ version: selected, pinnedBy: QUERY.has("keepSelected") ? 2 : 0, sizeBytes: 52921 }] });
+      }
       return readComponentsList(structuredClone(list()));
     },
     async componentAction(name, action, opts) {
@@ -485,8 +587,9 @@ function mockComponents(emitHost: (method: string, params: Record<string, unknow
 }
 
 export const mock: ModuleMock = {
-  api: (core) => ({ ...mockJobApi(byId), ...mockComponents((method, params) => core.emitHost(method, params), core.settings, true) }),
-  remote: (hostId, emitHost) => ({ ...mockJobApi(remoteJobsOf(hostId)), ...mockComponents(emitHost) }),
+  thread: toolThread,
+  api: (core) => ({ ...mockJobApi(byId), ...mockComponents(core.selectedRuntimeVersion, (method, params) => core.emitHost(method, params), core.settings, true) }),
+  remote: (hostId, emitHost, selectedVersion = () => null) => ({ ...mockJobApi(remoteJobsOf(hostId)), ...mockComponents(selectedVersion, emitHost) }),
   // The NCI rows above are plain Job Service data; inbound mail / the Gadi check are modules/nci/mock.ts.
   features: { new: ["job-external", ...(COMPONENT_MODE === "nocap" ? [] : [COMPONENTS_FEATURE]), ...(NO_GATE ? [] : [COMPONENT_INDEX_FEATURE, EXTERNAL_RUNTIME_ROOT_FEATURE])] },
 };

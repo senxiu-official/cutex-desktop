@@ -6,6 +6,7 @@
 // r308 `?agy[=signedOut|verificationRequired|cliMissing|componentMissing|unknown]`: Antigravity (Gemini) Profiles; the
 // host sign-in state matches modules/runtimes/mock.ts (default ready: signed in, two models).
 import type { RuntimeCompatibility, ProfileRuntimeVariant, VariantDefaults, VariantRuntime, CredentialSourcePatch, LaunchBinding } from "../../../shared/profileVariants";
+import type { ModuleMock } from "./mockTypes";
 import type { CutexRefusal } from "../../../shared/ipc";
 
 const QUERY = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
@@ -18,6 +19,16 @@ const KIMI_READY = QUERY.get("kimi") === "ready";
 const KIMI_SIGNED_IN = new Set(["ka-work7k2m9q"]);
 /** r308: the Antigravity scene and its host sign-in (the same query as modules/runtimes/mock.ts). */
 export const AGY_SCENE = QUERY.has("agy");
+/** 2026-12-15 `&isolation` (with `?variants`): cutex reports each variant's isolation (ProfileDetail.isolation; components/settings/ProfileIsolation). */
+const ISOLATION_SCENE = QUERY.has("isolation");
+// As main's withProfileIsolation (main/profileIsolation.ts) reports them; credential follows the Profile's source there.
+const ISOLATION: Record<string, { credential: string; device: string; runtimeEgress: string }> = {
+  codex: { credential: "profile", device: "nativeHome", runtimeEgress: "profile" },
+  claude: { credential: "account", device: "account", runtimeEgress: "profile" },
+  dsh: { credential: "profile", device: "agent", runtimeEgress: "host" },
+  kimi: { credential: "account", device: "account", runtimeEgress: "host" },
+  antigravity: { credential: "host", device: "unknown", runtimeEgress: "host" },
+};
 const AGY_MODE = QUERY.get("agy") || "ready";
 const AGY_SIGNED_IN = AGY_MODE === "ready";
 const AGY_INSTALLED = AGY_MODE !== "componentMissing";
@@ -110,7 +121,7 @@ function inUse(p: VariantProfileRecord, id: string, sessions: readonly { cutexSe
   return n;
 }
 
-export function variantFields(p: VariantProfileRecord, sessions: readonly { cutexSessionId: string; profile: string | null }[]): Record<string, unknown> {
+export function variantFields(p: VariantProfileRecord, sessions: readonly { cutexSessionId: string; profile: string | null }[], detailMocks: readonly { mock: ModuleMock }[] = []): Record<string, unknown> {
   if (!VARIANTS_SCENE) return {};
   const s = stateOf(p);
   const primary = primaryOf(p);
@@ -139,7 +150,14 @@ export function variantFields(p: VariantProfileRecord, sessions: readonly { cute
       : p.authKind === "apiKey" ? [{ kind: "openaiCompatible", baseUrl: (c.providerBaseUrl as string) ?? null }, ...(deepseekNative(p) ? [{ kind: "deepseekNative", baseUrl: s.dshBaseUrl ?? "https://api.deepseek.com/" }] : [])]
         : [{ kind: "chatgptLogin", baseUrl: null }];
   if (kimiNative(p)) interfaces.push({ kind: "kimiNative", baseUrl: (c.providerBaseUrl as string) ?? null });
-  return { ...(p.cliKind === "kimi" ? { kimiAccount: p.kimiAccount ?? null } : {}), providerInterfaces: interfaces, credential, runtimeVariants: variants, defaultVariant: s.defaultVariant ?? primary, runtimeCompatibility: compatibility(p, s) };
+  if (ISOLATION_SCENE) {
+    for (const { mock } of detailMocks) {
+      const fields = mock.profile?.variantDetail;
+      if (fields) for (const v of variants) Object.assign(v, fields(v));
+    }
+  }
+  const isolation = ISOLATION_SCENE ? { isolation: { browserEgress: "independent", variants: variants.map((v) => ({ id: v.id, ...(ISOLATION[v.runtime] ?? { credential: "unknown", device: "unknown", runtimeEgress: "unknown" }), ...(v.device ? { device: v.device } : {}) })) } } : {};
+  return { ...isolation, ...(p.cliKind === "kimi" ? { kimiAccount: p.kimiAccount ?? null } : {}), providerInterfaces: interfaces, credential, runtimeVariants: variants, defaultVariant: s.defaultVariant ?? primary, runtimeCompatibility: compatibility(p, s) };
 }
 
 /** PATCH keys this mock owns on a variants host; returns the rest for the core (a Codex `apiKey` stays core's). */

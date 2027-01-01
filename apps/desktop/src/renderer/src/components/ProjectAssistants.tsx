@@ -1,6 +1,7 @@
 // 协助本项目的助理 (lib/projectAssistants; owner 2026-12-02): the 智能体 tab's card — avatar, name, host, online, role
 // (协调 / 代你确认) — and 项目视图's one-line form. Read-only: the owner sees who helps; there is no button to send a
 // request on the Director's behalf. (i) says the Director can send a request or leave a note, not delegate.
+import { Fragment } from "react";
 import { useI18n } from "../i18n";
 import type { ProjectAssistant } from "@cutex-desktop/cutex-client";
 import { hostLabelByIdentity, useProjectAssistants } from "../lib/projectAssistants";
@@ -60,10 +61,12 @@ export function ProjectAssistantsCard({ hostId, projectId, heading = false }: { 
       {view.state === "ok" && <span className="ml-1 font-normal text-subtle tabular-nums">{view.items.length}</span>}
     </>
   );
+  // With `heading` (the project page's 成员): one block, its title like OverviewHeading; the page spaces the blocks.
+  const Wrap = heading ? "div" : Fragment;
   return (
-    <>
-    {heading && <h3 className="mb-2 flex min-w-0 items-center gap-1 text-sm font-semibold">{title}</h3>}
-    <section className={`rounded-xl border border-border bg-surface ${heading ? "mb-6 pt-1.5" : "mb-3"}`} data-testid="project-assistants" data-state={view.state}>
+    <Wrap>
+    {heading && <h3 className="mb-2 flex min-w-0 items-center gap-1.5 text-sm font-semibold">{title}</h3>}
+    <section className={`rounded-xl border border-border bg-surface ${heading ? "pt-1.5" : "mb-3"}`} data-testid="project-assistants" data-state={view.state}>
       {!heading && <div className="flex items-center gap-1 px-4 pt-3 pb-1.5 text-xs font-semibold text-muted">{title}</div>}
       {view.state === "loading" && <p className="px-4 pb-3 text-caption/[inherit] text-subtle">{t("projectAssistants.loading")}</p>}
       {view.state === "error" && (
@@ -78,7 +81,7 @@ export function ProjectAssistantsCard({ hostId, projectId, heading = false }: { 
         <p className="px-4 pb-3 text-caption/[inherit] text-subtle" data-testid="project-assistants-empty">{t("projectAssistants.empty")}</p>
       ))}
     </section>
-    </>
+    </Wrap>
   );
 }
 

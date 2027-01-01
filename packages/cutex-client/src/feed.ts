@@ -206,11 +206,12 @@ export class EventFeed {
     const controller = new AbortController();
     this.controller = controller;
     try {
-      for (;;) {
+      // Skipping the backlog: one event is enough to learn the tail (the page's checkpoint, below).
+      for (let first = discard; ; first = false) {
         const page = await this.withReadDeadline(this.client.events({
           streamId: this.streamId,
           after: this.after,
-          limit: PAGE_LIMIT,
+          limit: first ? 1 : PAGE_LIMIT,
           cutexSessionId: this.options.cutexSessionId,
         }, { signal: controller.signal, background: this.options.background, retryable: false }), controller);
         // An injected transport may finish despite abort. Never deliver its stale page.
@@ -225,6 +226,15 @@ export class EventFeed {
           if (this.stopped) return;
         }
         if (page.nextCursor) this.after = page.nextCursor;
+        // A page's checkpoint is the stream's tail when it was read (cutex fills it from the repository's latest
+        // event): jump there instead of paging the whole retained log only to drop it (desktop load study
+        // 2026-12-09: 26 pages, 5 MB at startup). A host whose checkpoint is not ahead of the page pages as before.
+        const tail = page.checkpoint;
+        if (discard && page.hasMore && tail?.streamId === this.streamId && tail.cursor && Number.isSafeInteger(tail.sequence) && tail.sequence > this.lastSequence) {
+          this.after = tail.cursor;
+          this.lastSequence = tail.sequence;
+          continue;
+        }
         if (!page.hasMore) {
           const checkpoint = page.checkpoint;
           if (checkpoint?.streamId === this.streamId && Number.isSafeInteger(checkpoint.sequence) && checkpoint.sequence >= 0) {

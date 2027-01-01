@@ -7,23 +7,28 @@
 // endpoint and cutex version, group tags; how this desktop is connected and what it is there, connect as —
 // docs/research/host-ownership-ui-contract-20261019.md) for the selected host.
 // Tokens never reach this page — main stores them (safeStorage) and only reports "paired".
+import { coreCommand, CORE_NAME } from "../../../../shared/brand";
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronRight, Copy, Layers, Plus, X } from "lucide-react";
-import { DEFAULT_CUTEX_PATH, DEFAULT_REMOTE_PORT, displaySshTarget, groupsOfHost, parseSshTarget, sameScope, type HostGroup, type HostOwner, type HostView, type HostResult, type HostTestResult, type SshConnectAsRequest, type SshErrorView } from "../../../../shared/hosts";
+import { Layers } from "lucide-react";
+import { DEFAULT_CUTEX_PATH, DEFAULT_REMOTE_PORT, displaySshTarget, groupsOfHost, parseSshTarget, sameScope, type HostGroup, type HostView, type HostResult, type HostTestResult, type SshConnectAsRequest, type SshErrorView } from "../../../../shared/hosts";
 import type { CapabilitiesView } from "../../../../shared/ipc";
-import { api } from "../../bridge";
+import { api, bridge } from "../../bridge";
+import { keyringUnavailableKey } from "../../lib/credentialFailure";
 import { confirmDialog } from "../../lib/contextMenu";
 import { useI18n, type MessageKey } from "../../i18n";
 import { hostVersionTitle, singleHostScope, type HostLook } from "../../lib/hostScope";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
-import { hasLocalHost, hasNoHost, HOST_STAGES, missingRemoteFeatures, problemStage, routesExhausted, type HostStage } from "../../lib/hosts";
+import { hasLocalHost, hasNoHost, hostListOrder, HOST_STAGES, missingRemoteFeatures, problemStage, routesExhausted, type HostStage } from "../../lib/hosts";
 import { routeLabel } from "../../lib/hostRoute";
-import { useHostOwnership, type HostOwnership } from "../../lib/hostOwnership";
+import { useHostOwnerWords, useHostOwnership, type HostOwnership } from "../../lib/hostOwnership";
+import { hostHowWords, hostOwnerName, hostOwnerWords, hostRowText } from "../../lib/hostListText";
 import { setUiPref, useUiPrefs } from "../../lib/prefs";
 import { cutexBuildText, settingsAnchorId } from "../../lib/settingsNav";
 import { formatWhen, useClock } from "../../lib/time";
 import { setHostAppearance, setHostAutoConnect, setHostConnected, useHostScope } from "../../lib/useHostScope";
 import { useApp } from "../../store";
+import { ON_PAGE } from "../../lib/listPages";
+import { groupOnCard, revealHostGroup } from "../../lib/hostGroupReveal";
 import { useNonOwnerHosts, lastAccessOf } from "../../lib/hostAccess";
 import { setSettingsHost } from "../../lib/settingsHost";
 import type { MyAccessRow } from "../../lib/myAccess";
@@ -39,6 +44,8 @@ import { useSettingsCard } from "../../lib/settingsDrafts";
 import { Tag } from "../../components/Tag";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { ListCard } from "../ListCard";
 
 function useCapabilities(): CapabilitiesView | null | undefined {
   const api = useTargetApi();
@@ -61,9 +68,9 @@ function HostStages({ stage }: { stage: HostStage }) {
     <ol className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs" aria-label={t("host.stage.label")} data-host-stage={stage}>
       {HOST_STAGES.map((step, index) => (
         <li key={step} className={`flex items-center gap-1 ${index < stopped ? "text-ok-text" : index === stopped ? "font-medium text-danger" : "text-subtle"}`} aria-current={index === stopped ? "step" : undefined}>
-          {index > 0 && <ChevronRight size={11} className="text-subtle" aria-hidden />}
-          {index < stopped && <Check size={11} aria-hidden />}
-          {index === stopped && <X size={11} aria-hidden />}
+          {index > 0 && <Icon name="collapsed" size="xs" className="text-subtle" />}
+          {index < stopped && <Icon name="checked" size="xs" />}
+          {index === stopped && <Icon name="close" size="xs" />}
           {t(`host.stage.${step}` as MessageKey)}
         </li>
       ))}
@@ -96,7 +103,7 @@ function ConnectionLine({ look }: { look: HostLook }) {
   // The route is named only while it is up; otherwise the line shows the address being tried.
   const route = tunnel?.status === "up" ? routeLabel(t, host) : null;
   const endpoint = host.kind === "ssh" ? (tunnel?.localPort ? `127.0.0.1:${tunnel.localPort} → ${currentTarget}:${host.remotePort}` : `${currentTarget}:${host.remotePort}`) : (host.conn?.daemon.baseUrl ?? "");
-  const version = look.connected && indicator.status === "online" ? `cutex ${hostVersionTitle(look.build, { dev: t("cutexBuild.dev"), legacy: t("cutexBuild.legacy") })}` : null;
+  const version = look.connected && indicator.status === "online" ? `${CORE_NAME} ${hostVersionTitle(look.build, { dev: t("cutexBuild.dev"), legacy: t("cutexBuild.legacy") })}` : null;
   const stage = host.kind === "ssh" ? problemStage(indicator.problem) : null;
   const tone = indicator.status === "online" ? "text-ok-text" : indicator.status === "connecting" || indicator.status === "retrying" ? "text-warn" : indicator.status === "disconnected" ? "text-subtle" : "text-danger";
   return (
@@ -151,8 +158,8 @@ function RouteList({ host, disabled, onMove }: { host: HostView; disabled: boole
               {index === inUse && <Tag tone="accent">{t("host.route.inUse")}</Tag>}
               {targets.length > 1 && (
                 <span className="ml-auto flex shrink-0 items-center">
-                  <IconButton label={t("host.moveAddressUp")} disabled={disabled || index === 0} onClick={() => move(index, -1)}><ArrowUp size={13} /></IconButton>
-                  <IconButton label={t("host.moveAddressDown")} disabled={disabled || index === targets.length - 1} onClick={() => move(index, 1)}><ArrowDown size={13} /></IconButton>
+                  <IconButton label={t("host.moveAddressUp")} disabled={disabled || index === 0} onClick={() => move(index, -1)}><Icon name="send" /></IconButton>
+                  <IconButton label={t("host.moveAddressDown")} disabled={disabled || index === targets.length - 1} onClick={() => move(index, 1)}><Icon name="moveDown" /></IconButton>
                 </span>
               )}
             </li>
@@ -165,9 +172,7 @@ function RouteList({ host, disabled, onMove }: { host: HostView; disabled: boole
 }
 
 /** The owner person's name for a sentence (a name, else the fingerprint, else 「另一个人」). */
-export function ownerName(owner: HostOwner | null, someone: string): string {
-  return owner?.displayName || owner?.fingerprint || someone;
-}
+export const ownerName = hostOwnerName;
 
 /** What this desktop is on the host (UI contract §2), or null when not known yet. */
 export function roleKey(o: HostOwnership): MessageKey | null {
@@ -208,27 +213,41 @@ function HostColorPicker({ hostId, value }: { hostId: string; value: string }) {
 
 const NO_GROUPS: HostGroup[] = [];
 
-/** The groups a host belongs to (RFC §7.3): small tags, click = scroll to the group's editor row. */
-function HostGroupTags({ hostId }: { hostId: string }) {
+/** The groups a host belongs to (RFC §7.3): small tags, click = the group's editor row — on the 分组 card for the first
+ *  five groups, else in 分组 › 全部 (lib/hostGroupReveal). Long lists batch 2: past five tags, 「+N」 shows the rest. */
+export function HostGroupTags({ hostId }: { hostId: string }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const groups = useApp((s) => s.hosts?.groups ?? NO_GROUPS);
+  const [unfolded, setUnfolded] = useState(false);
   const mine = groupsOfHost(groups, hostId);
   if (!mine.length) return null;
+  const more = mine.length - ON_PAGE;
+  const openGroup = (id: string) => {
+    const row = win.document.getElementById(hostGroupRowId(id));
+    if (groupOnCard(groups.findIndex((g) => g.id === id)) && row) return row.scrollIntoView({ block: "center", behavior: "smooth" });
+    revealHostGroup(id);
+    useApp.getState().openSettings("hosts", { sub: "groups" });
+  };
   return (
     <>
-      {mine.map((g) => (
+      {(unfolded ? mine : mine.slice(0, ON_PAGE)).map((g) => (
         <SettingsGroup navigation agents="none" source="local" key={g.id}><button
           key={g.id}
           type="button"
           title={t("host.groupTag", { name: g.name })}
-          onClick={() => win.document.getElementById(hostGroupRowId(g.id))?.scrollIntoView({ block: "center", behavior: "smooth" })}
+          onClick={() => openGroup(g.id)}
           className="flex shrink-0 items-center gap-0.5 rounded bg-surface-2 px-1.5 text-caption/[inherit] text-muted hover:text-foreground"
         >
           <Layers size={9} style={g.color ? { color: g.color } : undefined} />
           <span className="max-w-24 truncate">{g.name}</span>
         </button></SettingsGroup>
       ))}
+      {more > 0 && (
+        <button type="button" className="shrink-0 rounded px-1 text-caption/[inherit] text-accent hover:underline" data-host-groups-more="" onClick={() => setUnfolded((v) => !v)}>
+          {unfolded ? t("list.fold") : t("list.moreN", { n: more })}
+        </button>
+      )}
     </>
   );
 }
@@ -242,7 +261,7 @@ function CapabilityList({ list }: { list: readonly string[] }) {
       <SettingRow readOnly agents="none" source="host" label={t("connection.features")}>
         <Button onClick={() => setOpen(!open)}>{open ? t("host.capabilities.hide") : t("host.capabilities.show", { n: list.length })}</Button>
         <IconButton label={t("host.capabilities.copy")} onClick={() => void navigator.clipboard.writeText(list.join("\n"))}>
-          <Copy size={14} />
+          <Icon name="copy" />
         </IconButton>
       </SettingRow>
       {open && (
@@ -329,7 +348,7 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
   // The name / address editor: unsaved from the first change until its save closes it (lib/settingsDrafts).
   const editCard = useSettingsCard();
   const [form, setForm] = useState({ label: host.label, targets: (host.targets?.length ? host.targets : [host.target ?? ""]).map(displaySshTarget), remotePort: String(host.remotePort ?? DEFAULT_REMOTE_PORT), cutexPath: host.cutexPath ?? DEFAULT_CUTEX_PATH });
-  const tokenRejected = indicator.problem === "tokenRejected";
+  const tokenNeedsReplacement = indicator.problem === "tokenRejected" || indicator.problem === "noToken";
   const trouble = look.connected && indicator.status !== "online" && indicator.status !== "connecting";
   // A wrong address or cutex path: reconnecting would only fail again, the next step is to change it.
   const fixAddress = trouble && host.kind === "ssh" && (problemStage(indicator.problem) === "address" || indicator.problem === "cutexNotFound");
@@ -366,7 +385,7 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
   const remove = () =>
     run("remove", async () => {
       const r = await api.removeSshHost(host.id);
-      onRemoved(tokenHost ? { text: t("host.token.forgotten", { host: host.label }), ok: true } : { text: r.revoked ? t("host.removed") : t("host.removedNotRevoked", { host: host.label }), ok: r.revoked });
+      onRemoved(tokenHost ? { text: t("host.token.forgotten", { host: host.label }), ok: true } : { text: r.revoked ? t("host.removed") : t("host.removedNotRevoked", { host: host.label, command: coreCommand() }), ok: r.revoked });
     });
   const saveName = () =>
     run("save", async () => {
@@ -396,9 +415,9 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
       <div data-host-status={indicator.status} className={`-mx-4 mb-3 flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 ${trouble ? "bg-warn/10" : ""}`}>
         <div className="min-w-0 flex-1"><ConnectionLine look={look} /></div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-          {tokenHost && (tokenRejected || !host.paired) ? (
+          {tokenHost && (tokenNeedsReplacement || !host.paired) ? (
             <Button primary disabled={busy !== null || reimport} onClick={() => setReimport(true)}>{t("host.token.reimport")}</Button>
-          ) : host.kind === "ssh" && (tokenRejected || !host.paired) ? (
+          ) : host.kind === "ssh" && (tokenNeedsReplacement || !host.paired) ? (
             <Button primary disabled={busy !== null} onClick={() => void pair()}>
               {busy === "pair" ? t("host.pairing") : t("host.repair")}
             </Button>
@@ -414,7 +433,7 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
         <HostPlatformIcon platform={look.platform} className="text-muted" />
         <HostDot color={look.color} status={indicator.status} size={9} title={t(`host.status.${indicator.status}` as MessageKey)} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 text-sm">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
             <span className="truncate">{host.label}</span>
             {host.kind === "local" && <Tag tone="accent">{t("connection.thisDevice")}</Tag>}
             {shown ? <Tag tone="accent">{t("host.active")}</Tag> : look.inScope && <Tag>{t("host.inScope")}</Tag>}
@@ -437,7 +456,7 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
       </div>
       {host.kind === "ssh" && <RouteList host={host} disabled={busy !== null || editing} onMove={(targets) => void moveRoute(targets)} />}
       <div className="mt-2 flex flex-wrap items-center gap-x-6 gap-y-2 pl-6 text-xs text-muted">
-        <span className="flex basis-full items-start gap-2">
+        <span className="flex min-w-0 basis-full items-start gap-2">
           <span className="shrink-0 pt-0.5">{t("host.color")}</span>
           <HostColorPicker hostId={host.id} value={look.color} />
         </span>
@@ -482,11 +501,11 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
                   <IconButton label={t("host.removeAddress")} danger disabled={form.targets.length === 1} onClick={() => {
                     editCard.changed();
                     setForm((current) => ({ ...current, targets: current.targets.filter((_, itemIndex) => itemIndex !== index) }));
-                  }}><X size={13} /></IconButton>
+                  }}><Icon name="close" /></IconButton>
                 </div>
               ))}
             </div>
-            <Button disabled={busy !== null} onClick={() => (editCard.changed(), setForm((current) => ({ ...current, targets: [...current.targets, ""] })))}><Plus size={13} className="mr-1 inline" />{t("host.addAddress")}</Button>
+            <Button disabled={busy !== null} onClick={() => (editCard.changed(), setForm((current) => ({ ...current, targets: [...current.targets, ""] })))}><Icon name="add" className="mr-1 inline" />{t("host.addAddress")}</Button>
           </div>
           <div className="flex items-center gap-2">
             <Button primary disabled={busy !== null || !targetsValid} onClick={() => void save()}>{t("host.save")}</Button>
@@ -501,7 +520,7 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
       </div>
       {host.kind === "ssh" && (
         <div className="-mx-4 mt-3 flex justify-end gap-2 border-t border-border px-4 pt-3">
-          {tokenHost && !reimport && !(tokenRejected || !host.paired) && <Button disabled={busy !== null} onClick={() => setReimport(true)}>{t("host.token.reimport")}</Button>}
+          {tokenHost && !reimport && !tokenNeedsReplacement && host.paired && <Button disabled={busy !== null} onClick={() => setReimport(true)}>{t("host.token.reimport")}</Button>}
           <Button
             disabled={busy !== null}
             onClick={() =>
@@ -522,13 +541,15 @@ function HostRow({ look, shown, member, onRemoved }: { look: HostLook; shown: bo
 function OverviewOwnership({ hostId, label }: { hostId: string; label: string }) {
   const { t } = useI18n();
   const o = useHostOwnership(hostId);
-  const how = o.connection === "local" ? null : o.connection === "ssh" ? t("host.own.how.ssh", { target: o.sshTarget ?? label }) : o.connection === "dev" ? t("host.own.how.dev") : t("host.own.how.paired");
-  const owner = o.group === "access" && o.owner ? t("host.own.belongsTo", { owner: ownerName(o.owner, t("host.own.someone")) }) : null;
+  const how = hostHowWords(t, o.connection, o.sshTarget, label);
+  const owner = hostOwnerWords(t, o.group === "access" ? o.owner : null);
   const text = [owner, how].filter(Boolean).join(" · ");
   return text ? <span className="min-w-0 truncate text-xs text-subtle">{text}</span> : null;
 }
 
 /** One host in the list: the row opens its page; a host that needs connecting offers that right here. */
+const statusWord = (t: T, status: HostLook["indicator"]["status"]): string => t(`host.status.${status}` as MessageKey);
+
 function HostOverviewRow({ look }: { look: HostLook }) {
   const { t } = useI18n();
   const notify = useApp((s) => s.notify);
@@ -555,9 +576,9 @@ function HostOverviewRow({ look }: { look: HostLook }) {
         {host.kind === "ssh" && !host.paired && <Tag tone="attention">{t("host.notPaired")}</Tag>}
         <span className={`ml-auto flex shrink-0 items-center gap-1.5 text-xs ${tone}`}>
           <HostDot color={look.color} status={status} size={8} />
-          {t(`host.status.${status}` as MessageKey)}
+          {statusWord(t, status)}
         </span>
-        <ChevronRight size={14} className="shrink-0 text-subtle" aria-hidden />
+        <Icon name="collapsed" className="shrink-0 text-subtle" />
       </button>
       {!look.connected ? (
         <Button onClick={() => void setHostConnected(host.id, true)}>{t("host.connect")}</Button>
@@ -698,9 +719,31 @@ export function AddHostForm({ onDone }: { onDone(): void }) {
   );
 }
 
+/** The hosts (主机列表): this device first, then by name — five on 主机 with 「全部（M）›」, every one on 主机 › 全部主机
+ *  (`all`, paged; long lists batch 1). The filter matches what a row shows (review d1124d583): name, 本机, how it is
+ *  reached (the SSH target), its owner, status and 未配对; owners still being read are said, not 「none」. */
+function useHostList(all: boolean): ReactNode {
+  const { t, locale } = useI18n();
+  const scope = useHostScope();
+  const owners = useHostOwnerWords();
+  if (!scope.hosts.length && !all) return null;
+  return (
+    <ListCard all={all} items={scope.hosts} id="hosts.list" anchor={settingsAnchorId("hostList-all")} compare={hostListOrder((h) => h.view, locale)}
+      text={(h) => hostRowText(t, h, owners.shown[h.id] ?? null, statusWord(t, h.indicator.status), displaySshTarget)} resolving={owners.reading}
+      row={(h) => <HostOverviewRow key={h.id} look={h} />} basis={t("list.order.thisDeviceFirst")} order={t("list.order.thisDeviceFirst")}
+      empty={t("firstRun.noHost.title")} effect={{ agents: "none", source: "local" }} onAll={() => useApp.getState().openSettings("hosts", { sub: "all" })} />
+  );
+}
+
+/** 主机 › 全部主机: every host, paged. */
+export function HostsSubPage() {
+  useScrollToSettingsAnchor();
+  return <>{useHostList(true)}</>;
+}
+
 export function HostsPage() {
   const win = useOwnerWindow();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const hosts = useApp((s) => s.hosts);
   const scope = useHostScope();
   const { hostMarksSingle: marksSingle, hostMarkLocal, createHostDefault } = useUiPrefs();
@@ -708,6 +751,9 @@ export function HostsPage() {
   // No local host (macOS without a local cutex): no 「本机」 choices and no 本机-mark toggle.
   const localHost = hasLocalHost(hosts);
   const [adding, setAdding] = useState(false);
+  // The filter matches what a row shows (review d1124d583): name, 本机, how it is reached (the SSH target), its owner,
+  // status and 未配对.
+  const hostList = useHostList(false);
   // Title bar → 添加 SSH 主机… lands here with the form open.
   useEffect(() => {
     if (focus?.anchor !== "addHost") return;
@@ -722,9 +768,9 @@ export function HostsPage() {
         actions={<span id={settingsAnchorId("hostAdd")}><SettingsGroup navigation agents="none" source="local"><AddButton onClick={() => setAdding(true)}>{t("titlebar.addSsh")}</AddButton></SettingsGroup></span>}
       >
         {hasNoHost(hosts) && <EmptyState>{t("firstRun.noHost.title")}</EmptyState>}
-        {scope.hosts.map((h) => <HostOverviewRow key={h.id} look={h} />)}
+        {hostList}
         {hosts && !localHost && !hasNoHost(hosts) && <p className="py-2 text-xs text-subtle">{t("host.noLocalBackend")}</p>}
-        {hosts?.weakSecretStorage && <p className="py-2 text-xs text-warn">{t("host.weakStorage")}</p>}
+        {hosts?.weakSecretStorage && <p className="py-2 text-xs text-warn">{t(keyringUnavailableKey(bridge?.platform))} {t("host.keyringRetry")}</p>}
       </Section>
       {adding && (
         <Section title={t("connection.add")} hint={t("connection.addHint")}>

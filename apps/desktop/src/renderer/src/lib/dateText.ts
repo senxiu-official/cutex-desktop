@@ -20,3 +20,10 @@ export function normalizeDateText(text: string, locale: string): string {
 export function formatDate(at: number | Date, locale: string, options: Intl.DateTimeFormatOptions): string {
   return normalizeDateText(new Intl.DateTimeFormat(locale, options).format(at), locale);
 }
+
+/** Full local timestamp for tooltips and receipts: "2026-10-06 11:02:15". */
+export function formatAbsolute(unixSeconds: number): string {
+  const d = new Date(unixSeconds * 1000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}

@@ -1,10 +1,12 @@
 import { BrowserCursorSettings } from "./BrowserCursorSettings";
 import { BrowserCarrierSettings } from "./BrowserCarrierSettings";
+import { BrowserNativeTabsSettings } from "./BrowserNativeTabsSettings";
 import { useEffect, useState } from "react";
 import { DEFAULT_BROWSER_CONTROL_SETTINGS, type BrowserControlSettings, type BrowserExternalPagesView, type BrowserSitePermissionForget, type BrowserSitePermissionView } from "../../../../shared/browser";
 import { Button, EmptyState, ErrorNote, LinkRow, ListFilter, ListRow, Loading, NumberField, ResetButton, Section, Select, SettingRow, SettingsGroup, SubPageRow, Toggle } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
-import { browserError, browserErrorKey } from "./browserState";
+import { browserError } from "./browserState";
+import { browserErrorText } from "../../lib/browserErrorText";
 import { bridge } from "../../bridge";
 import { useBrowserEnabled } from "./tabs";
 import { useBrowserControlSettings } from "./controlSettings";
@@ -21,6 +23,7 @@ import { BrowserDesktopLoopbackSettings } from "./BrowserDesktopLoopbackSettings
 import { useBrowserIdentities } from "./identities";
 import { DEFAULT_BROWSER_IDENTITY_ID } from "../../../../shared/browserIdentity";
 import { BrowserIdentitiesSection, BrowserResearchSection, BrowserSearchHistorySection } from "./IdentitySettings";
+import { BrowserEgressExitsSection } from "./IdentityEgress";
 import { AgentIdentitiesSection } from "./IdentityAccess";
 import { BrowserSendAuditSection } from "./SendAudit";
 import { BrowserIdentitySyncSection } from "./IdentitySyncSettings";
@@ -68,7 +71,7 @@ function BrowserExternalPagesSettings() {
         <Toggle checked={proxy?.enabled ?? false} disabled={!bridge.browser?.systemProxy || !proxy || busy} label={t("browser.systemProxy.label")} onChange={value => void changeProxy(value)} />
       </span>
     </SettingRow>
-    {error && <ErrorNote>{t("browser.actionFailed", { reason: t(browserErrorKey(error)) })}</ErrorNote>}
+    {error && <ErrorNote>{t("browser.actionFailed", { reason: browserErrorText(t, error) })}</ErrorNote>}
   </Section>;
 }
 
@@ -121,7 +124,7 @@ export function BrowserSitePermissionSettings({ all = false, identityId }: { all
         actions={<Button disabled={busy} onClick={() => void forget({ pool: site.pool, origin: site.origin, ...(site.identity && site.identity !== DEFAULT_BROWSER_IDENTITY_ID ? { browserIdentityId: site.identity } : {}) })}>{t("browser.sitePermissions.forget")}</Button>} />)}
     </div></SettingsGroup>
     {!all && listed.length > SITES_ON_PAGE && <SubPageRow title={t("browser.sitePermissions.all", { n: listed.length })} onOpen={() => useApp.getState().openSettings("browser", { sub: "sites" })} />}
-    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: t(browserErrorKey(error)) })}</p>}
+    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: browserErrorText(t, error) })}</p>}
   </Section>;
 }
 
@@ -133,6 +136,7 @@ export function BrowserSitesSubPage() {
 }
 
 export function BrowserSettings() {
+  useScrollToSettingsAnchor();
   const { t } = useI18n();
   const [settings, setSettings] = useBrowserControlSettings();
   const [error, setError] = useState<string | null>(null);
@@ -154,7 +158,7 @@ export function BrowserSettings() {
   }
   // Two parts (review 2026-10-15 UI-02): this computer's browser, then the Settings target host's
   // agent permissions (the host pages' picker; never the focus host in its place).
-  return <><SettingsDevicePart title={t("browser.part.device")} hint={t("browser.part.deviceHint")}><BrowserIdentitiesSection /><AgentIdentitiesSection /><BrowserSendAuditSection /><BrowserIdentitySyncSection /><BrowserSearchHistorySection /><Section title={t("browser.settings")} hint={t("browser.owner.settingsHint")}
+  return <><SettingsDevicePart title={t("browser.part.device")} hint={t("browser.part.deviceHint")}><BrowserIdentitiesSection /><BrowserEgressExitsSection /><AgentIdentitiesSection /><BrowserSendAuditSection /><BrowserIdentitySyncSection /><BrowserSearchHistorySection /><Section title={t("browser.settings")} hint={t("browser.owner.settingsHint")}
     actions={<ResetButton onClick={() => save(DEFAULT_BROWSER_CONTROL_SETTINGS)} title={t("browser.settingsReset")} />}>
     <BrowserCursorSettings />
     <SettingRow agents="now" source="local" label={t("browser.hiddenTarget")} hint={t("browser.hiddenTargetHint")} reset={<ResetButton disabled={settings.hiddenTarget === DEFAULT_BROWSER_CONTROL_SETTINGS.hiddenTarget} onClick={() => save({ ...settings, hiddenTarget: DEFAULT_BROWSER_CONTROL_SETTINGS.hiddenTarget })} />}>
@@ -175,6 +179,7 @@ export function BrowserSettings() {
         onCommit={(idleDetachSeconds) => save({ ...settings, idleDetachSeconds: idleDetachSeconds ?? 30 })} />
     </SettingRow>
     <BrowserCarrierSettings />
+    <BrowserNativeTabsSettings />
     <div id={settingsAnchorId("site-origins")}>
       <SettingRow agents="none" source="local" label={t("browser.origins.reset")} hint={t("browser.origins.resetHint")}>
         <button type="button" data-browser-reset-origins disabled={!enabled || !bridge.browser || resetting} onClick={() => {
@@ -186,9 +191,9 @@ export function BrowserSettings() {
         onConfirm={() => void resetOrigins(resetApproval.valid)} />}
     </div>
     {resetDone && <p role="status" className="text-xs text-subtle">{t("browser.origins.resetDone")}</p>}
-    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: t(browserErrorKey(error)) })}</p>}
+    {error && <p role="alert" className="text-xs text-danger">{t("browser.actionFailed", { reason: browserErrorText(t, error) })}</p>}
     <LinkRow agents="now" source="local" label={t("browser.hold.limit")} hint={t("browser.hold.hint")} link={t("browser.hold.link")}
-      onClick={() => useApp.getState().openSettings("sides", { anchor: "sides" })} />
+      onClick={() => useApp.getState().openSettings("general", { anchor: "performance" })} />
   </Section><BrowserExternalPagesSettings /><BrowserSitePermissionSettings /><BrowserResearchSection /></SettingsDevicePart>
   <SettingsHostPart title={t("browser.desktopLoopback.title")}><BrowserDesktopLoopbackSettings /></SettingsHostPart>
   <SettingsHostPart title={t("browser.part.host")} hint={t("browser.part.hostHint")} requires={HOST_PART_REQUIRES}>

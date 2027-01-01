@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { record } from "../src/renderer/src/lib/inputLedger/testkit";
 import { viewKey } from "../src/renderer/src/lib/viewKey";
 
-const fx = vi.hoisted(() => ({ calls: [] as { host: string; method: string; args: any[] }[], records: [] as any[] }));
+const fx = vi.hoisted(() => ({ calls: [] as { host: string; method: string; args: any[] }[], records: [] as any[], refusal: "lost response" }));
 vi.mock("../src/renderer/src/bridge", () => {
   const apiFor = (host: string) => new Proxy({}, { get: (_, method: string) => async (...args: any[]) => {
     fx.calls.push({ host, method, args });
@@ -11,7 +11,7 @@ vi.mock("../src/renderer/src/bridge", () => {
         ledgerEpoch: "e", stateRevision: 1, inputs: [], delivery: { state: "offline", reason: null, turn: null, lease: null, runtimeConnected: false, runtimeGeneration: 1, heldCount: 0, heldUntil: null, stateRevision: 1, observedAt: "2026-11-02T00:00:00Z" } } };
     if (method === "inputGet") return { ledgerEpoch: "e", stateRevision: 2, records: fx.records.filter(r => args[1].includes(r.inputId)), missing: args[1].filter((id: string) => !fx.records.some(r => r.inputId === id)) };
     if (method === "inputList") return { ledgerEpoch: "e", stateRevision: 2, records: fx.records, complete: true };
-    if (method === "submit") throw Error("lost response");
+    if (method === "submit") throw Error(fx.refusal);
     return undefined;
   } });
   return { api: apiFor("local"), apiFor, bridge: { on: () => () => {}, shell: { logError: () => {} } } };
@@ -35,7 +35,7 @@ async function app() {
   return useApp;
 }
 beforeEach(() => {
-  vi.resetModules(); fx.calls.length = 0; fx.records = [];
+  vi.resetModules(); fx.calls.length = 0; fx.records = []; fx.refusal = "lost response";
   storage = memory(); vi.stubGlobal("localStorage", storage); vi.stubGlobal("document", { hasFocus: () => false });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -48,13 +48,37 @@ describe("D5 store recovery", () => {
     await store.getState().reloadSession(SID, "local");
     expect(fx.calls.filter(c => c.method === "inputGet").map(c => c.args[1])).toContainEqual(["present", "missing"]);
     expect(fx.calls.filter(c => c.method === "submit")).toEqual([]);
-    expect(store.getState().ledgerOutbox[key]).toEqual([expect.objectContaining({ inputId: "missing", phase: "unconfirmed", error: "input_not_found" })]);
+    expect(store.getState().ledgerOutbox[key]).toMatchObject([{ inputId: "missing", phase: "unconfirmed" }]);
+    expect(store.getState().ledgerOutbox[key]![0]!.error).toBeUndefined();
     expect(storage.getItem('cutex-desktop.inputLedger.o0.v1:["local","cutex.s1","present"]')).toBeNull();
     expect(storage.getItem('cutex-desktop.inputLedger.o0.v1:["secondary","cutex.s1","missing"]')).not.toBeNull();
     store.getState().discardLedgerOutbox(SID, "missing", "local");
     expect(storage.getItem('cutex-desktop.inputLedger.o0.v1:["local","cutex.s1","missing"]')).toBeNull();
   }, 60_000);
 
+  it("after restart, missing plus another rejection cannot establish non-delivery or persist diagnostics", async () => {
+    const original = await app();
+    fx.refusal = "read ECONNRESET private diagnostic";
+    await original.getState().submit("keep me", "auto", [], { clientUserMessageId: "m" });
+    await original.getState().reloadSession(SID, "local");
+    const storageKey = 'cutex-desktop.inputLedger.o0.v1:["local","cutex.s1","m"]';
+    expect(JSON.parse(storage.getItem(storageKey)!)).not.toHaveProperty("error");
+    vi.resetModules();
+    const restored = await app();
+    const { localSendView } = await import("../src/renderer/src/lib/inputLedger/nextUpRegistry");
+    await restored.getState().reloadSession(SID, "local");
+    expect(fx.calls.filter(c => c.method === "submit")).toHaveLength(1);
+    for (const refusal of ["connect ECONNREFUSED", "owner_input_backlog_pending:ownerIngress:500"]) {
+      fx.refusal = refusal;
+      await restored.getState().retryLedgerOutbox(SID, "m", "local");
+      const row = restored.getState().ledgerOutbox[key]![0]!;
+      expect(localSendView(row.phase, row.error).state).toBe("unconfirmed");
+      expect(JSON.parse(storage.getItem(storageKey)!)).not.toHaveProperty("error");
+    }
+    expect(fx.calls.filter(c => c.method === "submit").map(c => c.args[4].clientUserMessageId)).toEqual(["m", "m", "m"]);
+    restored.getState().discardLedgerOutbox(SID, "m", "local");
+    expect(storage.getItem(storageKey)).toBeNull();
+  }, 60_000);
   it("persists before POST, keeps full intent on a lost reply, then clears on a ledger read", async () => {
     const store = await app();
     const joinDelegation = { askId: "a", expectedTurnId: "t" } as any;

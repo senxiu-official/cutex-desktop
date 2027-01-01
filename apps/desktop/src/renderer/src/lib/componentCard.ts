@@ -6,6 +6,8 @@
 // The desktop only *asks* cutex to install a component (POST /v2/components/{name}/install); it never
 // downloads, starts or touches files itself.
 import { COMPONENT_INDEX_FEATURE, COMPONENTS_FEATURE, DESKTOP_REFUSAL_CODES, EXTERNAL_RUNTIME_ROOT_FEATURE, externalReadiness, isComponentRefusalCode, isOperationRunning, type ComponentExternal, type ComponentsList, type ComponentStatus } from "../../../shared/components";
+import { coreCommand } from "../../../shared/brand";
+import { CORE_REPO_URL, RELEASE_BRANCH } from "../../../shared/project";
 import type { HostPlatform } from "../../../shared/hosts";
 import { isOwnerFeatures } from "../../../shared/users";
 import { componentIndexView } from "./componentExternal";
@@ -36,12 +38,12 @@ export const JOB_SERVICE_COMPONENT = "job-service";
 
 /** `cutex component install <name> --from-source <dir>`: the only way in on a source install (CLI only). */
 export function sourceInstallCommand(name: string): string {
-  return `cutex component install ${name} --from-source <dir>`;
+  return `${coreCommand()} component install ${name} --from-source <dir>`;
 }
 
 /** Where the "set up by hand" guide of a component lives (its public README in the cutex repo). */
 export function componentGuideUrl(name: string): string {
-  return `https://github.com/senxiu-official/cutex/blob/release/components/${encodeURIComponent(name)}/README.md`;
+  return `${CORE_REPO_URL}/blob/${RELEASE_BRANCH}/components/${encodeURIComponent(name)}/README.md`;
 }
 
 export type ComponentCardState =
@@ -167,12 +169,13 @@ function running(list: ComponentsList, component: ComponentStatus): string | nul
 
 /**
  * The version a source-only host can still install explicitly: the verified, compatible, non-withdrawn index recommendation
- * (what `component_source_only` would suggest). null without the index gate or such an offer: never a guessed version.
+ * (what `component_source_only` would suggest). This explicit install stays available when the index cannot establish
+ * an upgrade from the current selection.
  */
 export function sourceOnlyVersion(features: ReadonlySet<string>, component: ComponentStatus): string | null {
   if (!features.has(COMPONENT_INDEX_FEATURE)) return null;
   const offer = componentIndexView(component)?.offer;
-  return offer?.kind === "adapterUpdate" ? offer.version : null;
+  return offer?.kind === "adapterUpdate" || offer?.kind === "channelVersion" ? offer.version : null;
 }
 
 export function componentCardState(input: ComponentCardInput): ComponentCardState {

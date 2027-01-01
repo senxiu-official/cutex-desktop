@@ -27,7 +27,7 @@ export interface RetryNotice {
 
 const HOST_MAX = 48;
 
-function statusFromInfo(info: unknown): number | null {
+export function statusFromInfo(info: unknown): number | null {
   if (!info || typeof info !== "object") return null;
   for (const value of Object.values(info as Record<string, unknown>)) {
     const code = (value as { httpStatusCode?: unknown } | null)?.httpStatusCode;

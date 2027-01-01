@@ -5,6 +5,7 @@
 // of a streaming reply. Any other event of that view (turn end, approval, error, item start / end …)
 // bumps the version immediately as before and takes the waiting bump with it.
 import type { EventEnvelope } from "@cutex-desktop/protocol";
+import { resumeKey, settle } from "./resumeGate";
 
 /** Native notifications that only append text to an entry (agent reply, plan, reasoning). */
 const STREAM_DELTAS = new Set([
@@ -54,6 +55,8 @@ export function frameOrTimeout(maxMs = 50): Schedule {
 export class FrameBatch<K> {
   private pending = new Set<K>();
   private cancel: (() => void) | null = null;
+  /** Its deferred flush waits for the first frame when the window comes back (lib/resumeGate). */
+  private readonly key = resumeKey("frameBatch");
 
   constructor(
     private readonly onFlush: (keys: K[]) => void,
@@ -64,7 +67,7 @@ export class FrameBatch<K> {
     this.pending.add(key);
     this.cancel ??= this.schedule(() => {
       this.cancel = null;
-      this.flush();
+      settle(this.key, () => this.flush());
     });
   }
 

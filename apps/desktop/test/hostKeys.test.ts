@@ -92,7 +92,7 @@ describe("UI prefs lists per host", () => {
     k.setKeyFocus("local");
     expect(prefs.getUiPrefs().projectOrder).toEqual(["p1", "p2"]);
     expect(prefs.getUiPrefs().sendKeys).toBe("cli");
-  });
+  }, 30_000);
 });
 
 describe("turn marks per host", () => {

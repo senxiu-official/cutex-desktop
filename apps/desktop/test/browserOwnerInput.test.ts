@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BROWSER_FOCUS_RETURN, installBrowserOwnerCapture } from "../src/renderer/src/modules/browser/ownerInput";
+import { BROWSER_FOCUS_RETURN, trackBrowserFocusReturn } from "../src/renderer/src/modules/browser/ownerInput";
 
 // 0.1.3 co-control: the renderer marker never consumes owner input and never moves focus; it only
 // records the owner's last focus outside the guest for main's fixed restore script.
@@ -24,20 +24,18 @@ function setup() {
   return { doc, capture, guest, composer, address, listeners };
 }
 
-describe("co-control marker and focus return", () => {
-  it("is ready after install, marks the owner's current focus, and never adds input listeners", () => {
+describe("browser focus return", () => {
+  it("marks the owner's current focus, and never adds input listeners", () => {
     const f = setup(); f.doc.activeElement = f.composer;
-    const off = installBrowserOwnerCapture(f.capture, f.guest, f.doc as never, "guest-1");
-    expect(f.capture.getAttribute("data-browser-owner-ready")).toBe("true");
+    const off = trackBrowserFocusReturn(f.guest, f.doc as never, "guest-1");
     expect(f.composer.getAttribute(BROWSER_FOCUS_RETURN)).toBe("guest-1");
     expect(f.doc.addEventListener).toHaveBeenCalledExactlyOnceWith("focusin", expect.any(Function), true);
     off();
-    expect(f.capture.getAttribute("data-browser-owner-ready")).toBeNull();
     expect(f.composer.getAttribute(BROWSER_FOCUS_RETURN)).toBeNull(); expect(f.listeners).toHaveLength(0);
   });
   it("follows the owner's latest focus outside the guest; entering the guest records where it came from", () => {
     const f = setup(); f.doc.activeElement = f.doc.body;
-    installBrowserOwnerCapture(f.capture, f.guest, f.doc as never, "guest-1");
+    trackBrowserFocusReturn(f.guest, f.doc as never, "guest-1");
     focusin(f.doc, f.composer);
     expect(f.composer.getAttribute(BROWSER_FOCUS_RETURN)).toBe("guest-1");
     focusin(f.doc, f.guest, f.address); // e.g. an agent click from the address bar
@@ -45,16 +43,17 @@ describe("co-control marker and focus return", () => {
     focusin(f.doc, f.guest, null); // no previous element: keep the last mark
     expect(f.address.getAttribute(BROWSER_FOCUS_RETURN)).toBe("guest-1");
   });
-  it("never marks the guest, the marker or the document body", () => {
+  it("never marks the guest or the document body", () => {
     const f = setup(); f.doc.activeElement = f.guest;
-    installBrowserOwnerCapture(f.capture, f.guest, f.doc as never, "guest-1");
-    focusin(f.doc, f.capture); focusin(f.doc, f.doc.body);
-    for (const node of [f.guest, f.capture, f.doc.body]) expect(node.getAttribute(BROWSER_FOCUS_RETURN)).toBeNull();
+    trackBrowserFocusReturn(f.guest, f.doc as never, "guest-1");
+    focusin(f.doc, f.doc.body);
+    for (const node of [f.guest, f.doc.body]) expect(node.getAttribute(BROWSER_FOCUS_RETURN)).toBeNull();
   });
-  it("a failed installation never becomes ready", () => {
+  it("a failed installation cleans up the focus marker", () => {
     const f = setup();
+    f.doc.activeElement = f.composer;
     vi.mocked(f.doc.addEventListener).mockImplementationOnce(() => { throw new Error("listener failed"); });
-    expect(() => installBrowserOwnerCapture(f.capture, f.guest, f.doc as never, "guest-1")).toThrow("listener failed");
-    expect(f.capture.getAttribute("data-browser-owner-ready")).toBeNull();
+    expect(() => trackBrowserFocusReturn(f.guest, f.doc as never, "guest-1")).toThrow("listener failed");
+    expect(f.composer.getAttribute(BROWSER_FOCUS_RETURN)).toBeNull();
   });
 });

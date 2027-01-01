@@ -1,46 +1,40 @@
 // One pending owner approval as a card (cutex owner-approvals): the 审批 page's cards and the card in the
 // requesting agent's conversation (BrowserClaimOverlay → dock) share it, so both decide the same way.
 import { useState } from "react";
-import { ArrowUpRight, Boxes, FolderOpen, Globe, Hourglass, Server, ShieldAlert, Workflow } from "lucide-react";
+import { Boxes, FolderOpen, Globe, Hourglass, Server, ShieldAlert, Workflow } from "lucide-react";
 import type { ApprovalDecision, ApprovalDecisionOrigin, ApprovalRecord, ServiceView, SidebarSnapshot } from "../../../../shared/ipc";
+import { PA_PERMANENT_DELETE_KIND } from "../../../../shared/personalAssistants";
 import { useI18n, type MessageKey } from "../../i18n";
-import { approvalDecisionTrace, approvalFacts, approvalPeer, APPROVAL_DECIDED_BY_FEATURE, APPROVAL_NOTICE_FEATURE, decisionInput, formatHold, grantKind, holdLeftMs, RETRYING_KINDS } from "../../lib/approvals";
+import { approvalDecisionTrace, approvalFacts, approvalPeer, APPROVAL_DECIDED_BY_FEATURE, KNOWN_GRANTS, APPROVAL_NOTICE_FEATURE, decisionInput, formatHold, grantKind, holdLeftMs, RETRYING_KINDS } from "../../lib/approvals";
 import { peerPartyText } from "../../lib/delegations";
-import { approvalHeading, titleAgent } from "../../lib/approvalTitle";
+import { localizedApprovalTitle, pendingApprovalHeading, titleAgent } from "../../lib/approvalTitle";
 import { ClaimedCaps, PeerParty } from "../../components/PeerParty";
 import { ProjectRef, Who } from "../../components/Parties";
 import { sendApprovalDecision } from "../../lib/approvalDecision";
 import type { HostLook } from "../../lib/hostScope";
 import { refusalText } from "../../lib/profileCreate";
-import { formatAbsolute, formatWhen, useClock, useNow } from "../../lib/time";
+import { useNow } from "../../lib/time";
 import { featuresOf, useApp } from "../../store";
 import { HostMark } from "../../components/HostMark";
+import { CardHead, When } from "./CardHead";
+import { ReasonButton } from "../../components/ReasonButton";
+import { btn } from "../../components/Button";
 import { ApprovalSource } from "../../components/ApprovalSource";
-import { Button } from "../../components/settings/Form";
 import { bridge } from "../../bridge";
 import { UnconfirmedSteps } from "./UnconfirmedSteps";
 import { unconfirmedRetryRun } from "./workflowRetry";
 import { ApprovalDifferences } from "./ApprovalDifferences";
-import { BrowserClaimPanel } from "./BrowserClaimPanel";
-import { browserOwnerErrorKey as browserErrorKey } from "../../../../shared/browser";
+import { browserErrorText } from "../../lib/browserErrorText";
 import { Tag } from "../../components/Tag";
 import { ProjectCreationCard } from "../../components/ProjectCreationCard";
 import { isProjectCreation, readCreationCard } from "../../lib/paProjectCreation";
-import { Icon } from "@cutex-desktop/ui-icons";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 import { projectRolesCard } from "../../lib/paProjectRoles";
 import { ProjectRolesTitle } from "./ProjectRolesTitle";
+import { workflowProposal } from "../../lib/workflowProposal";
+import { WorkflowProposalLine } from "../../components/WorkflowProposalLine";
 
-export function When({ iso }: { iso: string | null | undefined }) {
-  const { locale } = useI18n();
-  const now = useClock();
-  const ms = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(ms)) return null;
-  return (
-    <span className="shrink-0 text-caption/[inherit] text-subtle tabular-nums" title={formatAbsolute(ms / 1000)}>
-      {formatWhen(ms / 1000, now, locale)}
-    </span>
-  );
-}
+export { When } from "./CardHead";
 
 export function KindChip({ kind }: { kind: ApprovalRecord["kind"] }) {
   const { t } = useI18n();
@@ -59,7 +53,7 @@ export function KindChip({ kind }: { kind: ApprovalRecord["kind"] }) {
 }
 
 /** "Requested by <agent> · <project>" with a link to the agent. */
-export function Requester({ record, hostId }: { record: ApprovalRecord; hostId: string; /** Kept for callers; names resolve through the host's sidebar in components/Parties. */ sidebar?: SidebarSnapshot | null }) {
+export function Requester({ record, hostId, showProject = true }: { record: ApprovalRecord; hostId: string; showProject?: boolean; /** Kept for callers; names resolve through the host's sidebar in components/Parties. */ sidebar?: SidebarSnapshot | null }) {
   const { t } = useI18n();
   const peer = approvalPeer(record);
   if (peer) {
@@ -68,7 +62,7 @@ export function Requester({ record, hostId }: { record: ApprovalRecord; hostId: 
       <div className="flex min-w-0 flex-col gap-0.5 text-xs text-muted">
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0">{t("approvals.requestedBy")}</span>
-          <PeerParty text={peerPartyText(peer.name, null, peer.label || "?")} label={peer.label || "?"} size={16} />
+          <PeerParty text={peerPartyText(peer.name, null, peer.label || "?")} label={peer.label || "?"} size={16} hostId={hostId} peerId={peer.peerId} sessionId={peer.sessionId} />
         </div>
         <ClaimedCaps caps={peer.claimedCaps} />
       </div>
@@ -81,7 +75,7 @@ export function Requester({ record, hostId }: { record: ApprovalRecord; hostId: 
       <span data-approval-requester="" className="inline-flex min-w-0 font-medium">
         <Who id={record.requesterCutexSessionId} name={record.requesterName ?? null} hostId={hostId} />
       </span>
-      {record.projectId && (
+      {showProject && record.projectId && (
         <span className="inline-flex min-w-0 items-center gap-1 text-subtle">
           · {t("approvals.inProject", { project: "" }).trim()} <ProjectRef hostId={hostId} projectId={record.projectId} />
         </span>
@@ -90,12 +84,15 @@ export function Requester({ record, hostId }: { record: ApprovalRecord; hostId: 
   );
 }
 
-export function Facts({ record, hostId }: { record: ApprovalRecord; hostId: string }) {
+export function Facts({ record, hostId, title }: { record: ApprovalRecord; hostId: string; title: string }) {
   const { t } = useI18n();
   // A delegation's target is an agent reference (avatar, click opens it): one row, its name row folded in.
   const target = record.kind === "ask_delivery" && typeof record.details?.target === "string" ? record.details.target : null;
   const targetName = typeof record.details?.targetName === "string" ? record.details.targetName : null;
-  const facts = approvalFacts(record.details, record.kind).filter((f) => !(target && f.key === "targetName"));
+  const permanentDelete = record.kind === PA_PERMANENT_DELETE_KIND;
+  const memoIdInTitle = permanentDelete && record.details?.operation === "memo" && title === localizedApprovalTitle(record, t);
+  const facts = approvalFacts(record.details, record.kind, record.projectId).filter((f) =>
+    !(target && f.key === "targetName") && !(memoIdInTitle && f.key === "memoId"));
   if (facts.length === 0) return null;
   return (
     <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 rounded-lg bg-surface-2/60 px-3 py-2 text-xs">
@@ -106,8 +103,12 @@ export function Facts({ record, hostId }: { record: ApprovalRecord; hostId: stri
             <dt className="text-subtle">{t(key) === key ? f.key : t(key)}</dt>
             {target && f.key === "target" ? (
               <dd data-approval-target="" className="flex min-w-0"><Who id={target} name={targetName} hostId={hostId} /></dd>
+            ) : permanentDelete && f.key === "targetSessionId" ? (
+              <dd className="flex min-w-0"><Who id={f.value} name={null} hostId={hostId} /></dd>
+            ) : permanentDelete && f.key === "projectId" ? (
+              <dd className="flex min-w-0"><ProjectRef projectId={f.value} hostId={hostId} /></dd>
             ) : (
-              <dd className={`min-w-0 break-words ${f.mono ? "font-mono text-caption/[inherit]" : ""}`}>{f.checked ? <Icon name="checked" size="sm" inline /> : f.value}</dd>
+              <dd className={`min-w-0 break-words ${f.mono ? "font-mono text-caption/[inherit]" : ""}`}>{f.checked ? <Icon name="checked" size="sm" inline /> : f.key === "grants" && KNOWN_GRANTS[f.value] ? t(KNOWN_GRANTS[f.value]!) : f.value}</dd>
             )}
           </div>
         );
@@ -158,11 +159,11 @@ function GenericPendingCard({ record, origin, variant }: { record: ApprovalRecor
   const { t } = useI18n();
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState<ApprovalDecision | null>(null);
-  const [claimBusy, setClaimBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const grant = grantKind(record);
+  const permanentDelete = record.kind === PA_PERMANENT_DELETE_KIND;
   const retryRun = unconfirmedRetryRun(record);
-  const heading = approvalHeading(record, t);
+  const heading = pendingApprovalHeading(record, t);
   // r318 a personal assistant's project role change: said in words, names as references (lib/paProjectRoles); what
   // happens to a replaced Director is the line under it. Incomplete details: the generic card.
   const roles = projectRolesCard(record);
@@ -173,10 +174,10 @@ function GenericPendingCard({ record, origin, variant }: { record: ApprovalRecor
   const retrying = RETRYING_KINDS.has(record.kind);
   const notice = useApp((s) => featuresOf(s, origin.hostId).has(APPROVAL_NOTICE_FEATURE));
   const decidedBy = useApp((s) => featuresOf(s, origin.hostId).has(APPROVAL_DECIDED_BY_FEATURE));
-  const reasonKey = `approvals.reason.${record.reason}` as MessageKey;
+  const reasonKey = `approvals.reason.${permanentDelete ? record.kind : record.reason}` as MessageKey;
   // cutex approval-wait: the agent's call is holding for this decision right now (counts down each second).
-  const now = useNow(holdLeftMs(record, Date.now()) !== null);
-  const holdLeft = holdLeftMs(record, now);
+  const holdLeft = holdLeftMs(record, Date.now());
+  useNow(holdLeft !== null);
   // The focus host's decision also updates the store's list at once; another host's list follows its
   // `cutex/approvals/changed` event.
   const decide = (decision: ApprovalDecision, how: ApprovalDecisionOrigin) => {
@@ -199,56 +200,52 @@ function GenericPendingCard({ record, origin, variant }: { record: ApprovalRecor
     setError(null);
     try {
       const r = await decide(decision, how);
-      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : (record.kind === "browser_claim" || record.kind === "browser_open") ? t(browserErrorKey(r.error.code)) : refusalText(r.error, t));
+      if (!r.ok) setError(r.error.code === "approval_not_pending" ? t("approvals.alreadyDecided") : (record.kind === "browser_claim" || record.kind === "browser_open") ? browserErrorText(t, r.error.code) : refusalText(r.error, t));
     } catch (e) {
-      setError((record.kind === "browser_claim" || record.kind === "browser_open") ? t(browserErrorKey(e)) : e instanceof Error ? e.message : String(e));
+      setError((record.kind === "browser_claim" || record.kind === "browser_open") ? browserErrorText(t, e) : e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(null);
     }
   };
+  // Why 拒绝 / 批准 cannot act now (ReasonButton): the host is not connected, or the note is too long.
+  const blockReason = origin.stale ? t("approvals.staleReason") : note.length > 1000 ? t("approvals.noteTooLong") : null;
   return (
-    <section data-approval-card={variant} className={variant === "inline" ? `pr-5 ${origin.stale ? "opacity-60" : ""}` : `mb-3 rounded-xl border border-border bg-surface px-4 py-3 ${origin.stale ? "opacity-60" : ""}`}>
+    <section data-approval-card={variant} data-approval-stale={origin.stale ? "" : undefined} className={variant === "inline" ? "pr-5" : "mb-3 rounded-xl border border-border bg-surface px-4 py-3"}>
       {/* Row 1: what kind of request (ellipsized when narrow) and, on the right, its source and time. Below it the
           title and cutex's summary at the card's full width, so a long chip never squeezes them into a column. */}
-      <div className="flex min-w-0 items-center gap-2">
-        {origin.mark && origin.look && <HostMark host={origin.look} className="shrink-0" />}
-        <KindChip kind={record.kind} />
-        <span className="ml-auto flex shrink-0 items-center gap-2">
-          <ApprovalSource source="cutex" />
-          <When iso={record.createdAt} />
-        </span>
-      </div>
+      {/* A stale host (RFC §8.5) says so in the head and on each action instead of greying the whole card (audit P1-8). */}
+      <CardHead host={origin} kind={<KindChip kind={record.kind} />} right={<><ApprovalSource source="cutex" /><When iso={record.createdAt} /></>} />
       <h3 data-approval-title className="mt-1.5 text-sm font-medium break-words">{roles ? <ProjectRolesTitle card={roles} record={record} hostId={origin.hostId} /> : <TitleText title={heading.title} record={record} hostId={origin.hostId} />}</h3>
       {(roles ? rolesDetail : heading.detail) && <p data-approval-summary className="mt-0.5 text-xs text-subtle break-words">{roles ? rolesDetail : heading.detail}</p>}
+      {/* A workflow run plan: why it was asked for (cutex workflow-agent-proposal; nothing from an older host). */}
+      {record.kind === "workflow_run" && <WorkflowProposalLine proposal={workflowProposal(record.details)} className="mt-1" />}
       <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        {variant === "page" ? <Requester record={record} hostId={origin.hostId} sidebar={origin.sidebar} /> : holdLeft === null && <span className="text-xs text-muted">{t("approvals.inline.asks")}</span>}
+        {variant === "page" ? <Requester record={record} hostId={origin.hostId} sidebar={origin.sidebar} showProject={!permanentDelete} /> : holdLeft === null && <span className="text-xs text-muted">{t("approvals.inline.asks")}</span>}
         {holdLeft !== null && (
-          <span data-approval-hold className="flex shrink-0 items-center gap-1 rounded bg-warn/10 px-1.5 py-0.5 text-xs font-medium text-warn-text tabular-nums">
+          <Tag tone="attention" data-approval-hold="" className="tabular-nums">
             <Hourglass size={12} aria-hidden />
             {t("approvals.hold.waiting", { time: formatHold(holdLeft) })}
-          </span>
+          </Tag>
         )}
         <span className="text-xs text-subtle">· {t(reasonKey) === reasonKey ? record.reason : t(reasonKey)}</span>
         {variant === "inline" && (
           <button type="button" onClick={() => openApprovalsPage("approvals.page")} className="ml-auto flex shrink-0 items-center gap-0.5 rounded px-1 text-xs text-accent hover:underline">
             {t("approvals.inline.openPage")}
-            <ArrowUpRight size={12} />
+            <ICONS.go size={12} />
           </button>
         )}
       </div>
       {record.autoDecision && record.matchedRuleId && <p className="mt-1 text-caption/[inherit] text-accent">{t("approvals.rules.autoDecided", { rule: record.matchedRuleId })}</p>}
-      {!roles && <Facts record={record} hostId={origin.hostId} />}
+      {!roles && <Facts record={record} hostId={origin.hostId} title={heading.title} />}
       {/* A retry after steps whose outcome is unconfirmed (r295 Z3): which steps to look at before approving. */}
       {retryRun && <UnconfirmedSteps hostId={origin.hostId} runId={retryRun} />}
       {record.kind !== "browser_claim" && record.kind !== "browser_open" && <ApprovalDifferences value={record.details?.differences} />}
       {grant !== "other" && grant !== "claimBrowser" && (
         <p className="mt-2 flex items-start gap-1.5 text-xs text-warn">
-          <ShieldAlert size={13} className="mt-px shrink-0" />
+          <ShieldAlert size={14} className="mt-px shrink-0" />
           {t(grant === "runAsOwner" ? "approvals.warn.runAsOwner" : grant === "openBrowser" ? "approvals.browser.agentLogin" : grant === "runWorkflow" ? "approvals.warn.runWorkflow" : grant === "serveRoot" ? "approvals.warn.serveRoot" : "approvals.warn.useProfile")}
         </p>
       )}
-      {/* 允许 here is the exact owner-tab selection (a generic approve cannot grant a claim). */}
-      {grant === "claimBrowser" && <BrowserClaimPanel variant="page" hostId={origin.hostId} approval={record} services={origin.services} disabled={origin.stale || !!busy} onBusy={setClaimBusy} />}
       <div className="mt-2.5 flex items-center gap-2">
         <input
           value={note}
@@ -258,10 +255,10 @@ function GenericPendingCard({ record, origin, variant }: { record: ApprovalRecor
           placeholder={t(grant === "claimBrowser" ? "approvals.browser.denyNote" : "approvals.notePlaceholder")}
           className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent"
         />
-        <Button disabled={!!busy || claimBusy || origin.stale || note.length > 1000} onClick={(e) => void run("deny", e)}>{t("approvals.deny")}</Button>
-        {grant !== "claimBrowser" && <Button primary disabled={!!busy || origin.stale || note.length > 1000} onClick={(e) => void run("approve", e)} title={t(grant === "openBrowser" ? "approvals.browser.retryHint" : grant === "runWorkflow" ? "approvals.runWorkflowHint" : "approvals.retryHint")}>
-          {t(grant === "runAsOwner" ? "approvals.approve.runAsOwner" : grant === "useProfile" ? "approvals.approve.useProfile" : grant === "openBrowser" ? "approvals.browser.approveOpen" : grant === "runWorkflow" ? "approvals.approve.runWorkflow" : grant === "serveRoot" ? "approvals.approve.serveRoot" : "approvals.approve")}
-        </Button>}
+        <ReasonButton className={btn({ size: "sm" })} data-approval-decision="deny" reason={blockReason} disabled={!!busy} onClick={(e) => void run("deny", e)}>{t("approvals.deny")}</ReasonButton>
+        {grant !== "claimBrowser" && <ReasonButton className={btn({ variant: "primary", size: "sm", danger: permanentDelete, wrap: permanentDelete })} data-approval-decision="approve" reason={blockReason} disabled={!!busy} onClick={(e) => void run("approve", e)} title={t(grant === "openBrowser" ? "approvals.browser.retryHint" : grant === "runWorkflow" ? "approvals.runWorkflowHint" : "approvals.retryHint")}>
+          {t(permanentDelete ? "approvals.approve.paDelete" : grant === "runAsOwner" ? "approvals.approve.runAsOwner" : grant === "useProfile" ? "approvals.approve.useProfile" : grant === "openBrowser" ? "approvals.browser.approveOpen" : grant === "runWorkflow" ? "approvals.approve.runWorkflow" : grant === "serveRoot" ? "approvals.approve.serveRoot" : "approvals.approve")}
+        </ReasonButton>}
       </div>
       {holdLeft !== null ? <p className="mt-1 text-caption/[inherit] text-subtle">{t("approvals.hold.hint")}</p>
         : variant === "inline" && retrying && <p className="mt-1 text-caption/[inherit] text-subtle">{t(notice ? "approvals.inline.noticeHint" : "approvals.inline.retryYourself")}</p>}

@@ -1,9 +1,10 @@
-// 轮换主管 dialog (cutex `owner-rotation`, docs/research/owner-rotation.md): the successor form, then
+// 更换主管 › 新建继任者 (cutex `owner-rotation`, docs/research/owner-rotation.md; called 轮换 until the owner merged it
+// into 更换主管 on 2026-12-26, the other way being 从成员里选 in MemberPicker): the successor form, then
 // the live progress of the rotation (handoff note → successor → seat → old Director → start), with
 // 取消轮换 (until the successor is being created) and 不等交接，继续 (while cutex waits for the note).
 // The rotation runs in cutex; closing the dialog leaves it running (the project page shows a banner).
+import { sessionCwd } from "../../lib/sessionCwd";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { TriangleAlert, Check, Circle, Copy, Hourglass, LoaderCircle, X } from "lucide-react";
 import type { ProjectSummary, SessionResource } from "@cutex-desktop/protocol";
 import type { CutexRefusal, DirectorRotation, PredecessorDisposition, ProfileItem } from "../../../../shared/ipc";
 import { DISPOSITIONS, isTerminalRotation, nextSuccessorName, rotationCancellable, rotationProgress, rotationWaiting, ROTATION_STEPS, type RotationStep, type StepStatus } from "../../../../shared/directorRotation";
@@ -14,7 +15,7 @@ import { copyText } from "../../lib/menus";
 import { useTrackOverlay } from "../../lib/openOverlays";
 import { useOrderedProfiles } from "../../lib/profileOrder";
 import { useApp } from "../../store";
-import { Button, FormFields, Select, SettingRow, SettingsGroup, TextInput } from "../../components/settings/Form";
+import { Button, FormFields, Segmented, Select, SettingRow, SettingsGroup, TextInput } from "../../components/settings/Form";
 import { cancelRotation, continueRotation, loadProjectRotation, pollRotation, startRotation, useProjectRotation } from "./rotationStore";
 import { HANDOFF_MINUTE_CHOICES, useHandoffMinutes } from "./rotationPrefs";
 import { minutesLabel, refusalText } from "./rotationView";
@@ -23,6 +24,8 @@ import { EntityMention } from "../../components/EntityIcon";
 import { projectEntity } from "../../lib/entityIcon";
 import { focusHostId } from "../../lib/hostKeys";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
+import { Tag, type TagTone } from "../../components/Tag";
 
 const POLL_MS = 1500;
 
@@ -47,25 +50,25 @@ function useNow(active: boolean): number {
 }
 
 /** Badge color per state. */
-function stateTone(state: DirectorRotation["state"]): string {
-  if (state === "done") return "bg-ok/15 text-ok-text";
-  if (state === "failed") return "bg-danger/15 text-danger";
-  if (state === "timeout") return "bg-warn/15 text-warn";
-  if (state === "cancelled") return "bg-surface-2 text-muted";
-  return "bg-accent/15 text-accent";
+function stateTone(state: DirectorRotation["state"]): TagTone {
+  if (state === "done") return "ok";
+  if (state === "failed") return "danger";
+  if (state === "timeout") return "attention";
+  if (state === "cancelled") return "neutral";
+  return "accent";
 }
 
 export function RotationStateBadge({ state }: { state: DirectorRotation["state"] }) {
   const { t } = useI18n();
-  return <span className={`rounded px-1.5 py-0.5 text-caption/[inherit] font-medium ${stateTone(state)}`}>{t(`projects.rotation.state.${state}` as MessageKey)}</span>;
+  return <Tag tone={stateTone(state)} data-rotation-state={state}>{t(`projects.rotation.state.${state}` as MessageKey)}</Tag>;
 }
 
 function StepIcon({ status }: { status: StepStatus }) {
-  if (status === "done") return <Check size={14} className="text-ok" />;
-  if (status === "current") return <LoaderCircle size={14} className="animate-spin text-accent" />;
-  if (status === "waiting") return <Hourglass size={14} className="text-warn" />;
-  if (status === "failed") return <TriangleAlert size={14} className="text-danger" />;
-  return <Circle size={12} className="mx-px text-subtle" />;
+  if (status === "done") return <Icon name="checked" className="text-ok" />;
+  if (status === "current") return <Icon name="loading" className="animate-spin text-accent" />;
+  if (status === "waiting") return <Icon name="waiting" className="text-warn" />;
+  if (status === "failed") return <Icon name="warning" className="text-danger" />;
+  return <Icon name="pending" size="xs" className="mx-px text-subtle" />;
 }
 
 function Progress({ rotation, onClose }: { rotation: DirectorRotation; onClose(): void }) {
@@ -101,7 +104,7 @@ function Progress({ rotation, onClose }: { rotation: DirectorRotation; onClose()
             {h.path}
           </span>
           <button onClick={() => copyText(h.path)} title={h.path} className="shrink-0 rounded p-0.5 hover:bg-surface-2 hover:text-foreground">
-            <Copy size={11} />
+            <Icon name="copy" size="xs" />
           </button>
         </div>
       </>
@@ -115,6 +118,8 @@ function Progress({ rotation, onClose }: { rotation: DirectorRotation; onClose()
     setBusy(false);
     if (!r.ok && r.error) setError(refusalText(r.error, t));
   };
+  // owner 2026-12-05 confirm trim: kept. The rotation is under way (the Director was already asked for the handoff note,
+  // the deadline runs); cancelling cannot be undone — starting again asks the Director a second time with a new deadline.
   const cancel = async () => {
     if (!(await confirmDialog(t("projects.rotation.cancelConfirm"), true, { ok: t("projects.rotation.cancel"), cancel: t("projects.rotation.keepWaiting") }))) return;
     await act(() => cancelRotation(rotation.rotationId));
@@ -204,7 +209,7 @@ function StartForm({ project, director, onStarted, onClose }: { project: Project
   const [name, setName] = useState(() => nextSuccessorName(directorName));
   const [profile, setProfile] = useState(directorProfile);
   const [model, setModel] = useState(directorModel);
-  const [cwd, setCwd] = useState(director.cwd ?? "");
+  const [cwd, setCwd] = useState(sessionCwd(director) ?? "");
   const [disposition, setDisposition] = useState<PredecessorDisposition>("member");
   const [minutes, setMinutes] = useState(defaultMinutes);
   const [listed, setProfiles] = useState<ProfileItem[] | null>(null);
@@ -225,7 +230,7 @@ function StartForm({ project, director, onStarted, onClose }: { project: Project
     return [...names].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n === directorProfile ? `${n} · ${t("sidebar.director")}` : n, entity: { kind: "profile" as const, ref: n, profile: profiles?.find((p) => p.name === n) } }));
   }, [profiles, directorProfile, t]);
   const minuteOptions = (HANDOFF_MINUTE_CHOICES as readonly number[]).map((n) => ({ value: String(n), label: minutesLabel(n, t) }));
-  const handoffBase = project.workspace_root || director.cwd || "…";
+  const handoffBase = project.workspace_root || sessionCwd(director) || "…";
   const sep = handoffBase.includes("\\") ? "\\" : "/";
   const ready = !!name.trim() && !busy && !!cwd.trim();
 
@@ -300,7 +305,7 @@ function StartForm({ project, director, onStarted, onClose }: { project: Project
       <footer className="flex items-center justify-end gap-1.5 border-t border-border px-5 py-3">
         <Button onClick={onClose}>{t("projects.rotation.close")}</Button>
         <Button primary disabled={!ready} onClick={() => void start()}>
-          {busy && <LoaderCircle size={12} className="mr-1 inline animate-spin" />}
+          {busy && <Icon name="loading" size="xs" className="mr-1 inline animate-spin" />}
           {t("projects.rotation.start")}
         </Button>
       </footer>
@@ -309,7 +314,7 @@ function StartForm({ project, director, onStarted, onClose }: { project: Project
 }
 
 /** The dialog for one project. `director` is the Director's session (null while the sidebar loads). */
-export function DirectorRotationDialog({ project, director, onClose }: { project: ProjectSummary; director: SessionResource | null; onClose(): void }) {
+export function DirectorRotationDialog({ project, director, onClose, onPickMember = null }: { project: ProjectSummary; director: SessionResource | null; onClose(): void; /** 更换主管's other way, 从成员里选 (MemberPicker); null = not offered. */ onPickMember?: (() => void) | null }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const rotation = useProjectRotation(project.project_id);
@@ -347,20 +352,24 @@ export function DirectorRotationDialog({ project, director, onClose }: { project
 
   const name = shown?.predecessor.name ?? director?.displayName ?? project.director_cutex_session_id ?? "";
   return (
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[8vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal aria-label={t("projects.rotation.title", { name })} className="flex max-h-[84vh] w-[38rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+    <div {...dialogScrim({ onDismiss: () => void (onClose()) })}>
+      <div role="dialog" aria-modal aria-label={t("projects.rotation.title", { name })} className={dialogPanel({ width: null, scroll: false, className: "flex w-[38rem] flex-col overflow-hidden" })}>
         <header className="flex items-center gap-2 border-b border-border px-5 py-3">
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{t("projects.rotation.title", { name })}</h2>
+          {!shown && director && onPickMember && (
+            <Segmented<"member" | "new"> value="new" onChange={(v) => v === "member" && onPickMember()} label={t("projects.changeDirectorHow")}
+              options={[{ value: "member", label: t("projects.changeDirectorFromMembers") }, { value: "new", label: t("projects.changeDirectorNew") }]} />
+          )}
           <span className="text-xs text-subtle"><EntityMention entity={projectEntity(focusHostId(), project)}>{project.presentation.display_name}</EntityMention></span>
           <button onClick={onClose} title={t("projects.rotation.close")} className="rounded p-1 text-subtle hover:bg-surface-2 hover:text-foreground">
-            <X size={15} />
+            <Icon name="close" size="md" />
           </button>
         </header>
         {shown ? (
           <Progress rotation={shown} onClose={onClose} />
         ) : rotation === undefined ? (
           <div className="flex items-center justify-center py-12 text-subtle">
-            <LoaderCircle size={16} className="animate-spin" />
+            <Icon name="loading" size="md" className="animate-spin" />
           </div>
         ) : director ? (
           <FormFields><StartForm project={project} director={director} onStarted={setShownId} onClose={onClose} /></FormFields>

@@ -9,13 +9,15 @@
 // ⑤ the PBS mailbox (IMAP; write-only app password) and the address agents get
 // ⑥ test the mailbox, turn the Gadi check on.
 import { useSettingsCard } from "../../lib/settingsDrafts";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, Circle, Copy } from "lucide-react";
+import { Circle } from "lucide-react";
 import type { JobResult } from "../../../../shared/ipc";
 import { INBOUND_MAIL_FEATURE, NCI_HOST_KEYGEN_FEATURE, NCI_MAIL_ADDRESS_FEATURE, NCI_VERIFICATION_FEATURE, type InboundMailStatus, type NciHelper, type NciVerificationStatus } from "../../../../shared/remoteJobs";
 import { ComponentNotice } from "../../components/ComponentCard";
 import { MaskedText } from "../../components/MaskedText";
 import { ArmedRemove, Button, ErrorNote, Loading, Notice, Section, Select, SettingRow, SettingsGroup, TextArea, TextInput, Toggle } from "../../components/settings/Form";
+import { uiFailure } from "../../lib/uiFailure";
 import { useI18n, type MessageKey } from "../../i18n";
 import { copyText } from "../../lib/menus";
 import { authorizedKeysFor, hasNciKey, nciSteps, normalizeGadiHome, sshFingerprint, type NciStepId, type NciStepState } from "../../lib/nciSetup";
@@ -74,10 +76,10 @@ type Note = { tone: "ok" | "error"; text: string } | null;
 
 function useCodeText() {
   const { t } = useI18n();
-  return (code: string | null | undefined, message?: string) => {
+  return (code: string | null | undefined) => {
     if (!code) return "";
     if (KNOWN_CODES.has(code)) return t(`nci.code.${code}` as MessageKey);
-    return message && message !== code ? `${code}: ${message}` : code;
+    return code === "helper_save_failed" ? t("hostAction.saveFailed") : uiFailure(t, { code });
   };
 }
 
@@ -104,7 +106,7 @@ function CopyButton({ text, label, disabled }: { text: string | null; label?: st
       }}
     >
       <span className="inline-flex items-center gap-1">
-        {done ? <Check size={12} /> : <Copy size={12} />}
+        {done ? <Icon name="checked" size="xs" /> : <Icon name="copy" size="xs" />}
         {done ? t("nci.copied") : (label ?? t("nci.copy"))}
       </span>
     </Button>
@@ -138,7 +140,7 @@ function StateBadge({ state }: { state: NciStepState }) {
     state === "done" ? "bg-ok/15 text-ok" : state === "todo" ? "bg-accent/15 text-accent" : state === "manual" ? "bg-warn/15 text-warn" : "bg-surface-2 text-subtle";
   return (
     <span className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-caption/[inherit] font-medium ${tone}`}>
-      {state === "done" ? <Check size={11} /> : <Circle size={9} />}
+      {state === "done" ? <Icon name="checked" size="xs" /> : <Circle size={9} />}
       {t(`nci.state.${state}` as MessageKey)}
     </span>
   );
@@ -210,9 +212,9 @@ function KeyStep({ nci, state, keygen }: { nci: Status<NciVerificationStatus>; s
       const r = await api.generateNciKey(replace);
       if (mine !== nci.guard()) return;
       if (r.ok) (nci.set(r.value), setNote({ tone: "ok", text: t("nci.key.generated") }));
-      else setNote({ tone: "error", text: codeText(r.code, r.message) });
+      else setNote({ tone: "error", text: codeText(r.code) });
     } catch (e) {
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: uiFailure(t, e, "actionFailure.uncertain") });
     } finally {
       setBusy(false);
       setConfirming(false);
@@ -220,7 +222,7 @@ function KeyStep({ nci, state, keygen }: { nci: Status<NciVerificationStatus>; s
   };
   return (
     <Step id="key" index={0} state={state} title={t("nci.key.title")} hint={t("nci.key.hint")}>
-      {nci.error && <ErrorNote>{codeText(nci.error.code, nci.error.message)}</ErrorNote>}
+      {nci.error && <ErrorNote>{codeText(nci.error.code)}</ErrorNote>}
       {nci.value === undefined && !nci.error && <Loading rows={2} />}
       {status && has && status.publicKey && (
         <>
@@ -285,14 +287,18 @@ function GadiStep({ nci, state, keygen }: { nci: Status<NciVerificationStatus>; 
   const status = nci.value ?? null;
   const line = authorizedKeysFor(status, home);
   const homeBad = home.trim() !== "" && !normalizeGadiHome(home);
-  const loadHelper = async (): Promise<NciHelper | null> => {
+  const loadHelper = async (quiet = false): Promise<NciHelper | null> => {
     if (helper) return helper;
-    const r = await api.nciHelper();
+    const r = await api.nciHelper().catch((e: unknown) => {
+      if (!quiet) setNote({ tone: "error", text: uiFailure(t, e, "hostAction.readFailed") });
+      return null;
+    });
+    if (!r) return null;
     if (r.ok) {
       setHelper(r.value);
       return r.value;
     }
-    setNote({ tone: "error", text: t("nci.gadi.helperFailed", { error: codeText(r.code, r.message) }) });
+    if (!quiet) setNote({ tone: "error", text: t("nci.gadi.helperFailed", { error: codeText(r.code) }) });
     return null;
   };
   const copyHelper = async () => {
@@ -309,12 +315,12 @@ function GadiStep({ nci, state, keygen }: { nci: Status<NciVerificationStatus>; 
     setBusy(true);
     setNote(null);
     try {
-      void loadHelper();
+      void loadHelper(true); // Populate the checksum without overriding the save result.
       const r = await api.saveNciHelper();
       if (r.ok) setNote({ tone: "ok", text: t("nci.gadi.helperSaved", { path: r.value.path }) });
-      else if (r.code !== "cancelled") setNote({ tone: "error", text: t("nci.gadi.helperFailed", { error: codeText(r.code, r.message) }) });
+      else if (r.code !== "cancelled") setNote({ tone: "error", text: r.code === "helper_save_failed" ? t("hostAction.saveFailed") : t("nci.gadi.helperFailed", { error: codeText(r.code) }) });
     } catch (e) {
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: uiFailure(t, e, "hostAction.saveFailed") });
     } finally {
       setBusy(false);
     }
@@ -447,9 +453,9 @@ function UsernameStep({ nci, state, draft, setDraft, verification, card }: { nci
       });
       if (mine !== nci.guard()) return;
       if (r.ok) (nci.set(r.value), setNote({ tone: "ok", text: t("nci.username.saved") }));
-      else if (r.code !== "cancelled") setNote({ tone: "error", text: codeText(r.code, r.message) });
+      else if (r.code !== "cancelled") setNote({ tone: "error", text: codeText(r.code) });
     } catch (e) {
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: uiFailure(t, e, "actionFailure.uncertain") });
     } finally {
       setBusy(false);
     }
@@ -470,7 +476,7 @@ function UsernameStep({ nci, state, draft, setDraft, verification, card }: { nci
           </div>
           <div className="border-t border-border py-2">
             <button className="inline-flex items-center gap-1 text-xs text-subtle hover:text-foreground" onClick={() => setAdvanced(!advanced)} aria-expanded={advanced}>
-              {advanced ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              {advanced ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}
               {t("nci.advanced.title")}
             </button>
             {advanced && (
@@ -521,9 +527,9 @@ function MailStep({ mail, state, supportsAddress }: { mail: Status<InboundMailSt
       const r = kind === "save" ? await api.putInboundMail({ ...draft, address: draft.address.trim() || null, password: draft.password || undefined }) : await api.deleteInboundMail();
       if (mine !== mail.guard()) return;
       if (r.ok) (mail.set(r.value), setNote({ tone: "ok", text: t(kind === "save" ? "nci.mail.saved" : "nci.mail.deleted") }));
-      else setNote({ tone: "error", text: codeText(r.code, r.message) });
+      else setNote({ tone: "error", text: codeText(r.code) });
     } catch (e) {
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: uiFailure(t, e, "actionFailure.uncertain") });
     } finally {
       setDraft((d) => ({ ...d, password: "" }));
       setBusy(null);
@@ -538,7 +544,7 @@ function MailStep({ mail, state, supportsAddress }: { mail: Status<InboundMailSt
         <li>{t("nci.mail.tip.direct")}</li>
         <li>{t("nci.mail.tip.spam")}</li>
       </ul>
-      {mail.error && <ErrorNote>{codeText(mail.error.code, mail.error.message)}</ErrorNote>}
+      {mail.error && <ErrorNote>{codeText(mail.error.code)}</ErrorNote>}
       {mail.value === undefined && !mail.error && <Loading rows={3} />}
       {mail.value !== undefined && (
         <>
@@ -606,10 +612,10 @@ function EnableStep({ mail, nci, state, hasMail, verification }: { mail: Status<
     setNote(null);
     try {
       const r = await api.testInboundMail(null);
-      setNote(r.ok ? { tone: "ok", text: t("nci.enable.testOk") } : { tone: "error", text: codeText(r.code, r.message) });
+      setNote(r.ok ? { tone: "ok", text: t("nci.enable.testOk") } : { tone: "error", text: codeText(r.code) });
       mail.reload();
     } catch (e) {
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: uiFailure(t, e, "actionFailure.uncertain") });
     } finally {
       setBusy(null);
     }
@@ -624,9 +630,9 @@ function EnableStep({ mail, nci, state, hasMail, verification }: { mail: Status<
       const r = await api.putNciVerification({ username: s.username, hostKeys: s.hostKeys ?? [], hostKeyConfirmed: true, enabled: patch.enabled ?? s.enabled, pollIntervalSeconds: patch.pollIntervalSeconds ?? s.pollIntervalSeconds });
       if (mine !== nci.guard()) return;
       if (r.ok) nci.set(r.value);
-      else setNote({ tone: "error", text: codeText(r.code, r.message) });
+      else setNote({ tone: "error", text: codeText(r.code) });
     } catch (e) {
-      setNote({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+      setNote({ tone: "error", text: uiFailure(t, e, "actionFailure.uncertain") });
     } finally {
       setBusy(null);
     }
@@ -639,7 +645,7 @@ function EnableStep({ mail, nci, state, hasMail, verification }: { mail: Status<
       const r = await api.deleteNciVerification();
       if (mine !== nci.guard()) return;
       if (r.ok) (nci.set(r.value), setNote({ tone: "ok", text: t("nci.enable.deleted") }));
-      else setNote({ tone: "error", text: codeText(r.code, r.message) });
+      else setNote({ tone: "error", text: codeText(r.code) });
     } finally {
       setBusy(null);
     }

@@ -8,7 +8,7 @@ export const SEND_LEXICON = [
   "send", "submit", "post", "publish", "reply", "pay", "buy", "order", "confirm", "delete",
 ] as const;
 export const SEND_LABEL_MAX_CODE_POINTS = 120;
-export interface SendClassification { action: "click" | "press"; label: string; key?: string }
+export interface SendClassification { action: "click" | "dblclick" | "press"; label: string; key?: string }
 
 const TEXT_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
 const LATIN_WORD = /^[a-z]+$/;
@@ -32,7 +32,7 @@ function parseKey(raw: string): { key: string; modifiers: Set<string>; label: st
     if (Object.hasOwn(MODIFIERS, name)) modifiers.add(MODIFIERS[name]!);
     else unknown.push(token.trim() || "?");
   }
-  const lower = main.toLowerCase();
+  const lower = main.trim().toLowerCase();
   const key = lower === "enter" || lower === "return" || main === "\r" || main === "\n" ? "Enter"
     : main === " " || lower === "space" || lower === "spacebar" ? "Space" : main;
   const ordered = [...MODIFIER_ORDER.filter(name => modifiers.has(name)), ...unknown];
@@ -75,30 +75,39 @@ function label(target: CommitTarget): string {
  */
 export function classifySend(action: BrowserAction, target: CommitTarget | null): SendClassification | null {
   if (!target) return null;
-  if (action.kind === "click")
-    return submitControl(target) || namedCommit(target) ? { action: "click", label: label(target) } : null;
+  if (action.kind === "click" || action.kind === "dblclick") {
+    const control = [target, ...target.ancestors ?? []].find(node => submitControl(node) || namedCommit(node));
+    // Accepting a confirmation or submitting a prompt can commit even behind a neutral label.
+    if (action.kind === "click" && action.dialog?.response === "accept" && action.dialog.type !== "alert")
+      return { action: "click", label: label(control ?? target) };
+    return control ? { action: action.kind, label: label(control) } : null;
+  }
   if (action.kind !== "press") return null;
   const combo = parseKey(action.key);
   const plain = combo.modifiers.size === 0;
+  if (combo.key === "Space" && plain) {
+    const control = [target, ...target.ancestors ?? []].find(node => submitControl(node) || namedCommit(node));
+    return control ? { action: "press", label: label(control), key: combo.label } : null;
+  }
   const hit = combo.key === "Enter" && plain ? implicitSubmission(target) || submitControl(target) || namedCommit(target)
-    : combo.key === "Space" && plain ? submitControl(target) || namedCommit(target)
+      || target.tag === "textarea" || (target.tag !== "input" && editable(target))
     : combo.key === "Enter" && (combo.modifiers.has("Ctrl") || combo.modifiers.has("Meta")) ? editable(target)
     : false;
   return hit ? { action: "press", label: label(target), key: combo.label } : null;
 }
 
-/**
- * The facts a send approval is bound to (audit 2026-12-01 P2): the page's origin, its document and navigation counters,
- * the page generation and every structural fact of the target, including its label. The card's allow covers exactly
- * these; any change (a navigation, another origin, a same-document update that keeps ref and generation but changes the
- * control) makes the approval stale. Unreadable facts never match a reading taken earlier.
- */
-export function sendTargetFacts(input: { url: string | undefined; documentEpoch: number | undefined; navigation: number | undefined; pageGeneration: number | undefined; target: CommitTarget | null }): string {
+export type SendTargetFacts = string | null;
+
+export function matchesSendTarget(previous: SendTargetFacts, current: SendTargetFacts): boolean {
+  return previous !== null && previous === current;
+}
+
+export function sendTargetFacts(input: { url: string | undefined; documentEpoch: number | undefined; navigation: number | undefined; pageGeneration: number | undefined; target: CommitTarget | null }): SendTargetFacts {
   let origin: string | null = null;
   try { origin = input.url ? new URL(input.url).origin : null; } catch { origin = null; }
-  const t = input.target;
-  const target = t ? [t.tag, t.type, t.role, t.name, t.editable, t.formOwner, t.formHasSubmit, t.formTextFields] : null;
-  // A missing reading gets a fresh token, so two unreadable states never compare equal.
-  if (!origin || !target || input.pageGeneration === undefined) return `unreadable:${Math.random()}`;
+  if (!origin || !input.target || input.pageGeneration === undefined) return null;
+  const nodes = [input.target, ...input.target.ancestors ?? []];
+  const target = nodes.map(node => [node.backendNodeId, node.tag, node.type, node.role, node.name,
+    node.editable, node.formOwner, node.formHasSubmit, node.formTextFields, ...("multiple" in node ? [node.multiple] : [])]);
   return JSON.stringify([origin, input.documentEpoch ?? null, input.navigation ?? null, input.pageGeneration, target]);
 }

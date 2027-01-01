@@ -12,11 +12,11 @@
 // section for it either). The finished ones are then reached through `/ps`: the Bar opens its own panel
 // with just the 最近完成 group instead of saying nothing runs.
 import { useState, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { LocalEndFollowUp } from "../../components/LocalEndFollowUp";
 import { useAgentOnline } from "../../lib/background";
 import { claudeStopOutcome, recordStopOutcome, stopOutcomeOf, useStopOutcomes, type StopOutcome } from "../../lib/claudeTaskStop";
 import { endLocalFollowUp, subagentFollowUpKey } from "../../lib/localFollowUp";
-import { ChevronDown, ChevronRight, Square } from "lucide-react";
 import { StatusChip } from "../../components/StatusChip";
 import { useI18n } from "../../i18n";
 import { formatElapsed } from "../../lib/agentAttention";
@@ -26,7 +26,8 @@ import { useAgentFeatures } from "../../lib/agentFeaturesView";
 import { ARMED_BUTTON, ARMED_FRAME, useArmed } from "../../lib/armedConfirm";
 import { backgroundClaudeRefs, type FinishedOutcome, type FinishedSubAgent } from "../../lib/finishedSubagents";
 import { useSessionTimeline } from "../../lib/statusItemsView";
-import { subAgentTooltip, type SubAgentInfo } from "../../lib/subagents";
+import { subAgentModel, subAgentTooltip, type SubAgentInfo } from "../../lib/subagents";
+import { subAgentModelTip } from "../../lib/subagentModel";
 import { useUiSignal } from "../../lib/uiSignal";
 import { useApp } from "../../store";
 import type { StatusBarProps } from "../slots";
@@ -61,7 +62,7 @@ function BackgroundSubAgentRow({ a, body, tip, onOpen, onStop, outcome }: { a: S
           aria-label={t("subagents.stop")}
           className={armed ? `${ARMED_BUTTON} shrink-0` : `${CAPSULE_ROW_ACTION} hover:text-danger`}
         >
-          {armed ? t("subagents.stop") : <Square size={12} />}
+          {armed ? t("subagents.stop") : <Icon name="stop" size="xs" />}
         </button>
       </span>
     </div>
@@ -123,7 +124,7 @@ function SubAgentRows({ sessionId, agents }: { sessionId: string; agents: SubAge
             {body}
           </div>
         ) : (
-          <button key={a.threadId} data-capsule-row="" data-tip={subAgentTooltip(a.threadId, a)} onClick={() => void openSubagentThread(a.threadId, sessionId)} className={`${CAPSULE_ROW} w-full text-left hover:bg-hover`}>
+          <button key={a.threadId} data-capsule-row="" data-tip={[subAgentTooltip(a.threadId, a), subAgentModelTip(t, subAgentModel(a))].filter(Boolean).join("\n")} onClick={() => void openSubagentThread(a.threadId, sessionId)} className={`${CAPSULE_ROW} w-full text-left hover:bg-hover`}>
             {body}
           </button>
         );
@@ -148,7 +149,7 @@ function UnconfirmedRows({ sessionId, hostId, agents }: { sessionId: string; hos
           </span>
           <span className={`${CAPSULE_ROW_META} text-warn-text`}>{t("subagents.unconfirmed")}</span>
           <span className={capsuleRowActions(false)}>
-            <LocalEndFollowUp onEnd={() => endLocalFollowUp([subagentFollowUpKey(hostId, sessionId, a.threadId)])} />
+            <LocalEndFollowUp onEnd={() => endLocalFollowUp([subagentFollowUpKey(hostId, sessionId, a.threadId)])} words={{ label: "subagents.stopTracking", tip: "subagents.stopTrackingTip", done: "subagents.stoppedTracking" }} />
           </span>
         </div>
       ))}
@@ -214,7 +215,7 @@ export function FinishedGroup({ sessionId, initiallyOpen }: { sessionId: string;
     <>
       <button onClick={() => userToggle(() => setOpen(!open))} aria-expanded={open} data-capsule-line="" className={`${CAPSULE_LINE} gap-1 hover:bg-hover hover:text-foreground`}>
         {t("subagents.recent", { n: rows.length })}
-        {open ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
+        {open ? <Icon name="expand" size="xs" className="shrink-0" /> : <Icon name="collapsed" size="xs" className="shrink-0" />}
       </button>
       {open && <FinishedRows sessionId={sessionId} rows={rows} />}
     </>

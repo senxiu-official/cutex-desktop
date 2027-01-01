@@ -15,12 +15,17 @@
 //   「随第 N 轮」 = after a ride-along-started turn the owner's turn N goes first; this joins it
 //                  (a button: 让它先走 = cutex/userInput/queue/yield, then 「先于第 N 轮」)
 //   已暂停 (warn) = held (an owner stop / 暂停委托, lib/stopHold): the row is dimmed, no ring runs; ❚❚ is the group rail's
+import { previewRefText, rowPreview } from "../lib/rowPreview";
+import { RowMentionText } from "./RowMentionText";
+import { useKnownSelfAlarm } from "../lib/alarmCache";
+import { withCode } from "../lib/unknownCode";
 import { useRef } from "react";
 import type { AgentRuntime } from "../lib/agentFeatures";
 import { MessageSettlementControl } from "./MessageSettlementControl";
-import { CornerDownLeft, Mail, Paperclip } from "lucide-react";
+import { CornerDownLeft, Paperclip, type LucideIcon } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { EVENT_ICONS } from "../lib/eventIcons";
-import { SYSTEM_SENDER_NAME, type SystemSender } from "../lib/systemSenders";
+import { ledgerSystemSender, SYSTEM_SENDER_NAME, systemSender } from "../lib/systemSenders";
 import type { AdmissionHeld, AdmissionNextStep } from "@cutex-desktop/protocol";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
@@ -35,13 +40,20 @@ import { openDelegationDetail } from "../lib/delegationOpen";
 import { heldKeys } from "../lib/stopHold";
 import { steerDelivery, type PendingSteer } from "../lib/legacyDelivery/pendingSteers";
 import type { ImageSteering } from "../lib/imageSteer";
-import { QUEUE_ROW, ROW_META, ROW_ACTIONS, rowText } from "../lib/queueRow";
+import { QUEUE_ROW, ROW_META, ROW_ACTIONS } from "../lib/queueRow";
 import { ledgerRowTime, rowTip, useRowTime } from "../lib/queueRowTime";
-import { useAgentMessages } from "../lib/agentMessageStore";
+import { useAgentMessagesOn } from "../lib/agentMessageStore";
+import { useSystemInputDetails, useSystemInputLine } from "../lib/useSystemInputLine";
+import { SERVICE_CHANGE_SOURCE } from "@cutex-desktop/cutex-client/systemEvents";
+import { MEMBER_REQUEST_INBOX_PREFIX } from "@cutex-desktop/cutex-client/memberRequests";
+import { IDENTITY_MESSAGE_PREFIX, isPaRequestNotice, ledgerNotice, legacyPaRequestLine, type SystemInputTrust } from "../lib/systemInputLine";
 import { RowAge, RowFullText } from "./RowFullText";
 import type { InputRecord } from "@cutex-desktop/protocol";
+import { queueKeys } from "../lib/runtimeConnection";
+import { useRuntimeProblem } from "../lib/runtimeConnectionContext";
 import { InputStatus, useClearedUnknown, type NextUpOverride } from "./InputStatus";
-import { NEXT_UP_DETAILS, fill, langOf, type NextUpContext } from "../lib/inputLedger/nextUpRegistry";
+import { NEXT_UP_DETAILS, fill, type NextUpContext } from "../lib/inputLedger/nextUpRegistry";
+import { useNextUpText } from "../lib/inputLedger/nextUpText";
 import { formatAt, formatWhen, useClock, useNow } from "../lib/time";
 import { blockOfNotice, grantNoticeRowOf } from "../lib/safetyGrantNotice";
 import { useHostOwnerNotes } from "../lib/ownerNotifyStore";
@@ -53,24 +65,28 @@ import { agentFeaturesOf } from "../lib/agentFeatures";
 import { runtimeOf } from "../lib/agentList";
 import { viewRow } from "../lib/viewHost";
 import { rowsOf } from "../lib/viewHost";
-import { SenderAvatar, SystemAvatar } from "./SystemAvatar";
+import { SenderAvatar, SystemSenderMark } from "./SystemAvatar";
 import { convFeaturesOf, useConvHost, useConvScope } from "../lib/conversationScope";
 import { DelegationTag } from "./DelegationParts";
 import { DelegationRow } from "./DelegationQueue";
 import { Who } from "./Parties";
 import { PeerParty } from "./PeerParty";
+import { PeerAvatar } from "./PeerAvatar";
+import { PeerNoticeDocument, PeerNoticeSender } from "./PeerNoticeRow";
+import { isPeerServiceRecord, legacyPeerNotice, projectedPeerNotice } from "../lib/peerNotice";
 import { Tag } from "./Tag";
 import { CancelSendButton } from "./CancelSendButton";
 import { matchCancelable, useCancelableSends } from "../lib/cancelSend";
 import { NextUpEndingBy } from "./NextUpEndingBy";
+import { DeliveryStallNote } from "./DeliveryStallNote";
+import { stallOf } from "../lib/deliveryStall";
 import { dismissReceipt, isDismissibleReceipt } from "../lib/legacyDelivery/busReceiptVisibility";
 import { SteerRetryStatus } from "./SteerRetryStatus";
 import { useSteerRetrying } from "../lib/steerRetries";
 
-// The conversation's event icons (lib/eventIcons): the same as 历史 for every kind.
-const DELIVERY_ICONS: Record<RideAlongKind, typeof Mail> = { answer: EVENT_ICONS.delegationAnswer, question: EVENT_ICONS.delegationQuestion, status: EVENT_ICONS.delegationState, alarm: EVENT_ICONS.alarm, tell: EVENT_ICONS.message, peer: EVENT_ICONS.peerMessage, bus: Mail };
-/** A ledger sender that is cutex itself (闹钟, 作业, Cutex 系统): the app logo and name, as 历史 draws it (lib/systemSenders). */
-const SYSTEM_INPUT_SENDER: Partial<Record<InputRecord["sender"]["kind"], SystemSender>> = { alarm: "alarm", jobService: "job", management: "cutex", cutex: "cutex" };
+// The conversation's event icons (lib/eventIcons): the same as 历史 for every kind. A message of unknown kind is a 留言
+// (never the old envelope); one from cutex itself shows its system mark instead (lib/systemSenders SYSTEM_SENDER_EVENT).
+const DELIVERY_ICONS: Record<RideAlongKind, LucideIcon> = { answer: EVENT_ICONS.delegationAnswer, question: EVENT_ICONS.delegationQuestion, status: EVENT_ICONS.delegationState, alarm: EVENT_ICONS.alarm, tell: EVENT_ICONS.message, peer: EVENT_ICONS.peerMessage, bus: EVENT_ICONS.message };
 const DELIVERY_KEYS: Record<RideAlongKind, MessageKey> = {
   answer: "queue.delivery.answer",
   question: "queue.delivery.question",
@@ -98,21 +114,53 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
   const { t } = useI18n();
   const viewHost = useConvHost();
   const rowHost = hostId ?? viewHost;
-  const agentSender = record.sender.kind === "agent" || record.sender.kind === "peer";
+  const statusNotice = record.kind === "delegationStatus";
+  const owner = record.kind === "owner";
+  // cutex's own notice fields (r336 `details.notice`, made by cutex from a verified record): the row is cutex's even when
+  // cutex queued it as a note (the quota notice is an `agent` from `cutex-profile-quota`).
+  const notice = statusNotice || owner ? null : ledgerNotice(record.details);
+  const agentSender = (record.sender.kind === "agent" || record.sender.kind === "peer") && !notice;
   const senderId = record.sender.cutexSessionId ?? record.sender.id;
-  // Only this host owns local sender ids; unknown/peer senders get the shared agent fallback.
+  // Only this host owns local sender ids.
   const senderAvatar = useApp(s => record.sender.kind === "agent" ? rowsOf(sidebarOf(s, rowHost)).find(r => r.cutexSessionId === senderId)?.avatar ?? null : null);
-  const systemKind = SYSTEM_INPUT_SENDER[record.sender.kind] ?? null;
+  // A sender that is cutex itself (闹钟, 委托系统, 作业, Cutex 系统): its system mark and name, as 历史 draws it.
+  const systemKind = agentSender ? null : ledgerSystemSender(record.sender, record.kind) ?? (notice ? "cutex" : null);
   const agentName = useApp(s => (record.sender.kind === "agent" ? rowsOf(sidebarOf(s, rowHost)).find(r => r.cutexSessionId === senderId)?.displayName : null) ?? record.sender.name);
   const senderName = systemKind ? t(SYSTEM_SENDER_NAME[systemKind]) : agentName;
-  const statusNotice = record.kind === "delegationStatus";
   const askId = record.askId;
   const ask = useDelegation(rowHost, askId);
+  // A cutex system input in the interface language (owner 2026-12-15: a routing review read as raw JSON; lib/systemInputLine).
+  // Its fields (`details.notice`, r336) whatever the sender; without them, text only from cutex's approvals and job services
+  // (an alarm frame from an old host may get a display label, never details inferred from it).
+  // cutex's services (SERVICE_CHANGED) by the ledger's own sender id; any other cutex system sender: a JSON body with a
+  // `type` reads as that type, not as JSON (owner 2026-12-28).
+  // The Director's 「new member requests」 notice: by the message id cutex keeps for it (cutex-client memberRequests).
+  const memberInbox = !notice && record.kind === "alarm" && record.sender.kind === "alarm" && record.inputId.startsWith(MEMBER_REQUEST_INBOX_PREFIX);
+  const legacyPaAlarm = !notice && !memberInbox && record.kind === "alarm" && record.sender.kind === "alarm";
+  const selfAlarm = useKnownSelfAlarm(rowHost, legacyPaAlarm && record.cutexSessionId === sessionId ? sessionId : null, record.inputId);
+  const trust: SystemInputTrust = memberInbox ? "memberRequestInbox" : record.sender.kind === "approval" ? "approval" : record.sender.kind === "jobService" ? "job"
+    : record.sender.kind === "cutex" && record.inputId.startsWith(IDENTITY_MESSAGE_PREFIX) ? "identity"
+    : record.sender.kind === "cutex" && record.sender.id === SERVICE_CHANGE_SOURCE ? "service"
+    : legacyPaAlarm && !selfAlarm ? "alarm"
+    : systemKind === "cutex" && !agentSender ? "system" : null;
+  const localizable = !statusNotice && (notice !== null || trust !== null);
+  const busBody = useAgentMessagesOn(rowHost, s => localizable ? s.byId[record.inputId]?.body || null : null);
+  const systemLine = useSystemInputLine(rowHost);
+  const systemDetails = useSystemInputDetails(rowHost);
+  const whole = localizable ? body || busBody || null : null;
+  const input = { text: whole ?? record.preview ?? "", complete: whole !== null, notice, trust };
+  const localized = localizable ? systemLine(input) ?? (legacyPaAlarm && !selfAlarm ? legacyPaRequestLine(t, record.preview ?? "", false) : null) : null;
+  const projected = isPeerServiceRecord(record) ? projectedPeerNotice(notice) : null;
+  const legacy = legacyPaAlarm && !selfAlarm ? legacyPeerNotice(input.text) ?? legacyPeerNotice(record.preview ?? "") : null;
+  const paNotice = isPaRequestNotice(notice) || !!projected || !!legacy;
   // Status previews contain internal event reference keys, not owner-facing prose.
-  const text = statusNotice ? ask?.title ?? t("inputLedger.statusNotification") : body ?? record.preview ?? record.inputId;
+  const text = statusNotice ? ask?.title ?? t("inputLedger.statusNotification") : localized ?? body ?? record.preview ?? record.inputId;
   const openAsk = askId ? () => openDelegationDetail(rowHost, askId, { title: ask?.title }) : undefined;
   const statusRef = useRef<HTMLSpanElement>(null);
   const wake = useWakeOverride(record, sessionId, rowHost, statusRef);
+  // cutex r359 idle-priority-stall: cutex reports a stall only while the agent is idle, so its 「本回合后发送」 would
+  // contradict 「投递卡住」: the row reads 排队中 (still waiting, nothing lost) instead.
+  const stalled = useApp(s => record.state === "waiting" && !!stallOf(viewOf(s, rowHost, sessionId)?.admission?.nextStep, record.inputId));
   const grant = <GrantNoticeStatus record={record} sessionId={sessionId} hostId={rowHost} />;
   const cleared = useClearedUnknown(record, sessionId, rowHost);
   // 插话 asked again while the host is busy: 「正在插话…」 · 取消 in place of the row's status and buttons.
@@ -120,32 +168,45 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
   // How old it is (owner 2026-11-19: is this note stale?): the message's confirmed time — a note's Agent Bus
   // queuedAt / sentAt (seconds), a delegation request's createdAt, the owner's queue item createdAt. Without one, only
   // the record's createdAt as 「记录于」 (a backfilled / repaired record is created long after the message) and no age.
-  const owner = record.kind === "owner";
-  const busAt = useAgentMessages(s => s.byId[record.inputId]?.sentAt ?? null);
+  const busAt = useAgentMessagesOn(rowHost, s => s.byId[record.inputId]?.sentAt ?? null);
   const messageAt = owner ? queuedAt : busAt !== null ? busAt * 1000 : record.kind === "delegationRequest" ? ask?.createdAt : null;
   const best = ledgerRowTime(messageAt, record.createdAt, owner ? "queued" : "sent");
   const time = useRowTime(best.at, best.kind);
-  const full = statusNotice ? text : body ?? record.preview ?? text;
+  // A localized row's full text is the text as written, links and refs kept (only the one line shortens them); with only
+  // cutex's preview, it says so.
+  const read = legacy ? localized : localized !== null ? systemDetails(input) : null;
+  const full = read ?? (localized !== null ? whole ?? record.preview ?? "" : previewRefText(statusNotice ? text : body ?? busBody ?? record.preview ?? text));
+  const fullNote = localized !== null && whole === null ? t("queue.row.previewOnly") : null;
   if (cleared) return null;
   return <div {...rowProps} className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 overflow-hidden hover:bg-hover`} data-testid="ledger-queue-row" data-input-id={record.inputId} data-surface={record.surface}>
     {grip}
     {media}
-    {agentSender ? <SenderAvatar id={senderId} name={senderName} avatar={senderAvatar} size={16} agent />
-      : systemKind ? <SystemAvatar kind={systemKind} size={16} />
-      : <KindIcon icon={record.kind === "owner" ? CornerDownLeft : record.kind === "alarm" ? EVENT_ICONS.alarm : Mail} label={t(record.kind === "owner" ? "queue.delivery.owner" : "queue.delivery.bus")} />}
-    {record.kind !== "owner" && <span className="max-w-[25%] shrink truncate text-ui font-semibold" title={record.sender.host ?? undefined}>{senderName}</span>}
+    {projected?.source ? <PeerNoticeSender source={projected.source} hostId={rowHost} />
+      : paNotice ? <KindIcon icon={ICONS.request} label={t("systemNotice.paRequest")} />
+      : memberInbox ? <KindIcon icon={EVENT_ICONS.delegation} label={t("memberRequestInbox.kind")} />
+      : agentSender ? (
+        record.sender.kind === "peer"
+          ? <PeerAvatar hostId={rowHost} peerId={record.remote?.peerId} sessionId={record.remote?.senderId} name={senderName} />
+          : <SenderAvatar id={senderId} name={senderName} avatar={senderAvatar} size={16} agent />
+      )
+      : systemKind ? <SystemSenderMark kind={systemKind} label={senderName} />
+      : <KindIcon icon={record.kind === "owner" ? CornerDownLeft : EVENT_ICONS.message} label={t(record.kind === "owner" ? "queue.delivery.owner" : "queue.delivery.bus")} />}
+    {record.kind !== "owner" && !projected && !legacy && !memberInbox && <span className="max-w-[25%] shrink truncate text-ui font-semibold" title={record.sender.host ?? undefined}>{senderName}</span>}
     {askId && <DelegationTag askId={askId} onJump={openAsk} />}
     {/* The text: the app tip on hover / focus; a status notice opens its delegation, any other row its whole text. */}
-    {statusNotice && openAsk ? <button type="button" onClick={openAsk} className="min-w-0 flex-1 truncate text-left text-ui hover:text-accent hover:underline" data-tip={rowTip(full, time.exact)} data-tip-overflow="" data-testid="row-text">{rowText(text)}</button>
-      : inline && !statusNotice ? inline((words) => <RowFullText full={full} exact={time.exact} className="flex shrink items-center gap-1 overflow-hidden">{words}</RowFullText>)
-      : <RowFullText full={full} exact={time.exact} className="flex-1 truncate text-ui">{rowText(text)}</RowFullText>}
+    {statusNotice && openAsk ? <button type="button" onClick={openAsk} className="min-w-0 flex-1 truncate text-left text-ui hover:text-accent hover:underline" data-tip={rowTip(full, time.exact)} data-tip-overflow="" data-testid="row-text">{rowPreview(text)}</button>
+      : inline && !statusNotice ? inline((words) => <RowFullText full={full} note={fullNote} exact={time.exact} className="flex shrink items-center gap-1 overflow-hidden">{words}</RowFullText>)
+      : <RowFullText full={full} note={fullNote} exact={time.exact} className="flex-1 truncate text-ui">{paNotice || selfAlarm ? text : <RowMentionText text={text} hostId={rowHost} sessionId={sessionId} />}</RowFullText>}
+    {projected?.documentId && <PeerNoticeDocument id={projected.documentId} />}
     {/* Registry 2.11 (§三之六): who / what ended the delegation (or failed its attempt), after its title. */}
     {statusNotice && ask && <NextUpEndingBy host={rowHost} ask={ask} preview={record.preview} />}
     {!owner && <RowAge age={time.age} exact={time.exact} />}
     {afterStop && <TimingMeta label={t("queue.turn.afterStopHint")} text={t("queue.turn.afterStop")} testId="timing-after-stop" />}
+    {/* cutex r359 idle-priority-stall: the stuck ride-along (with 暂缓) or the waiting item it holds back. */}
+    <DeliveryStallNote record={record} sessionId={sessionId} hostId={rowHost} />
     {/* Today's look: the status always shows; an owner's waiting row keeps its queue buttons on hover (owner 2026-11-02). */}
     <span ref={statusRef} className="flex h-5 max-h-5 min-w-0 shrink items-center">
-      {retrying ? <SteerRetryStatus hostId={rowHost} sessionId={sessionId} inputId={record.inputId} /> : <InputStatus record={record} sessionId={sessionId} hostId={hostId} handlers={handlers} ctx={ctx} override={{ ...wake, addOn: grant }} buttonsClassName={record.kind === "owner" && record.state === "waiting" ? `${ROW_ACTIONS} h-5 max-h-5` : undefined} />}
+      {retrying ? <SteerRetryStatus hostId={rowHost} sessionId={sessionId} inputId={record.inputId} /> : <InputStatus record={record} sessionId={sessionId} hostId={hostId} handlers={handlers} ctx={ctx} override={stalled ? { addOn: grant, state: "queued" } : { ...wake, addOn: grant }} buttonsClassName={record.kind === "owner" && record.state === "waiting" ? `${ROW_ACTIONS} h-5 max-h-5` : undefined} />}
     </span>
   </div>;
 }
@@ -157,8 +218,8 @@ export function LedgerAdmissionRow({ record, sessionId, hostId, body, queuedAt, 
  * row's buttons (registry §三: 批准通知等待送达 — 只显示，不吞掉「放弃」). Nothing without a grant.
  */
 export function GrantNoticeStatus({ record, sessionId, hostId }: { record: Pick<InputRecord, "inputId" | "kind" | "state" | "evidence">; sessionId: string; hostId: string }) {
-  const { t, locale } = useI18n();
-  const lang = langOf(locale);
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const notes = useHostOwnerNotes(hostId);
   // r282 sends the approval notice as systemNotice (approval before alarm); older hosts as alarm.
   const block = record.kind === "systemNotice" || record.kind === "alarm" ? blockOfNotice(notes, sessionId, record.inputId) : null;
@@ -169,9 +230,9 @@ export function GrantNoticeStatus({ record, sessionId, hostId }: { record: Pick<
   const time = at(status.until);
   const minutes = Math.max(1, Math.round(block.grantSeconds / 60));
   return status.kind === "waiting" ? (
-    <TimingMeta label={t("safetyBlock.notice.waitingHint", { minutes, time })} text={time ? `${NEXT_UP_DETAILS.grantWaiting[lang]} · ${fill(NEXT_UP_DETAILS.grantCap[lang], { time })}` : NEXT_UP_DETAILS.grantWaiting[lang]} testId="grant-notice-waiting" />
+    <TimingMeta label={t("safetyBlock.notice.waitingHint", { minutes, time })} text={time ? `${tx(NEXT_UP_DETAILS.grantWaiting)} · ${fill(tx(NEXT_UP_DETAILS.grantCap), { time })}` : tx(NEXT_UP_DETAILS.grantWaiting)} testId="grant-notice-waiting" />
   ) : (
-    <TimingMeta label={t("safetyBlock.notice.readHint", { time })} text={fill(NEXT_UP_DETAILS.grantRead[lang], { time })} tone="text-ok-text" testId="grant-notice-read" />
+    <TimingMeta label={t("safetyBlock.notice.readHint", { time })} text={fill(tx(NEXT_UP_DETAILS.grantRead), { time })} tone="text-ok-text" testId="grant-notice-read" />
   );
 }
 
@@ -180,12 +241,13 @@ export function GrantNoticeStatus({ record, sessionId, hostId }: { record: Pick<
  * else `nextStepAt` of its admission ride-along matched by id; lib/wakeCountdown wakeSourceOf), as the registry state it
  * makes the row (registry 1.5): counting down → `afterWork` variant `timed` (「{time} 内发送」 after the depleting ring,
  * today's look and place); past the deadline → `awaitingRead`; held by an owner stop / 暂停委托 → `paused` (an
- * owner hold of this one item → `held`). Without a server deadline a state-3 row is the `untimed` variant. Ticks once a
+ * owner hold of this one item → `held`); carried with the owner's queued message → `awaitingRead` with that note; any
+ * other wait reason → no override. Without a server deadline a state-3 row is the `untimed` variant. Ticks once a
  * second only while the row is on screen (lib/visibleNow). Changes only the shown state, never the buttons' disposals.
  */
 export function useWakeOverride(record: Pick<InputRecord, "inputId" | "createdAt" | "wakeSchedule" | "state" | "kind">, sessionId: string, hostId: string, ref: React.RefObject<HTMLElement | null>): NextUpOverride {
-  const { t, locale } = useI18n();
-  const lang = langOf(locale);
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const applies = record.state === "waiting" && record.kind !== "owner";
   const ride = useApp((s) => applies ? viewOf(s, hostId, sessionId)?.admission?.nextStep?.find((i) => i.id === record.inputId) ?? null : null);
   const ridealongsHeld = useApp((s) => viewOf(s, hostId, sessionId)?.admission?.ridealongsHeld);
@@ -199,10 +261,14 @@ export function useWakeOverride(record: Pick<InputRecord, "inputId" | "createdAt
   });
   const source = applies ? wakeSourceOf(record, ride, runtimeEarly, ridealongsHeld) : null;
   const held = source?.held;
-  const counting = busy && !!source && source.early && !held && !source.read && !!source.item.nextStepAt && source.item.timing !== "nextStep";
+  const counting = busy && !!source && source.early && !held && !source.waitReason && !source.read && !!source.item.nextStepAt && source.item.timing !== "nextStep";
   const now = useVisibleNow(ref, counting);
   if (!applies) return {};
-  if (held) return { state: held === "ownerPause" ? "held" : "paused", tip: `${t("queue.turn.heldItem")}${held === "ownerStop" || held === "ownerPause" ? ` · ${t(heldKeys(held as AdmissionHeld).strip)}` : ""}` };
+  if (held) return { state: held === "ownerPause" ? "held" : "paused", tip: `${t("queue.turn.heldItem")} · ${t(heldKeys(held).strip)}` };
+  // A wait reason is not a pause (owner 12-31: a note carried with the owner's queued message read 暂停中): carried along
+  // with the owner's message → 等待读入 · 随你的消息一起读入; any other reason → the row's own registry state.
+  if (source?.waitReason === "carriedByOwner") return { state: "awaitingRead", note: t("nextUp.note.carriedByOwner") };
+  if (source?.waitReason) return {};
   const schedule = busy && source && !source.read ? wakeScheduleOf(source.item, now, source.early) : null;
   if (!schedule) return { variant: "untimed" };
   if (schedule.kind === "readPoint") return { state: "awaitingRead" };
@@ -233,7 +299,7 @@ export function SteerDeliveryNote({ steer, runtime, imageSteering, className = "
   );
 }
 
-export function KindIcon({ icon: Icon, label, className = "text-subtle" }: { icon: typeof Mail; label: string; className?: string }) {
+export function KindIcon({ icon: Icon, label, className = "text-subtle" }: { icon: LucideIcon; label: string; className?: string }) {
   return (
     <span role="img" aria-label={label} title={label} className={`flex h-4 w-4 shrink-0 items-center justify-center ${className}`} data-testid="queue-kind-icon">
       <Icon size={14} aria-hidden />
@@ -367,9 +433,9 @@ function RideAlongAskParts({ d, info, sessionId }: { d: AskSummary; info: RideAl
   const peer = peerSideOf(d);
   const party =
     info.party === "target" ? (
-      peer?.side === "target" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={host} /> : <Who id={d.target} name={d.targetName ?? nameOf(d.target)} size={16} realAvatar />
+      peer?.side === "target" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={host} /> : <Who id={d.target} name={d.targetName ?? nameOf(d.target)} size={16} realAvatar />
     ) : peer?.side === "requester" ? (
-      <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={host} />
+      <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={host} />
     ) : isOwnerRequest(d.requester) ? (
       <span className="shrink-0 text-foreground">{t("delegation.you")}</span>
     ) : (
@@ -410,16 +476,44 @@ function useEnqueuedAgo(enqueuedAt: string): string {
  */
 export function NextStepRow({ item, running, held, order, sessionId, idleNote, stuck, autoRetry, afterStop }: { item: AdmissionNextStep; running: boolean; held?: AdmissionHeld; order?: RideAlongOrder | null; sessionId?: string; idleNote?: string; stuck?: boolean; autoRetry?: ModelOverloadRetryWait | null; afterStop?: boolean }) {
   const { t } = useI18n();
+  const problem = useRuntimeProblem();
   const view = rideAlongView(item);
+  // The admission preview lacks notice metadata and the remote sender session.
+  // Read them from the exact input on this host and recipient.
+  const host = useAgentHost();
+  const alarm = view.kind === "alarm" && !item.fromCutexSessionId && !item.fromHost && !item.fromPeerInstanceId;
+  const service = view.kind === "bus" && !item.fromCutexSessionId && !item.fromHost && !item.fromPeerInstanceId;
+  const peerId = view.kind === "peer" ? item.fromPeerInstanceId : null;
+  const ledgerRecord = useApp(s => {
+    if ((!alarm && !peerId && !service) || !sessionId || !s.inputs) return null;
+    const record = agentState(s.inputs, host, sessionId)?.records.get(item.id);
+    return record?.inputId === item.id && record.cutexSessionId === sessionId ? record : null;
+  });
+  const noticeFields = alarm && ledgerRecord?.kind === "alarm" && ledgerRecord.sender.kind === "alarm" ? ledgerNotice(ledgerRecord.details) : null;
+  const serviceFields = service && ledgerRecord && isPeerServiceRecord(ledgerRecord) ? ledgerNotice(ledgerRecord.details) : null;
+  const projected = projectedPeerNotice(serviceFields);
+  const notice = projected ? serviceFields : isPaRequestNotice(noticeFields) ? noticeFields : null;
+  const remote = ledgerRecord?.kind === "peerMessage" && ledgerRecord.sender.kind === "peer" ? ledgerRecord.remote : null;
+  const peerSessionId = remote && remote.peerId === peerId ? remote.senderId : null;
+  const systemLine = useSystemInputLine(host);
+  const legacy = alarm && !notice ? legacyPaRequestLine(t, view.text ?? "", false)
+    ?? legacyPaRequestLine(t, view.note ?? "", false) : null;
+  const selfAlarm = useKnownSelfAlarm(host, legacy ? sessionId : null, item.id);
+  const paLine = notice ? systemLine({ text: view.text ?? "", complete: false, notice, trust: null })
+    : selfAlarm ? null : legacy;
+  const text = paLine ?? view.text;
   const Icon = DELIVERY_ICONS[view.kind];
-  const kindWord = t(view.kind === "bus" && !KNOWN_KINDS.has(item.deliveryKind) ? "queue.delivery.other" : DELIVERY_KEYS[view.kind]);
+  // From cutex itself (an alarm; a service id such as `Cutex Alarm` / `cutex-delegations` as the sender): its system mark
+  // and name; a delegation's own rows keep their answer / question / state icons.
+  const system = view.kind === "alarm" ? "alarm" : view.kind === "bus" || view.kind === "tell" ? systemSender(view.from, null) : null;
+  // A delivery kind a newer cutex sent: 「投递（code）」, the code on the row.
+  const kindWord = view.kind === "bus" && !KNOWN_KINDS.has(item.deliveryKind) ? withCode(t, t("queue.delivery.other"), item.deliveryKind) : t(DELIVERY_KEYS[view.kind]);
+  const fromName = system && view.from ? t(SYSTEM_SENDER_NAME[system]) : view.from;
   const ago = useEnqueuedAgo(item.enqueuedAt);
   const time = useRowTime(item.enqueuedAt, "queued");
-  // The queue is the open agent's: its host's record (a peers delegation has one per host).
-  const host = useAgentHost();
   const d = useDelegation(host, item.askId);
   const info = sessionId ? rideAlongAsk(item, d, sessionId) : null;
-  const full = [view.from, view.text, view.note].filter(Boolean).join("\n");
+  const full = paLine ?? [view.from, text, view.note].filter(Boolean).join("\n");
   const dismissible = isDismissibleReceipt(item);
   // A message cutex has not handed over can still be withdrawn (lib/cancelSend).
   const cancelable = useCancelableSends(host, sessionId ?? "", !dismissible && !!stuck && !!sessionId && !running && !held);
@@ -427,39 +521,43 @@ export function NextStepRow({ item, running, held, order, sessionId, idleNote, s
   return (
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1" data-testid="queue-next-step" data-held={held} data-ask-id={info?.askId} data-kind={view.kind}>
       <div className={`${QUEUE_ROW} min-h-6 max-h-6 shrink-0 text-ui text-muted ${held ? "opacity-60" : ""}`}>
-        <KindIcon icon={Icon} label={kindWord} />
+        {projected?.source ? <PeerNoticeSender source={projected.source} hostId={host} />
+          : system ? <SystemSenderMark kind={system} label={kindWord} /> : <KindIcon icon={Icon} label={kindWord} />}
+        {projected?.documentId && <PeerNoticeDocument id={projected.documentId} />}
         {d && info && sessionId ? (
           <RideAlongAskParts d={d} info={info} sessionId={sessionId} />
-        ) : view.text ? (
+        ) : text ? (
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
-            {view.from &&
+            {!projected && view.from &&
               (view.fromId ? (
                 // Design 040 step 9: the sender as a 16 px avatar + name (a link to the agent), when cutex says who it is.
                 <span className="flex max-w-[min(16em,50%)] shrink-0 items-center overflow-hidden font-semibold" data-testid="ride-along-from" data-from-id={view.fromId}>
                   <Who id={view.fromId} name={view.from} size={16} realAvatar />
                 </span>
-              ) : view.kind === "peer" && item.fromPeerInstanceId ? (
+              ) : peerId ? (
                 // peer-delivery-receipts-v1: the sending host by instance id (its current name here).
-                <span className="flex max-w-[min(16em,50%)] shrink-0 items-center overflow-hidden font-semibold" data-testid="ride-along-from" data-from-peer={item.fromPeerInstanceId}>
-                  <PeerParty text={view.from} label={item.fromHost?.trim() ?? ""} size={16} instanceId={item.fromPeerInstanceId} hostId={host} />
+                <span className="flex max-w-[min(16em,50%)] shrink-0 items-center overflow-hidden font-semibold" data-testid="ride-along-from" data-from-peer={peerId}>
+                  <PeerParty text={view.from} label={item.fromHost?.trim() ?? ""} size={16} instanceId={peerId} peerId={peerId} sessionId={peerSessionId} hostId={host} />
                 </span>
               ) : (
-                <span className="max-w-[min(16em,50%)] shrink-0 truncate whitespace-nowrap font-semibold text-foreground" data-testid="ride-along-from">
-                  {view.from}
+                <span className="max-w-[min(16em,50%)] shrink-0 truncate whitespace-nowrap font-semibold text-foreground" data-testid="ride-along-from" data-system-sender={system ?? undefined}>
+                  {fromName}
                 </span>
               ))}
-            <RowFullText full={full} exact={time.exact} className="flex-1 truncate text-muted"><span data-testid="ride-along-text">{view.text}</span></RowFullText>
+            <RowFullText full={full} exact={time.exact} className="flex-1 truncate text-muted"><span data-testid="ride-along-text">{text}</span></RowFullText>
             <RowAge age={time.age} exact={time.exact} />
           </span>
         ) : (
           // Nothing specific (an older cutex): kind · sender · when — never a lone kind word.
           <span className="min-w-0 flex-1 truncate" data-testid="ride-along-fallback">
             <span className="text-foreground/80">{kindWord}</span>
-            {view.from && <span> · {view.from}</span>}
+            {view.from && <span> · {fromName}</span>}
             {ago && <span className="text-subtle"> · {ago}</span>}
           </span>
         )}
-        {item.settlement?.state === "outcome_unknown" ? <span className={`${ROW_META} text-warn-text`} title={t("agent-bus.settlement.disclaimer")} data-testid="timing-outcome-unknown">{t("agent-bus.settlement.unknown")}</span> : held ? <HeldSymbol held={held} /> : afterStop ? (
+        {item.settlement?.state === "outcome_unknown" ? <span className={`${ROW_META} text-warn-text`} title={t("agent-bus.settlement.disclaimer")} data-testid="timing-outcome-unknown">{t("agent-bus.settlement.unknown")}</span> : held ? <HeldSymbol held={held} /> : problem && item.waitReason !== "nativeReceipt" ? (
+          <TimingMeta label={t(queueKeys[problem])} text={t(queueKeys[problem])} testId="timing-runtime" />
+        ) : afterStop ? (
           // N10 (registry v1.9): a delegation result is not held by the stop; it starts a new turn when it arrives.
           <TimingMeta label={t("queue.turn.afterStopHint")} text={t("queue.turn.afterStop")} testId="timing-after-stop" />
         ) : autoRetry && item.waitReason !== "nativeReceipt" ? (

@@ -70,8 +70,20 @@ describe("paRequestUpdate", () => {
     expect(paRequestUpdate(msg({ ...update, directorAuthored: false, update: { kind: "directorChanged", previousDirector: "lead" } }))).toMatchObject({ kind: "directorChanged", directorAuthored: false });
   });
 
+  it("reads the Director's own answer, which cutex sends with the Director as its source (owner 2026-12-05)", () => {
+    expect(paRequestUpdate(msg(update, { sourceKind: "agent" }))).toMatchObject({ requestId: "dr-3d4e5f6a7b8c", kind: "accept", directorAuthored: true });
+  });
+
+  it("reads a host before 11-30: every update the Director's, source agent, no directorAuthored, top-level response (timeline gallery 2026-12-05)", () => {
+    const { update: _u, directorAuthored: _d, ...rest } = update;
+    const old = { ...rest, response: "decline" };
+    expect(paRequestUpdate(msg(old, { sourceKind: "agent" }))).toMatchObject({ requestId: "dr-3d4e5f6a7b8c", kind: "decline", directorAuthored: true, senderName: "Eva" });
+    expect(paRequestUpdate(msg({ ...old, response: "accept" }, { sourceKind: "agent" }))).toMatchObject({ kind: "accept" });
+  });
+
   it("never reads an agent's message or a view without its request", () => {
-    expect(paRequestUpdate(msg(update, { sourceKind: "agent" }))).toBeNull();
+    expect(paRequestUpdate(msg({ ...update, directorAuthored: false }, { sourceKind: "agent" }))).toBeNull();
+    expect(paRequestUpdate(msg({ ...update, directorAuthored: undefined, senderId: "cutex-pa-requests" }, { sourceKind: "agent" }))).toBeNull();
     expect(paRequestUpdate(msg({ ...update, state: undefined }))).toBeNull();
     expect(paRequestUpdate(message(update))).toBeNull();
   });

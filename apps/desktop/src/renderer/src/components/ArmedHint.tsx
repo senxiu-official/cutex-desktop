@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { armedHintPosition } from "../lib/armedConfirm";
 import { useOwnerWindow } from "../lib/ownerContext";
 
-export function ArmedHint({ anchor, text }: { anchor: RefObject<HTMLElement | null>; text: string }) {
+export function ArmedHint({ anchor, text, prefer = "above" }: { anchor: RefObject<HTMLElement | null>; text: string; /** Where the bubble goes when both fit (lib/armedConfirm armedHintPosition). */ prefer?: "above" | "below" }) {
   const bubble = useRef<HTMLDivElement>(null);
   const win = useOwnerWindow();
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -17,7 +17,7 @@ export function ArmedHint({ anchor, text }: { anchor: RefObject<HTMLElement | nu
       const b = bubble.current;
       if (!a || !b) return;
       const r = a.getBoundingClientRect();
-      const next = armedHintPosition({ top: r.top, bottom: r.bottom, left: r.left, width: r.width }, { width: b.offsetWidth, height: b.offsetHeight }, { width: win.innerWidth, height: win.innerHeight });
+      const next = armedHintPosition({ top: r.top, bottom: r.bottom, left: r.left, width: r.width }, { width: b.offsetWidth, height: b.offsetHeight }, { width: win.innerWidth, height: win.innerHeight }, prefer);
       setPos((old) => (old && old.left === next.left && old.top === next.top ? old : { left: next.left, top: next.top }));
     };
     place();
@@ -27,7 +27,7 @@ export function ArmedHint({ anchor, text }: { anchor: RefObject<HTMLElement | nu
       win.removeEventListener("resize", place);
       win.removeEventListener("scroll", place, true);
     };
-  }, [anchor, text, win]);
+  }, [anchor, text, win, prefer]);
   return createPortal(
     <div
       ref={bubble}

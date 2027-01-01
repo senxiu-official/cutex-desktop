@@ -99,6 +99,20 @@ async function startConnected() {
   await settle();
 }
 
+// Warm-up: each test imports fresh modules (vi.resetModules), and the first one also paid for transforming the whole
+// module graph — past the time limit on a loaded EVA. Importing once here, outside any test or hook limit, leaves each
+// test only the evaluation (test-speed review 2026-12-19).
+{
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  vi.stubGlobal("document", { hasFocus: () => false });
+  await import("../src/renderer/src/store");
+  await import("../src/renderer/src/lib/shell");
+  await import("../src/renderer/src/lib/notifyEvents");
+  vi.unstubAllGlobals();
+  mock.listeners.clear();
+  mock.calls.length = 0;
+}
+
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers();

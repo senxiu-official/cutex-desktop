@@ -83,8 +83,9 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 
 const OVERLAY_SELECTOR = '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"]';
 
-/** A visible dialog / menu / listbox anywhere in the document. */
+/** A dialog in a child window, or a visible dialog / menu / listbox in the document. */
 export function overlayInDom(doc: Document = document): boolean {
+  if (doc.querySelector("[data-dialog-in-child]")) return true;
   for (const el of doc.querySelectorAll<HTMLElement>(OVERLAY_SELECTOR)) {
     if (el.getClientRects().length > 0) return true;
   }

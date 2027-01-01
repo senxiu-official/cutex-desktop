@@ -16,12 +16,14 @@ describe("P1 the composer during a delegation turn", () => {
     expect(overlay).toContain('className="col-start-2 min-w-0 truncate" data-delegation-overlay-title=""');
     expect(overlay).toContain('<span className="flex max-w-full shrink-0" data-delegation-requester=""><Who');
   });
-  it("keeps ■ and ↑ adjacent: the send menu's slot comes before ■", () => {
+  it("keeps ■ and ↑ adjacent: the send menu's slot comes before ■ (发送区 A: test/composerSendRow)", () => {
     const composer = src("components/Composer.tsx");
     const slot = composer.indexOf('data-delegation-menu-slot=""');
-    const stop = composer.indexOf('data-stop-slot=""');
+    const stop = composer.indexOf('data-stop-button=""');
+    const send = composer.indexOf('data-send-button=""');
     expect(slot).toBeGreaterThan(0);
     expect(slot).toBeLessThan(stop);
+    expect(stop).toBeLessThan(send);
   });
 });
 

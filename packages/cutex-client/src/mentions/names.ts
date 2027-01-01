@@ -21,3 +21,14 @@ export function isQuickChat(session: Pick<SessionResource, "formalAgentName" | "
 
 /** Plain name order where the caller has no locale / name-order preference (the desktop passes its own). */
 export const plainNameCompare = (a: string, b: string): number => a.localeCompare(b);
+
+/**
+ * Exact name matches first (owner 2026-12-11: `@Amiya` listed Amiya-model-review before the agent named Amiya): a stable
+ * reorder of `rows` putting those whose name equals `query` (case-insensitive, trimmed) first. Empty query: unchanged.
+ */
+export function exactMatchFirst<T>(rows: readonly T[], query: string, names: (row: T) => readonly (string | null | undefined)[]): T[] {
+  const q = query.trim().toLocaleLowerCase();
+  if (!q) return [...rows];
+  const exact = (row: T) => names(row).some((n) => typeof n === "string" && n.trim().toLocaleLowerCase() === q);
+  return [...rows.filter(exact), ...rows.filter((row) => !exact(row))];
+}

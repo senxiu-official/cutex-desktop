@@ -1,5 +1,5 @@
-import { Shield } from "lucide-react";
 import type { MessageKey } from "../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { translate } from "../i18n";
 import { isOwnerFeatures } from "../../../shared/users";
 import { featuresOf, sidebarOf, useApp } from "../store";
@@ -12,7 +12,8 @@ type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
  * 设为副主管 / 取消副主管 in an agent's own menus (sidebar row, conversation header, tray), next to the project
  * page's member-row item: the same `setProjectOperator` call. Shown only for a live member of a project whose
  * host reports deputies (the sidebar's `projectOperators` roster for that project, read by main only from hosts
- * with the operator projection) and only to the owner. Granting adds authority, so it confirms in place.
+ * with the operator projection) and only to the owner. One click both ways: either can be taken back
+ * (owner: only the irreversible asks twice).
  */
 export function operatorMenuItem(hostId: string, sessionId: string, t: T): MenuAction | null {
   const app = useApp.getState();
@@ -34,9 +35,8 @@ export function operatorMenuItem(hostId: string, sessionId: string, t: T): MenuA
   const label = t((granted ? "projects.revokeOperator" : "projects.setOperator") as MessageKey);
   return {
     label,
-    icon: <Shield size={14} />,
+    icon: <Icon name="operator" />,
     ...(blocked ? { disabled: true, title: t(blocked) } : {}),
-    ...(!granted && !blocked ? { armed: t("projects.operatorMenuArmed" as MessageKey, { name: session.displayName }) } : {}),
     onSelect: () => void changeOperatorFromMenu(hostId, projectId, sessionId, !granted, label),
   };
 }

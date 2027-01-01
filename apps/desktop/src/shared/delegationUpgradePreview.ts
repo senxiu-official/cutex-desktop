@@ -115,7 +115,9 @@ export type UpgradeAction = { actionId: string } & (
   | { kind: "stop"; nodeId: string; nodeHostId: string; cascade: "descendants" | "none"; stopJobs: false; expectedRevision: number }
   | { kind: "pause"; mode: "afterTurn" | "interrupt"; scope: "members" | "all"; expectedEpoch: number }
   | { kind: "resume"; pauseId: string; expectedEpoch: number }
-  | { kind: "decision"; approvalId: string; decision: "approve" | "deny"; expectedDigest: string; expectedRevision: number; decisionNote?: string | null }
+  | { kind: "decision"; approvalId: string; decision: "approve" | "deny"; expectedDigest: string; expectedRevision: number; decisionNote?: string | null;
+      /** project-agendas-v1 (contract 1.37 §34): the agenda chosen on the card, sent in the same request (批准 only). */
+      agenda?: string; expectedBindingRevision?: number }
   | { kind: "policy"; memberMode: UpgradePanelSnapshot["policy"]["memberMode"]; expectedRevision: number }
   | { kind: "grant"; requesterRef: DelegationRef; targetRefs: DelegationRef[]; rootDelegationRef: DelegationRef; maxUses: 1 }
   | { kind: "revoke"; grantId: string; expectedRevision: number }
@@ -127,7 +129,7 @@ export interface UpgradeResult { snapshot?: UpgradeSnapshot; readError?: string;
 type WithoutId<T> = T extends unknown ? Omit<T, "actionId"> : never;
 export type UpgradeIntent = WithoutId<UpgradeAction>;
 export interface UpgradeSectionProps {
-  snapshot: UpgradePanelSnapshot; busy: boolean; onAction(intent: UpgradeIntent): Promise<void>;
+  snapshot: UpgradePanelSnapshot; busy: boolean; /** Resolves with the action's result (its `rawResult` is the host's reply, e.g. `agendaSelection`). */ onAction(intent: UpgradeIntent): Promise<unknown>;
   reviewRetirement?(request: PermanentRetirementReviewRequest): Promise<PermanentRetirementReview>;
   readApproval?(approvalId: string): Promise<UpgradeApprovalRead>;
   archiveSupported?: boolean;
@@ -161,6 +163,8 @@ export interface ContinuationResumeRead {
   limit: { reason: "rounds" | "elapsed"; maxRounds: number; maxElapsedSeconds: number } | null;
   /** delegation-continuation-stall-v1 tree: the no-progress count and the count that pauses (null: not given). */
   stall?: { emptyWakes: number; threshold: number } | null;
+  /** r357: the continuation's public facts (wait kind, progress and pause times, notification, canResume); null on older hosts. */
+  facts?: import("./continuationFacts").ContinuationFacts | null;
 }
 
 /** r296 continuation approval as the approvals page shows it (validated in main). */

@@ -55,12 +55,17 @@ describe("pairing v2 owner endpoints (contract rev 9.1)", () => {
     expect((await client.pairingInvites())[0]!.request?.shortCode).toBe("012345");
     await client.createPairingInvite({ userId: "u-0123456789ab", scope: "chat", label: "  phone  " });
     await client.createPairingInvite();
+    // r327: Tailscale addresses only on request; false is not sent (older hosts see the same body).
+    await client.createPairingInvite({ deviceId: "mct-1a2b3c4d5e6f7a8b", includeTailnet: true });
+    await client.createPairingInvite({ includeTailnet: false });
     await client.cancelPairingInvite("rpi-5");
     expect((await client.approvePairingRequest("rpi-1", "rpr-1", "012345"))?.status).toBe("approved");
     await client.denyPairingRequest("rpi-1", "rpr-1");
     expect(calls.map((c) => [c.method, c.url, c.body])).toEqual([
       ["GET", "http://h:1/v2/pairing/invites", null],
       ["POST", "http://h:1/v2/pairing/invites", { userId: "u-0123456789ab", scope: "chat", label: "phone" }],
+      ["POST", "http://h:1/v2/pairing/invites", {}],
+      ["POST", "http://h:1/v2/pairing/invites", { deviceId: "mct-1a2b3c4d5e6f7a8b", includeTailnet: true }],
       ["POST", "http://h:1/v2/pairing/invites", {}],
       ["DELETE", "http://h:1/v2/pairing/invites/rpi-5", null],
       ["POST", "http://h:1/v2/pairing/invites/rpi-1/approve", { requestId: "rpr-1", shortCode: "012345", confirm: true }],

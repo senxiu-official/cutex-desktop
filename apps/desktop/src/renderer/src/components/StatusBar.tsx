@@ -19,6 +19,8 @@ import { STATUS_ROW_FLAGS, useStickyHeight } from "../lib/statusRow";
 import { convNotify, useConvHost, useConvScope } from "../lib/conversationScope";
 import { PendingOwnerNotes } from "./PendingOwnerNotes";
 import { NeedsYouBell } from "./NeedsYou";
+import { StatusQuickBar } from "./gutter/StatusQuickBar";
+import { useUiPrefs } from "../lib/prefs";
 
 function BarPart({ sessionId, hostId, placed }: { sessionId: string; hostId: string; placed: PlacedStatus }) {
   const { t } = useI18n();
@@ -41,6 +43,7 @@ function BarPart({ sessionId, hostId, placed }: { sessionId: string; hostId: str
 
 export function StatusBar({ sessionId }: { sessionId: string }) {
   const items = useStatusItems(sessionId);
+  const { quickBarPlace } = useUiPrefs();
   // The conversation's host (it may not be the focus host; lib/conversationScope).
   const hostId = useConvHost();
   const [sizeRef, flags] = useSizeFlags(STATUS_ROW_FLAGS);
@@ -60,8 +63,10 @@ export function StatusBar({ sessionId }: { sessionId: string }) {
   return (
     <div ref={ref} {...dataFlags(flags)} data-status-row="" className="group/status side-col side-col-composer relative flex w-full flex-wrap items-center gap-x-4 gap-y-1 px-6">
       {/* Outside the start part, so it shares the first line however the start part wraps. */}
+      {/* 快捷栏位置 · 输入框左上 (owner 2026-12-17): the quick bar leads the row, before the bell. */}
+      {quickBarPlace === "composer" && <StatusQuickBar hostId={hostId} sessionId={sessionId} />}
       <NeedsYouBell />
-      <div data-status-start="" className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+      <div data-status-start="" className="flex max-w-full flex-1 flex-wrap items-center gap-x-4 gap-y-1">
         {/* The open agent's notices waiting for the owner (等你回复 / 需要你): first, before the items. */}
         <PendingOwnerNotes sessionId={sessionId} hostId={hostId} />
         {side("start")}

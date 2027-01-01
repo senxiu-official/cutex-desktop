@@ -20,7 +20,7 @@ export function codeOf(e: unknown): string | null {
 }
 
 /** Contract error codes the page words itself. */
-export const COMM_ERROR_CODES = ["revision_conflict", "target_unavailable", "capability_required", "communication_revoked", "communication_not_allowed", "pair_changed"] as const;
+export const COMM_ERROR_CODES = ["revision_conflict", "target_unavailable", "capability_required", "communication_revoked", "communication_not_allowed", "pair_changed", "communication_grant_not_found", "invalid_project_id", "invalid_communication_target", "owner_required", "assistant_not_found", "invalid_communication_state", "assistant_unavailable", "action_conflict"] as const;
 
 // ---------- one side of an assistant pair ----------
 
@@ -31,6 +31,36 @@ export interface PeerSide {
   byDefault: boolean;
   /** Where the side is set: the sender's home host and assistant (and its page revision); null: can't be set now. */
   editAt: { hostId: string; assistantId: string; revision: number } | null;
+  /** `suspended`: why, as far as this desktop can tell (suspendReason). */
+  suspended?: SuspendReason;
+}
+
+/**
+ * Why a side reads 已暂停. cutex (personal_assistants/communications.rs `page`, r336) shows an owner's active grant as
+ * suspended — nothing is written; it comes back by itself — while the sender's home host cannot find the target in its
+ * contact directory: on the same host, an assistant that is turned off, not started or gone; on another host, one the
+ * home host's link to that host does not bring in. A peer's directory lists all of its running assistants (no per-peer
+ * export), so for another host it is the link (互联 off or not connected, the pair not confirmed as the owner's, the
+ * host not online, the feature not negotiated) or the assistant there not running.
+ * - `targetOff`: the target is known here and turned off or not started (no link to fix);
+ * - `targetGone`: same host as the sender's home, and not known here (deleted or not readable);
+ * - `unseen`: another host: the home host's 跨机协作 is where to look (`peerInstanceId`: the entry for that host).
+ */
+export type SuspendReason =
+  | { kind: "targetOff"; name: string }
+  | { kind: "targetGone"; name: string; home: string }
+  | { kind: "unseen"; name: string; homeHostId: string; home: string; peer: string; peerInstanceId: string | null };
+
+/** The reason for one suspended side: `home` holds the grant, `target` is the assistant it is for. */
+export function suspendReason(home: string, target: { hostId: string; assistantId: string }, everyone: readonly PaPlace[], hosts: readonly PaHost[], fallbackName: string): SuspendReason {
+  const hostOf = (id: string) => hosts.find((h) => h.hostId === id);
+  const known = everyone.find((p) => p.hostId === target.hostId && p.assistant.id === target.assistantId);
+  const name = known?.assistant.config.name ?? fallbackName;
+  if (known && (!known.assistant.enabled || !known.assistant.sessionId)) return { kind: "targetOff", name };
+  const homeLabel = hostOf(home)?.label ?? home;
+  if (home === target.hostId) return { kind: "targetGone", name, home: homeLabel };
+  const peer = hostOf(target.hostId);
+  return { kind: "unseen", name, homeHostId: home, home: homeLabel, peer: peer?.label ?? target.hostId, peerInstanceId: peer?.instanceId ?? null };
 }
 
 export interface PeerRow {
@@ -84,6 +114,9 @@ export function peerRows(self: PaPlace, others: readonly PaPlace[], hosts: reado
     const inbound: PeerSide = peerUpgrade
       ? { state: "upgrade", byDefault: false, editAt: null }
       : sideOf(peerPage, { instanceId: selfHost?.instanceId ?? null, assistantId: self.assistant.id }, peerPage ? { hostId: o.hostId, assistantId: o.assistant.id, revision: peerPage.revision } : null);
+    // 已暂停: say why (the target of 可以发给它 is the peer, on this assistant's home; of 它可以发来, this assistant, on the peer's).
+    if (outbound.state === "suspended") outbound.suspended = suspendReason(self.hostId, { hostId: o.hostId, assistantId: o.assistant.id }, [self, ...others], hosts, o.assistant.config.name);
+    if (inbound.state === "suspended") inbound.suspended = suspendReason(o.hostId, { hostId: self.hostId, assistantId: self.assistant.id }, [self, ...others], hosts, self.assistant.config.name);
     rows.push({ hostId: o.hostId, hostLabel: h?.label ?? o.hostId, remote, assistantId: o.assistant.id, instanceId: h?.instanceId ?? null, name: o.assistant.config.name, outbound, inbound });
   }
   return rows.sort((a, b) => Number(a.remote) - Number(b.remote) || a.hostLabel.localeCompare(b.hostLabel) || a.name.localeCompare(b.name));
@@ -100,13 +133,18 @@ export interface DirectorRow {
   remote: boolean;
 }
 
+/** A Director grant that is gone for the owner: expired or disabled, or still active past its expiry (not shown). */
+export function directorGrantGone(g: PaCommGrant, now: number): boolean {
+  return g.state === "expired" || g.state === "disabled" || (g.state === "active" && !!g.expiresAt && Date.parse(g.expiresAt) <= now);
+}
+
 /** Inbound Director rows still worth showing: active, suspended, and revoked (so the owner can restore it). */
 export function directorRows(page: PaCommPage | null | undefined, selfHostId: string, hosts: readonly PaHost[], now: number): DirectorRow[] {
   if (!page) return [];
   const rows: DirectorRow[] = [];
   for (const g of page.items) {
     if (g.direction !== "inbound" || g.from.kind !== "director") continue;
-    if (g.state === "expired" || g.state === "disabled" || (g.state === "active" && g.expiresAt && Date.parse(g.expiresAt) <= now)) continue;
+    if (directorGrantGone(g, now)) continue;
     const ref = g.from;
     const h = hosts.find((x) => x.instanceId === ref.instanceId);
     const project = h?.projects.find((p) => p.project_id === ref.projectId);

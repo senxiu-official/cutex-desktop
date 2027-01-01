@@ -59,7 +59,7 @@ vi.mock("../src/renderer/src/components/SettingsHostFrame", () => ({ SettingsDev
 vi.mock("../src/renderer/src/components/settings/Form", async () => {
   const { createElement: e } = await import("react");
   const Button = ({ children, onClick, disabled, title }: any) => e("button", { type: "button", onClick, disabled, title }, children);
-  return {SettingsGroup: ({ children }: any) => children, SettingsEffectCard: ({ children }: any) => children,  Button, AddButton: Button, RefreshButton: ({ onClick, disabled }: any) => e(Button, { onClick, disabled }, "refresh"),
+  return {SettingsGroup: ({ children }: any) => children, Card: ({ children }: any) => e("div", {}, children), SettingsEffectCard: ({ children }: any) => children,  Button, AddButton: Button, RefreshButton: ({ onClick, disabled }: any) => e(Button, { onClick, disabled }, "refresh"),
     ResetButton: ({ onClick, disabled, title }: any) => e(Button, { onClick, disabled }, title ?? "reset"),
     Section: ({ children, actions, title, id }: any) => e("section", { id, "aria-label": title }, actions, children),
     SettingRow: ({ children, label, reset }: any) => e("div", {}, e("span", {}, label), reset, children),
@@ -67,13 +67,14 @@ vi.mock("../src/renderer/src/components/settings/Form", async () => {
     Select: ({ value, options, onChange, label }: any) => e("select", { value, "aria-label": label, onChange: (event: any) => onChange(event.target.value) }, options.map((option: any) => e("option", { key: option.value, value: option.value }, option.label))),
     TextInput: ({ value, onChange, onKeyDown, label }: any) => e("input", { value, "aria-label": label, onKeyDown, onChange: (event: any) => onChange(event.target.value) }),
     ArmedRemove: ({ onRemove, title, disabled }: any) => e(Button, { onClick: onRemove, disabled }, title),
+    RemoveButton: ({ onRemove, title, disabled }: any) => e(Button, { onClick: onRemove, disabled }, title),
     Notice: ({ children }: any) => e("p", {}, children), ErrorNote: ({ children }: any) => e("p", { role: "alert" }, children),
     EmptyState: ({ children }: any) => e("p", {}, children), ListRow: ({ title, actions }: any) => e("div", {}, title, actions),
     ListFilter: () => null, SubPageRow: ({ title, summary, onOpen }: any) => e("button", { type: "button", "data-settings-subpage": "", onClick: onOpen }, title, summary),
     Loading: () => null, LinkRow: () => null, TextLink: Button, NumberField: () => null, Toggle: () => null };
 });
 
-import { CollabExternalSubPage, CollabLinksSubPage, CollabPage } from "../src/renderer/src/components/settings/SecuritySettings";
+import { CollabExternalSubPage, CollabLinksSubPage, CollabPage, ExternalAgentsSection, ProjectLinksSection } from "../src/renderer/src/components/settings/SecuritySettings";
 import { CorsSection, RemoteAccessSection } from "../src/renderer/src/components/settings/RemoteAccess";
 import { BrowserSettings } from "../src/renderer/src/modules/browser/BrowserSettings";
 import { pageDataClearEntry } from "../src/renderer/src/modules/artifacts/pageDataClear";
@@ -188,11 +189,41 @@ describe("settings risk interactions", () => {
     expect(element.textContent).toContain("security.external.remove");
     expect(element.querySelector('section[aria-label*="security.external.totalMax"]')).not.toBeNull();
   });
+  // Long lists batch 2 (owner 2026-12-19): the external grants sub-page pages its projects, 20 by default.
+  it("external grants on 25 projects: 20 on the first page and the pager", async () => {
+    const externalAgents = Array.from({ length: 25 }, (_, i) => ({ project: `p${String(i + 1).padStart(2, "0")}`, agent: "agent-a" }));
+    fixture.apis.A.set({ agentSecurity: { ...security(), externalAgents } });
+    await render(CollabExternalSubPage);
+    expect(element.querySelectorAll("[data-open-project-collab]")).toHaveLength(20);
+    expect(element.querySelector("[data-list-pager-range]")).not.toBeNull();
+  });
+  it("a project's page: five external agents and five linked pairs, each 「全部」 lists the rest in place", async () => {
+    const externalAgents = Array.from({ length: 8 }, (_, i) => ({ project: "one", agent: `x${i + 1}` }));
+    const links = Array.from({ length: 7 }, (_, i) => ["project:one", `project:q${i + 1}`]);
+    fixture.apis.A.set({ agentSecurity: { ...security(), externalAgents, links } });
+    const removes = (label: string) => [...element.querySelectorAll("button")].filter((b) => b.textContent === label).length;
+    await render(() => h("div", null, h(ExternalAgentsSection, { projectId: "one" }), h(ProjectLinksSection, { projectId: "one" })));
+    expect(removes("security.external.remove")).toBe(5);
+    expect(removes("security.links.remove")).toBe(5);
+    const [agentsAll, linksAll] = [...element.querySelectorAll<HTMLButtonElement>("[data-settings-subpage]")];
+    await act(async () => agentsAll!.click());
+    expect(removes("security.external.remove")).toBe(8);
+    await act(async () => linksAll!.click());
+    expect(removes("security.links.remove")).toBe(7);
+  });
   it("selecting an external agent only arms an explicit target confirmation", async () => {
     await render(CollabExternalSubPage); await click("security.external.add");
     await act(async () => { fixture.menus[0].flyout.props.onPick("agent-b"); });
     expect(fixture.apis.A.patchAgentSecurity).not.toHaveBeenCalled(); expect(element.querySelector("[data-settings-risk-confirm]")?.textContent).toContain("Agent B");
     await click("Confirm and save"); expect(fixture.apis.A.patchAgentSecurity).toHaveBeenCalledWith({ externalAgents: [{ project: "one", agent: "agent-b" }] });
+  });
+  it("CORS: five origins on the page and 「全部」 lists the other three in place", async () => {
+    fixture.apis.A.set({ managementCorsOrigins: Array.from({ length: 8 }, (_, i) => `https://o${i + 1}.example`) });
+    await render(CorsSection);
+    const origins = () => (element.textContent!.match(/https:\/\/o\d\.example/g) ?? []).length;
+    expect(origins()).toBe(5);
+    await act(async () => element.querySelector<HTMLButtonElement>("[data-settings-subpage]")!.click());
+    expect(origins()).toBe(8);
   });
   it("requires typed scope confirmation for network listening and CORS additions", async () => {
     await render(RemoteAccessSection); await click("remote.addTailscale"); expect(fixture.apis.A.patchSettings).not.toHaveBeenCalled();
@@ -309,7 +340,7 @@ describe("settings risk interactions", () => {
   it("browser origin reset has no first-click request and can be cancelled or confirmed", async () => {
     await render(BrowserSettings); await click("browser.origins.reset"); expect(fixture.browser.resetOrigins).not.toHaveBeenCalled();
     await click("Cancel"); expect(fixture.browser.resetOrigins).not.toHaveBeenCalled();
-    await click("browser.origins.reset"); await click("Confirm rebuild"); expect(fixture.browser.resetOrigins).toHaveBeenCalledTimes(1);
+    await click("browser.origins.reset"); await click("Rebuild origin records"); expect(fixture.browser.resetOrigins).toHaveBeenCalledTimes(1);
     expect(element.querySelector("#settings-site-permissions")).not.toBeNull(); expect(element.querySelector("#settings-site-origins")).not.toBeNull();
   });
   it("browser reset approval expires when its settings change", async () => {

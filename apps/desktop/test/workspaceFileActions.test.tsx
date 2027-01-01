@@ -48,8 +48,11 @@ it("never reveals remote files locally and labels the copied path with its host"
   act(() => host.querySelector<HTMLButtonElement>('[aria-label="workspace.fx.more"]')!.click());
   expect(actions().some((entry) => /reveal(?:Path|Explorer|Finder|FileManager)/.test(entry.label))).toBe(false);
   const copy = actions().find((entry) => /copy/i.test(entry.label) && entry.label.includes("Remote host"));
-  expect(copy).toBeDefined(); await act(async () => copy!.onSelect());
-  expect(fx.copied).toHaveBeenCalledWith("/workspace/src/main.ts"); expect(fx.reveal).not.toHaveBeenCalled();
+  const children = Array.isArray(copy?.submenu) ? copy.submenu.filter((entry) => !!entry && entry !== "separator") : [];
+  expect(children.map((entry) => entry.label)).toEqual(["menu.copyRelPath", "menu.copyAbsPath"]);
+  for (const child of children) await act(async () => child.onSelect());
+  expect(fx.copied.mock.calls).toEqual([["src/main.ts"], ["/workspace/src/main.ts"]]);
+  expect(fx.reveal).not.toHaveBeenCalled();
 });
 
 it("uses host metadata rather than assuming the local id names a local daemon", () => {

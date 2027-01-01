@@ -10,6 +10,7 @@ const BIN = fileURLToPath(new URL("../bin/cutex-module.mjs", import.meta.url));
 const PACKAGE = resolve(dirname(BIN), "..");
 const API = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8")).version.split(".").slice(0, 2).join(".");
 const REACT = dirname(fileURLToPath(import.meta.resolve("react/package.json")));
+const TSC = join(dirname(fileURLToPath(import.meta.resolve("typescript/package.json"))), "bin", "tsc");
 
 let tmp: string;
 let dir: string;
@@ -23,12 +24,13 @@ beforeAll(() => {
   expect(started.status, started.stderr).toBe(0);
   // What `npm install` gives the folder, without the network.
   const modules = join(dir, "node_modules");
-  mkdirSync(join(modules, "@cutex-desktop"), { recursive: true });
+  for (const scope of ["@tethysune", "@types"]) mkdirSync(join(modules, scope), { recursive: true });
   const link = (target: string, name: string) => {
     symlinkSync(target, join(modules, name), "junction");
     links.push(join(modules, name));
   };
-  link(PACKAGE, "@cutex-desktop/module-api");
+  link(PACKAGE, "@tethysune/module-api");
+  link(join(PACKAGE, "node_modules/@types/react"), "@types/react");
   link(REACT, "react");
   link(resolve(PACKAGE, "../../apps/desktop/node_modules/lucide-react"), "lucide-react");
 }, 60_000);
@@ -43,7 +45,7 @@ it("new names everything after the folder and points at this checkout", () => {
   const pack = JSON.parse(readFileSync(join(dir, "pack.json"), "utf8"));
   expect(pack).toEqual({ id: "my-thing", version: "0.1.0", moduleApi: `^${API}`, author: "Your name" });
   const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  expect(manifest.devDependencies["@cutex-desktop/module-api"]).toBe(`file:${PACKAGE.replaceAll("\\", "/")}`);
+  expect(manifest.devDependencies["@tethysune/module-api"]).toBe(`file:${PACKAGE.replaceAll("\\", "/")}`);
   expect(readFileSync(join(dir, "src/index.tsx"), "utf8")).not.toContain("my-module");
   expect(readFileSync(join(dir, ".npmrc"), "utf8")).toContain("install-links");
   expect(existsSync(join(dir, ".gitignore"))).toBe(true);
@@ -66,12 +68,14 @@ it("no command prints the usage and fails", { timeout: 60_000 }, () => {
   expect(none.stderr).toMatch(/usage: cutex-module/);
 });
 
-it("builds and packs the template", () => {
+it("type-checks, builds and packs the template using the new imports", () => {
+  const checked = spawnSync(process.execPath, [TSC, "--noEmit"], { cwd: dir, encoding: "utf8" });
+  expect(checked.status, checked.stdout + checked.stderr).toBe(0);
   const built = run(["build"], dir);
   expect(built.status, built.stderr).toBe(0);
   const manifest = JSON.parse(readFileSync(join(dir, "dist/pack.json"), "utf8"));
   expect(manifest.id).toBe("my-thing");
-  expect(Object.keys(manifest.host)).toContain("@cutex-desktop/module-api");
+  expect(Object.keys(manifest.host)).toEqual(expect.arrayContaining(["@tethysune/module-api", "@tethysune/module-api/ui"]));
   const packed = run(["pack"], dir);
   expect(packed.status, packed.stderr).toBe(0);
   expect(packed.stderr).toMatch(/author in pack\.json is still "Your name"/);

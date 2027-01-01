@@ -1,5 +1,8 @@
 // Store-backed access to the fork / revert gate (pure logic in structuralGate.ts).
 import { translate, type MessageKey } from "../i18n";
+import { uiFailureCode } from "./uiFailure";
+import { errorDetail } from "./codeAndMessage";
+import { historySwitchKey } from "./sameServiceRefusal";
 import { sidebarOf, useApp, viewHostIn, viewOf } from "../store";
 import { convViewHostOf, useConvScope } from "./conversationScope";
 import type { AgentFeatures } from "./agentFeatures";
@@ -41,7 +44,12 @@ export function structuralBlockText(block: StructuralBlock): string {
  * as information), else the raw error message.
  */
 export function structuralErrorText(e: unknown): { text: string; refused: boolean } {
+  const historyKey = historySwitchKey(e);
+  if (historyKey) return { text: translate(historyKey), refused: true };
   const refusal = structuralRefusal(e);
   if (refusal) return { text: translate(`structural.refused.${refusal}` as MessageKey), refused: true };
-  return { text: e instanceof Error ? e.message : String(e), refused: false };
+  const text = errorDetail(e);
+  if (/^history_revert_refused(?::|$)/.test(text)) return { text: translate("conversation.incoming.revertRefused"), refused: true };
+  if (uiFailureCode(e) === "incoming_review_revision_conflict") return { text: translate("reply.reviewChanged"), refused: true };
+  return { text, refused: false };
 }

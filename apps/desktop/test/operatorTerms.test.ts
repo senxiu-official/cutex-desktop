@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { STATIC_SCAN } from "./staticScan";
 import { applyTerms, DEFAULT_TERMS, TERM_IDS, TERM_LOCALES, resolveTerms, termHasPlural, type TermOverrides } from "../src/renderer/src/lib/terms";
 import { termPresets, presetOverrides, currentTermPreset } from "../src/renderer/src/lib/termPresets";
-import { migrateAssistantTerm, migrateMaidTerms } from "../src/renderer/src/lib/termPresetMigration";
+import { migrateAssistantTerm, migrateDeputyTerm, migrateMaidTerms } from "../src/renderer/src/lib/termPresetMigration";
 import { APP_LOCALES } from "../src/shared/locales";
 
 it("defines independent singular and plural operator terms in every shipped locale", () => {
@@ -19,9 +19,9 @@ it("defines independent singular and plural operator terms in every shipped loca
   }
   expect(DEFAULT_TERMS["zh-CN"].operator).toEqual({ one: "副主管", many: "副主管" });
   expect(DEFAULT_TERMS["zh-Hant-CN"].operator.one).toBe("副主管");
-  expect(DEFAULT_TERMS.en.operator).toEqual({ one: "operator", many: "operators" });
+  expect(DEFAULT_TERMS.en.operator).toEqual({ one: "deputy", many: "deputies" });
   expect(DEFAULT_TERMS["en-AU"].operator).toEqual(DEFAULT_TERMS.en.operator);
-  expect(applyTerms("{{An operator}} / {{Operators}}", DEFAULT_TERMS.en, "en")).toBe("An operator / Operators");
+  expect(applyTerms("{{An operator}} / {{Operators}}", DEFAULT_TERMS.en, "en")).toBe("A deputy / Deputies");
 });
 
 it("applies operator in every preset and keeps Mentor Maid distinct from Chief Maid", () => {
@@ -50,6 +50,29 @@ it("migrates the complete old Maid signature while preserving unrelated override
   expect(migrateMaidTerms(migrated)).toBe(migrated);
   expect(migrateMaidTerms({ en: { ...old.en, operator: { one: "Deputy", many: "Deputies" } } }).en?.operator).toEqual({ one: "Deputy", many: "Deputies" });
   expect(migrateMaidTerms({ en: { ...old.en, owner: { one: "Custom", many: "Customs" } } }).en?.parentagent?.one).toBe("Head Maid");
+});
+
+it("moves the saved Chinese agent preset from operator to deputy, and keeps a custom operator", () => {
+  const word = (w: string) => ({ one: w, many: w });
+  const old: TermOverrides = { "zh-CN": { agent: word("agent"), subagent: word("subagent"), parentagent: word("parent agent"), operator: word("operator") } };
+  expect(currentTermPreset("zh-CN", old)).toBeNull();
+  const migrated = migrateDeputyTerm(old);
+  expect(migrated["zh-CN"]?.operator).toEqual(word("deputy"));
+  expect(currentTermPreset("zh-CN", migrated)).toBe("english");
+  expect(migrateDeputyTerm(migrated)).toBe(migrated);
+  const custom: TermOverrides = { "zh-CN": { operator: word("operator") }, en: old["zh-CN"] };
+  expect(migrateDeputyTerm(custom)).toBe(custom);
+});
+
+it("never makes a plural by hand: {{operators}}, not {{operator}}s (deputy → deputies)", STATIC_SCAN, () => {
+  const src = resolve(dirname(fileURLToPath(import.meta.url)), "../src");
+  const bad = readdirSync(src, { withFileTypes: true, recursive: true })
+    .filter((entry) => entry.isFile() && /\.(tsx?|json)$/.test(entry.name))
+    .flatMap((entry) => {
+      const path = resolve(entry.parentPath, entry.name);
+      return [...readFileSync(path, "utf8").matchAll(/\{\{[A-Za-z ]+\}\}s\b/g)].map((m) => `${path.slice(src.length + 1)}: ${m[0]}`);
+    });
+  expect(bad).toEqual([]);
 });
 
 it("contains no hard-coded visible Operator labels outside the term table", STATIC_SCAN, () => {

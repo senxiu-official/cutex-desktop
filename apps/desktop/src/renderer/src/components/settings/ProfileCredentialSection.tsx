@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import type { ProfileDetail } from "../../../../shared/ipc";
 import { credentialEnvName } from "../../../../shared/profileVariants";
 import { useI18n, type MessageKey } from "../../i18n";
+import { credentialFailureText } from "../../lib/credentialFailure";
 import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { boundAgents } from "../../lib/profileVariants";
 import { useSettingsCard } from "../../lib/settingsDrafts";
@@ -84,7 +85,7 @@ export function ProfileCredentialSection({ detail, onChanged }: { detail: Profil
       onChanged(next);
       return true;
     } catch (e) {
-      setStatus({ text: errorText(e), error: true });
+      setStatus({ text: credentialFailureText(e, t) ?? errorText(e), error: true });
       return false;
     } finally {
       setBusy(false);

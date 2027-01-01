@@ -4,7 +4,7 @@ import type { zhCN } from "./i18n";
 
 export const en: Record<keyof typeof zhCN, string> = {
   "terminal.moduleTitle": "Terminal",
-  "terminal.description": "Open a terminal for the {{agent}} workspace in the {{shelf}}, run by cutex on the host",
+  "terminal.description": "Open a terminal for the {{agent}} workspace in the {{shelf}}, run by {{core}} on the host",
   "terminal.title": "Terminal",
   "terminal.tab": "Terminal {n}",
   "terminal.tabEnded": "{title} (ended)",
@@ -14,11 +14,11 @@ export const en: Record<keyof typeof zhCN, string> = {
   "terminal.adopting": "Connecting this workspace's terminals…",
   "terminal.exited": "The terminal has ended",
   "terminal.exitedCode": "The terminal has ended (exit code {code})",
-  "terminal.gone": "This terminal no longer exists (cutex restarted, or it was ended elsewhere)",
-  "terminal.noWorkspace": "This {{agent}} has no working directory; no terminal",
+  "terminal.gone": "This terminal is no longer available",
+  "terminal.noWorkspace": "Unable to open a terminal: this {{agent}} has no working directory",
   "terminal.willEnd": "A terminal will be ended",
   "terminal.willEndN": "Terminal {n} will be ended",
   "terminal.runTip": "Run in the terminal",
-  "terminal.runArmed": "Click again to run these {n} lines in the terminal",
+  "terminal.runArmed": "Confirm again to run these {n} lines in the terminal",
   "terminal.runFailed": "Couldn't run it in the terminal: {error}",
 };

@@ -63,7 +63,7 @@ it("a script or program main confirms: 打开 shown disabled with the reason, pl
   const bare = fileActions({ hostId: "local", path: "/opt/tool/runme" }, t as never).filter((row) => !!row && row !== "separator") as { label: string; disabled?: boolean; available?(): Promise<boolean> }[];
   const shown = [];
   for (const row of bare) if (!row.available || (await row.available())) shown.push(`${row.label}${row.disabled ? ":off" : ""}`);
-  expect(shown).toEqual(["menu.copyPath", "menu.revealExplorer", "menu.openFile:off", "menu.runFile"]);
+  expect(shown).toEqual(["menu.revealExplorer", "menu.openFile:off", "menu.copyPath", "menu.runFile"]);
 });
 
 it("does not reopen a closed or replaced menu when a delayed eligibility probe finishes", async () => {

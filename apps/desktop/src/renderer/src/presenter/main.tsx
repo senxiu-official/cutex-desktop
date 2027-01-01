@@ -1,5 +1,6 @@
 // Entry of the 演讲者视图 presenter window (renderer/presenter.html). Its only bridge is `window.presenter`
 // (preload/presenter.ts); in the mock preview (`?presenterMock`) the dev bridge installs a stand-in.
+import { APP_NAME } from "../../../shared/brand";
 import { createRoot } from "react-dom/client";
 import type { PresenterBridge } from "../../../shared/presenter";
 import { PresenterApp } from "./PresenterApp";
@@ -19,7 +20,7 @@ async function boot(): Promise<void> {
   const locale = await bridge.locale().catch(() => "en");
   const t = presenterText(locale);
   root.lang = locale;
-  document.title = `${t.title} · Cutex`;
+  document.title = `${t.title} · ${APP_NAME}`;
   createRoot(document.getElementById("presenter-root")!).render(<PresenterApp bridge={bridge} t={t} />);
 }
 void boot();

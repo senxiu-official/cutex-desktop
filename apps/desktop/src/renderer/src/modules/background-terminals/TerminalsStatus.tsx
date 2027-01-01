@@ -3,7 +3,7 @@
 // list where the category lives; with no terminal it hands over to the sub-agents (`ps` "agents").
 // With the agent disconnected a row reads 结果未确认: 终止 is greyed (with why) and 结束跟进 hides it here (S12).
 import { useState } from "react";
-import { SquareTerminal, Square } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { BackgroundTerminal } from "../../../../shared/ipc";
 import { StatusChip } from "../../components/StatusChip";
 import { useI18n } from "../../i18n";
@@ -32,7 +32,7 @@ function TerminalRow({ term, onTerminate, claude, startedAt, onEndFollowUp }: { 
   return (
     <div data-capsule-row="" data-tip={`${term.command}\n${where}`} className={`${CAPSULE_ROW} border transition-colors ${armed ? ARMED_FRAME : "border-transparent hover:bg-hover"}`}>
       <span className={CAPSULE_ROW_ICON}>
-        <SquareTerminal size={14} className={armed ? "text-danger" : ""} />
+        <Icon name="toolCommand" className={armed ? "text-danger" : ""} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-mono text-meta/[inherit] text-foreground">{term.command}</span>
@@ -55,7 +55,7 @@ function TerminalRow({ term, onTerminate, claude, startedAt, onEndFollowUp }: { 
           aria-label={t("background-terminals.terminate")}
           className={armed ? `${ARMED_BUTTON} shrink-0` : `${CAPSULE_ROW_ACTION} hover:text-danger`}
         >
-          {armed ? t("background-terminals.terminate") : <Square size={12} />}
+          {armed ? t("background-terminals.terminate") : <Icon name="stop" size="xs" />}
         </button>
       </span>
     </div>
@@ -68,7 +68,7 @@ function UnconfirmedTerminalRow({ term, where, onEndFollowUp }: { term: Backgrou
   return (
     <div data-capsule-row="" data-terminal-unconfirmed="" data-tip={`${t("background-terminals.unconfirmedHint")}\n${term.command}\n${where}`} className={CAPSULE_ROW}>
       <span className={CAPSULE_ROW_ICON}>
-        <SquareTerminal size={14} className="text-warn" />
+        <Icon name="toolCommand" className="text-warn" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-mono text-meta/[inherit] text-foreground">{term.command}</span>
@@ -77,10 +77,10 @@ function UnconfirmedTerminalRow({ term, where, onEndFollowUp }: { term: Backgrou
       <span className={capsuleRowActions(false)}>
         <span data-tip={t("background-terminals.terminateOffline")}>
           <button disabled aria-label={t("background-terminals.terminate")} className={CAPSULE_ROW_ACTION}>
-            <Square size={12} />
+            <Icon name="stop" size="xs" />
           </button>
         </span>
-        <LocalEndFollowUp onEnd={onEndFollowUp} />
+        <LocalEndFollowUp onEnd={onEndFollowUp} words={{ label: "background-terminals.stopTracking", tip: "background-terminals.stopTrackingTip", done: "background-terminals.stoppedTracking" }} />
       </span>
     </div>
   );
@@ -145,7 +145,7 @@ export function TerminalsStatusBar({ sessionId, inline, reveal }: StatusBarProps
       panelClassName="right-6 w-[28rem]"
       label={
         <>
-          <SquareTerminal size={13} />
+          <Icon name="toolCommand" />
           {t("background-terminals.count", { n })}
         </>
       }

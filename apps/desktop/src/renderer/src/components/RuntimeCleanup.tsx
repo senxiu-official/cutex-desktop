@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { shortError, withCode } from "../lib/unknownCode";
 import { Button, InfoTip } from "./settings/Form";
 import type { RuntimePruneClaudeProcesses, RuntimePruneKind, RuntimePrunePlan, RuntimePruneVersion } from "../../../shared/runtimes";
 import type { SidebarSnapshot } from "../../../shared/ipc";
@@ -6,7 +7,7 @@ import { useI18n } from "../i18n";
 import { captureHostAction } from "../lib/hostSwitch";
 import { useHostData } from "../lib/useHostScope";
 import { EMPTY_PRUNE, pruneRuntimeVersions, refreshRuntimePrune, runtimePruneEnabled, useRuntimePruneStore, watchRuntimePrune } from "../lib/runtimePruneStore";
-import { CLAUDE_PROCESS_LIST_MAX, claudeProcessInspection, pruneOutcomeSummary, pruneTotalSize, pruneVersionLabel, pruneVersionSize, RUNTIME_PRUNE_RECHECK_TIMEOUT, RUNTIME_PRUNE_RECHECK_UNAVAILABLE, runtimeBytes, runtimePruneReason, shownPruneReasons } from "../lib/runtimePruneView";
+import { CLAUDE_PROCESS_LIST_MAX, claudeProcessInspection, pruneOutcomeSummary, pruneTotalSize, pruneVersionLabel, pruneVersionSize, RUNTIME_PRUNE_RECHECK_TIMEOUT, RUNTIME_PRUNE_RECHECK_UNAVAILABLE, runtimeBytes, runtimePruneReasonWords, shownPruneReasons } from "../lib/runtimePruneView";
 
 /** Keyed by host + kind by its parent, so a target change cannot carry a confirmation across. */
 /** `archivedOnly`: releases only archived agents pin (RuntimeGroup); their 「pinned」 reads 已保留（被已归档 … 使用）. */
@@ -32,7 +33,7 @@ export function RuntimeCleanup({ hostId, kind, archivedOnly }: { hostId: string;
   const versionOf = (id: string) => outcome?.plan.versions.find(v => v.id === id);
   const releaseOf = (id: string) => versionOf(id)?.release;
   const labelOf = (id: string) => { const v = versionOf(id); return v ? pruneVersionLabel(v) : undefined; };
-  const reason = (release: string | undefined, r?: string) => t(r === "pinned" && release && archivedOnly?.has(release) ? "runtimes.prune.archivedOnly" : runtimePruneReason(r));
+  const reason = (release: string | undefined, r?: string) => r === "pinned" && release && archivedOnly?.has(release) ? t("runtimes.prune.archivedOnly") : runtimePruneReasonWords(t, r);
   const summary = pruneOutcomeSummary(rows);
   return <div className="flex flex-col gap-2 border-t border-border/60 pt-2 text-xs" data-runtime-cleanup={kind} aria-busy={pending || loading}>
     <div className="flex flex-wrap items-center gap-2">
@@ -50,7 +51,7 @@ export function RuntimeCleanup({ hostId, kind, archivedOnly }: { hostId: string;
       <ul className="max-h-40 overflow-auto">{confirm.versions.map(v => <li key={v.id} className="break-all">{pruneVersionLabel(v)} · {pruneVersionSize(v, t)}</li>)}</ul>
       <div className="flex gap-3"><button className="rounded px-2 py-1 text-danger enabled:hover:bg-hover disabled:opacity-50" disabled={pending || loading} onClick={() => { const c = confirm; setConfirm(null); void pruneRuntimeVersions(hostId, c.plan, c.versions.map(v => v.id), c.current); }}>{t("runtimes.prune.delete")}</button><button disabled={pending} onClick={() => setConfirm(null)}>{t("runtimes.prune.cancel")}</button></div>
     </div>}
-    {error && <p role="alert" className="text-danger">{t(error.includes(RUNTIME_PRUNE_RECHECK_TIMEOUT) ? "runtimes.prune.recheckTimeout" : error.includes(RUNTIME_PRUNE_RECHECK_UNAVAILABLE) ? "runtimes.prune.recheckUnavailable" : "runtimes.prune.error")}</p>}
+    {error && <p role="alert" className="text-danger">{error.includes(RUNTIME_PRUNE_RECHECK_TIMEOUT) ? t("runtimes.prune.recheckTimeout") : error.includes(RUNTIME_PRUNE_RECHECK_UNAVAILABLE) ? t("runtimes.prune.recheckUnavailable") : withCode(t, t("runtimes.prune.error"), shortError(error))}</p>}
     {/* Owner 2026-12-01: a partial cleanup says what it did; a version the host kept is 已保留, not an error. */}
     {rows.length > 0 && <div role="status" data-prune-outcome="">
       <p>{[t("runtimes.prune.summary", { n: summary.deleted, size: runtimeBytes(summary.freedBytes) }), summary.kept > 0 && t("runtimes.prune.summaryKept", { n: summary.kept }), summary.failed > 0 && t("runtimes.prune.summaryFailed", { n: summary.failed })].filter(Boolean).join(t("runtimes.prune.summarySep"))}</p>

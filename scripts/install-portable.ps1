@@ -2,9 +2,9 @@
 #
 #   .\scripts\install-portable.ps1 [-Base <dir>] [-Source <base>\src] [-Channel main|release] [-NoShortcut]
 #
-# -Base defaults to $env:CUTEX_DESKTOP_PORTABLE_BASE (may be set in the untracked
+# -Base defaults to TETHYS_UNE_DESKTOP_PORTABLE_BASE, then CUTEX_DESKTOP_PORTABLE_BASE (may be set in the untracked
 # scripts\dev-env.local.ps1, see scripts\dev-env.ps1), else the install the existing Start-menu
-# shortcut "Cutex" launches (<base>\current\cutex.exe), else %LOCALAPPDATA%\Programs\cutex-desktop-app.
+# shortcut "TethysUNE" or "Cutex" launches (<base>\current\cutex.exe), else %LOCALAPPDATA%\Programs\cutex-desktop-app.
 # -Channel writes <base>\channel (main = development, release = stable; Settings > Updates & diagnostics
 # can switch later);
 # without it an existing <base>\channel is kept and a new install follows main. Same as
@@ -16,7 +16,7 @@
 # `node scripts/package-portable.mjs <base>\releases\<short-hash[-N]>`, then point the
 # <base>\current junction at the new release. The release records the checkout and this Node in
 # resources\app\package.json, so the updater later pulls and rebuilds there by itself.
-# Unless -NoShortcut, the Start-menu shortcut "Cutex" is (re)pointed at <base>\current\cutex.exe.
+# Unless -NoShortcut, create TethysUNE.lnk for new installs. The app migrates managed links.
 # Then, like the app after an update, every release but the new one and the previous one is moved to
 # <base>\old-releases (scripts\archive-releases.mjs; never deleted here; a locked one stays for now).
 # WScript.Shell cannot set its AppUserModelID; the app adds it on its next start (and keeps the
@@ -31,14 +31,42 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'dev-env.ps1')   # Node 24 + corepack pnpm on PATH (+ dev-env.local.ps1)
-if ((node --version) -notlike 'v24.*') { throw 'Node 24 required: set CUTEX_DEV_NODE_DIR or scripts\dev-env.local.ps1 (see scripts\dev-env.ps1)' }
-$startMenuLnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Cutex.lnk'
-if (-not $Base) { $Base = $env:CUTEX_DESKTOP_PORTABLE_BASE }
-if (-not $Base -and (Test-Path -LiteralPath $startMenuLnk)) {
-    # Reinstall where the current shortcut points: <base>\current\cutex.exe.
-    $target = (New-Object -ComObject WScript.Shell).CreateShortcut($startMenuLnk).TargetPath
-    if ($target -and (Split-Path -Leaf $target) -eq 'cutex.exe' -and (Split-Path -Leaf (Split-Path -Parent $target)) -eq 'current') {
-        $Base = Split-Path -Parent (Split-Path -Parent $target)
+if ((node --version) -notlike 'v24.*') { throw 'Node 24 required: set TETHYS_UNE_DEV_NODE_DIR or scripts\dev-env.local.ps1 (see scripts\dev-env.ps1)' }
+$programs = [Environment]::GetFolderPath('Programs')
+$startMenuLnk = Join-Path $programs 'TethysUNE.lnk'
+$legacyLnk = Join-Path $programs 'Cutex.lnk'
+function Get-DesktopShortcutBase([string]$Path) {
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Path)
+    $target = $link.TargetPath
+    if ($link.Arguments -or $target -notmatch '^[A-Za-z]:\\.+\\current\\cutex\.exe$') { return }
+    $dir = Split-Path -Parent $target
+    $root = Split-Path -Parent $dir
+    if ($link.WorkingDirectory -and $link.WorkingDirectory -ne $dir) { return }
+    $icon = Join-Path $dir 'resources\app\resources\icons\icon.ico'
+    if ($link.IconLocation -and $link.IconLocation -notin @(',0', ', 0', "$icon,0", "$icon, 0", "$target,0", "$target, 0")) { return }
+    if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { return }
+    $currentItem = Get-Item -LiteralPath $dir -Force
+    if ($currentItem.LinkType -ne 'Junction') { return }
+    $release = [string]($currentItem.Target | Select-Object -First 1)
+    if (-not $release -or (Split-Path -Parent $release) -ne (Join-Path $root 'releases')) { return }
+    $manifest = Join-Path $dir 'resources\app\package.json'
+    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { return }
+    $package = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($package.name -eq '@cutex-desktop/app' -and $package.productName -eq 'Cutex') { return $root }
+}
+
+if (-not $Base) {
+    $Base = $env:TETHYS_UNE_DESKTOP_PORTABLE_BASE
+    if ($null -eq $env:TETHYS_UNE_DESKTOP_PORTABLE_BASE) { $Base = $env:CUTEX_DESKTOP_PORTABLE_BASE }
+}
+$links = @($startMenuLnk, $legacyLnk) | Where-Object { Test-Path -LiteralPath $_ }
+if (-not $Base -and $links) {
+    foreach ($linkPath in $links) {
+        $found = Get-DesktopShortcutBase $linkPath
+        if (-not $found -or ($Base -and $Base -ne $found)) {
+            throw "Cannot identify one TethysUNE install from the Start menu. Specify -Base explicitly."
+        }
+        $Base = $found
     }
 }
 if (-not $Base) { $Base = Join-Path $env:LOCALAPPDATA 'Programs\cutex-desktop-app' }
@@ -110,14 +138,15 @@ if ($previous) { $archiveArgs += @('--previous', $previous) }
 & node @archiveArgs
 if ($LASTEXITCODE -ne 0) { Write-Warning 'old releases were not tidied up (the app retries at its next start)' }
 
-if (-not $NoShortcut) {
+# Leave both names alone when occupied. Only the app can validate and preserve the AUMID.
+if (-not $NoShortcut -and -not $links -and -not (Test-Path -LiteralPath $startMenuLnk) -and -not (Test-Path -LiteralPath $legacyLnk)) {
     $lnk = $startMenuLnk
     $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
     $sc.TargetPath = Join-Path $current 'cutex.exe'
     $sc.Arguments = ''
     $sc.WorkingDirectory = $current
     $sc.IconLocation = "$(Join-Path $current 'resources\app\resources\icons\icon.ico'),0"
-    $sc.Description = 'Cutex'
+    $sc.Description = 'TethysUNE'
     $sc.Save()
     Write-Host "shortcut $lnk -> $($sc.TargetPath)"
 }

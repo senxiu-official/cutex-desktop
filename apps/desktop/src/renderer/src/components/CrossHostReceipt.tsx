@@ -5,7 +5,8 @@
 // 「目的项目限制跨主机委托」 never reads as 「对端离线」. Opening the other side goes only to the host with the same
 // instance id; writes stay with the daemon that issued the record.
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Globe } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { Globe } from "lucide-react";
 import type { CrossHost } from "../../../shared/crossHost";
 import { useI18n, type MessageKey } from "../i18n";
 import { receiptKey, receiptNeedsNotice, receiptTone, receiptWords, type ReceiptTone } from "../lib/crossHost";
@@ -95,7 +96,7 @@ export function CrossHostReceipt({ ch, hostId, askId, detail = false }: { ch: Cr
         {words.reason && <span className={troubled ? TEXT[tone] : "text-muted"} data-cross-host-reason={ch.receipt.reason ?? ""}>· {words.reason}</span>}
         {!detail && (
           <button type="button" className="press flex items-center gap-0.5 rounded-sm text-subtle hover:text-foreground" aria-expanded={open} onClick={() => setOpen(!open)} data-cross-host-more="">
-            {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            {open ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}
             {t("crossHost.more")}
           </button>
         )}
@@ -105,7 +106,6 @@ export function CrossHostReceipt({ ch, hostId, askId, detail = false }: { ch: Cr
           <span title={at !== null ? formatAbsolute(at) : undefined}>
             {at !== null ? t("crossHost.confirmedAt", { at: formatAt(at, Date.now()) }) : t("crossHost.noProof")}
           </span>
-          {key === "unknown" && <span>{t("crossHost.unknownCode", { code: ch.receipt.state })}</span>}
           <span className="selectable font-mono break-all" data-cross-host-instance="">{t("crossHost.instance", { id: ch.peer.instanceId })}</span>
           {ch.peer.label && ch.peer.label !== peer.name && <span>{t("crossHost.snapshot", { label: ch.peer.label })}</span>}
           <div className="mt-0.5 flex flex-wrap items-center gap-2">
@@ -140,7 +140,7 @@ export function CrossHostNote({ ch }: { ch: CrossHost }) {
   const hover = [words.state, words.reason, at !== null ? t("crossHost.confirmedAt", { at: formatAbsolute(at) }) : t("crossHost.noProof"), t("crossHost.instance", { id: ch.peer.instanceId })].filter(Boolean).join("\n");
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-caption/[inherit] text-subtle" title={hover} data-testid="cross-host-note" data-cross-host-state={receiptKey(ch.receipt.state)}>
-      <Globe size={11} strokeWidth={1.75} className="shrink-0" />
+      <Globe size={12} strokeWidth={1.75} className="shrink-0" />
       <span className="shrink-0">{t(ch.direction === "outbound" ? "crossHost.to" : "crossHost.from")}</span>
       <PeerHostName instanceId={ch.peer.instanceId} snapshot={ch.peer.label} />
       {!peer.hostId && <span className="shrink-0">· {t("crossHost.notConnected")}</span>}

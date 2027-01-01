@@ -8,10 +8,11 @@ import type { TurnView } from "./timeline";
  * "the message did not start a turn").
  *
  * `segmentTurnIds[i]` = the turn of rendered segment i (null for rows outside a turn).
- * Returns segment index → the failed turns (with an error text) whose last segment it is.
+ * A terminal error may precede completion. Show it as unconfirmed without changing the running turn.
  */
 export function turnErrorPlacement(segmentTurnIds: readonly (string | null | undefined)[], turns: readonly TurnView[]): Map<number, TurnView[]> {
-  return placeAtTurnEnd(segmentTurnIds, turns, (turn) => turn.status === "failed" && !!turn.error);
+  return placeAtTurnEnd(segmentTurnIds, turns, (turn) => turn.status === "failed" ? !!(turn.error || turn.failureKind)
+    : turn.status === "inProgress" && !!turn.failureKind && !turn.retry);
 }
 
 /**

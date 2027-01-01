@@ -1,11 +1,14 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { menuRow } from "../lib/menuRow";
+import { MenuSection, MenuSeparator } from "./MenuParts";
 // A picker with the title-bar host switcher's look and keys (components/HostSwitcher): the button shows what is chosen
 // with ⌄; the menu has sections (a thin rule and a caption between them), a ✓ on the chosen row and an optional › at a
 // row's end for another place of that item. ↑ / ↓ / Enter / Esc inside; the cursor starts on the chosen row; a click
 // outside closes it. First used by the 个人助理 page (owner 2026-11-29: 「像左上角的主机选择」).
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { useTrackOverlay } from "../lib/openOverlays";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { FloatMore, useRowsBelow } from "./FloatMore";
@@ -98,14 +101,14 @@ export function PickerMenu({ face, tip, label, sections, attrs, size = "sm", por
     const i = index++;
     return (
       <div key={row.key} role="menuitem" tabIndex={-1} aria-checked={row.selected || undefined} onMouseEnter={() => setCursor(i)} onClick={() => pick(row)} {...row.attrs}
-        className={`press flex w-full cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${i === cursor ? "bg-surface-2" : "hover:bg-surface-2"}`}>
+        className={`${menuRow({ active: i === cursor, hover: true })} cursor-default`}>
         {row.lead}
         <span className="min-w-0 flex-1 truncate">
           {row.label}
           {row.sub && <span className="text-subtle"> · {row.sub}</span>}
         </span>
         {row.trail}
-        <span className="w-3.5 shrink-0 text-accent">{row.selected && <Check size={13} />}</span>
+        <span className="w-3.5 shrink-0 text-accent">{row.selected && <Icon name="checked" />}</span>
         {row.chevron ? (
           <button type="button" data-tip={row.chevron.label} aria-label={row.chevron.label} data-picker-chevron=""
             onClick={(e) => {
@@ -114,7 +117,7 @@ export function PickerMenu({ face, tip, label, sections, attrs, size = "sm", por
               row.chevron!.run();
             }}
             className="press-icon shrink-0 rounded p-1 text-subtle hover:bg-surface hover:text-foreground">
-            <ChevronRight size={13} />
+            <Icon name="collapsed" />
           </button>
         ) : (
           <span className="w-6 shrink-0" />
@@ -133,8 +136,8 @@ export function PickerMenu({ face, tip, label, sections, attrs, size = "sm", por
     <div ref={list} role="menu" style={portal ? (at ?? { position: "fixed", visibility: "hidden" }) : undefined} className={`float float-scroll z-[160] mt-1 max-h-[70vh] w-80 overflow-y-auto p-1 ${portal ? "" : "absolute top-full left-0"}`}>
       {sections.map((s, k) => (
         <Fragment key={s.key}>
-          {k > 0 && <div className="my-1 border-t border-border" />}
-          {s.title && <div className="px-2.5 pt-1.5 pb-0.5 text-caption/[inherit] text-subtle">{s.title}</div>}
+          {k > 0 && <MenuSeparator />}
+          {s.title && <MenuSection>{s.title}</MenuSection>}
           {s.rows.map(renderRow)}
         </Fragment>
       ))}
@@ -143,7 +146,9 @@ export function PickerMenu({ face, tip, label, sections, attrs, size = "sm", por
   );
 
   return (
-    <div ref={ref} className="relative min-w-0">
+    // flex: a <button> is as wide as its face unless it is a flex item, so in a narrow bar (a Shelf's project head with
+    // 「（自动）」) the name would not truncate and the face would run under the next crumb.
+    <div ref={ref} className="relative flex min-w-0">
       <button type="button" data-tip={tip} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} {...attrs}
         className={`press flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${size === "md" ? "-ml-2 text-title/[inherit] font-semibold text-foreground" : "text-xs text-muted"} ${open ? "bg-surface-2 text-foreground" : ""}`}>
         {face}

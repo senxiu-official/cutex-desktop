@@ -1,4 +1,5 @@
 // Module overrides for ja-JP. English module defaults are applied by the app catalog.
+import { hostUpgradejaJP } from "./backend-upgrade/locales.ja-JP";
 import { jaJP as onboarding } from "./onboarding/locales.ja-JP";
 import type { en } from "../lib/kimiMessages";
 
@@ -119,13 +120,13 @@ const runtimes = {
   "runtimes.prune.timeout": "削除計画を今は読み込めません",
   "runtimes.prune.retry": "再試行",
   "runtimes.verificationPending": "未確認",
-  "runtimes.verificationPendingHint": "cutex がこのバージョンのファイルをバックグラウンドで確認中です。終わるまで SHA は表示せず、登録済みかどうかも判断しません。",
+  "runtimes.verificationPendingHint": "{{core}} がこのバージョンのファイルをバックグラウンドで確認中です。終わるまで SHA は表示せず、登録済みかどうかも判断しません。",
   "runtimes.prune.sizeUnknown": "未計算",
   "runtimes.prune.totalUnknown": "サイズ未計算",
   "runtimes.prune.atLeast": "{size} 以上",
   "runtimes.unregistered": "未登録のビルド",
   "runtimes.unregisteredIn": "未登録のビルド（{dir} フォルダー）",
-  "runtimes.unregisteredHint": "cutex のバージョン登録にこのファイルの SHA-256 がないため、バージョンは不明です。名前はファイルのあるフォルダーです。",
+  "runtimes.unregisteredHint": "{{core}} のバージョン登録にこのファイルの SHA-256 がないため、バージョンは不明です。名前はファイルのあるフォルダーです。",
   "runtimes.prune.pending": "削除中…",
   "runtimes.prune.confirm": "このホストの {n} バージョン（{size}）を削除しますか？ホストは各版を再確認します。",
   "runtimes.prune.delete": "削除",
@@ -140,7 +141,7 @@ const runtimes = {
   "runtimes.prune.pinned": "{{agent}}が固定使用中",
   "runtimes.prune.rollback": "ロールバック用に保持",
   "runtimes.prune.running": "実行中",
-  "runtimes.prune.unmanaged": "cutex の管理対象外",
+  "runtimes.prune.unmanaged": "{{core}} の管理対象外",
   "runtimes.prune.inspection_failed": "安全性の検査に失敗",
   "runtimes.prune.not_found": "バージョンが見つかりません",
   "runtimes.prune.io_error": "ファイル操作に失敗",
@@ -157,15 +158,15 @@ const runtimes = {
   "runtimes.cliBundledUnregistered": "ランタイム同梱の Claude CLI（バージョン未登録）",
   "runtimes.bundled": "同梱",
   "runtimes.system": "システム",
-  "runtimes.dshUsage": "DSH Profile（DeepSeek）を使う{{agent}}向け",
-  "runtimes.dshProfile": "設定 → Profile → 新規 → 種類に DSH を選択",
+  "runtimes.dshUsage": "DSH アカウント（DeepSeek）を使う{{agent}}向け",
+  "runtimes.dshProfile": "設定 → アカウント → 新規 → 種類に DSH を選択",
   "runtimes.node": "Node ≥ {minimum} · 現在 {version}",
   "runtimes.nodeUnknown": "Node の要件・検出結果はホストのコンポーネントが報告",
   };
 
 export const services = {
   "services.worker.badge": "バックグラウンドアプリ",
-  "services.worker.hint": "バックグラウンドアプリ：cutex がホストで実行するプログラムで、ポートも Web ページもありません。",
+  "services.worker.hint": "バックグラウンドアプリ：{{core}} がホストで実行するプログラムで、ポートも Web ページもありません。",
   "services.worker.health.restarting": "再起動待ち",
   "services.worker.noPage": "{tag} · Web ページなし",
   "services.worker.nameHint": "バックグラウンドアプリには Web ページがありません。クリックするとログを表示します",
@@ -187,7 +188,7 @@ export const services = {
   "services.idleWakeFailed": "前回の起動に失敗しました。スリープ解除で再試行してください",
   "services.temporary.confirm": "一時サービスに変更して移動しますか？ホストのアイドル時間や有効期限のルールにより削除される場合があります。",
   "services.temporary.confirmAction": "一時サービスにして移動",
-  "services.organize.upgrade": "{host} でサービスの区分・グループ・並び順を保存するには cutex の更新が必要です",
+  "services.organize.upgrade": "{host} でサービスの区分・グループ・並び順を保存するには {{core}} の更新が必要です",
   "services.organize.offline": "{host} は接続されていません。再接続するとサービスを移動できます",
 };
 
@@ -199,7 +200,21 @@ export const shell = {
     "shell.perf.smoothHint": "ループアニメーションを動かし続けます。使用頻度の低いページも起動後の空き時間に先に読み込み、初めてでも待たずに開けます。CPU とメモリを少し多く使います。"
   };
 
-export const moduleLocale = { ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
+const artifactStore = {
+  "storage.artifacts.title": "アーティファクトストア",
+  "storage.artifacts.info": "このホストのすべてのプロジェクトが 1 つのアーティファクトストアを共有するため、上限はホスト上のすべてのアーティファクトに適用されます。変更は次の公開から反映され、再起動は不要です。「大きなファイルをパスで登録」より大きいファイルはストアにコピーされず、容量にも数えられません。",
+  "storage.artifacts.usage": "{quota} 中 {used} 使用",
+  "storage.artifacts.usageUnknown": "現在、使用量を読み取れません",
+  "storage.artifacts.percent": "{n}%",
+  "storage.artifacts.counts": "アーティファクト {artifacts} 件、バージョン {versions} 件",
+  "storage.artifacts.quota": "容量の上限",
+  "storage.artifacts.quotaHint": "{min}〜{max}",
+  "storage.artifacts.maxBlob": "大きなファイルをパスで登録",
+  "storage.artifacts.maxBlobHint": "これより大きいファイルはパスだけを記録し、コピーしません",
+  "storage.artifacts.maxBlobInfo": "パスで記録したファイルはストアの容量に数えられませんが、元の場所に置いたままにする必要があります。移動や変更をすると、そのバージョンは開けなくなります。値を大きくすると、より多くのファイルがストアにコピーされます。",
+};
+
+export const moduleLocale = { ...hostUpgradejaJP, ...artifactStore, ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
 
 export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "modules.component.kimi-runtime.name": "Kimi Code ランタイム",
@@ -218,17 +233,17 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.iface.kimiNative": "Kimi ネイティブ",
   "variants.iface.kimiAccount": "Kimi アカウント",
   "variants.credential.source.kimiAccount": "Kimi アカウント",
-  "variants.credential.kimiNote": "認証情報は選んだ Kimi アカウント（Kimi メンバーシップのログイン）で、Kimi アカウントでログインと管理を行います。このプロファイルは Kimi Code だけを使えます",
+  "variants.credential.kimiNote": "認証情報は選んだ Kimi アカウント（Kimi メンバーシップのログイン）で、Kimi アカウントでログインと管理を行います。このアカウントは Kimi Code だけを使えます",
   "variants.credential.kimiAccount": "Kimi アカウント",
   "variants.credential.kimiPick": "Kimi アカウントを選択",
   "variants.credential.kimiMissing": "{id}（ホスト上にもうありません）",
   "variants.credential.kimiNotLoggedIn": "{label}（未ログイン）",
   "variants.credential.kimiNone": "このホストにはまだ Kimi アカウントがありません。先に Kimi アカウントで追加してログインしてください",
-  "variants.credential.kimiLoginFirst": "このアカウントは未ログインです。プロファイルは今作成でき、ログイン後にその{{agents}}が起動します",
+  "variants.credential.kimiLoginFirst": "この Kimi アカウントは未ログインです。アカウントは今作成でき、ログイン後にその{{agents}}が起動します",
   "variants.credential.kimiHint": "ログインとログアウトは Kimi アカウントで行います。デスクトップがトークンに触れることはありません",
   "variants.credential.kimiManage": "Kimi アカウントを管理",
   "variants.credential.kimiReload": "再読み込み",
-  "variants.credential.kimiAffects": "認証情報は Kimi アカウント「{account}」です。Kimi アカウントでのログイン／ログアウトは、それを使う各{{agent}}の次のリクエストから反映されます。共有している他のプロファイル：{profiles}",
+  "variants.credential.kimiAffects": "認証情報は Kimi アカウント「{account}」です。Kimi アカウントでのログイン／ログアウトは、それを使う各{{agent}}の次のリクエストから反映されます。共有している他のアカウント：{profiles}",
   "variants.credential.kimiChanged": "変更しました。今後作成する{{agents}}はこのアカウントを使い、既存のものは元のアカウントのままです",
   "variants.defaults.modelRuntimeDefault": "既定（Kimi が決定）",
   "variants.defaults.modelKimiPlaceholder": "空欄 = プロバイダープリセットのモデル（例：kimi-for-coding）",
@@ -237,5 +252,5 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.error.step.defaults": "既定のモデルを設定",
   "variants.credential.kimiSignedIn": "ログイン済み",
   "variants.credential.kimiSignedOut": "未ログイン",
-  "variants.kimiDefaultsAbove": "このプロファイルの既定のモデルと推論は、上のランタイムバリアントの Kimi 行で設定します",
+  "variants.kimiDefaultsAbove": "このアカウントの既定のモデルと推論は、上のランタイムバリアントの Kimi 行で設定します",
 };

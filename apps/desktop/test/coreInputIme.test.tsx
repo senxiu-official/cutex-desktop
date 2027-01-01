@@ -14,7 +14,6 @@ vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) 
 vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (state: unknown) => unknown) => select({ notify: vi.fn() }) }));
 vi.mock("../src/renderer/src/lib/ownerNotifyStore", () => ({ ownerNotifyAct: fx.reply }));
 vi.mock("../src/renderer/src/components/AgentMentionChip", () => ({ AgentMentionChip: () => null }));
-vi.mock("../src/renderer/src/components/ForkProfileDialog", () => ({ ForkProfileDialog: () => null }));
 vi.mock("../src/renderer/src/components/AgentInfoDialog", () => ({ AgentInfoDialog: () => null }));
 vi.mock("../src/renderer/src/components/StopIdleDialog", () => ({ StopIdleDialog: () => null }));
 vi.mock("../src/renderer/src/components/FolderBrowser", () => ({ FolderBrowser: () => null }));
@@ -25,6 +24,24 @@ afterEach(() => { act(() => { closeDialog(); root.unmount(); }); dispose(); node
 const compose = (el: Element, type: "compositionstart" | "compositionend") => act(() => el.dispatchEvent(new CompositionEvent(type, { bubbles: true })));
 const key = (el: Element, value: string, options: KeyboardEventInit & { keyCode?: number; which?: number } = {}) => { const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: value, ...options }); act(() => el.dispatchEvent(event)); return event; };
 const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(() => { const prototype = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); });
+
+it("keeps invalid pasted lines visible until correction, even on keyboard submit", async () => {
+  act(() => root.render(h(Overlays)));
+  const settled = vi.fn();
+  act(() => { void promptDialog("Note", "", { multiline: true, validate: value => /[\n\t]/.test(value) ? "Single line" : null }).then(settled); });
+  const input = node.querySelector("textarea")!;
+  for (const value of ["甲\n乙", "甲\t乙"]) {
+    type(input, value);
+    key(input, "Enter", { ctrlKey: true });
+    expect(input.value).toBe(value);
+    expect(node.querySelector('[role="alert"]')?.textContent).toBe("Single line");
+    expect(node.querySelector<HTMLButtonElement>("[data-dialog-ok]")!.disabled).toBe(true);
+    expect(settled).not.toHaveBeenCalled();
+  }
+  type(input, "甲乙");
+  await act(async () => { key(input, "Enter", { ctrlKey: true }); });
+  expect(settled).toHaveBeenCalledWith("甲乙");
+});
 
 it.each(["Enter", "Escape"])("prompt rename ignores composing %s (native, 229 and shared tracking), then handles the committed key", async (pressed) => {
   act(() => root.render(h(Overlays)));
@@ -41,6 +58,27 @@ it.each(["Enter", "Escape"])("prompt rename ignores composing %s (native, 229 an
   compose(input, "compositionend");
   await act(async () => { key(input, pressed); await Promise.resolve(); });
   expect(settled).toHaveBeenCalledWith(pressed === "Enter" ? "中文" : null);
+});
+
+it("submits one-row notes on committed Enter and keeps pasted lines available for validation", async () => {
+  act(() => root.render(h(Overlays)));
+  const settled = vi.fn();
+  act(() => { void promptDialog("Note", "", { preservePastedLines: true, validate: value => value.trim().includes("\n") ? "Single line" : null }).then(settled); });
+  const input = node.querySelector("textarea")!;
+  expect(input.rows).toBe(1);
+  type(input, "甲\n乙");
+  expect(key(input, "Enter").defaultPrevented).toBe(true);
+  expect(node.querySelector('[role="alert"]')?.textContent).toBe("Single line");
+  expect(input.value).toBe("甲\n乙");
+  type(input, "甲乙\n");
+  for (const options of [{ isComposing: true }, { keyCode: 229 }]) expect(key(input, "Enter", options).defaultPrevented).toBe(false);
+  compose(input, "compositionstart");
+  key(input, "Enter");
+  compose(input, "compositionend");
+  expect(node.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(settled).not.toHaveBeenCalled();
+  await act(async () => { key(input, "Enter"); });
+  expect(settled).toHaveBeenCalledExactlyOnceWith("甲乙\n");
 });
 
 it("multiline rename waits for a committed Ctrl+Enter", async () => {

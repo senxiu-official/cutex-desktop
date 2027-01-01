@@ -239,6 +239,18 @@ export function windowName(window: string | null | undefined): string {
   return key ? translate(key) : window;
 }
 
+/**
+ * A gauge's name on a 用量 › 额度 line, also beside its 本周期提醒: "5 小时" / "7 天" for a rolling window (a model-scoped
+ * one keeps its model: "Fable · 7 天"), a caption with a fixed meaning (本月), 余额 for a short unnamed balance, else the
+ * gauge's own name. `words` are the caller's catalog words for those three.
+ */
+export function gaugeWindowName(g: Pick<QuotaGauge, "id" | "label" | "displayLabel" | "windowLabel" | "kind">, words: { hours(n: string): string; days(n: string): string; balance(): string }): string {
+  const win = g.windowLabel?.match(/^(?:(.+?)\s+)?(\d+)([hd])$/);
+  const named = g.windowLabel && windowName(g.windowLabel) !== g.windowLabel ? windowName(g.windowLabel) : null;
+  if (win) return [win[1], win[3] === "h" ? words.hours(win[2]!) : words.days(win[2]!)].filter(Boolean).join(" · ");
+  return named ?? (g.kind === "balance" && !g.displayLabel && g.label.length <= 3 ? words.balance() : gaugeName(g));
+}
+
 /** Display name of a gauge: "GLM 5h", or just "7d" when label and window are the same. */
 export function gaugeLabel(g: GaugeNaming): string {
   // Gemini's own windows carry the runtime name outside a Profile's view ("Gemini 5 小时"); partner windows say so already.
@@ -342,6 +354,32 @@ export function quotaWindowSeconds(label: string | null | undefined): number | n
   if (!match) return null;
   const seconds = Number(match[1]) * ({ m: 60, h: 3600, d: 86400, w: 7 * 86400 }[match[2]!] ?? 0);
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+/** A window bar's ticks (owner 2026-12-12): segments at most, more in a window are grouped (24h → 12 of 2h). */
+export const QUOTA_TICK_SEGMENTS_MAX = 12;
+const UNIT_DOWN: Record<string, [string, number]> = { w: ["d", 7], d: ["h", 24], h: ["m", 60] };
+
+/**
+ * How many segments a window's bar is cut into by its ticks (owner 2026-12-12): one per unit of the window's own label
+ * (5h → 5, 7d / week → 7); a window of one unit or a fraction counts the next smaller unit (1d → 24h, 1.5h → 90m); more
+ * than QUOTA_TICK_SEGMENTS_MAX are grouped by the largest divisor that fits (24 → 12, 90 → 10). Null — no ticks — for an
+ * unknown length (no label, calendar months, arbitrary labels), as quotaWindowSeconds, or when no even grouping fits.
+ */
+export function quotaWindowSegments(label: string | null | undefined): number | null {
+  if (quotaWindowSeconds(label) === null) return null;
+  const window = label!.trim().toLowerCase();
+  const match = /(?:^|\s)(\d+(?:\.\d+)?)\s*([mhdw])$/.exec(window);
+  let [n, unit] = match ? [Number(match[1]), match[2]!] : [1, "w"];
+  while ((n <= 1 || !Number.isInteger(n)) && UNIT_DOWN[unit]) {
+    const [down, factor] = UNIT_DOWN[unit]!;
+    n = Math.round(n * factor * 1e6) / 1e6;
+    unit = down;
+  }
+  if (!Number.isInteger(n) || n < 2) return null;
+  if (n <= QUOTA_TICK_SEGMENTS_MAX) return n;
+  for (let s = QUOTA_TICK_SEGMENTS_MAX; s >= 2; s--) if (n % s === 0) return s;
+  return null;
 }
 
 /** Even-paced remaining share (0..1), using only the gauge's reset and explicit window. */

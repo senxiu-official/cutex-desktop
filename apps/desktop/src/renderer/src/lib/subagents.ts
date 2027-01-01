@@ -82,6 +82,21 @@ export function claudeTaskStatusFromEvent(envelope: EventEnvelope, timeline: Tim
 }
 
 /**
+ * A sub-agent's run opened or closed by the parent's own `subAgentActivity` item (item/started, item/completed on
+ * the parent thread): `started` → running, `completed` / `interrupted` as named. The live status heard earlier (a
+ * finished run) must not hide a run resumed since (owner 2026-12-21: a resumed Claude subagent stayed 完成).
+ */
+export function subAgentActivityStatusFromEvent(envelope: EventEnvelope, timeline: TimelineState | null): { threadId: string; status: string } | null {
+  const message = envelope.native?.kind === "notification" ? envelope.native.message : null;
+  if (!message || !timeline || (message.method !== "item/started" && message.method !== "item/completed")) return null;
+  const params = (message.params ?? {}) as { threadId?: unknown; item?: { type?: unknown; kind?: unknown; agentThreadId?: unknown } };
+  const item = params.item;
+  if (params.threadId !== timeline.threadId || item?.type !== "subAgentActivity" || typeof item.agentThreadId !== "string" || !item.agentThreadId) return null;
+  const status = item.kind === "started" ? "running" : item.kind === "completed" || item.kind === "interrupted" ? item.kind : null;
+  return status ? { threadId: item.agentThreadId, status } : null;
+}
+
+/**
  * cutex r295: a background Claude subagent's tool asked for approval while nobody could answer; the adapter
  * declined it (`task.approvalState: "deniedUnattended"` on `claude/task/updated`). Not an approval to act on and
  * not an end: the task's own status stays authoritative. Keyed like claudeTaskStatusFromEvent; `denied` false
@@ -123,6 +138,10 @@ export interface SubAgentInfo {
   role: string | null;
   /** Multi-agent v2 task path (`subAgentActivity.agentPath`, e.g. "/root/acl_checker"). */
   path: string | null;
+  /** Model and reasoning effort the parent's spawn call reported (`collabAgentToolCall.model` /
+   *  `reasoningEffort`); absent until known. */
+  model?: string | null;
+  effort?: string | null;
 }
 
 /** Nickname / role cute-codex gave a spawned sub-agent. An entry means the thread was read: both
@@ -143,6 +162,13 @@ export function subAgentMetaOfThread(thread: unknown): SubAgentMeta {
   const subAgent = t.source && typeof t.source === "object" ? (t.source as { subAgent?: unknown }).subAgent : null;
   const spawn = subAgent && typeof subAgent === "object" ? (subAgent as { thread_spawn?: { agent_nickname?: unknown; agent_role?: unknown } | null }).thread_spawn : null;
   return { nickname: text(t.agentNickname) ?? text(spawn?.agent_nickname), role: text(t.agentRole) ?? text(spawn?.agent_role) };
+}
+
+/** The model / effort a sub-agent runs with: the parent's spawn call, else the child's own `thread/read`
+ *  (`model`; `reasoningEffort` is null there on 0.172 and 0.177). */
+export function subAgentModel(info: Pick<SubAgentInfo, "model" | "effort"> | null | undefined, read?: unknown): { model: string | null; effort: string | null } {
+  const thread = (read as { thread?: { model?: unknown; reasoningEffort?: unknown } } | null | undefined)?.thread;
+  return { model: info?.model ?? text(thread?.model), effort: info?.effort ?? text(thread?.reasoningEffort) };
 }
 
 /** Nickname / role from a sub-agent's `thread/read` result (both null when it has none). */
@@ -175,7 +201,7 @@ export function nameFromPath(path: string | null | undefined, threadId: string):
 
 /** All sub-agents this timeline knows about, keyed by thread id (latest state wins; `live`
  *  child-thread status over the parent's call-time snapshots; `meta` nicknames over path / id names). */
-export function subAgentsOf(timeline: TimelineState | null, live: SubAgentLive = {}, meta: SubAgentMetaMap = {}): Map<string, SubAgentInfo> {
+export function subAgentsOf(timeline: TimelineState | null, live?: SubAgentLive, meta?: SubAgentMetaMap): Map<string, SubAgentInfo> {
   const map = new Map<string, SubAgentInfo>();
   if (!timeline) return map;
   for (const entry of orderedEntries(timeline)) {
@@ -185,7 +211,9 @@ export function subAgentsOf(timeline: TimelineState | null, live: SubAgentLive =
       const threadId = String(item.agentThreadId);
       const prev = map.get(threadId);
       const kind = item.kind as string | undefined;
-      const status = kind === "completed" || kind === "interrupted" ? kind : (prev?.status ?? "running");
+      // `started` opens a run (also a resumed one: Claude Code SendMessage to a finished background subagent, owner
+      // 2026-12-21), the ends close it; anything else (`interacted`) keeps the last state.
+      const status = kind === "started" ? "running" : kind === "completed" || kind === "interrupted" ? kind : (prev?.status ?? "running");
       const path = text(item.agentPath) ?? prev?.path ?? null;
       map.set(threadId, { threadId, task: null, message: null, nickname: null, role: null, ...prev, status, path, name: nameFromPath(path, threadId) });
     } else if (item.type === "collabAgentToolCall") {
@@ -193,6 +221,7 @@ export function subAgentsOf(timeline: TimelineState | null, live: SubAgentLive =
       for (const threadId of (item.receiverThreadIds as string[] | undefined) ?? []) {
         const prev = map.get(threadId);
         const state = states[threadId];
+        const spawn = item.tool === "spawnAgent";
         map.set(threadId, {
           threadId,
           name: prev?.name ?? threadId.slice(0, 8),
@@ -202,19 +231,29 @@ export function subAgentsOf(timeline: TimelineState | null, live: SubAgentLive =
           nickname: null,
           role: null,
           path: prev?.path ?? null,
+          model: prev?.model ?? (spawn ? text(item.model) : null),
+          effort: prev?.effort ?? (spawn ? text(item.reasoningEffort) : null),
         });
       }
     }
   }
-  for (const info of map.values()) {
-    const status = live[info.threadId];
+  return live || meta ? withSubAgentUpdates(map, live ?? {}, meta ?? {}) : map;
+}
+
+/** Project child events and names without changing the snapshots used to settle missing child events. */
+export function withSubAgentUpdates(snapshots: ReadonlyMap<string, SubAgentInfo>, live: SubAgentLive, meta: SubAgentMetaMap): Map<string, SubAgentInfo> {
+  const map = new Map<string, SubAgentInfo>();
+  for (const [id, snapshot] of snapshots) {
+    const status = live[id];
+    const known = meta[id];
+    const info = { ...snapshot };
     if (status && !CLOSED.has(info.status)) info.status = status;
-    const known = meta[info.threadId];
     if (known) {
       info.nickname = known.nickname;
       info.role = known.role;
       info.name = subAgentDisplayName(info.name, known);
     }
+    map.set(id, info);
   }
   return map;
 }
@@ -294,8 +333,8 @@ export const NAME_READ_TRIES = 3;
 export interface SubAgentReadLog {
   /** Settle reads: one each. */
   settle: Set<string>;
-  /** Name reads (a settle read counts): when the last one was asked and how many so far. */
-  name: Map<string, { at: number; tries: number }>;
+  /** A settle read counts too. While in flight, pending holds panes waiting past the deadline. */
+  name: Map<string, { at: number; tries: number; pending?: Set<() => void> }>;
 }
 
 /**
@@ -306,7 +345,11 @@ export interface SubAgentReadLog {
  * Otherwise a light read (no turns) for one whose nickname is unknown (not in `meta`). A Claude
  * task is read only when the adapter keeps transcripts (`claudeReads`, lib/claudeTasks); else never.
  */
-export function takeSubAgentReads(sessionId: string, agents: Iterable<SubAgentInfo>, live: SubAgentLive, meta: SubAgentMetaMap, log: SubAgentReadLog, now: number, generation = 0, claudeReads = false, load = 0): { threadId: string; settle: boolean }[] {
+export function takeSubAgentReads(
+  sessionId: string, agents: Iterable<SubAgentInfo>, live: SubAgentLive, meta: SubAgentMetaMap,
+  log: SubAgentReadLog, now: number, generation = 0, claudeReads = false, load = 0,
+  retry?: (when: number | Set<() => void>) => void,
+): { threadId: string; settle: boolean }[] {
   const due: { threadId: string; settle: boolean }[] = [];
   for (const agent of agents) {
     if (isClaudeTaskRef(agent.threadId) && !claudeReads) continue;
@@ -314,10 +357,23 @@ export function takeSubAgentReads(sessionId: string, agents: Iterable<SubAgentIn
     const settleKey = `${key}@${generation}#${load}`;
     const settle = ACTIVE_SUBAGENT.has(agent.status) && !live[agent.threadId] && !log.settle.has(settleKey);
     const asked = log.name.get(key);
-    const name = !meta[agent.threadId] && (!asked || (asked.tries < NAME_READ_TRIES && now - asked.at >= NAME_READ_RETRY_MS));
-    if (!settle && !name) continue;
+    const missing = !meta[agent.threadId];
+    if (!settle) {
+      if (!missing || (asked && asked.tries >= NAME_READ_TRIES)) continue;
+      if (asked && now < asked.at + NAME_READ_RETRY_MS) {
+        retry?.(asked.at + NAME_READ_RETRY_MS);
+        continue;
+      }
+      // A slow read can outlive the backoff. Do not spend a second attempt concurrently.
+      if (asked?.pending) {
+        retry?.(asked.pending);
+        continue;
+      }
+    }
     if (settle) log.settle.add(settleKey);
-    log.name.set(key, { at: now, tries: (asked?.tries ?? 0) + 1 });
+    const tries = (asked?.tries ?? 0) + 1;
+    log.name.set(key, { at: now, tries });
+    if (missing && tries < NAME_READ_TRIES) retry?.(now + NAME_READ_RETRY_MS);
     due.push({ threadId: agent.threadId, settle });
   }
   return due;

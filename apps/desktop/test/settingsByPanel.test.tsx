@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, apiFor: () => ({}), bridge: { on: () => () => {} }, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { navGroupOf, PANEL_PAGES, settingsNavGroups, settingsTab } from "../src/renderer/src/lib/settingsNav";
+import { navGroupOf, PANEL_PAGES, settingsNavGroups, settingsNavRows, settingsTab } from "../src/renderer/src/lib/settingsNav";
 import { clearForetell, setForetell, useForetellStore } from "../src/renderer/src/lib/foretell";
 import { foretellOn, setForetellOn } from "../src/renderer/src/lib/foretellPref";
 import { affectsForetell, anchorsAround, panelSettingsForetell, panelSettingsItem, PANEL_SELECTOR, settingsAffects, useSettingsAffectsHover } from "../src/renderer/src/lib/panelSettings";
@@ -32,23 +32,24 @@ afterEach(() => {
 });
 
 describe("the 面板 group (lib/settingsNav)", () => {
-  it("panel pages show as their own group right after 应用, in a fixed order; the rest keep their group and order", () => {
+  it("panel pages sit in 应用 (owner 2026-12-26): 会话 its own row, 侧栏 / Shelf / 托盘 / 桌面 one 窗口布局 row with tabs", () => {
     const pages = [page("g", "general", "app"), page("a", "appearance", "app"), page("sd", "sides", "app"), page("c", "conversation", "app"), page("sb", "sidebar", "app"), page("n", "notifications", "app"), page("t", "tray", "app"), page("d", "desktop", "app"), page("h", "hosts", "connection"), page("m", "modules", "system")];
     const groups = settingsNavGroups(pages);
-    expect(groups.map((g) => g.group)).toEqual(["app", "panels", "connection", "system"]);
-    expect(groups[0]!.entries.map((e) => e.item.page)).toEqual(["general", "appearance", "notifications"]);
-    expect(groups[1]!.entries.map((e) => e.item.page)).toEqual(["sidebar", "conversation", "sides", "tray", "desktop"]);
+    expect(groups.map((g) => g.group)).toEqual(["app", "hostData"]);
+    expect(groups[0]!.entries.map((e) => e.item.page)).toEqual(["general", "appearance", "conversation", "sidebar", "sides", "tray", "desktop", "notifications", "modules"]);
+    const rows = settingsNavRows(groups[0]!.entries).map((r) => (r.kind === "set" ? `${r.set.id}:${r.entries.map((e) => e.item.page).join("+")}` : r.entry.item.page));
+    expect(rows).toEqual(["general", "appearance", "conversation", "layout:sidebar+sides+tray+desktop", "notifications", "modules"]);
     expect(PANEL_PAGES).toEqual(["sidebar", "conversation", "sides", "tray", "desktop"]);
-    // A display grouping: the module's own `group` is untouched (the contract's SettingsGroupId has no "panels").
-    expect(navGroupOf({ page: "tray", group: "app" })).toBe("panels");
-    expect(navGroupOf({ page: "appearance", group: "app" })).toBe("app");
+    // A display grouping: the module's own `group` is untouched (the contract keeps its six values).
+    expect(navGroupOf({ page: "tray", group: "app" })).toBe("app");
+    expect(navGroupOf({ page: "hosts", group: "connection" })).toBe("hostData");
     expect(src("modules/slots.ts")).toContain("group: SettingsGroupId;");
     expect(src("lib/settingsNav.ts")).toMatch(/export type SettingsGroupId = "app" \| "connection" \| "agents" \| "tools" \| "data" \| "system";/);
   });
 
   it("old page ids keep aliases: 输入区 (`composer`) lands on 会话; the folded host pages as before", () => {
     expect(settingsTab({ tab: "composer" })).toBe("conversation");
-    expect(settingsTab({ tab: "peers" })).toBe("access");
+    expect(settingsTab({ tab: "peers" })).toBe("collab"); // 互联 moved on to 协作 › 跨主机 (owner 2026-12-16)
     expect(settingsTab({ tab: "tray" })).toBe("tray");
     expect(settingsTab({})).toBe("general");
   });
@@ -75,8 +76,9 @@ describe("the 面板 group (lib/settingsNav)", () => {
     expect(src("modules/bookmarks/index.ts")).toMatch(/id: "bookmarks\.settings", page: "conversation"/);
     expect(src("modules/perf-log/index.ts")).toMatch(/id: "perf-log\.section", page: "updates"/);
     expect(src("components/settings/AppSettings.tsx")).toContain('<SettingsSections page="updates" />');
-    expect(src("modules/artifacts/index.ts")).toMatch(/id: "artifacts\.settings", page: "sides"/);
-    expect(src("modules/artifacts/index.ts")).toMatch(/id: "artifacts\.pageData", page: "sides"/);
+    expect(src("modules/artifacts/index.ts")).toMatch(/id: "artifacts\.settings", page: "notifications"/);
+    expect(src("modules/artifacts/index.ts")).toMatch(/id: "artifacts\.pageData", page: "storage"/);
+    expect(src("modules/storage/StoragePage.tsx")).toContain('<SettingsSections page="storage" />');
     expect(src("modules/artifacts/Settings.tsx")).not.toContain("<PageDataSettings");
     expect(src("modules/artifacts/i18n.ts")).toContain('"artifacts.settings": "成果窗格"');
     expect(src("modules/home/index.ts")).toMatch(/id: "home\.desktopSettings", page: "desktop"/);
@@ -190,7 +192,6 @@ describe("hovering a setting outlines its panel (Q9)", () => {
     expect(settingsAffects("conversation", ["send", "shell.composer"])).toEqual(["composer"]);
     expect(settingsAffects("conversation", ["display"])).toEqual(["conversation"]);
     expect(settingsAffects("sides", ["shelf-place"])).toEqual(["rail", "shelf"]);
-    expect(settingsAffects("appearance", ["launchArt"])).toEqual([]);
     expect(settingsAffects("tray", [])).toEqual(["tray"]);
     expect(settingsAffects("profiles", [])).toEqual([]);
     const el = document.createElement("div");

@@ -7,7 +7,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import type { ItemId } from "../../modules/types";
 import { useSlot } from "../../modules/react";
 import { SettingsSections } from "../../modules/Outlet";
-import { setUiPref, useUiPrefs } from "../../lib/prefs";
+import { QUICK_BAR_PLACES, setUiPref, useUiPrefs, type QuickBarPlace } from "../../lib/prefs";
 import { pageLabel } from "../../lib/sideActions";
 import { useSideRegistry } from "../../lib/sideComponents";
 import { DEFAULT_ORDER, movedTo } from "../../lib/sideLayout";
@@ -15,7 +15,6 @@ import { useSide } from "../../lib/sideLayoutStore";
 import { setSingleShelfNow } from "../../lib/shelves";
 import { resetSideLayout, restoreKindDefaultNow } from "../../lib/sideMenus";
 import { clampDockPref, DOCK_WIDTH_DEFAULT, DOCK_WIDTH_RANGE } from "../../lib/gutterDock";
-import { clampSetting, KEEP_HIDDEN_DEFAULT, KEEP_HIDDEN_RANGE, KEEP_MOUNTED_DEFAULT, KEEP_MOUNTED_RANGE } from "../../lib/sideKeep";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { AppearanceNumberRow } from "./AppearanceRows";
 import { FIELD_W } from "../../lib/fieldWidths";
@@ -90,6 +89,12 @@ function DefaultsTable({ all = false }: { all?: boolean }) {
   );
 }
 
+const QUICK_BAR_PLACE_LABELS: Record<QuickBarPlace, MessageKey> = {
+  historyTop: "shell.sides.quickBarPlace.historyTop",
+  historyBottom: "shell.sides.quickBarPlace.historyBottom",
+  composer: "shell.sides.quickBarPlace.composer",
+};
+
 /** 留白里常驻: one toggle per gutter item that may dock (dockMinWidth). */
 function DockRows() {
   const { t } = useI18n();
@@ -119,8 +124,6 @@ export function SidesDefaultsSubPage() {
 export function SidesPage() {
   const { t } = useI18n();
   const ui = useUiPrefs();
-  const keepHidden = clampSetting(ui.sideKeepHidden, KEEP_HIDDEN_RANGE, KEEP_HIDDEN_DEFAULT);
-  const keepMounted = clampSetting(ui.sideKeepMounted, KEEP_MOUNTED_RANGE, KEEP_MOUNTED_DEFAULT);
   const singleShelf = useSide((s) => s.layout.singleShelf === true);
   return (
     <>
@@ -144,12 +147,7 @@ export function SidesPage() {
         <SettingRow agents="none" source="local" label={t("shell.sides.restore")} hint={t("shell.sides.restoreHint")}>
           <Toggle checked={ui.sideRestore} onChange={(v) => setUiPref("sideRestore", v)} />
         </SettingRow>
-        <SettingRow agents="none" source="local" label={t("shell.sides.keepHidden")} hint={t("shell.sides.keepHiddenHint")} reset={<ResetButton disabled={keepHidden === KEEP_HIDDEN_DEFAULT} onClick={() => setUiPref("sideKeepHidden", KEEP_HIDDEN_DEFAULT)} />}>
-          <NumberField slider value={keepHidden} range={KEEP_HIDDEN_RANGE} unit={t("shell.sides.tabs")} onCommit={(v) => v !== null && setUiPref("sideKeepHidden", v)} />
-        </SettingRow>
-        <SettingRow agents="none" source="local" label={t("shell.sides.keepMounted")} hint={t("shell.sides.keepMountedHint")} reset={<ResetButton disabled={keepMounted === KEEP_MOUNTED_DEFAULT} onClick={() => setUiPref("sideKeepMounted", KEEP_MOUNTED_DEFAULT)} />}>
-          <NumberField slider value={keepMounted} range={KEEP_MOUNTED_RANGE} unit={t("shell.sides.tabs")} onCommit={(v) => v !== null && setUiPref("sideKeepMounted", v)} />
-        </SettingRow>
+        {/* 隐藏时保持加载 / 持续保持加载的标签上限 moved to 通用 → 性能 → 后台页面保留 (owner 2026-12-06, ./KeepAliveSettings). */}
         <SettingRow agents="none" source="local" label={t("shell.sides.reset")} hint={t("shell.sides.resetHint")}>
           <Button onClick={resetSideLayout}>{t("shell.sides.resetButton")}</Button>
         </SettingRow>
@@ -172,8 +170,7 @@ export function SidesPage() {
           <DefaultsTable />
         </RowGroup>
       </Section>
-      {/* 智能体发布成果时 (module artifacts; from 对话, owner 2026-10-18): it opens on the right side. */}
-      <SettingsSections page="sides" except={["artifacts.pageData"]} />
+      <SettingsSections page="sides" />
 
     </>
   );
@@ -189,6 +186,10 @@ export function GutterSection() {
   return (
     <>
       <Section id={settingsAnchorId("gutter")} title={t("shell.sides.gutter")} hint={t("shell.sides.gutterHint")}>
+        {/* 快捷栏位置 (owner 2026-12-17): three fixed places, no free dragging; ★ the history's top left as before. */}
+        <SettingRow agents="none" source="local" label={t("shell.sides.quickBarPlace")} info={t("shell.sides.quickBarPlaceHint")}>
+          <Segmented value={ui.quickBarPlace} options={QUICK_BAR_PLACES.map((v) => ({ value: v, label: t(QUICK_BAR_PLACE_LABELS[v]) }))} onChange={(v) => setUiPref("quickBarPlace", v)} wrap />
+        </SettingRow>
         <RowGroup title={t("shell.sides.gutterDocked")} hint={t("shell.sides.gutterDockedHint")}>
           <DockRows />
         </RowGroup>

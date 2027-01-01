@@ -5,7 +5,7 @@
 // Owner 2026-11-29: it lives in 权限 under 项目范围 (./ScopeAndRoles), adds rules through the same scope picker
 // (./scopePicker), and on hosts with 项目范围 lists the projects in that scope (`projects`); what it means is in the ⓘ.
 import { useEffect, useMemo, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Button, InfoTip, Section, Select } from "../../components/settings/Form";
 import type { PaView } from "../../../../shared/personalAssistants";
@@ -31,15 +31,23 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly, projects }: { ho
   const [set, setSet] = useState<PaScopeRuleSet | null | undefined>(undefined);
   const [draft, setDraft] = useState<PaScopeRule[]>([]);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string; conflict?: boolean } | null>(null);
   const [confirming, setConfirming] = useState<PaProjectRef[] | null>(null);
   const { sidebarSections } = useUiPrefs();
   const refs = useMemo(() => (projects ? [...projects] : assistantRefs(a)), [a, projects]);
   const online = !!host?.online;
-  const load = () =>
+  const load = (conflict = false) =>
     phase1.scopeRules(hostId, host?.featureSet, a.id).then(
-      (s) => (setSet(s), setDraft(s?.rules ?? []), setNote(null)),
-      (e: unknown) => (setSet(null), setNote({ tone: "error", text: paErrorText(e, t) })),
+      (s) => {
+        setSet(s);
+        setDraft(s?.rules ?? []);
+        setNote(s && conflict ? { tone: "warn", text: t("personal-assistants.form.stale") } : null);
+      },
+      (e: unknown) => {
+        setSet(null);
+        const error = paErrorText(e, t);
+        setNote({ tone: "error", conflict, text: conflict ? t("personal-assistants.form.reloadFailed", { error }) : error });
+      },
     );
   useEffect(() => {
     if (online) void load();
@@ -68,6 +76,7 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly, projects }: { ho
     return (
       <Section title={title}>
         <div className="py-1.5 text-ui/[inherit] text-subtle" data-pa-scope-unsupported="">{note?.text ?? t(online ? "personal-assistants.scope.unsupported" : "personal-assistants.scope.offline")}</div>
+        {online && note?.tone === "error" && <Button size="sm" disabled={busy} onClick={() => { setBusy(true); void load(note.conflict).finally(() => setBusy(false)); }}>{t("personal-assistants.refresh")}</Button>}
       </Section>
     );
   }
@@ -96,8 +105,7 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly, projects }: { ho
       setNote({ tone: "ok", text: t("personal-assistants.form.saved") });
     } catch (e) {
       if (STALE_CODES.has(paErrorCode(e) ?? "")) {
-        await load();
-        setNote({ tone: "warn", text: t("personal-assistants.form.stale") });
+        await load(true);
       } else setNote({ tone: "error", text: paErrorText(e, t) });
     } finally {
       setBusy(false);
@@ -127,7 +135,7 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly, projects }: { ho
   const off = readOnly || busy || !!confirming;
   return (
     <div data-pa-scope-rules="">
-      <Section title={title} actions={<Button primary disabled={off || !changed} onClick={save}>{t("personal-assistants.form.save")}</Button>}>
+      <Section pin title={title} actions={<Button primary disabled={off || !changed} onClick={save}>{t("personal-assistants.form.save")}</Button>}>
         {note && <div className={`mb-2 text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status" data-pa-scope-note={note.tone}>{note.text}</div>}
         {confirming && (
           <div className="mb-3 rounded-lg border border-attention/40 bg-attention/5 px-3 py-2" role="alertdialog" data-pa-scope-confirm={confirming.length}>
@@ -156,13 +164,13 @@ export function ScopeRulesCard({ hostId, view, hosts, readOnly, projects }: { ho
               <span className="shrink-0 text-caption/[inherit] text-subtle" data-pa-scope-decides="">{t("personal-assistants.scope.decides", { n: affectedBy(rules, r, refs).length })}</span>
               <Select value={r.role} disabled={off} label={scopeText(r.scope)} width="w-32" onChange={(v) => setRule(r.id, v)} options={roleOptions} />
               <button type="button" className="press flex size-7 shrink-0 items-center justify-center rounded-md text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50" disabled={off} title={t("personal-assistants.scope.remove")} aria-label={t("personal-assistants.scope.remove")} onClick={() => setDraft(rules.filter((x) => x.id !== r.id))}>
-                <X size={13} />
+                <Icon name="close" />
               </button>
             </li>
           ))}
           <li className="px-2 py-1">
             <button type="button" className="press flex items-center gap-1 rounded-md px-1.5 py-1 text-ui/[inherit] text-accent disabled:text-subtle" disabled={off} onClick={(e) => openAdd(e.currentTarget)} data-pa-scope-add="">
-              <Plus size={13} aria-hidden />
+              <Icon name="add" />
               {t("personal-assistants.scope.add")}
             </button>
           </li>

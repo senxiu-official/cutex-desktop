@@ -10,6 +10,7 @@ import {
   subAgentMetaFromThreadRead,
   subAgentName,
   subAgentsOf,
+  withSubAgentUpdates,
   subAgentTooltip,
   takeSubAgentReads,
   type SubAgentLive,
@@ -69,6 +70,14 @@ function replay(events: EventEnvelope[]): SubAgentLive {
 }
 
 describe("sub-agent status", () => {
+  it("projects live status without mutating the shared call-time snapshots", () => {
+    const snapshots = subAgentsOf(parentTimeline());
+    const completed = withSubAgentUpdates(snapshots, { [CHILD]: "completed" }, {});
+    expect(completed.get(CHILD)?.status).toBe("completed");
+    expect(snapshots.get(CHILD)?.status).toBe("pendingInit");
+    expect(withSubAgentUpdates(snapshots, {}, {})).toEqual(snapshots);
+  });
+
   it("the spawn snapshot alone says pendingInit (the reported bug)", () => {
     expect(subAgentsOf(parentTimeline()).get(CHILD)?.status).toBe("pendingInit");
     expect(activeSubAgents(parentTimeline(), true).map((a) => a.threadId)).toEqual([CHILD]);

@@ -18,6 +18,29 @@ export function transferTargets(source: HostDataSource, sourceHostId: string): s
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
+/** The dialog uses only known error codes. Host messages and unknown codes stay out of the UI. */
+export function transferFailureText(code: string, sourceHost: string, t: T): string {
+  switch (code) {
+    case "credentials_loopback_only":
+      return t("agent-config.profile.transfer.loopbackOnly", { host: sourceHost });
+    case "profile_name_conflict":
+      return t("agent-config.profile.transfer.error.nameConflict");
+    case "profile_not_found":
+      return t("agent-config.profile.transfer.error.sourceMissing");
+    case "unsupported_bundle":
+    case "bad_bundle":
+      return t("agent-config.profile.transfer.error.compatibility");
+    case "host_not_connected":
+    case "profile_store_unavailable":
+    case "unreachable":
+      return t("agent-config.profile.transfer.error.connection");
+    case "invalid_request":
+      return t("agent-config.profile.transfer.error.request");
+    default:
+      return t("agent-config.profile.transfer.failed");
+  }
+}
+
 /** One warning as a sentence (zh-CN / en catalogs: agent-config.profile.transfer.w.*). */
 export function transferWarningText(w: ProfileTransferWarning, t: T): string {
   switch (w.code) {

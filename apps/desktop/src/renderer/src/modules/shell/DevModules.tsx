@@ -1,11 +1,13 @@
 // Settings → 模块, developer mode (docs/desktop-modules.md §30.5): the switch and "load from folder" open main's own dialogs;
 // this only asks. A module's build error shows here; the last build that ran stays loaded.
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { bridge } from "../../bridge";
 import { Markdown } from "../../components/Markdown";
 import { Button, ListRow, SettingsGroup, Toggle } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
 import { CodeBlockScope } from "../../lib/codeBlockScope";
+import { useCodeBlockScope } from "../../lib/codeBlockActions";
+import { useAgentFeatures } from "../../lib/agentFeaturesView";
 import { activeHost } from "../../lib/hosts";
 import { useApp } from "../../store";
 import { appModules } from "../app";
@@ -29,7 +31,8 @@ const SAMPLE_REPLY = "```ts\nconst greeting: string = \"hello\";\nconsole.log(gr
 /** A made-up agent reply, so `timeline.codeBlockAction` items can be tried with no daemon, agent or model: the real code block and toolbar. */
 function SampleReply() {
   const hostId = useApp((s) => activeHost(s.hosts)?.id ?? "local");
-  const scope = useMemo(() => ({ sessionId: "sample-session", hostId }), [hostId]);
+  const agent = useAgentFeatures("sample-session");
+  const scope = useCodeBlockScope("sample-session", hostId, agent);
   return (
     <CodeBlockScope.Provider value={scope}>
       <div data-module-dev-sample="" className="pt-1 select-text">

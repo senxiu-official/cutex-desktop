@@ -16,4 +16,10 @@ it("uses the existing cutex subset routes for retry and never widens a failed-ag
   expect(request).toHaveBeenCalledTimes(calls);
   await daemon.startRuntimePackageRun();
   expect(request).toHaveBeenLastCalledWith("POST","/v2/runtime-packages/runs",{body:{all:true}});
+  // runtime-upgrade-archived-v1: archived agents only when the renderer asks (the host has the feature).
+  await daemon.startRuntimePackageRun(undefined,true);
+  expect(request).toHaveBeenLastCalledWith("POST","/v2/runtime-packages/runs",{body:{all:true,includeArchived:true}});
+  await daemon.startRuntimePackageRun(["cutex.a"],true);
+  expect(request).toHaveBeenLastCalledWith("POST","/v2/runtime-packages/runs",{body:{agentIds:["cutex.a"]}});
+  await expect(daemon.startRuntimePackageRun(undefined,"yes" as never)).rejects.toThrow("bad includeArchived");
 });

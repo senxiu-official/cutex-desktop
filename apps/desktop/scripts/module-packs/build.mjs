@@ -32,6 +32,7 @@ const SDK_DIR = resolve(APP_DIR, "../../packages/plugin-sdk/src");
 const PUBLIC_EXPORTS = JSON.parse(readFileSync(resolve(APP_DIR, "../../packages/module-api/exports.json"), "utf8"));
 const ENTRY_ID = "\0cutex-pack-entry";
 // Shared singletons that must come from the host, never be bundled a second time.
+const SINGLETON_SPECIFIER_RE = /^(?:react|react-dom|zustand|scheduler)(?:\/|$)/;
 const SINGLETON_RE = /[\\/]node_modules[\\/](?:\.pnpm[\\/][^\\/]+[\\/]node_modules[\\/])?(?:react|react-dom|zustand|scheduler)[\\/]/;
 
 const stripExt = (p) => p.replace(/\.(?:tsx?|jsx?|mjs)$/, "").replace(/[\\/]index$/, "");
@@ -99,6 +100,7 @@ function catalogMessages(id) {
 
 function hostPlugin({ id, moduleDir, table, cssFile, packJson, extraMessages }) {
   const where = (file) => relative(APP_DIR, file).split(sep).join("/");
+  const sharedSingletons = [...table.bare].filter((spec) => SINGLETON_SPECIFIER_RE.test(spec)).join(" / ");
   return {
     name: "cutex-module-pack",
     enforce: "pre",
@@ -107,8 +109,8 @@ function hostPlugin({ id, moduleDir, table, cssFile, packJson, extraMessages }) 
       if (source.startsWith(HOST_PREFIX)) return source;
       if (table.bare.has(source)) return HOST_PREFIX + source;
       if (!importer) return null;
-      if (/^(?:react|react-dom|zustand|scheduler)(?:\/|$)/.test(source)) {
-        this.error(`${importer.startsWith("\0") ? "the pack entry" : where(importer)} imports ${source}: only the host's ${[...table.bare].filter((s) => !s.startsWith("@cutex-desktop/")).join(" / ")} may be used (a second copy would break hooks)`);
+      if (SINGLETON_SPECIFIER_RE.test(source)) {
+        this.error(`${importer.startsWith("\0") ? "the pack entry" : where(importer)} imports ${source}: only the host's ${sharedSingletons} may be used (a second copy would break hooks)`);
       }
       const r = await this.resolve(source, importer, { ...options, skipSelf: true });
       if (!r || r.external) return r;

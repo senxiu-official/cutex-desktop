@@ -14,17 +14,20 @@ vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-import { bindingConflicts, bindingsOf, matchesCommand, resetKeybindingsForTests, setBindings, setKeybindingPlatform, type KeyLike } from "../src/renderer/src/lib/keybindings";
+import { bindingConflicts, bindingsOf, isRecordingKeys, matchesCommand, resetKeybindingsForTests, setBindings, setKeybindingPlatform, type KeyLike } from "../src/renderer/src/lib/keybindings";
 import {
-  BUILTIN_SCHEME_ID, LEGACY_STORAGE_KEY, SCHEMES_STORAGE_KEY, emptyLibrary, exportScheme, migrateLegacy, parseSchemeExport, readLibrary, schemeBindings,
+  BUILTIN_SCHEME_ID, LEGACY_STORAGE_KEY, MAX_SCHEMES, SCHEMES_STORAGE_KEY, emptyLibrary, exportScheme, migrateLegacy, parseSchemeExport, readLibrary, schemeBindings,
   syncFieldsOf, withActive, withBinding, withNewScheme, withSync, withSyncFields, withoutScheme, type KeyScheme, type SchemeLibrary,
 } from "../src/renderer/src/lib/keybindingSchemes";
 import {
   activeScheme, createScheme, deleteScheme, importScheme, keybindingSyncFields, reloadSchemesFromStorage, renameScheme, resetSchemesForTests, schemeLibrary,
   setKeybindingSyncOn, setPlatformSpecific, setSchemeSync, switchScheme,
 } from "../src/renderer/src/lib/keybindingSchemeStore";
+import * as schemeStore from "../src/renderer/src/lib/keybindingSchemeStore";
+import { getUiPrefs, setUiPref } from "../src/renderer/src/lib/prefs";
 import { keybindingSyncCategory } from "../src/renderer/src/lib/keybindingSync";
 import { KeybindingsSection } from "../src/renderer/src/components/settings/KeybindingsSection";
+import { en, zhCN } from "../src/renderer/src/lib/keySchemesMessages";
 
 const ctrl = (code: string, extra: Partial<KeyLike> = {}): KeyLike => ({ key: code.replace(/^Key/, "").toLowerCase(), code, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...extra });
 const cmd = (code: string, extra: Partial<KeyLike> = {}): KeyLike => ({ ...ctrl(code), ctrlKey: false, metaKey: true, ...extra });
@@ -243,6 +246,100 @@ describe("Settings → 键盘快捷键 scheme picker", () => {
     host.remove();
   });
 
+  it("names the scheme limit and tells the owner how to make room for another scheme", () => {
+    expect(zhCN["keySchemes.full"]).toBe("最多 {n} 个方案，先删除一个再新建");
+    expect(en["keySchemes.full"]).toBe("You can have up to {n} schemes. Delete one before creating another.");
+  });
+
+  it("explains the scheme limit on all three focusable actions and restores them after deletion", () => {
+    resetSchemesForTests(libWith(...Array.from({ length: MAX_SCHEMES }, (_, i) => scheme({ id: "s-" + i, name: "Scheme " + i }))));
+    render();
+    const reason = 'keySchemes.full {"n":' + MAX_SCHEMES + '}';
+    const actions = ["new", "copy", "import"];
+    expect(q('[data-key-scheme-actions] [role="status"]')?.textContent).toBe(reason);
+    for (const action of actions) {
+      const b = button("keySchemes." + action)!;
+      expect(b.disabled).toBe(false);
+      expect(b.getAttribute("aria-disabled")).toBe("true");
+      expect(b.getAttribute("aria-description")).toBe(reason);
+      expect(b.dataset.tip).toBe(reason);
+      b.focus();
+      expect(document.activeElement).toBe(b);
+      for (const key of ["Enter", " "]) {
+        act(() => { b.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+        // jsdom does not synthesize a native button's activation click.
+        click(b);
+        expect(q("[data-key-scheme-name], [data-key-scheme-import]")).toBeNull();
+      }
+    }
+    expect(schemeLibrary().schemes).toHaveLength(MAX_SCHEMES);
+    click(button("keySchemes.delete"));
+    click(button("keySchemes.delete"));
+    expect(schemeLibrary().schemes).toHaveLength(MAX_SCHEMES - 1);
+    expect(q('[data-key-scheme-actions] [role="status"]')).toBeNull();
+    for (const action of actions) {
+      const b = button("keySchemes." + action)!;
+      expect(b.hasAttribute("aria-disabled")).toBe(false);
+      expect(b.hasAttribute("aria-description")).toBe(false);
+      expect(b.dataset.tip).toBeUndefined();
+      click(b);
+      expect(q(action === "import" ? "[data-key-scheme-import]" : `[data-key-scheme-name='${action}']`)).not.toBeNull();
+      click(button("keySchemes.cancel"));
+    }
+  });
+
+  it("explains both built-in copy paths at capacity, then allows recording once a slot opens", () => {
+    const original = getUiPrefs().altOverlayTrigger;
+    try {
+      setUiPref("altOverlayTrigger", "custom");
+      const schemes = Array.from({ length: MAX_SCHEMES }, (_, i) => scheme({ id: "s-" + i, name: "Scheme " + i }));
+      resetSchemesForTests({ ...libWith(...schemes), active: BUILTIN_SCHEME_ID });
+      render();
+      const reason = q('[data-key-scheme-actions] [role="status"]')!.textContent;
+      const actions = ["keySchemes.copyToEdit", "altOverlay.copyRecord"];
+      for (const key of actions) {
+        const b = button(key)!;
+        b.focus();
+        expect(document.activeElement).toBe(b);
+        expect(b.getAttribute("aria-disabled")).toBe("true");
+        expect(b.getAttribute("aria-description")).toBe(reason);
+        expect(b.dataset.tip).toBe(reason);
+        click(b);
+        expect(activeScheme()).toBeNull();
+        expect(isRecordingKeys()).toBe(false);
+        expect(q("[data-keybinding-recording]")).toBeNull();
+      }
+      act(() => deleteScheme("s-0"));
+      expect(schemeLibrary().schemes).toHaveLength(MAX_SCHEMES - 1);
+      for (const key of actions) {
+        expect(button(key)!.hasAttribute("aria-disabled")).toBe(false);
+        expect(button(key)!.hasAttribute("aria-description")).toBe(false);
+      }
+      // A concurrent change can still make the store decline after the button was enabled.
+      const create = vi.spyOn(schemeStore, "createScheme").mockReturnValueOnce(null);
+      try {
+        click(button("altOverlay.copyRecord"));
+        expect(create).toHaveBeenCalledOnce();
+        expect(isRecordingKeys()).toBe(false);
+        expect(q("[data-keybinding-recording]")).toBeNull();
+      } finally {
+        create.mockRestore();
+      }
+      click(button("altOverlay.copyRecord"));
+      expect(activeScheme()).not.toBeNull();
+      expect(schemeLibrary().schemes).toHaveLength(MAX_SCHEMES);
+      expect(isRecordingKeys()).toBe(true);
+      expect(q('[data-keybinding="altOverlay"] [data-keybinding-recording]')).not.toBeNull();
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      expect(isRecordingKeys()).toBe(false);
+      // Editing the active writable scheme never needs a free slot.
+      click(button("altOverlay.record"));
+      expect(isRecordingKeys()).toBe(true);
+    } finally {
+      act(() => setUiPref("altOverlayTrigger", original));
+    }
+  });
+
   it("默认 is read-only until copied; the copy becomes active and editable", () => {
     render();
     expect(q("[data-keybinding-readonly]")).not.toBeNull();
@@ -265,9 +362,26 @@ describe("Settings → 键盘快捷键 scheme picker", () => {
     expect(activeScheme()!.name).toBe("keySchemes.newName");
     click(button("keySchemes.delete"));
     expect(schemeLibrary().active).toBe(id);
-    click(button("keySchemes.deleteArmed"));
+    // The armed button keeps its label (shared ArmedButton, UI audit P0-1); its floating hint says what the second click does.
+    expect(button("keySchemes.delete")!.dataset.armed).toBe("true");
+    click(button("keySchemes.delete"));
     expect(schemeLibrary().active).toBe(BUILTIN_SCHEME_ID);
     expect(schemeLibrary().schemes).toEqual([]);
+  });
+
+  it("a confirmation stays with its scheme: armed on A, switched to B, B needs two clicks of its own (review P0-1 P1)", () => {
+    const a = createScheme("A")!;
+    const b = createScheme("B")!;
+    act(() => switchScheme(a));
+    render();
+    click(button("keySchemes.delete"));
+    expect(button("keySchemes.delete")!.dataset.armed).toBe("true");
+    act(() => switchScheme(b));
+    expect(button("keySchemes.delete")!.dataset.armed).toBeUndefined();
+    click(button("keySchemes.delete"));
+    expect(schemeLibrary().schemes.map((s) => s.id).sort()).toEqual([a, b].sort());
+    click(button("keySchemes.delete"));
+    expect(schemeLibrary().schemes.map((s) => s.id)).toEqual([a]);
   });
 
   it("已同步 shows when the category is on and the scheme syncs; 查看平台 shows another platform's keys", () => {

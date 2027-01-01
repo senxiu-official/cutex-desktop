@@ -5,12 +5,14 @@
 // cutex at all: only its public half and fingerprint come back. No reply shape carries a credential:
 // cutex never returns one, and statuses are passed through only after dropping unexpected
 // credential-like keys.
+import { isAppLocale, type AppLocale } from "../shared/locales";
 import { appWindows } from "./appWindows";
 import { downloadFilename, downloadFilters } from "../shared/downloadFilename";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { BrowserWindow, dialog } from "electron";
 import { CutexApiError, type CutexClient } from "@cutex-desktop/cutex-client";
 import type { DaemonApi, JobResult } from "../shared/ipc";
+import { markNoteError } from "../shared/remoteJobs";
 import type { ExternalTerminalState, InboundMailInput, NciHelper, NciVerificationInput } from "../shared/remoteJobs";
 
 const MAX_KEY_BYTES = 16 * 1024;
@@ -66,9 +68,18 @@ function mailBody(input: InboundMailInput): Record<string, unknown> {
   return body;
 }
 
-async function pickPrivateKey(): Promise<string | null> {
+const pickerTitles: Record<AppLocale, string> = {
+  "zh-CN": "选择 Gadi 的 SSH 私钥", "zh-Hant-CN": "選擇 Gadi 的 SSH 私鑰", "zh-Hant-TW": "選擇 Gadi 的 SSH 私鑰",
+  "zh-Hant-HK": "選擇 Gadi 的 SSH 私鑰", "zh-Hant-MO": "選擇 Gadi 的 SSH 私鑰",
+  en: "SSH private key for Gadi", "en-AU": "SSH private key for Gadi", "de-DE": "Privater SSH-Schlüssel für Gadi",
+  "fr-FR": "Clé privée SSH pour Gadi", "it-IT": "Chiave SSH privata per Gadi", "es-ES": "Clave privada SSH para Gadi",
+  "pt-BR": "Chave SSH privada para o Gadi", "ja-JP": "Gadi 用の SSH 秘密鍵", "ko-KR": "Gadi용 SSH 개인 키",
+  "ru-RU": "Закрытый ключ SSH для Gadi",
+};
+
+async function pickPrivateKey(locale?: string): Promise<string | null> {
   const win = BrowserWindow.getFocusedWindow() ?? appWindows()[0];
-  const options = { title: "SSH private key for Gadi", properties: ["openFile", "showHiddenFiles"] as ("openFile" | "showHiddenFiles")[] };
+  const options = { title: pickerTitles[isAppLocale(locale) ? locale : "en"], properties: ["openFile", "showHiddenFiles"] as ("openFile" | "showHiddenFiles")[] };
   const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
   if (r.canceled || !r.filePaths[0]) return null;
   const path = r.filePaths[0];
@@ -93,7 +104,7 @@ function helperOf(value: unknown): NciHelper | null {
   return { fileName, installPath, script, sha256: sha256.toLowerCase() };
 }
 
-export function remoteJobsApi(client: CutexClient): Pick<DaemonApi, "markExternalJob" | "inboundMail" | "putInboundMail" | "testInboundMail" | "deleteInboundMail" | "nciVerification" | "putNciVerification" | "deleteNciVerification" | "generateNciKey" | "nciHelper" | "saveNciHelper"> {
+export function remoteJobsApi(client: CutexClient, locale?: string): Pick<DaemonApi, "markExternalJob" | "inboundMail" | "putInboundMail" | "testInboundMail" | "deleteInboundMail" | "nciVerification" | "putNciVerification" | "deleteNciVerification" | "generateNciKey" | "nciHelper" | "saveNciHelper"> {
   return {
     markExternalJob(input) {
       if (typeof input?.jobId !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(input.jobId)) throw new Error("bad job id");
@@ -105,8 +116,9 @@ export function remoteJobsApi(client: CutexClient): Pick<DaemonApi, "markExterna
         body.exitCode = input.exitCode;
       } else if (input.state === "exited") throw new Error("exit code required");
       if (typeof input.note === "string" && input.note.trim()) {
-        if (input.note.length > 2048) throw new Error("note too long");
-        body.note = input.note;
+        const note = input.note.trim();
+        if (markNoteError(note)) throw new Error("invalid_request: invalid job note");
+        body.note = note;
       }
       return call(client, "POST", "/v2/job-service/mark-external", body);
     },
@@ -144,9 +156,9 @@ export function remoteJobsApi(client: CutexClient): Pick<DaemonApi, "markExterna
       } else if (input.pickPrivateKey) {
         let key: string | null;
         try {
-          key = await pickPrivateKey();
-        } catch (error) {
-          return { ok: false, code: "qstat_invalid_private_key", message: (error as Error).message };
+          key = await pickPrivateKey(locale);
+        } catch {
+          return { ok: false, code: "qstat_invalid_private_key", message: "" };
         }
         if (key === null) return { ok: false, code: "cancelled", message: "cancelled" };
         body.privateKey = key;
@@ -177,7 +189,11 @@ export function remoteJobsApi(client: CutexClient): Pick<DaemonApi, "markExterna
       const options = { defaultPath, filters: downloadFilters(defaultPath, "Python") };
       const picked = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
       if (picked.canceled || !picked.filePath) return { ok: false, code: "cancelled", message: "" };
-      await writeFile(picked.filePath, helper.script, { encoding: "utf8", mode: 0o600 });
+      try {
+        await writeFile(picked.filePath, helper.script, { encoding: "utf8", mode: 0o600 });
+      } catch {
+        return { ok: false, code: "helper_save_failed", message: "" };
+      }
       return { ok: true, value: { path: picked.filePath } };
     },
   };

@@ -4,7 +4,7 @@
 // 新功能 dialog off / on and replays either one. components/OnboardingDialog renders what `pending` says.
 import { useEffect, useSyncExternalStore } from "react";
 import { compareVersions, parseVersion } from "../../../shared/binaryUpdate";
-import type { ChangelogRelease } from "../../../shared/changelog";
+import { releaseVersion, type ChangelogRelease } from "../../../shared/changelog";
 
 /**
  * Bump when the introduction changes enough that everyone should see it again. 3 = the merged 0.2.0 flow (owner
@@ -120,12 +120,15 @@ function subscribe(l: () => void): () => void {
  * 新功能 when it is listed, newer than the last one shown, and the switch is on. A first run never also
  * shows 新功能 (the introduction marks the version as seen).
  */
-export function automaticView(s: OnboardingState, version: string | null, listed: readonly string[]): OnboardingView | null {
+export function automaticView(s: OnboardingState, build: string | null, listed: readonly string[]): OnboardingView | null {
   if (s.doneRevision < ONBOARDING_REVISION) return { kind: "intro" };
-  if (!s.whatsNew || !version || !listed.includes(version) || s.lastWhatsNew === version) return null;
+  // An internal build (0.2.13-r338) shows its public version's section (releaseVersion).
+  const version = releaseVersion(build);
+  const last = s.lastWhatsNew ? releaseVersion(s.lastWhatsNew) : null;
+  if (!s.whatsNew || !version || !listed.some((v) => releaseVersion(v) === version) || last === version) return null;
   const now = parseVersion(version);
-  const last = s.lastWhatsNew ? parseVersion(s.lastWhatsNew) : null;
-  if (now && last && compareVersions(now, last) <= 0) return null;
+  const seen = last ? parseVersion(last) : null;
+  if (now && seen && compareVersions(now, seen) <= 0) return null;
   return { kind: "whatsNew", version };
 }
 
@@ -152,7 +155,7 @@ export function closeOnboarding(version: string | null): void {
   if (view?.kind === "intro" && view.test) {
     save({ ...state, doneRevision: ONBOARDING_REVISION, lastTestBuild: view.test.build });
     if (view.test.whatsNew) openOnboarding({ kind: "whatsNew", version: view.test.whatsNew });
-  } else if (view?.kind === "intro") save({ ...state, doneRevision: ONBOARDING_REVISION, lastWhatsNew: version ?? state.lastWhatsNew });
+  } else if (view?.kind === "intro") save({ ...state, doneRevision: ONBOARDING_REVISION, lastWhatsNew: releaseVersion(version) ?? state.lastWhatsNew });
   else if (view?.kind === "whatsNew") save({ ...state, lastWhatsNew: view.version });
   else emit();
 }

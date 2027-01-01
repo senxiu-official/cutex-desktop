@@ -1,7 +1,7 @@
 // 设置 → 归档 → 整理不常用的智能体 (owner 2026-11-26): the settings host's active agents filtered by days unused (3 / 7 /
 // 14 / 30 or a typed number), project, Profile and online; 全选当前筛选的 ticks those that can go (./idleFilter
-// defaultPicks: not pinned, not paused by the owner — those can be ticked by hand), then 归档所选 — restorable, so an
-// in-place second click (owner rule: confirm by risk) that says where to restore them.
+// defaultPicks: not pinned, not paused by the owner — those can be ticked by hand), then 归档所选. Offer 撤销 before
+// a possible permanent deletion, or restore archived agents after an ordinary archive (lib/undoToast).
 // Never archived from here, with the reason on the row: working now, unfinished delegations, a project's Director or
 // 副主管, cutex's allowedActions without archive, owning services. The archive itself is cutex's own
 // `cutex/session/retire` per agent (the 归档 menu and the member page use the same method; the store fences it by the
@@ -12,19 +12,28 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { Avatar } from "../../components/Avatar";
 import { RowCheck } from "../../components/RowCheck";
 import { Button, EmptyState, ListRow, Section, Select, SettingsGroup, TextInput, TextLink } from "../../components/settings/Form";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { useAgentPauses, agentPauseNow } from "../../lib/agentPause";
 import { useHostRecords } from "../../lib/delegationStore";
 import { isUnfinished, requesterSession } from "../../lib/delegations";
 import { hostApi } from "../../lib/hostLists";
+import { restoreArchived } from "../../lib/menus";
+import { DELETE_EMPTY_FEATURE, hostDeletesEmptyOnArchive, mayDeleteOnArchive, retireDeleted, retireParams } from "../../lib/archiveDeleteEmpty";
+import { deferWithUndo, offerUndo } from "../../lib/undoToast";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
 import { useSidebarModel } from "../../lib/sidebarView";
 import { conversationActivity, type AgentRow } from "../../lib/sidebar";
-import { useTargetFeatures, useTargetHostId, useTargetSelect } from "../../lib/targetHost";
+import { useTargetFeatures, useTargetHostId, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
 import { sidebarOf, useApp } from "../../store";
+import { EntityMention } from "../../components/EntityIcon";
+import { Who } from "../../components/Parties";
+import { projectEntityIn } from "../../lib/entityIcon";
+import { tNodes } from "../../lib/textNodes";
+import { DetailParts } from "../../components/DetailParts";
 import { STORAGE_FEATURE } from "../../../../shared/storage";
 import { rangeIds } from "./archivedFilter";
+import { usePagedList } from "../../lib/listPages";
+import { ListPager } from "../../components/ListPager";
 import { BATCH_CONCURRENCY, formatSize, readSizes, runBounded } from "./archivedStats";
 import {
   DEFAULT_IDLE_FILTER, IDLE_DAY_PRESETS, NO_PROJECT, defaultPicks, idleDaysOf, idleExclusion, isBusy, matchesIdle, parseDays, selectable, sortIdle,
@@ -33,7 +42,7 @@ import {
 
 const FAILURES_SHOWN = 8;
 const ONLINES: IdleOnline[] = ["all", "online", "offline"];
-type Batch = { total: number; done: number; ok: number; failures: { id: string; name: string; error: string }[]; running: boolean };
+type Batch = { deleted?: number; total: number; done: number; ok: number; failures: { id: string; name: string; error: string }[]; running: boolean };
 
 export function IdleAgentsPage() {
   useScrollToSettingsAnchor();
@@ -56,6 +65,7 @@ export function IdleAgents() {
   const { t, locale } = useI18n();
   const model = useSidebarModel();
   const hostId = useTargetHostId();
+  const projectLists = useTargetSidebar()?.projects;
   const features = useTargetFeatures();
   const records = useHostRecords(hostId);
   const services = useApp((s) => ((s.hosts?.active ?? "local") === hostId ? s.services : s.byHost[hostId]?.services) ?? []);
@@ -65,9 +75,9 @@ export function IdleAgents() {
   const [daysText, setDaysText] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
   const [batch, setBatch] = useState<Batch | null>(null);
   const [sizes, setSizes] = useState<Map<string, { bytes: number }> | null>(null);
-  const [armed, setArmed] = useArmed(`${hostId}:${selected.size}`);
   const now = Date.now();
 
   // Sizes once per host while the page shows it (cutex host-storage: the agents' local copies).
@@ -110,6 +120,9 @@ export function IdleAgents() {
 
   const shown = useMemo(() => sortIdle(facts.filter((x) => matchesIdle(x, filter, now)), locale), [facts, filter, locale, now]);
   const shownIds = shown.map((x) => x.id);
+  // Long lists batch 2 (owner 2026-12-19, docs/ui/long-list.md §3): paged under its own filters (a change goes back to page
+  // 1); selecting and 全选 still cover every match, on every page.
+  const paged = usePagedList(shown, { id: "archive.idle", text: () => [], scope: JSON.stringify(filter) });
   const choosable = shown.filter(selectable);
   const picked = choosable.filter((x) => selected.has(x.id));
   const pickedBytes = picked.reduce((n, x) => n + (x.bytes ?? 0), 0);
@@ -142,8 +155,18 @@ export function IdleAgents() {
   const defaults = defaultPicks(shown);
   const allDefaultPicked = defaults.length > 0 && defaults.every((id) => selected.has(id)) && picked.length === defaults.length;
 
+  const risk = features.has(DELETE_EMPTY_FEATURE) && picked.some((x) => mayDeleteOnArchive(x.session));
   const archiveSelected = async () => {
-    setArmed(false);
+    setPending(true);
+    const defer = risk && (await hostDeletesEmptyOnArchive(hostId)) !== "off";
+    const finish = async () => {
+      try { await runArchive(!defer); } finally { setPending(false); }
+    };
+    if (defer) {
+      deferWithUndo(t("agents.archivePending", { n: picked.length }), finish, () => setPending(false));
+    } else await finish();
+  };
+  const runArchive = async (offerRestore: boolean) => {
     const list = picked;
     setBatch({ total: list.length, done: 0, ok: 0, failures: [], running: true });
     const results = await runBounded(list, BATCH_CONCURRENCY, async (x) => {
@@ -152,13 +175,27 @@ export function IdleAgents() {
       if (!now) throw new Error(t("archive.idle.failed.gone"));
       if (isBusy(now)) throw new Error(t("archive.idle.excluded.busy"));
       if (now.allowedActions && !now.allowedActions.includes("archive")) throw new Error(t("archive.idle.excluded.notAllowed"));
-      await useApp.getState().sessionAction(x.id, "cutex/session/retire", { reason: "desktop" }, hostId);
+      return retireDeleted(await useApp.getState().sessionAction(x.id, "cutex/session/retire", retireParams(x.session), hostId));
     }, (done) => setBatch((b) => (b ? { ...b, done } : b)));
     const failures = results.flatMap((r, i) => (r.status === "rejected" ? [{ id: list[i]!.id, name: list[i]!.name, error: r.reason instanceof Error ? r.reason.message : String(r.reason) }] : []));
-    setBatch({ total: list.length, done: list.length, ok: list.length - failures.length, failures, running: false });
+    const deleted = results.filter((r) => r.status === "fulfilled" && r.value).length;
+    setBatch({ total: list.length, done: list.length, deleted, ok: list.length - failures.length - deleted, failures, running: false });
     // What failed stays selected for another try; the rest are gone from the list (now in 已归档).
     setSelected(new Set(failures.map((f) => f.id)));
     void useApp.getState().refreshHostSidebar(hostId).catch(() => {});
+    // 撤销: restores each one archived here (only those), the same call as 已归档's 恢复; a refusal shows in the toast.
+    const archived = list.filter((_, i) => {
+      const result = results[i]!;
+      return result.status === "fulfilled" && !result.value;
+    });
+    if (offerRestore && archived.length) {
+      offerUndo(t("undoToast.archivedN", { n: archived.length }), async () => {
+        const restored = await runBounded(archived, BATCH_CONCURRENCY, (x) => restoreArchived(x.session, true, hostId));
+        void useApp.getState().refreshHostSidebar(hostId).catch(() => {});
+        const failed = restored.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (failed) throw failed.reason;
+      });
+    }
   };
 
   const daysValue = custom ? "custom" : String(filter.days);
@@ -183,11 +220,11 @@ export function IdleAgents() {
         <TextInput search value={filter.text} onChange={(text) => setFilter({ text })} width="w-44" label={t("archive.idle.search")} placeholder={t("archive.idle.search")} />
         {projects.length > 0 && (
           <Select width="w-40" label={t("archive.manage.project")} value={filter.project} onChange={(project) => setFilter({ project })}
-            options={[{ value: "", label: t("archive.manage.projectAll") }, { value: NO_PROJECT, label: t("archive.manage.projectNone") }, ...projects.map(([id, name]) => ({ value: id, label: name }))]} />
+            options={[{ value: "", label: t("archive.manage.projectAll") }, { value: NO_PROJECT, label: t("archive.manage.projectNone") }, ...projects.map(([id, name]) => ({ value: id, label: name, entity: projectEntityIn(projectLists, hostId, id, name) }))]} />
         )}
         {profiles.length > 1 && (
           <Select width="w-36" label={t("archive.idle.profile")} value={filter.profile} onChange={(profile) => setFilter({ profile })}
-            options={[{ value: "", label: t("archive.idle.profileAll") }, ...profiles.map((p) => ({ value: p, label: p }))]} />
+            options={[{ value: "", label: t("archive.idle.profileAll") }, ...profiles.map((p) => ({ value: p, label: p, entity: { kind: "profile" as const, ref: p, hostId } }))]} />
         )}
         <Select<IdleOnline> width="w-40" label={t("archive.idle.online")} value={filter.online} onChange={(online) => setFilter({ online })} options={ONLINES.map((o) => ({ value: o, label: t(`archive.idle.online.${o}` as MessageKey) }))} />
         {filtered && <TextLink onClick={() => { setCustom(false); setFilter(DEFAULT_IDLE_FILTER); }}>{t("archive.manage.clearFilter")}</TextLink>}
@@ -201,13 +238,9 @@ export function IdleAgents() {
           {excluded > 0 && ` · ${t("archive.idle.excludedCount", { n: excluded })}`}
         </span>
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
-          {armed && picked.length > 0 ? (
-            <SettingsGroup agents="now" source="host"><button type="button" className={ARMED_FORM_BUTTON} data-idle-archive-armed="" disabled={running} onClick={() => void archiveSelected()}>{t("archive.idle.archiveArmed", { n: picked.length })}</button></SettingsGroup>
-          ) : (
-            <Button disabled={running || !picked.length} onClick={() => setArmed(true)}>{t("archive.idle.archive")}</Button>
-          )}
+          {risk && <span className="text-xs text-warn-text">{t("agents.archiveRisk")}</span>}
+          <SettingsGroup agents="now" source="host"><Button disabled={pending || running || !picked.length} onClick={() => void archiveSelected()}>{t("archive.idle.archive")}</Button></SettingsGroup>
         </span>
-        {armed && picked.length > 0 && <p className="w-full text-xs text-subtle">{t("archive.idle.archiveNote")}</p>}
       </div>
 
       {batch && <IdleBatchStatus batch={batch} onDismiss={() => setBatch(null)} />}
@@ -215,8 +248,9 @@ export function IdleAgents() {
       {shown.length === 0 ? (
         <EmptyState>{t(facts.length ? "archive.idle.noMatch" : "archive.idle.empty")}</EmptyState>
       ) : (
-        <div data-idle-list="">
-          {shown.map((x) => <IdleRow key={x.id} facts={x} now={now} color={rows.find((r) => r.row.id === x.id)?.row.color ?? null} checked={selected.has(x.id)} disabled={running} sizeSupport={sizeSupport} onToggle={(e) => toggle(x.id, e)} />)}
+        <div data-idle-list="" data-list-top="">
+          {paged.rows.map((x) => <IdleRow key={x.id} facts={x} now={now} color={rows.find((r) => r.row.id === x.id)?.row.color ?? null} checked={selected.has(x.id)} disabled={running} sizeSupport={sizeSupport} onToggle={(e) => toggle(x.id, e)} />)}
+          <ListPager list={paged} />
         </div>
       )}
     </Section>
@@ -225,6 +259,7 @@ export function IdleAgents() {
 
 function IdleBatchStatus({ batch, onDismiss }: { batch: Batch; onDismiss(): void }) {
   const { t } = useI18n();
+  const hostId = useTargetHostId();
   const failed = batch.failures;
   return (
     <div className="my-2 rounded-md border border-border bg-surface-2/40 px-3 py-2 text-xs" role="status" data-idle-progress={batch.running ? "running" : "done"}>
@@ -237,12 +272,13 @@ function IdleBatchStatus({ batch, onDismiss }: { batch: Batch; onDismiss(): void
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1 space-y-1">
             <p>{t("archive.idle.done", { ok: batch.ok, n: batch.total })}</p>
+            {!!batch.deleted && <p className="text-warn-text">{t("agents.deletedEmptyN", { n: batch.deleted })}</p>}
             {batch.ok > 0 && <p className="text-subtle">{t("archive.idle.doneWhere")}</p>}
             {failed.length > 0 && (
               <div className="text-danger" data-idle-failures={failed.length}>
                 <p>{t("archive.manage.failed", { n: failed.length })}</p>
                 <ul className="mt-0.5 list-disc pl-4">
-                  {failed.slice(0, FAILURES_SHOWN).map((f) => <li key={f.id}>{t("archive.manage.failedItem", { name: f.name, error: f.error })}</li>)}
+                  {failed.slice(0, FAILURES_SHOWN).map((f) => <li key={f.id}>{tNodes(t, "archive.manage.failedItem", { name: <Who id={f.id} name={f.name} hostId={hostId} strong />, error: f.error })}</li>)}
                   {failed.length > FAILURES_SHOWN && <li>{t("archive.manage.failedMore", { n: failed.length - FAILURES_SHOWN })}</li>}
                 </ul>
                 <p className="mt-0.5 text-subtle">{t("archive.manage.failedKeep")}</p>
@@ -259,14 +295,17 @@ function IdleBatchStatus({ batch, onDismiss }: { batch: Batch; onDismiss(): void
 function IdleRow({ facts, now, color, checked, disabled, sizeSupport, onToggle }: { facts: IdleFacts; now: number; color: string | null; checked: boolean; disabled: boolean; sizeSupport: boolean; onToggle(e: MouseEvent): void }) {
   const { t, locale } = useI18n();
   const select = useTargetSelect();
+  const hostId = useTargetHostId();
+  const projectLists = useTargetSidebar()?.projects;
   const days = idleDaysOf(facts, now);
   const used = days === null ? t("archive.idle.row.unknown") : days === 0 ? t("archive.idle.row.today") : t("archive.idle.row.days", { n: days });
-  const detail = [
-    facts.project?.name ?? t("archive.manage.projectNone"),
+  // The project and Profile with their icons (docs/ui/identity.md); 「无项目」 stays words.
+  const detail = <DetailParts parts={[
+    facts.project ? <EntityMention plain entity={projectEntityIn(projectLists, hostId, facts.project.id, facts.project.name)}>{facts.project.name}</EntityMention> : t("archive.manage.projectNone"),
     used,
-    facts.profile,
+    facts.profile && <EntityMention plain entity={{ kind: "profile", ref: facts.profile, hostId }}>{facts.profile}</EntityMention>,
     facts.online ? t("archive.idle.row.online") : null,
-  ].filter(Boolean).join(" · ");
+  ]} />;
   const notes = [facts.pinned ? t("archive.idle.row.pinned") : null, facts.paused ? t("archive.idle.row.paused") : null].filter(Boolean).join(" · ");
   const size = !sizeSupport ? null : facts.bytes === undefined ? "…" : facts.bytes === null ? "—" : formatSize(facts.bytes, locale);
   return (

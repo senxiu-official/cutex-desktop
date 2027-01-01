@@ -42,16 +42,16 @@ export function decodePng(buf) {
   return { width, height, px };
 }
 
-/** Area-average (premultiplied) resample to size×size. */
-export function resize({ width, height, px }, size) {
-  const out = Buffer.alloc(size * size * 4);
-  const sx = width / size, sy = height / size;
-  for (let oy = 0; oy < size; oy++) for (let ox = 0; ox < size; ox++) {
+/** Area-average (premultiplied) resample to a rectangle (square by default). */
+export function resize({ width, height, px }, size, rows = size) {
+  const out = Buffer.alloc(size * rows * 4);
+  const sx = width / size, sy = height / rows;
+  for (let oy = 0; oy < rows; oy++) for (let ox = 0; ox < size; ox++) {
     const x0 = ox * sx, x1 = x0 + sx, y0 = oy * sy, y1 = y0 + sy;
     let r = 0, g = 0, b = 0, a = 0, w = 0;
-    for (let y = Math.floor(y0); y < Math.ceil(y1); y++) {
+    for (let y = Math.floor(y0); y < Math.min(height, Math.ceil(y1)); y++) {
       const wy = Math.min(y + 1, y1) - Math.max(y, y0);
-      for (let x = Math.floor(x0); x < Math.ceil(x1); x++) {
+      for (let x = Math.floor(x0); x < Math.min(width, Math.ceil(x1)); x++) {
         const wx = Math.min(x + 1, x1) - Math.max(x, x0);
         const o = (y * width + x) * 4, k = wx * wy, al = px[o + 3] / 255;
         r += px[o] * al * k; g += px[o + 1] * al * k; b += px[o + 2] * al * k; a += al * k; w += k;
@@ -72,16 +72,16 @@ function chunk(type, data) {
   out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4);
   return out;
 }
-export function encodePng(px, size) {
-  const h = Buffer.alloc(13); h.writeUInt32BE(size, 0); h.writeUInt32BE(size, 4); h[8] = 8; h[9] = 6;
+export function encodePng(px, size, rows = size) {
+  const h = Buffer.alloc(13); h.writeUInt32BE(size, 0); h.writeUInt32BE(rows, 4); h[8] = 8; h[9] = 6;
   // Each row with the PNG filter that leaves the smallest residuals (the usual heuristic): about half the size of
   // unfiltered rows for painted art, same pixels.
   const stride = size * 4;
-  const raw = Buffer.alloc((stride + 1) * size);
+  const raw = Buffer.alloc((stride + 1) * rows);
   const zero = Buffer.alloc(stride);
   const trial = Buffer.alloc(stride);
   const paeth = (a, b, c) => { const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c); return pa <= pb && pa <= pc ? a : pb <= pc ? b : c; };
-  for (let y = 0; y < size; y++) {
+  for (let y = 0; y < rows; y++) {
     const row = px.subarray(y * stride, (y + 1) * stride);
     const up = y ? px.subarray((y - 1) * stride, y * stride) : zero;
     let best = -1, bestSum = Infinity;

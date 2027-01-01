@@ -11,6 +11,7 @@
 import type { AgentRuntime } from "./agentFeatures";
 import { useSyncExternalStore } from "react";
 import type { MessageKey } from "../i18n";
+import { OWNER_START_LOCK_FEATURE } from "../../../shared/ownerStartLock";
 import { featuresOf, sidebarOf, useApp } from "../store";
 import { agentFeaturesOf, lacks } from "./agentFeatures";
 import { runtimeOf } from "./agentList";
@@ -26,7 +27,8 @@ export type PanelId = "shelf" | "tray" | "sidebar" | "conversation";
 export const PANEL_IDS: readonly PanelId[] = ["shelf", "tray", "sidebar", "conversation"];
 
 /** Bump when a guide's steps change in meaning: 帮助 shows 「已看过」 only for the current version. */
-export const PANEL_GUIDE_VERSION: Record<PanelId, number> = { shelf: 1, tray: 1, sidebar: 1, conversation: 1 };
+// tray 2 (owner 2026-12-18): its 换个位置 step describes the three 托盘显示 modes instead of the retired 托盘常驻.
+export const PANEL_GUIDE_VERSION: Record<PanelId, number> = { shelf: 1, tray: 2, sidebar: 2, conversation: 1 };
 
 /** Where the guide was asked for: its panel instance, and the element to give the focus back to. */
 export interface PanelGuideRequest {
@@ -44,6 +46,7 @@ export interface PanelGuideRequest {
 export interface PanelGuideContext {
   steer: boolean;
   stopHold: boolean;
+  ownerStartLock?: boolean;
   agentPause: boolean;
   runtime: AgentRuntime | null;
   mod: string;
@@ -256,7 +259,7 @@ const SHELF: PanelGuideDef = {
     }),
     step("shelf", "size", { target: (s) => pick(s, "[data-guide-target=shelf-width]", "[data-side-gap]") }),
     step("shelf", "pages", { target: (s) => pick(s, "[data-shelf-add]", "[data-shelf-page]") }),
-    step("shelf", "pin", { target: (s) => pick(s, "[data-shelf-page-pin]", "[data-shelf-page-on]", "[data-shelf-page]") }),
+    step("shelf", "pin", { target: (s) => pick(s, "[data-shelf-zone]", "[data-shelf-page-on]", "[data-shelf-page]") }),
   ],
 };
 
@@ -296,6 +299,11 @@ const SIDEBAR: PanelGuideDef = {
       variant: (c) => (c.agentPause ? {} : { body: k("onboarding.panel.sidebar.pause.bodyNoPause") }),
     }),
     step("sidebar", "runtime", {
+      variant: (c) => c.ownerStartLock ? {
+        body: k("onboarding.panel.sidebar.runtime.bodyLock"),
+        note: k("onboarding.panel.sidebar.runtime.noteLock"),
+        detail: k("onboarding.panel.sidebar.runtime.detailLock"),
+      } : {},
       note: k("onboarding.panel.sidebar.runtime.note"),
       detail: k("onboarding.panel.sidebar.runtime.detail"),
       detailLabel: k("onboarding.panel.compare"),
@@ -349,6 +357,7 @@ export function guideContext(request: PanelGuideRequest, app = useApp.getState()
   const features = hostId ? featuresOf(app, hostId) : new Set<string>();
   return {
     steer: !session || !lacks(agentFeaturesOf(session), "turnSteer"),
+    ownerStartLock: features.has(OWNER_START_LOCK_FEATURE),
     stopHold: features.has(STOP_HOLD_FEATURE),
     agentPause: agentPauseSupported(app, hostId),
     runtime: session ? runtimeOf(session) : null,

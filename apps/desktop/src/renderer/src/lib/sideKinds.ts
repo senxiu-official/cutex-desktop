@@ -16,6 +16,8 @@ export const SUBAGENT_THREAD_COMPONENT: ItemId = "subagents.thread";
  */
 export const TURN_PEEK: ItemId = "conversation.turnPeek";
 export const SIDE_CHAT_COMPONENT: ItemId = "side-chat.chat";
+/** Core (module `conversation`): the 「{{agent}}页」 of the selected agent (modules/conversation/agentViewItem, lib/agentPage). */
+export const AGENT_PAGE_COMPONENT: ItemId = "conversation.agentView";
 /**
  * Core (module `conversation`, ungated): another agent's live conversation in the side area, bound to
  * its host (docs/research/side-agent-view-20261018.md). Params: the agent's session id.

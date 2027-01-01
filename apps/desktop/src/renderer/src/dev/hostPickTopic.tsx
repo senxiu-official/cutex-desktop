@@ -1,6 +1,7 @@
 // Variants topic 「主机切换放哪」 (owner 2026-10-19): the Settings target host is one choice for the whole
 // settings window, so the picker sits once in the page header; card tags only show the host (no ▾).
 // P1: picker right after the page tags; P2: its own line under them; P3: at the header's right end.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, Layers, Monitor, Server } from "lucide-react";
 import { SettingRow, Toggle } from "../components/settings/Form";
@@ -15,7 +16,7 @@ const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-ca
 const dot = (c = "bg-ok") => <span className={`size-1.5 shrink-0 rounded-full ${c}`} />;
 const tagLocal = (mixed: boolean) => <span className={`${CHIP} bg-surface-2 text-muted`}><Monitor size={11} />{mixed ? "混合：本地桌面应用" : "本地桌面应用"}</span>;
 const tagMixed = <span className={`${CHIP} bg-surface-2 text-muted`}><Layers size={11} />混合设置</span>;
-const tagHost = (host: string) => <span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />cutex 后端 · {host}</span>;
+const tagHost = (host: string) => <span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME} · {host}</span>;
 const HOSTS = [{ id: "HOST-A", dot: "bg-ok", note: "" }, { id: "workstation", dot: "bg-warn", note: "" }, { id: "alpha", dot: "bg-subtle", note: "未连接" }];
 
 function Picker({ host, setHost, prefix }: { host: string; setHost(h: string): void; prefix: string }) {
@@ -88,7 +89,7 @@ export function HostPickTopic() {
     <>
       <div className="my-4 flex flex-wrap gap-2">{(["P1", "P2", "P3"] as Pos[]).map((k) => <button key={k} onClick={() => setPos(k)} className={btn(k === pos)}>{k}</button>)}</div>
       <p className="mb-1 text-sm text-muted">{NOTES[pos]}</p>
-      <p className="mb-4 text-xs text-subtle">三页都一样：卡片上的「cutex 后端 · 主机」只显示，不能点；切换只在页头。点页头的主机可以试切换（卡片跟着变）。只有一台主机时页头不出现选择器。</p>
+      <p className="mb-4 text-xs text-subtle">三页都一样：卡片上的「{CORE_NAME} · 主机」只显示，不能点；切换只在页头。点页头的主机可以试切换（卡片跟着变）。只有一台主机时页头不出现选择器。</p>
       <div className="space-y-6">
         <Page name="通知（混合设置）">
           <Header pos={pos} hint="自定义各类事件的通知等级，以及不同等级的通知方式。" tags={tagMixed} picker={picker} />

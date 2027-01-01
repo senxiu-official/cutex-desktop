@@ -230,7 +230,7 @@ const delay = () => new Promise((r) => setTimeout(r, 150));
 
 function mockRuntimePackageApi(emit: Emit) {
   return {
-    async runtimePackages(): Promise<RuntimePackagesView | null> {
+    async runtimePackages(_includeArchived?: boolean): Promise<RuntimePackagesView | null> {
       await delay();
       return structuredClone({ hostId: "host-a", selected: SELECTED, selectedError: null, agents, activeRun, lastRun: runs[0] ?? null, revertable: revertable() });
     },
@@ -239,7 +239,7 @@ function mockRuntimePackageApi(emit: Emit) {
       const run = activeRun?.runId === runId ? activeRun : runs.find((r) => r.runId === runId);
       return run ? structuredClone(run) : null;
     },
-    async startRuntimePackageRun(agentIds?: string[]): Promise<RuntimePackageRunResult> {
+    async startRuntimePackageRun(agentIds?: string[], _includeArchived?: boolean): Promise<RuntimePackageRunResult> {
       await delay();
       return startUpgrade(emit, agentIds);
     },

@@ -11,13 +11,14 @@ import { shortcutKeyUsed } from "../../lib/browserCapture";
 import { isMac } from "../../lib/openModifiers";
 import { isFullWindowPage } from "../../lib/paneKinds";
 import { usePanes } from "../../lib/paneStore";
+import { setQuickFindHandler } from "../../lib/quickFind";
 import { openServiceTab } from "../../lib/services";
 import { sideShowsHost } from "../../lib/sideServices";
 import { openRef, screenOf } from "../../lib/workspaces";
 import { agentEffect, refEffect } from "../../lib/workspaceEffects";
 import type { Foretell } from "../../lib/foretell";
 import type { ModuleContext } from "../slots";
-import { isQuickSwitchKey, parseRecent, planOpen, pushRecent, type OpenPlan, type QsItem, type QsScreen } from "./model";
+import { isQuickSwitchKey, MESSAGE_SEARCH_ROW, parseRecent, planOpen, pushRecent, type OpenPlan, type QsItem, type QsScreen } from "./model";
 import { runOpen } from "./open";
 import { Palette } from "./Palette";
 import { showShelfPage } from "./shelfPages";
@@ -59,20 +60,33 @@ function paletteScreen(): QsScreen {
  */
 export function itemEffect(item: QsItem, beside: boolean, onFail?: (reason: string) => void): { foretell: Foretell | null; plan: OpenPlan } {
   const t = item.target;
+  // 「在消息记录里搜「…」」: lib/messageSearch decides where (Enter: the main area; Ctrl/⌘+Enter: a Shelf page), as the
+  // sidebar's button and Ctrl+Shift+K do (owner 2026-12-14). Loaded on use: it reaches the workspaces.
+  if (item.id === MESSAGE_SEARCH_ROW && t.kind === "page") {
+    const q = typeof t.params?.q === "string" ? t.params.q : "";
+    return { foretell: null, plan: { via: "run", run: async () => (await import("../../lib/messageSearch")).openMessageSearch({ q }, { newInstance: beside, focus: true }) } };
+  }
   if (t.kind === "agent") {
     const e = agentEffect({ hostId: t.hostId, key: t.sessionId, title: item.title }, beside ? "beside" : "replace");
     return { foretell: e.foretell, plan: { via: "run", run: () => e.run() } };
   }
-  const plan = planOpen(t, beside, sideShowsHost, item.title);
+  const plan = planOpen(t, beside, sideShowsHost, item.title, paneOfHost);
   if (plan.via !== "workspace") return { foretell: null, plan };
-  const e = refEffect(plan.ref, plan.mode, { ...(plan.pageParams ? { pageParams: plan.pageParams } : {}), ...(onFail ? { onFail } : {}) });
+  const e = refEffect(plan.ref, plan.mode, { ...(plan.pageParams ? { pageParams: plan.pageParams } : {}), ...(plan.paneId ? { paneId: plan.paneId } : {}), ...(onFail ? { onFail } : {}) });
   return { foretell: e.foretell, plan: { via: "run", run: () => e.run() } };
+}
+
+/** A workspace on screen showing an agent of `hostId` (the focused one first). */
+export function paneOfHost(hostId: string): string | null {
+  const screen = screenOf(usePanes.getState().layout);
+  const panes = screen.panes.filter((p) => p.hostId === hostId && !!p.sessionId);
+  return (panes.find((p) => p.paneId === screen.focused) ?? panes[0])?.paneId ?? null;
 }
 
 const itemForetell = (item: QsItem, beside: boolean): Foretell | null => itemEffect(item, beside).foretell;
 
 /** Opens in `view`: the app window the owner is in (a desk window too, multi-window). */
-export function openQuickSwitch(view: Window = activeAppWindow()): void {
+export function openQuickSwitch(view: Window = activeAppWindow(), typed?: { query: string; openWhenFound: boolean }): void {
   const ctx = current;
   if (mounted || !ctx || typeof document === "undefined") return;
   const doc = view.document;
@@ -83,14 +97,16 @@ export function openQuickSwitch(view: Window = activeAppWindow()): void {
   mounted = { root, el, opener: doc.activeElement };
   const recent = parseRecent(ctx.prefs.get(RECENT_PREF, []));
   // Its subtree's window is `view` (lib/ownerContext): popovers, listeners and frames there too.
-  root.render(createElement(OwnerDocumentContext.Provider, { value: doc }, createElement(I18nProvider, null, createElement(Palette, { recent, mac: isMac(), screen: paletteScreen(), showsHost: sideShowsHost, onClose: () => closeQuickSwitch(), onOpen: (item: QsItem, beside: boolean) => void openItem(ctx, item, beside), onDragOut: () => closeQuickSwitch(false), foretellOf: itemForetell, view }))));
+  root.render(createElement(OwnerDocumentContext.Provider, { value: doc }, createElement(I18nProvider, null, createElement(Palette, { recent, mac: isMac(), screen: paletteScreen(), showsHost: sideShowsHost, hostReach: (hostId: string) => sideShowsHost(hostId) || paneOfHost(hostId) !== null, onClose: () => closeQuickSwitch(), onOpen: (item: QsItem, beside: boolean) => void openItem(ctx, item, beside), onDragOut: () => closeQuickSwitch(false), foretellOf: itemForetell, view, ...(typed ? { initialQuery: typed.query, openWhenFound: typed.openWhenFound } : {}) }))));
 }
 
 async function openItem(ctx: ModuleContext, item: QsItem, beside: boolean): Promise<void> {
-  closeQuickSwitch(false);
+  // A disabled row (an artifact still being looked up, or one that cannot open) keeps the palette and its query.
   if (item.disabled) return;
+  closeQuickSwitch(false);
+  // The 消息搜索 row is a search, not a place: never a recent.
   try {
-    ctx.prefs.set(RECENT_PREF, pushRecent(parseRecent(ctx.prefs.get(RECENT_PREF, [])), item.id, Date.now()).map((r) => ({ id: r.id, at: r.at })));
+    if (item.id !== MESSAGE_SEARCH_ROW) ctx.prefs.set(RECENT_PREF, pushRecent(parseRecent(ctx.prefs.get(RECENT_PREF, [])), item.id, Date.now()).map((r) => ({ id: r.id, at: r.at })));
   } catch {
     // storage full / off: recents are a convenience
   }
@@ -126,6 +142,11 @@ export function startQuickSwitch(ctx: ModuleContext): void {
     e.preventDefault();
     openQuickSwitch((e.currentTarget as Window | null) ?? window);
   };
+  // A reference from rendered text (the selection menu): a fresh palette with it typed in (lib/quickFind).
+  const stopFind = setQuickFindHandler((query, opts) => {
+    closeQuickSwitch(false);
+    openQuickSwitch(opts.view ?? activeAppWindow(), { query, openWhenFound: opts.openWhenFound });
+  });
   // Every app window (multi-window: desk windows too, lib/appWindowSet).
   const stopKeys = onEveryAppWindow((win) => {
     win.addEventListener("keydown", onKey);
@@ -135,6 +156,7 @@ export function startQuickSwitch(ctx: ModuleContext): void {
     "abort",
     () => {
       stopKeys();
+      stopFind();
       if (current === ctx) {
         current = null;
         closeQuickSwitch(false);

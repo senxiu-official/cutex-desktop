@@ -4,13 +4,13 @@
 // sent and the composer is as before. Framework-free: the store has zustand's shape (getState / setState / subscribe /
 // getInitialState), so a React client reads it with zustand's `useStore`; the host calls are injected.
 import { chipBlocksSend, chipIdOf, defaultDuration, draftIntents, existingRights, newChipGrant, rightsOf, type ChipCheck, type ChipGrant, type DraftGrants, type GrantLevel, type PastedLink } from "./grantDraft";
-import { grantResourceKey, type Grant, type GrantAgent, type GrantDuration, type GrantIntent, type GrantPreparation, type GrantPreview, type GrantReceipt, type GrantResource, type MentionGrantAnswer, type MentionGrantError, type MentionGrantsSubmit } from "./grants";
+import { grantResourceKey, type Grant, type GrantAgent, type GrantDuration, type GrantIntent, type GrantPreparation, type GrantPreview, type GrantReceipt, type GrantRight, type GrantResource, type MentionGrantAnswer, type MentionGrantError, type MentionGrantsSubmit } from "./grants";
 
 /** One composer's draft: `${hostId}\n${sessionId}`. */
 export const draftKeyOf = (hostId: string, sessionId: string): string => `${hostId}\n${sessionId}`;
 
 /** What a sent message shared, as the composer knew it at send (the timeline's line until the host's record is read). */
-export interface SentGrants { hostId: string; messageId: string; items: { key: string; resource: GrantResource; label: string; level: GrantLevel; duration: GrantDuration }[]; receipt: GrantReceipt | null; failed?: boolean }
+export interface SentGrants { hostId: string; recipientSessionId?: string; messageId: string; items: { key: string; resource: GrantResource; label: string; level: GrantLevel; wake?: boolean; duration: GrantDuration }[]; receipt: GrantReceipt | null; failed?: boolean }
 
 export interface MentionGrantsState {
   drafts: Record<string, DraftGrants>;
@@ -31,7 +31,7 @@ export interface MentionGrantHostApi {
   /** `actionId` (optional): the check's id, for a host that correlates it with later records; older hosts ignore it. */
   mentionGrantResolve(body: { recipient: GrantAgent; resource: GrantResource; actionId?: string }): Promise<MentionGrantAnswer<GrantPreview>>;
   mentionGrantPrepare(body: { clientMessageId: string; actionId: string; intent: GrantIntent }): Promise<MentionGrantAnswer<GrantPreparation>>;
-  mentionGrantSubmission(messageId: string): Promise<MentionGrantAnswer<GrantReceipt>>;
+  mentionGrantSubmission(messageId: string, recipientSessionId?: string): Promise<MentionGrantAnswer<GrantReceipt>>;
   mentionGrantGet(grantId: string): Promise<MentionGrantAnswer<Grant>>;
 }
 
@@ -142,10 +142,14 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
         if (preview.label && preview.label !== known) store.setState(state => ({ labels: { ...state.labels, [key]: preview.label } }));
         if (preview.state !== "ready") check = { state: preview.state };
         else {
-          const wanted = rightsOf(chip.level, chip.resource.kind);
+          const wanted = rightsOf(chip.level, chip.resource.kind, chip.wake === true);
+          const wakeRefused = preview.unsupportedRights?.find(item => item.right === "wake")?.reason;
+          const messageRefused = preview.unsupportedRights?.find(item => item.right === "message")?.reason;
           check = wanted.every(right => preview.existingRights.includes(right))
             ? { state: "sufficient", existing: preview.existingRights }
-            : { state: "ready", existing: preview.existingRights, allowed: preview.allowedRights, label: preview.label };
+            : { state: "ready", existing: preview.existingRights, allowed: preview.allowedRights, label: preview.label,
+              ...(wakeRefused ? { unsupportedWake: wakeRefused } : {}), ...(messageRefused ? { unsupportedMessage: messageRefused } : {}),
+              ...(preview.requestRoute ? { requestRoute: preview.requestRoute } : {}) };
         }
       }
     } catch (error) {
@@ -174,10 +178,21 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
     const chip = store.getState().drafts[draft]?.[key];
     if (!chip) return;
     patchDraft(draft, key, { level, duration, failure: null });
+    recheckAfterChange(draft, recipient, key, chip, rightsOf(level, chip.resource.kind, chip.wake === true));
+  }
+
+  /** The chip menu's 唤醒 switch (rush R4): wake on top of 可留言 / 可委托; off by default, applied like contact rights. */
+  function setChipWake(draft: string, recipient: GrantAgent, key: string, wake: boolean): void {
+    const chip = store.getState().drafts[draft]?.[key];
+    if (!chip) return;
+    patchDraft(draft, key, { wake, failure: null });
+    recheckAfterChange(draft, recipient, key, chip, rightsOf(chip.level, chip.resource.kind, wake));
+  }
+
+  function recheckAfterChange(draft: string, recipient: GrantAgent, key: string, chip: ChipGrant, wanted: GrantRight[]): void {
     // Rights changed: whether the recipient reaches it already is a different question.
     const existing = existingRights(chip.check);
     if (chip.check.state === "sufficient" || chip.check.state === "ready") {
-      const wanted = rightsOf(level, chip.resource.kind);
       if (!wanted.every(right => existing.includes(right)) && chip.check.state === "sufficient") void checkChip(draft, recipient, key);
     } else if (chip.check.state !== "checking") void checkChip(draft, recipient, key);
     store.setState(state => {
@@ -215,7 +230,8 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
   function setSendFailure(draft: string, error: MentionGrantError): void {
     const chips = store.getState().drafts[draft] ?? {};
     const key = error.chipId ? Object.keys(chips).find(k => chipIdOf(k) === error.chipId) ?? null : null;
-    if (key) patchDraft(draft, key, { failure: { code: error.code, retryable: error.retryable } });
+    if (key) patchDraft(draft, key, { failure: { code: error.code, retryable: error.retryable, ...(error.cause ? { cause: error.cause } : {}),
+      ...(error.requestRoute ? { requestRoute: error.requestRoute } : {}) } });
     store.setState(state => ({ sending: { ...state.sending, [draft]: { phase: "failed", error, key } } }));
   }
 
@@ -253,11 +269,12 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
    * prepared there first (bound to this message id). Nothing leaves the composer until this says ready; a chip still
    * checking, offline, unsupported or refused holds the send and says so beside itself.
    */
-  async function planGrantSend(draft: string, recipient: GrantAgent, cited: ReadonlySet<string>): Promise<GrantSendPlan> {
+  async function planGrantSend(draft: string, recipient: GrantAgent, cited: ReadonlySet<string>, latestCitations = () => cited): Promise<GrantSendPlan> {
     // A chip picked a moment ago may still be checking: wait for it (bounded) rather than refuse the send.
     await settledChecks(draft, cited, CHECK_WAIT_MS);
+    const current = latestCitations();
     const chips = store.getState().drafts[draft] ?? {};
-    const live = Object.values(chips).filter(chip => cited.has(chip.key));
+    const live = Object.values(chips).filter(chip => current.has(chip.key));
     const blocked = live.find(chipBlocksSend);
     if (blocked) {
       // Still checking / offline / unsupported / denied / a failed check: the chip says which, with Retry and 仅发送引用.
@@ -266,12 +283,14 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
       setSendFailure(draft, { code: reason, retryable: blocked.check.state !== "denied", chipId: chipIdOf(blocked.key), ...(reasonCode ? { reasonCode } : {}) });
       return { kind: "blocked", key: blocked.key, reason };
     }
-    const intents = draftIntents(chips, cited, recipient);
+    const intents = draftIntents(chips, current, recipient);
     if (!intents.length) return { kind: "none" };
     const messageId = newId();
     store.setState(state => ({ sending: { ...state.sending, [draft]: { phase: "preparing", messageId } } }));
-    const items: MentionGrantsSubmit["items"] = [];
+    const prepared: { key: string; item: MentionGrantsSubmit["items"][number] }[] = [];
     for (const intent of intents) {
+      const key = keyOfChip(chips, intent.chipId);
+      if (!latestCitations().has(key)) continue;
       // Routing by the client's host ids; the bodies carry the hosts' identities (wireHost).
       const host = resourceHost(intent);
       const wire = wireIntent(intent);
@@ -279,23 +298,27 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
         setSendFailure(draft, { ...HOST_IDENTITY_UNKNOWN.error, chipId: intent.chipId });
         return { kind: "blocked", key: keyOfChip(chips, intent.chipId), reason: HOST_IDENTITY_UNKNOWN.error.code };
       }
-      if (host === recipient.hostId) { items.push({ intent: wire }); continue; }
+      if (host === recipient.hostId) { prepared.push({ key, item: { intent: wire } }); continue; }
       try {
         const answer = await api(host).mentionGrantPrepare({ clientMessageId: messageId, actionId: `${messageId}:${intent.chipId}`, intent: wire });
+        if (!latestCitations().has(key)) continue;
         if (!answer.ok) { setSendFailure(draft, { ...answer.error, chipId: answer.error.chipId ?? intent.chipId }); return { kind: "blocked", key: keyOfChip(chips, intent.chipId), reason: answer.error.code }; }
-        items.push({ intent: wire, preparationId: answer.value.preparationId });
+        prepared.push({ key, item: { intent: wire, preparationId: answer.value.preparationId } });
       } catch {
+        if (!latestCitations().has(key)) continue;
         setSendFailure(draft, { code: "peerUnavailable", retryable: true, chipId: intent.chipId });
         return { kind: "blocked", key: keyOfChip(chips, intent.chipId), reason: "peerUnavailable" };
       }
     }
+    const final = latestCitations();
+    const items = prepared.filter(entry => final.has(entry.key));
+    if (!items.length) { clearSendState(draft); return { kind: "none" }; }
     const labels = store.getState().labels;
-    const sentItems = intents.map(intent => {
-      const key = keyOfChip(chips, intent.chipId);
+    const sentItems = items.map(({ key }) => {
       const chip = chips[key]!;
-      return { key, resource: chip.resource, label: labels[key] ?? fallbackLabel(chip.resource), level: chip.level, duration: chip.duration };
+      return { key, resource: chip.resource, label: labels[key] ?? fallbackLabel(chip.resource), level: chip.level, ...(chip.wake ? { wake: true } : {}), duration: chip.duration };
     });
-    return { kind: "ready", messageId, mentionGrants: { version: 1, items }, items: sentItems, snapshot: chips };
+    return { kind: "ready", messageId, mentionGrants: { version: 1, items: items.map(({ item }) => item) }, items: sentItems, snapshot: chips };
   }
 
   /** After the host took the message: the timeline shows what it shared (and reads the record later). */
@@ -304,32 +327,43 @@ export function createMentionGrants({ api, newId = () => crypto.randomUUID(), wi
   }
 
   /** The durable receipt of a message (the timeline's record; after an uncertain send). Cached; a 404 means no grants. */
-  const receiptReads = new Map<string, Promise<void>>();
-  function readReceipt(hostId: string, messageId: string): Promise<void> {
+  type ReceiptRead = Promise<void | "notFound">;
+  const receiptReads = new Map<string, ReceiptRead>();
+  function readReceipt(hostId: string, messageId: string): Promise<void>;
+  function readReceipt(hostId: string, messageId: string, recipientSessionId: string | undefined): ReceiptRead;
+  function readReceipt(hostId: string, messageId: string, recipientSessionId?: string): ReceiptRead {
     const id = `${hostId}\n${messageId}`;
-    const pending = receiptReads.get(id);
+    const identity = wireHost(hostId);
+    const key = JSON.stringify([hostId, identity, messageId, recipientSessionId]);
+    const pending = receiptReads.get(key);
     if (pending) return pending;
     const run = (async () => {
       try {
         const host = api(hostId);
-        const answer = await host.mentionGrantSubmission(messageId);
-        if (!answer.ok) return;
+        const answer = recipientSessionId ? await host.mentionGrantSubmission(messageId, recipientSessionId) : await host.mentionGrantSubmission(messageId);
+        if (!answer.ok) return recipientSessionId && answer.error.status === 404 ? "notFound" as const : undefined;
+        if (answer.value.messageId !== messageId || wireHost(hostId) !== identity) return;
         const receipt = answer.value;
         const grants = await Promise.all(receipt.grantIds.slice(0, 32).map(grantId => host.mentionGrantGet(grantId).then(a => (a.ok ? a.value : null), () => null)));
         store.setState(state => {
+          if (wireHost(hostId) !== identity) return state;
           const known = state.sent[id];
+          if (known?.recipientSessionId && known.recipientSessionId !== recipientSessionId) return state;
+          if (known?.receipt && known.receipt.state !== "pending" && receipt.state === "pending") return state;
           const records = { ...state.grants };
           for (const grant of grants) if (grant) records[`${hostId}\n${grant.grantId}`] = grant;
           const items = known?.items ?? grants.filter((g): g is Grant => !!g).map(g => ({ key: grantResourceKey(g.resource), resource: g.resource, label: state.labels[grantResourceKey(g.resource)] ?? fallbackLabel(g.resource), level: levelFromRights(g), duration: "untilRevoked" as GrantDuration }));
-          return { grants: records, sent: { ...state.sent, [id]: { hostId, messageId, items, receipt } } };
+          return { grants: records, sent: { ...state.sent, [id]: { hostId, messageId, items, receipt, ...(recipientSessionId ? { recipientSessionId } : {}) } } };
         });
       } catch { /* no record: nothing to show */ }
     })();
-    receiptReads.set(id, run);
+    receiptReads.set(key, run);
+    // An ingress acknowledgement may precede the grant transaction. Allow subsequent reads until terminal.
+    if (recipientSessionId) void run.finally(() => { if (receiptReads.get(key) === run) receiptReads.delete(key); });
     return run;
   }
 
-  return { store, checkChip, addChip, setChipLevel, pruneChips, clearDraftGrants, restoreDraftGrants, setOffers, setSendFailure, clearSendState, referenceOnly, planGrantSend, noteSent, readReceipt };
+  return { store, checkChip, addChip, setChipLevel, setChipWake, pruneChips, clearDraftGrants, restoreDraftGrants, setOffers, setSendFailure, clearSendState, referenceOnly, planGrantSend, noteSent, readReceipt };
 }
 
 export type MentionGrants = ReturnType<typeof createMentionGrants>;

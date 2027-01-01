@@ -25,7 +25,7 @@ class Pane {
   height = 600;
   width = 900;
   composer = 120;
-  rows = [400, 300, 200, 150, 90];
+  rows: number[];
   room = 0;
   private top = 0;
   main = document.createElement("main");
@@ -34,7 +34,8 @@ class Pane {
   rowEls: HTMLElement[] = [];
   anchor: RowsAnchor | null = null;
 
-  constructor() {
+  constructor(rows = [400, 300, 200, 150, 90]) {
+    this.rows = rows;
     this.main.append(this.scroller);
     this.scroller.append(this.col);
     document.body.append(this.main);
@@ -95,6 +96,33 @@ describe("keepRowsUp: changes inside the pane vs a resize of the pane", () => {
   it("starts at the bottom with no room", () => {
     expect(p.room).toBe(0);
     expect(p.blank).toBe(0);
+  });
+
+  it.each(["fixed", "resize"])("long history, %s width: samples only the visible tail once and stays pinned", (mode) => {
+    const long = new Pane(Array<number>(140).fill(24));
+    const reads = new Map<HTMLElement, number>();
+    for (const row of long.rowEls) {
+      const measure = row.getBoundingClientRect;
+      row.getBoundingClientRect = () => {
+        reads.set(row, (reads.get(row) ?? 0) + 1);
+        return measure();
+      };
+    }
+    for (let step = 0; step < 16; step++) {
+      reads.clear();
+      if (mode === "resize") {
+        long.width = [960, 1100, 1280, 1440][step % 4]!;
+        long.rows.fill(long.width < 1200 ? 48 : 24);
+      } else {
+        long.rows[139]! += 1; // streaming reply
+      }
+      long.layout();
+      expect(reads.size).toBeGreaterThan(0);
+      expect(reads.size).toBeLessThanOrEqual(20);
+      expect(Math.max(...reads.values())).toBe(1);
+      expect(long.room).toBe(0);
+      expect(long.blank).toBe(0);
+    }
   });
 
   it("inside a constant pane the input box getting shorter becomes room: the rows do not move", () => {

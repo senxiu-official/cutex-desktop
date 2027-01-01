@@ -65,7 +65,7 @@ describe("archived project", () => {
     expect(projectOfArchived(retired("a"))).toBeNull(); // older cutex: unknown
   });
   it("finds the project only when it is archived too, with its restore CAS", () => {
-    expect(archivedProjectOf(retired("a", { projectId: "gone" }), projects)).toEqual({ id: "gone", name: "Gone lab", expected: { authorityEpoch: 3, projectRevision: 7 } });
+    expect(archivedProjectOf(retired("a", { projectId: "gone" }), projects)).toEqual({ id: "gone", name: "Gone lab", expected: { authorityEpoch: 3, projectRevision: 7 }, badge: "P", color: "blue" });
     expect(archivedProjectOf(retired("a", { projectId: "live" }), projects)).toBeNull();
     expect(archivedProjectOf(retired("a"), projects)).toBeNull();
     expect(archivedProjectOf(retired("a", { projectId: "gone" }), null)).toBeNull();

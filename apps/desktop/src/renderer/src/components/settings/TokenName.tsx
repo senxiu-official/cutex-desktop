@@ -76,19 +76,23 @@ export function RenameTokenButton({ onClick, disabled }: { onClick(): void; disa
   const { t } = useI18n();
   return (
     <IconButton label={t("device.rename")} disabled={disabled} onClick={onClick}>
-      <Pencil size={13} />
+      <Pencil size={14} />
     </IconButton>
   );
 }
 
 const PLATFORMS: ReadonlySet<string> = new Set(["android", "ios", "web", "other"]);
+/** A device's platform (or kind) as its row says it; the devices filter matches it too. */
+export function tokenKindWord(t: ReturnType<typeof useI18n>["t"], token: Pick<UserTokenRecord, "kind" | "platform">): string {
+  return token.platform && PLATFORMS.has(token.platform) ? t(`remote.platform.${token.platform}` as MessageKey) : token.platform || t(token.kind === "device" ? "remote.token.device" : "remote.token.client");
+}
 
 /** "Android · 12 分钟前用过 · 100.•.•.•" (kind when the device did not say its platform). */
 export function TokenDetail({ token }: { token: Pick<UserTokenRecord, "kind" | "platform" | "lastUsedAt" | "lastAddress"> }) {
   const { t, locale } = useI18n();
   const now = useClock();
   const used = token.lastUsedAt ? Date.parse(token.lastUsedAt) / 1000 : NaN;
-  const kind = token.platform && PLATFORMS.has(token.platform) ? t(`remote.platform.${token.platform}` as MessageKey) : token.platform || t(token.kind === "device" ? "remote.token.device" : "remote.token.client");
+  const kind = tokenKindWord(t, token);
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="shrink-0">{kind} ·</span>

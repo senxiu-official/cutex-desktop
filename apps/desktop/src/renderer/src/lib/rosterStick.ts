@@ -126,6 +126,29 @@ export function edgeKeys(header: Pick<EdgeHeader, "top" | "height">, slot: Pick<
   return keys.every((k) => k.y === 0) ? null : keys;
 }
 
+/**
+ * The bottom-stack part of edgeKeys only (owner 2026-12-10): a stacking title's shift while its place is below its
+ * bottom slot (y = s − s1 for s < s1, then 0). The top stack is CSS sticky (styles.css [data-stacked], --stick-slot):
+ * the layout keeps a stuck title at its slot in the same frame as any row above it changes height, which a transform
+ * from the compositor could not (a pixel off in about half the frames at 125%). null = never moves.
+ */
+export function bottomKeys(header: Pick<EdgeHeader, "top" | "height">, slot: Pick<StackSlot, "bottom">, listHeight: number, maxScroll: number): StickKey[] | null {
+  if (maxScroll <= 0) return null;
+  const s1 = header.top + header.height + slot.bottom - listHeight;
+  if (s1 <= 0) return null;
+  const at = [0, maxScroll, ...(s1 < maxScroll ? [s1] : [])].sort((a, b) => a - b);
+  return at.map((s) => ({ offset: s / maxScroll, y: Math.min(0, s - s1) }));
+}
+
+/**
+ * How far a stacking group's box must reach past its end (px) for its title to stay CSS-sticky at its top slot until
+ * the list's last scroll position: a sticky title never leaves its own group's box. Its box then ends at the title's
+ * bottom at that scroll position, inside the list's content (the list's scroll range does not grow).
+ */
+export function stickReach(sectionBottom: number, slotTop: number, height: number, maxScroll: number): number {
+  return Math.max(0, Math.ceil(maxScroll + slotTop + height - sectionBottom));
+}
+
 /** Scroll px over which the band's edge line (and a 项目 title's cover) fades in or out. */
 export const BAND_FADE_PX = 6;
 
@@ -203,6 +226,7 @@ export function stuckAt(section: HTMLElement): "top" | "bottom" | null {
  */
 const ownHeader = (g: HTMLElement) => g.querySelector<HTMLElement>(":scope > [data-stick]")?.offsetHeight ?? 0;
 export function nestStickTops(nav: HTMLElement, under: (topLevel: HTMLElement) => number = ownHeader): void {
+  const changes: [HTMLElement, string][] = [];
   for (const header of nav.querySelectorAll<HTMLElement>("[data-stick]")) {
     const section = header.parentElement;
     if (!section) continue;
@@ -216,8 +240,9 @@ export function nestStickTops(nav: HTMLElement, under: (topLevel: HTMLElement) =
     // The outermost group's own header is replaced by the whole top stack while you are in it (`under`).
     if (level !== section) top += under(level) - ownHeader(level);
     const value = `${Math.max(0, top)}px`;
-    if (section.style.getPropertyValue("--stick-top") !== value) section.style.setProperty("--stick-top", value);
+    if (section.style.getPropertyValue("--stick-top") !== value) changes.push([section, value]);
   }
+  for (const [section, value] of changes) section.style.setProperty("--stick-top", value);
 }
 
 /**
@@ -264,25 +289,27 @@ export function moreKeys(headers: readonly EdgeHeader[], plan: StackPlan, listHe
  * [data-stick]::before) reaches out by — whatever its indent. Read when the plan is redone (the list's size or
  * contents changed), never per scroll; written only when it changed.
  */
-export function spanStickHeaders(nav: HTMLElement): void {
+export function spanStickHeaders(nav: HTMLElement, box = nav.getBoundingClientRect()): void {
   // The list's inner edges, fractional (cross-review 2026-11-19): clientWidth / clientLeft are whole pixels, so a list
   // 254.4px wide stopped the band 0.4px short on a see-through card. The box minus its borders and its scrollbar
   // (whole pixels: offsetWidth - clientWidth - the rounded borders) is exact.
-  const box = nav.getBoundingClientRect();
   const style = nav.ownerDocument.defaultView?.getComputedStyle(nav);
   const border = (side: "Left" | "Right") => parseFloat(style?.[`border${side}Width`] ?? "") || 0;
   const scrollbar = Math.max(0, nav.offsetWidth - nav.clientWidth - Math.round(border("Left")) - Math.round(border("Right")));
   const left = box.left + border("Left");
   const right = box.right - border("Right") - scrollbar;
+  const changes: [HTMLElement, string, string][] = [];
   for (const header of nav.querySelectorAll<HTMLElement>("[data-stick]")) {
     const r = header.getBoundingClientRect();
     for (const [name, px] of [["--stick-left", r.left - left], ["--stick-right", right - r.right]] as const) {
       // Rounded outward: never short of the edge (the list clips the overshoot: styles.css overflow-x hidden).
       // (Less a hair of float noise: 263.6 - 257.6 is 6.000000000000014, not a hundredth more.)
       const value = `${Math.max(0, Math.ceil(px * 100 - 1e-6) / 100)}px`;
-      if (header.style.getPropertyValue(name) !== value) header.style.setProperty(name, value);
+      if (header.style.getPropertyValue(name) !== value) changes.push([header, name, value]);
     }
   }
+  // Keep the next header's geometry read ahead of any inherited style writes.
+  for (const [header, name, value] of changes) header.style.setProperty(name, value);
 }
 
 /**

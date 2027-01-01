@@ -36,21 +36,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "delegation.step.next.result": "View result",
   "delegation.step.next.wait": "Waiting",
 };
-
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "delegation.step.blocker.approval": "等審批",
-  "delegation.step.blocker.question": "等你回答",
-  "delegation.step.blocker.outcomeUnknown": "結果未確認",
-  "delegation.step.blocker.acceptance": "等驗收",
-  "delegation.step.blocker.failed": "失敗",
-  "delegation.step.blocker.quota": "額度用完",
-  "delegation.step.blocker.login": "需要登錄",
-  "delegation.step.blocker.paused": "已暫停",
-  "delegation.step.blocker.waitingForEvent": "等待事件",
-  "delegation.step.blocker.targetBusy": "對方忙",
-  "delegation.step.blocker.held": "已暫緩",
-  "delegation.step.next.delegation": "查看委託",
-  "delegation.step.next.approval": "查看審批",
-  "delegation.step.next.result": "查看結果",
-  "delegation.step.next.wait": "等待",
-};

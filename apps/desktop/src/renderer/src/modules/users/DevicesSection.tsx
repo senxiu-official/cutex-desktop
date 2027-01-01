@@ -7,28 +7,30 @@
 // person's identity says so (知道了 with `person-identity-ack`). A user filter (also set from a user's
 // counts), 添加设备 with the pairing requests (AddDevice.tsx), and the 新设备先待分配 switch at the bottom.
 import { useSettingsCard } from "../../lib/settingsDrafts";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { isImeComposing } from "../../lib/ime";
 import { useState } from "react";
-import { Fingerprint } from "lucide-react";
 import { accessRefusalOf, DEVICE_SCOPE_FEATURE, PERSON_IDENTITY_ACK_FEATURE, shownUserName, type DeviceScope, type UsersList, type UsersResult, type UserTokenRecord } from "../../../../shared/users";
 import { groupFingerprint } from "../../../../shared/personIdentity";
 import { MaskedText } from "../../components/MaskedText";
-import { ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, ListRow, Section, Select, SettingRow, SettingsGroup, SubPageRow, TextInput, TextLink, Toggle } from "../../components/settings/Form";
+import { ArmedRemove, Button, EmptyState, ErrorNote, ListRow, Section, Select, SettingRow, SettingsGroup, SubPageRow, TextInput, TextLink, Toggle } from "../../components/settings/Form";
 import { accessRefusalText, DeviceScopeRow, scopeLabel, useOwnerLocalLock } from "../../components/settings/OwnerDevices";
 import { useOwnerNewDevices } from "../../lib/ownerDevices";
 import { useHostScope } from "../../lib/useHostScope";
-import { RenameTokenButton, ThisComputerBadge, TokenDetail, TokenIcon, TokenTitle } from "../../components/settings/TokenName";
+import { RenameTokenButton, ThisComputerBadge, TokenDetail, TokenIcon, TokenTitle, tokenKindWord } from "../../components/settings/TokenName";
+import { clientTokenName } from "../../lib/deviceNames";
+import { useLongList } from "../../lib/longList";
+import { FilterNone, LongListBar } from "../../components/LongListBar";
 import { useI18n } from "../../i18n";
 import { useApp } from "../../store";
 import { useFingerprint } from "../../lib/personIdentity";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar } from "../../lib/targetHost";
 import { createUserAndAssign, deviceRows, firstDevices, grantChoices, grantSummary, isUnassigned, newUserDefaultName, personKeyOwners, rememberKeyFor, tokenPerson, USER_NAME_MAX, withPersonKey, type DeviceFilter } from "./model";
-import { DEVICES_ANCHOR, nameIn, PENDING, useOwnTokenId, useRename, useRevoke, userOptions, useT, type Write } from "./shared";
+import { DEVICES_ANCHOR, nameIn, openUser, PENDING, useOwnTokenId, useRename, useRevoke, userOptions, useT, type Write } from "./shared";
 import { changePersonKeys } from "./personKeyWrites";
 import { UserDot } from "./UserDot";
 import { Tag } from "../../components/Tag";
-import { useOwnerWindow } from "../../lib/ownerContext";
 import { DevicePairing, useAddDeviceSupport } from "./AddDevice";
 import { RelayPairingRow } from "./RelayPairing";
 import { RelayAddPanel, RelayEnrollmentPart, useRelayAddSupport } from "./RelayEnrollments";
@@ -61,7 +63,6 @@ export function DevicesSection({ list, write, filter, onFilter, limit }: { list:
   const reload = () => void write(async () => ({ ok: true as const, value: null }), setError);
   const addButton = support && <Button primary={!adding} disabled={adding || pairLock.locked} title={pairLock.hint ?? undefined} onClick={() => setAdding(true)}>{t("users.devices.pair")}</Button>;
   const all = deviceRows(list.tokens, filter, own);
-  const { rows, more } = limit === undefined ? { rows: all, more: false } : firstDevices(all, limit);
   const openAll = () => useApp.getState().openSettings("access", { sub: "devices" });
   // device-scope: each device narrows its user's grant; set in the device's detail (owner 2026-10-19).
   const withScope = useTargetFeatures().has(DEVICE_SCOPE_FEATURE);
@@ -70,6 +71,17 @@ export function DevicesSection({ list, write, filter, onFilter, limit }: { list:
   const [relayAdd, setRelayAdd] = useState<string | null>(null);
   const canRelayAdd = useRelayAddSupport();
   const fresh = new Set(useOwnerNewDevices(hostId).devices.map((d) => d.tokenId));
+  // 长列表 C (docs/ui/long-list.md): the full list (its sub-page) gets a filter once long, on the name, platform, whose it
+  // is and the row's chips (待分配, 本机, 新设备, its scope; review baad8760d); the card's first few keep their 「全部 N 个」 row.
+  const search = useLongList(all, { page: Infinity, text: (token) => [
+    clientTokenName(token, (k, v) => t(k as never, v)), tokenKindWord(t, token),
+    ((user) => (user ? shownUserName(user) : token.userId))(list.users.find((u) => u.id === token.userId)),
+    isUnassigned(token) ? t("users.devices.pendingChip") : null,
+    token.tokenId === own ? t("users.person.thisDesktop") : null,
+    withScope && token.scope && !isUnassigned(token) ? scopeLabel(t, token.scope, ownerOf(list, token.userId)) : null,
+    fresh.has(token.tokenId) ? t("ownerDev.newChip") : null,
+  ] });
+  const { rows, more } = limit === undefined ? { rows: search.matched, more: false } : firstDevices(all, limit);
   const host = useHostScope().host(hostId)?.view.label ?? hostId;
   const setScope = (tokenId: string, scope: DeviceScope) =>
     void write(async () => {
@@ -121,7 +133,9 @@ export function DevicesSection({ list, write, filter, onFilter, limit }: { list:
       {!support && <p className="py-2 text-xs text-subtle" data-testid="add-device-unsupported">{t("users.pair.unsupported", { host })}</p>}
       <DevicePairing adding={adding} onClose={() => setAdding(false)} onChanged={reload} />
       {error && <ErrorNote>{error}</ErrorNote>}
-      {rows.length === 0 && <EmptyState action={filter.kind === "all" && !adding ? addButton || undefined : undefined}>{t(filter.kind === "all" ? "users.noDevices" : "users.devices.noneFiltered")}</EmptyState>}
+      {limit === undefined && <LongListBar list={search} />}
+      {limit === undefined && search.query && all.length > 0 && !rows.length && <FilterNone />}
+      {all.length === 0 && <EmptyState action={filter.kind === "all" && !adding ? addButton || undefined : undefined}>{t(filter.kind === "all" ? "users.noDevices" : "users.devices.noneFiltered")}</EmptyState>}
       {rows.length > 0 && <SettingsGroup agents="access" source="host">{rows.map((token) => {
         const unassigned = isUnassigned(token);
         const mine = token.tokenId === own;
@@ -203,7 +217,6 @@ function ownerOf(list: UsersList, userId: string | null): boolean {
 
 /** A device's detail: its projects follow its user's grant (read-only here), its scope narrows that. */
 function DeviceDetail({ list, token, own, onScope }: { list: UsersList; token: UserTokenRecord; own: boolean; onScope(scope: DeviceScope): void }) {
-  const win = useOwnerWindow();
   const { t } = useI18n();
   const tt = useT();
   const sidebar = useTargetSidebar();
@@ -216,7 +229,7 @@ function DeviceDetail({ list, token, own, onScope }: { list: UsersList; token: U
       <SettingRow agents="access" source="host" label={t("ownerDev.projects")} info={t("ownerDev.projectsHint", { name: shownUserName(user) })}>
         <span className="flex items-center gap-2 text-xs text-muted">
           {owner ? t("users.ownerBadge") : grantSummary(user.grant, tt, projects)}
-          <TextLink onClick={() => win.document.getElementById(settingsAnchorId("users-list"))?.scrollIntoView({ block: "start", behavior: "smooth" })}>{t("ownerDev.openUser", { name: shownUserName(user) })}</TextLink>
+          <TextLink onClick={() => openUser(list.users, user.id)}>{t("ownerDev.openUser", { name: shownUserName(user) })}</TextLink>
         </span>
       </SettingRow>
       <DeviceScopeRow scope={token.scope} ownerDevice={owner} canSend={owner || !!user.grant?.send} own={own} onChange={onScope} />
@@ -262,14 +275,14 @@ function PendingPerson({ list, token, remember, onRemember }: { list: UsersList;
   return (
     <div ref={card.ref} className="mt-1 ml-7 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle" data-testid="pending-person">
       <span className="flex items-center gap-1.5">
-        <Fingerprint size={13} className="shrink-0" />
+        <Icon name="identityKey" className="shrink-0" />
         {known && <UserDot user={known} />}
         <span>{known ? t("users.person.claimedAs", { name: shownUserName(known) }) : person.displayName ? t("users.person.claimedName", { name: person.displayName }) : t("users.person.claimed")}</span>
         <KeyPrint publicKey={person.publicKey!} known={person.fingerprint} />
       </span>
       {person.kind === "unknown" && (
         <label className="flex cursor-pointer items-center gap-1.5" title={t("users.person.rememberHint")}>
-          <Checkbox checked={remember} onChange={onRemember} />
+          <Toggle size="sm" checked={remember} label={t("users.person.remember")} onChange={onRemember} />
           <span>{t("users.person.remember")}</span>
         </label>
       )}
@@ -289,7 +302,7 @@ function TokenPersonNote({ list, token, write, onError }: { list: UsersList; tok
   const text = person.changed ? (other ? t("users.person.changed", { name: shownUserName(other) }) : t("users.person.changedUnknown")) : t("users.person.presentedOther", { name: other ? shownUserName(other) : "?" });
   return (
     <div className="mt-0.5 ml-7 flex flex-wrap items-center gap-1.5 text-xs text-warn" data-testid="token-person">
-      <Fingerprint size={12} className="shrink-0" />
+      <Icon name="identityKey" size="xs" className="shrink-0" />
       <span>{text}</span>
       <KeyPrint publicKey={person.publicKey!} known={person.fingerprint} />
       {person.changed && canAck && (

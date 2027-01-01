@@ -18,6 +18,7 @@ import { en as routingEn } from "../src/renderer/src/modules/delegations/upgrade
 import { zhCN as treeZh } from "../src/renderer/src/modules/delegations/upgradeTreeMessages";
 
 const fx = vi.hoisted(() => ({ record: null as UpgradeApprovalRead | null, refresh: vi.fn(async () => null) }));
+vi.mock("../src/renderer/src/lib/hostSlotItems", () => ({ useHostSlotItems: () => [] })); // no module host here (RoutingDecision's routing fields)
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (s: unknown) => unknown) => select({}), featuresOf: () => new Set(["owner-approvals", "delegation-review-refs"]) }));
 vi.mock("../src/renderer/src/lib/hostAccess", () => ({ useHostAccess: () => OWNER_ACCESS }));
@@ -45,6 +46,14 @@ describe("wording (owner 2026-11-25)", () => {
     expect(routingKeys({ ...en, ...routingEn } as Record<string, string>).filter(([, v]) => /\brout(e|ing)\b|\breview/i.test(v))).toEqual([]);
     expect(zhCN["delegation.routing.title"]).toBe("委托审批");
     for (const k of ["delegation.review.lead", "delegation.status.remoteReview", "queue.turn.stripReview", "nextUp.state.review", "agentStatus.reason.review"] as const) expect(zhCN[k], k).not.toContain("审核");
+  });
+  it("12-15: 「接下来」 approval notices use the same words and the owner's own term (lib/systemInputLine)", () => {
+    const keys = ["approvalNotice.kind", "approvalNotice.approved", "approvalNotice.denied", "approvalNotice.note"] as const;
+    const words = (v: string) => v.replace(/\{\{\w+\}\}/g, "");
+    for (const k of keys) expect(words(zhCN[k]), k).not.toMatch(/路由|审核|主人/);
+    for (const k of keys) expect(words(en[k]), k).not.toMatch(/\brout(e|ing)\b|\breview|\bowner\b/i);
+    for (const k of keys.slice(1)) { expect(zhCN[k], k).toMatch(/\{\{owner\}\}/); expect(en[k], k).toMatch(/\{\{[oO]wner\}\}/); }
+    expect("alarm.routing.request" in zhCN).toBe(false); // the request reads 「委托审批」 (delegation.routing.title)
   });
   it("consumed reads 已生效 / Applied", () => {
     expect(approvalsZh["approvals.state.consumed"]).toBe("已生效");

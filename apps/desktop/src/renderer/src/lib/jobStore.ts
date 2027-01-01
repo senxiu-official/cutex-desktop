@@ -10,7 +10,7 @@ import type { MarkExternalInput } from "../../../shared/remoteJobs";
 import { api, apiFor, bridge } from "../bridge";
 import { JOB_SERVICE_FEATURE, jobOperations, mergeJobs } from "./jobs";
 import { focusHostId } from "./hostKeys";
-import { onHostReset } from "./hostSwitch";
+import { captureHostAction, onHostReset, onHostSwitch } from "./hostSwitch";
 import { JOB_SERVICE_COMPONENT } from "./componentCard";
 import { componentUsableNow } from "./componentStore";
 
@@ -43,6 +43,8 @@ export const useJobs = create<JobsState>((set) => ({
   ...EMPTY,
   reset: () => {
     capsLoading = false;
+    activeLoading = false;
+    agentInFlight.clear();
     set({ ...EMPTY });
   },
 }));
@@ -71,14 +73,15 @@ function noteError<T>(r: JobResult<T>): r is { ok: false; code: string; message:
 /** The Job Service's human operations (once; retried after a failure on the next call). */
 export async function loadJobCaps(): Promise<void> {
   if (!supported() || capsLoading || useJobs.getState().caps) return;
+  const current = captureHostAction();
   capsLoading = true;
   try {
     const r = await api.jobServiceCapabilities();
-    if (r.ok) useJobs.setState({ caps: r.value ?? {} });
+    if (current() && r.ok) useJobs.setState({ caps: r.value ?? {} });
   } catch {
     // keep null: list only
   } finally {
-    capsLoading = false;
+    if (current()) capsLoading = false;
   }
 }
 
@@ -95,17 +98,18 @@ const hostFacts = (p: JobListPage) => ({
 export async function refreshAgentJobs(sessionId: string): Promise<void> {
   // The capsule and the status row may both poll the same agent.
   if (!supported() || agentInFlight.has(sessionId)) return;
+  const current = captureHostAction();
   agentInFlight.add(sessionId);
   void loadJobCaps();
   try {
     const r = await api.jobs({ query: sessionId, limit: PAGE, ...waitersFor(useJobs.getState().caps) });
-    if (noteError(r)) return;
+    if (!current() || noteError(r)) return;
     const rows = r.value.data.filter((j) => j.sessionId === sessionId);
     useJobs.setState((s) => ({ byId: mergeJobs(s.byId, rows), error: null, agentLoadedAt: { ...s.agentLoadedAt, [sessionId]: Date.now() }, ...hostFacts(r.value) }));
   } catch {
     // transient; the next poll retries
   } finally {
-    agentInFlight.delete(sessionId);
+    if (current()) agentInFlight.delete(sessionId);
   }
 }
 
@@ -113,13 +117,15 @@ export async function refreshAgentJobs(sessionId: string): Promise<void> {
 export async function refreshAllJobs(more = false): Promise<void> {
   const s = useJobs.getState();
   if (!supported() || s.allLoading || (more && !s.nextCursor)) return;
+  const current = captureHostAction();
   useJobs.setState({ allLoading: true });
   try {
     // The capabilities first: r296 parameters go only to a Job Service that lists `activeList`.
     await loadJobCaps();
+    if (!current()) return;
     const caps = useJobs.getState().caps;
     const r = await api.jobs({ query: "", cursor: more ? s.nextCursor : null, limit: PAGE, ...waitersFor(caps) });
-    if (noteError(r)) return;
+    if (!current() || noteError(r)) return;
     const ids = r.value.data.map((j) => j.jobId);
     useJobs.setState((st) => ({
       byId: mergeJobs(st.byId, r.value.data),
@@ -132,7 +138,7 @@ export async function refreshAllJobs(more = false): Promise<void> {
   } catch {
     // transient
   } finally {
-    useJobs.setState({ allLoading: false });
+    if (current()) useJobs.setState({ allLoading: false });
   }
 }
 
@@ -144,10 +150,11 @@ let activeLoading = false;
 export async function refreshActiveJobs(more = false): Promise<void> {
   const s = useJobs.getState();
   if (!supported() || activeLoading || !jobOperations(s.caps).activeList || (more && !s.activeCursor)) return;
+  const current = captureHostAction();
   activeLoading = true;
   try {
     const r = await api.jobs({ query: "", cursor: more ? s.activeCursor : null, limit: PAGE, activeOnly: true, includeWaiters: true });
-    if (!r.ok) return; // the main list's error is the page's; a failed active read keeps the last one
+    if (!current() || !r.ok) return; // the main list's error is the page's; a failed active read keeps the last one
     const ids = r.value.data.map((j) => j.jobId);
     useJobs.setState((st) => ({
       byId: mergeJobs(st.byId, r.value.data),
@@ -158,7 +165,7 @@ export async function refreshActiveJobs(more = false): Promise<void> {
   } catch {
     // transient
   } finally {
-    activeLoading = false;
+    if (current()) activeLoading = false;
   }
 }
 
@@ -167,6 +174,7 @@ export async function refreshActiveJobs(more = false): Promise<void> {
 /** Another connected host's jobs: its newest page and its Job Service's human operations. */
 export interface HostJobs {
   rows: JobRow[];
+  agentById?: Record<string, JobRow>;
   caps: JobServiceCapabilities | null;
   error: { code: string; message: string } | null;
   /** r296 (`activeList`): that host's running / queued jobs (first page), totals and waiters state; absent on older hosts. */
@@ -176,8 +184,12 @@ export interface HostJobs {
   retention?: JobListPage["retention"] | null;
 }
 
+export function hostJobIndex(host: HostJobs | undefined): Record<string, JobRow> {
+  return mergeJobs(host?.agentById ?? {}, [...(host?.rows ?? []), ...(host?.activeRows ?? [])]);
+}
+
 export const useHostJobs = create<{ byHost: Record<string, HostJobs> }>(() => ({ byHost: {} }));
-const hostInFlight = new Set<string>();
+const hostInFlight = new Map<string, Set<string>>();
 onHostReset((hostId) => {
   hostInFlight.delete(hostId);
   useHostJobs.setState((s) => (s.byHost[hostId] ? { byHost: Object.fromEntries(Object.entries(s.byHost).filter(([id]) => id !== hostId)) } : s));
@@ -186,31 +198,44 @@ onHostReset((hostId) => {
 const isFocus = (hostId: string | null | undefined) => !hostId || hostId === focusHostId();
 
 /** One page of `hostId`'s jobs (not the focus host: its jobs are `useJobs`). */
-export async function refreshHostJobs(hostId: string): Promise<void> {
-  if (isFocus(hostId) || hostInFlight.has(hostId)) return;
-  hostInFlight.add(hostId);
+export async function refreshHostJobs(hostId: string, sessionId = ""): Promise<void> {
+  const pending = hostInFlight.get(hostId) ?? new Set<string>();
+  if (isFocus(hostId) || pending.has(sessionId)) return;
+  pending.add(sessionId);
+  hostInFlight.set(hostId, pending);
+  const current = captureHostAction(hostId);
   const daemon = apiFor(hostId);
   const patch = (p: Partial<HostJobs>) =>
     useHostJobs.setState((s) => ({ byHost: { ...s.byHost, [hostId]: { rows: [], caps: null, error: null, ...s.byHost[hostId], ...p } } }));
   try {
     if (!useHostJobs.getState().byHost[hostId]?.caps) {
       const caps = await daemon.jobServiceCapabilities().catch(() => null);
+      if (!current()) return;
       if (caps?.ok) patch({ caps: caps.value ?? {} });
     }
     const caps = useHostJobs.getState().byHost[hostId]?.caps ?? null;
-    const r = await daemon.jobs({ query: "", limit: PAGE, ...waitersFor(caps) });
-    if (!hostInFlight.has(hostId)) return; // reset meanwhile
+    const r = await daemon.jobs({ query: sessionId, limit: PAGE, ...waitersFor(caps) });
+    if (!current()) return;
+    if (sessionId) {
+      if (r.ok) {
+        const rows = r.value.data.filter(job => job.sessionId === sessionId);
+        const previous = useHostJobs.getState().byHost[hostId]?.agentById ?? {};
+        patch({ agentById: mergeJobs(previous, rows), ...hostFacts(r.value) });
+      }
+      return;
+    }
     if (!r.ok) patch({ error: { code: r.code, message: r.message } });
     else patch({ rows: r.value.data, error: null, ...hostFacts(r.value) });
     if (r.ok && jobOperations(caps).activeList) {
       const a = await daemon.jobs({ query: "", limit: PAGE, activeOnly: true, includeWaiters: true });
-      if (!hostInFlight.has(hostId)) return;
+      if (!current()) return;
       if (a.ok) patch({ activeRows: a.value.data, ...hostFacts(a.value) });
     }
   } catch {
     // transient; the next poll retries
   } finally {
-    hostInFlight.delete(hostId);
+    pending.delete(sessionId);
+    if (!pending.size && hostInFlight.get(hostId) === pending) hostInFlight.delete(hostId);
   }
 }
 
@@ -221,12 +246,14 @@ export async function cancelJob(job: Pick<JobRow, "jobId" | "revision" | "sessio
       return await apiFor(hostId!).cancelJob(job.jobId, job.revision);
     } finally {
       void refreshHostJobs(hostId!);
+      if (useHostJobs.getState().byHost[hostId!]?.agentById?.[job.jobId]) void refreshHostJobs(hostId!, job.sessionId);
     }
   }
+  const current = captureHostAction();
   try {
     return await api.cancelJob(job.jobId, job.revision);
   } finally {
-    void refreshAgentJobs(job.sessionId);
+    if (current()) void refreshAgentJobs(job.sessionId);
   }
 }
 
@@ -275,5 +302,6 @@ export function startJobSync(handle: AppHandle): void {
 export const useJobOutputView = create<{ jobId: string | null; hostId: string | null }>(() => ({ jobId: null, hostId: null }));
 export const openJobOutput = (jobId: string, hostId?: string | null) => useJobOutputView.setState({ jobId, hostId: isFocus(hostId) ? null : hostId! });
 export const closeJobOutput = () => useJobOutputView.setState({ jobId: null, hostId: null });
+onHostSwitch(() => !useJobOutputView.getState().hostId && closeJobOutput());
 // That host's connection was replaced or closed: its viewer goes.
 onHostReset((id) => useJobOutputView.getState().hostId === id && closeJobOutput());

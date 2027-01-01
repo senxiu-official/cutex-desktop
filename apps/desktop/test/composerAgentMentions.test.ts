@@ -25,10 +25,10 @@ it("does not equate projects on different hosts or show cached online status as 
   const source=hosts(); source[1]!.connected=false;
   expect(agentMentionCandidates(source,"local","cutex.ag-self","remote")[0]).toMatchObject({sameProject:false,presence:"unknown"});
 });
-it("fences duplicate ids, malformed ids and list size while preserving filter access to later records", () => {
-  const source=hosts(); source.push(host("other",[session("cutex.ag-z","Duplicate"),session("bad/id","Bad")],{}));
+it("deduplicates on one host and keeps the same session id on different hosts", () => {
+  const source=hosts(); source.push(host("other",[session("cutex.ag-z","Duplicate"),session("cutex.ag-z","Duplicate Again"),session("bad/id","Bad")],{}));
   expect(agentMentionCandidates(source,"local","cutex.ag-self","",1)).toHaveLength(1);
-  expect(agentMentionCandidates(source,"local","cutex.ag-self","").map(row=>row.id)).toEqual(["cutex.ag-z","cutex.ag-a","cutex.ag-remote"]);
+  expect(agentMentionCandidates(source,"local","cutex.ag-self","").map(row=>row.label)).toEqual(["Zed","Ada","Ada@remote","Duplicate@other"]);
 });
 
 describe("agentMentionInsert", () => {

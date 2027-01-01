@@ -6,7 +6,6 @@
 // r311 (owner 2026-12-02): 删除 (armed, refused while agents still have it attached, naming them) and 记录 — the audit,
 // newest first, a page at a time. A host that answers the audit read has both; an older one shows neither.
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Pencil } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useSettingsDraft } from "../../lib/settingsDrafts";
@@ -15,9 +14,16 @@ import { mcpAgentName, mcpOperators, mcpTargets } from "../../lib/registeredMcpA
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar } from "../../lib/targetHost";
 import { usePa } from "../../lib/personalAssistantStore";
 import { definitionProblems, REGISTERED_MCP_AUDIT_ACTIONS, REGISTERED_MCP_FEATURE, shortDigest, type RegisteredMcpAuditEntry, type RegisteredMcpGrant, type RegisteredMcpService, type RegisteredMcpState } from "../../../../shared/registeredMcp";
-import { AddButton, ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, IconButton, InfoTip, ListRow, Loading, RefreshButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextArea, TextInput } from "./Form";
-import { FieldBlock, MapEditor } from "./CapabilitiesSettings";
+import { AddButton, ArmedRemove, Button, Checkbox, EmptyState, ErrorNote, IconButton, InfoTip, ListRow, Loading, RefreshButton, RemoveButton, Section, Segmented, Select, SettingRow, SettingsGroup, TextArea, TextInput } from "./Form";
+import { offerUndo } from "../../lib/undoToast";
+import { FieldBlock, MapEditor } from "./McpServerForm";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { codeAndMessage } from "../../lib/codeAndMessage";
+import { byName } from "../../lib/longList";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { useApp } from "../../store";
+import { ListCard } from "../ListCard";
+import { useRowFailures } from "../../lib/failedAway";
 
 const KNOWN_ERRORS = new Set([
   "unsupported", "unreachable", "revision_conflict", "scoped_mcp_store_unavailable", "invalid_service_id", "invalid_service_metadata", "registry_full",
@@ -26,10 +32,15 @@ const KNOWN_ERRORS = new Set([
 
 function useErrorText() {
   const { t } = useI18n();
-  return (e: { code: string; message: string }) => (KNOWN_ERRORS.has(e.code) ? t(`codex-config.registered.error.${e.code}` as MessageKey) : t("codex-config.registered.error.other", { message: e.message || e.code }));
+  return (e: { code: string; message: string }) => (KNOWN_ERRORS.has(e.code) ? t(`codex-config.registered.error.${e.code}` as MessageKey) : t("codex-config.registered.error.other", { message: codeAndMessage(e) }));
 }
 
-export function RegisteredMcpPage() {
+/** Which list a 外部 MCP sub-page holds (long lists batch 1): every service, or one service's grants. */
+type McpAll = "services" | "grants";
+/** The service whose grants 「全部（M）›」 opened (the grants sub-page starts on it; a picker there changes it). */
+let grantsServiceWanted: string | null = null;
+
+export function RegisteredMcpPage({ all }: { all?: McpAll }) {
   const { t } = useI18n();
   const features = useTargetFeatures();
   if (!features.has(REGISTERED_MCP_FEATURE)) {
@@ -39,11 +50,21 @@ export function RegisteredMcpPage() {
       </Section>
     );
   }
-  return <RegisteredMcpServices />;
+  return <RegisteredMcpServices all={all} />;
 }
 
-function RegisteredMcpServices() {
-  const { t } = useI18n();
+/** 外部 MCP › 全部服务 and › 授权: the sub-pages (long lists batch 1, docs/ui/long-list.md §0). */
+export function RegisteredMcpServicesSubPage() {
+  useScrollToSettingsAnchor();
+  return <RegisteredMcpPage all="services" />;
+}
+export function RegisteredMcpGrantsSubPage() {
+  useScrollToSettingsAnchor();
+  return <RegisteredMcpPage all="grants" />;
+}
+
+function RegisteredMcpServices({ all }: { all?: McpAll }) {
+  const { t, locale } = useI18n();
   const api = useTargetApi();
   const errorText = useErrorText();
   const [state, setState] = useState<RegisteredMcpState | null>(null);
@@ -57,7 +78,9 @@ function RegisteredMcpServices() {
   const [auditError, setAuditError] = useState<string | null>(null);
   const [auditBusy, setAuditBusy] = useState(false);
   /** A refused deletion, under its service's row. */
-  const [rowError, setRowError] = useState<{ id: string; text: string } | null>(null);
+  // 删除's refusal is kept above the rows (review 4157ce3b3 P2-5): said under the row while it is on screen, in the
+  // list's bar with the service's name when it is on another page or cannot be read.
+  const fails = useRowFailures("data-registered-delete-error");
   const [deleting, setDeleting] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
@@ -82,18 +105,20 @@ function RegisteredMcpServices() {
   const remove = async (service: RegisteredMcpService) => {
     if (!state || deleting) return;
     setDeleting(service.id);
-    setRowError(null);
+    fails.set(service.id, null);
     try {
       const r = await api.deleteMcpService(service.id, state.revision);
       if (!mounted.current) return;
       if (r.ok) { setOpen((o) => (o === service.id ? null : o)); void load(); }
-      else if (r.code === "revision_conflict") void load(t("codex-config.registered.error.revision_conflict"));
+      // A conflict reads the list again and is said at the service's row (or the list's bar), not at the page's top
+      // (review f9c359c46 P2-4: the top is out of view from the row that was deleted).
+      else if (r.code === "revision_conflict") { fails.set(service.id, { name: service.name, text: t("codex-config.registered.error.revision_conflict") }); void load(); }
       else if (r.code === "registered_mcp_service_attached") {
         const names = (r.targetSessionIds ?? []).map((id) => mcpAgentName(sidebar, id));
-        setRowError({ id: service.id, text: t("codex-config.registered.error.registered_mcp_service_attached", { names: names.join(t("codex-config.registered.listSep")) || "—" }) });
-      } else setRowError({ id: service.id, text: errorText(r) });
+        fails.set(service.id, { name: service.name, text: t("codex-config.registered.error.registered_mcp_service_attached", { names: names.join(t("codex-config.registered.listSep")) || "—" }) });
+      } else fails.set(service.id, { name: service.name, text: errorText(r) });
     } catch (e) {
-      if (mounted.current) setRowError({ id: service.id, text: errorText({ code: "other", message: String((e as Error)?.message ?? e) }) });
+      if (mounted.current) fails.set(service.id, { name: service.name, text: errorText({ code: "other", message: String((e as Error)?.message ?? e) }) });
     } finally {
       if (mounted.current) setDeleting(null);
     }
@@ -101,6 +126,88 @@ function RegisteredMcpServices() {
   useEffect(() => { void load(); }, [api]);
   const grantsOf = (id: string) => state?.grants.filter((g) => g.serviceId === id) ?? [];
   const editing = form ? state?.services.find((s) => s.id === form) ?? null : null;
+  const [grantsService, setGrantsService] = useState<string | null>(() => grantsServiceWanted);
+  // 长列表 (docs/ui/long-list.md): services are resources — by name; five on the page, 「全部（M）›」 to 外部 MCP › 全部服务.
+  const serviceRow = (service: RegisteredMcpService) => {
+    if (!state) return null;
+    const grants = grantsOf(service.id);
+    const expanded = open === service.id;
+    return (
+      <div key={service.id} data-registered-service={service.id}>
+        <ListRow
+          title={
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate">{service.name}</span>
+              <span className="shrink-0 rounded bg-surface-2 px-1 text-caption text-muted">{service.version}</span>
+            </span>
+          }
+          detail={[
+            t(service.transport === "stdio" ? "codex-config.registered.transport.stdio" : "codex-config.registered.transport.http"),
+            grants.length ? t("codex-config.registered.grantCount", { n: grants.length }) : t("codex-config.registered.noGrants"),
+            `${service.id} · ${shortDigest(service.definitionSha256)}`,
+          ].join(" · ")}
+          actions={
+            <>
+              <button
+                aria-expanded={expanded}
+                data-registered-grants-toggle=""
+                onClick={() => setOpen(expanded ? null : service.id)}
+                className="flex items-center gap-0.5 rounded text-xs text-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+              >
+                {t("codex-config.registered.grants")}
+                {expanded ? <Icon name="expand" /> : <Icon name="collapsed" />}
+              </button>
+              <IconButton label={t("codex-config.registered.edit", { name: service.name })} disabled={form !== null} onClick={() => setForm(service.id)}>
+                <Icon name="edit" />
+              </IconButton>
+              {audit && (
+                <span data-registered-delete={service.id} className="flex">
+                  <ArmedRemove title={t("codex-config.registered.delete", { name: service.name })} armedLabel={t("codex-config.registered.deleteArmed")} disabled={!!deleting || form !== null} onRemove={() => void remove(service)} />
+                </span>
+              )}
+            </>
+          }
+          below={
+            expanded || fails.failures[service.id] ? (
+              <div className="mt-1 mb-2 space-y-2">
+                {fails.line(service.id, "text-xs text-danger-text")}
+                {expanded && <ServiceFacts service={service} />}
+                {expanded && <GrantsEditor service={service} state={state} onSaved={() => load()} onConflict={() => load(t("codex-config.registered.error.revision_conflict"))} onAll={() => { grantsServiceWanted = service.id; useApp.getState().openSettings("registered-mcp", { sub: "grants" }); }} />}
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
+    );
+  };
+  const servicesList = (onPage: boolean) => (
+    <ListCard all={onPage} items={state?.services ?? []} id="registered-mcp.services" anchor={settingsAnchorId("registered-all")} compare={byName((x: RegisteredMcpService) => x.name, locale)}
+      text={(x) => [x.name, x.id, x.version]} row={serviceRow} basis={t("list.order.name")} order={t("list.order.name")} empty={t("codex-config.registered.none")}
+      effect={{ agents: "next", source: "host" }} onAll={() => useApp.getState().openSettings("registered-mcp", { sub: "services" })}
+      away={{ attr: "data-registered-failed-away", notes: (rows) => fails.notes(rows.map((x) => x.id)) }} />
+  );
+  const formView = form !== null && state && (
+    <RegisterForm key={form} service={editing} taken={state.services.map((x) => x.id)} revision={state.revision}
+      onDone={(saved) => { setForm(null); if (saved) void load(); }} onConflict={() => void load(t("codex-config.registered.error.revision_conflict"))} />
+  );
+  if (all === "services") return <div data-registered-all="services">{error && <ErrorNote>{error}</ErrorNote>}{!state && !error && <Loading />}{formView}{state && servicesList(true)}</div>;
+  if (all === "grants") {
+    const service = state?.services.find((x) => x.id === grantsService) ?? state?.services[0] ?? null;
+    return (
+      <div data-registered-all="grants">
+        {error && <ErrorNote>{error}</ErrorNote>}
+        {!state && !error && <Loading />}
+        {state && !service && <EmptyState>{t("codex-config.registered.none")}</EmptyState>}
+        {state && service && <>
+          <SettingsGroup navigation agents="none" source="host"><div className="flex items-center gap-2 pb-2 text-xs text-muted">
+            {t("codex-config.registered.grantsOf")}
+            <Select label={t("codex-config.registered.grantsOf")} value={service.id} width="w-64" onChange={setGrantsService} options={byNameSorted(state.services, locale).map((x) => ({ value: x.id, label: x.name }))} />
+          </div></SettingsGroup>
+          <GrantsEditor key={service.id} all service={service} state={state} onSaved={() => load()} onConflict={() => load(t("codex-config.registered.error.revision_conflict"))} onAll={() => {}} />
+        </>}
+      </div>
+    );
+  }
   return (
     <>
     <Section
@@ -130,57 +237,7 @@ function RegisteredMcpServices() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!state && !error && <Loading />}
       {state && state.services.length === 0 && form === null && <EmptyState>{t("codex-config.registered.none")}</EmptyState>}
-      {state?.services.map((service) => {
-        const grants = grantsOf(service.id);
-        const expanded = open === service.id;
-        return (
-          <div key={service.id} data-registered-service={service.id}>
-            <ListRow
-              title={
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate">{service.name}</span>
-                  <span className="shrink-0 rounded bg-surface-2 px-1 text-caption text-muted">{service.version}</span>
-                </span>
-              }
-              detail={[
-                t(service.transport === "stdio" ? "codex-config.registered.transport.stdio" : "codex-config.registered.transport.http"),
-                grants.length ? t("codex-config.registered.grantCount", { n: grants.length }) : t("codex-config.registered.noGrants"),
-                `${service.id} · ${shortDigest(service.definitionSha256)}`,
-              ].join(" · ")}
-              actions={
-                <>
-                  <button
-                    aria-expanded={expanded}
-                    data-registered-grants-toggle=""
-                    onClick={() => setOpen(expanded ? null : service.id)}
-                    className="flex items-center gap-0.5 rounded text-xs text-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
-                  >
-                    {t("codex-config.registered.grants")}
-                    {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  </button>
-                  <IconButton label={t("codex-config.registered.edit", { name: service.name })} disabled={form !== null} onClick={() => setForm(service.id)}>
-                    <Pencil size={13} />
-                  </IconButton>
-                  {audit && (
-                    <span data-registered-delete={service.id} className="flex">
-                      <ArmedRemove title={t("codex-config.registered.delete", { name: service.name })} armedLabel={t("codex-config.registered.deleteArmed")} disabled={!!deleting || form !== null} onRemove={() => void remove(service)} />
-                    </span>
-                  )}
-                </>
-              }
-              below={
-                expanded || rowError?.id === service.id ? (
-                  <div className="mt-1 mb-2 space-y-2">
-                    {rowError?.id === service.id && <p className="text-xs text-danger-text" role="alert" data-registered-delete-error="">{rowError.text}</p>}
-                    {expanded && <ServiceFacts service={service} />}
-                    {expanded && <GrantsEditor service={service} state={state} onSaved={() => load()} onConflict={() => load(t("codex-config.registered.error.revision_conflict"))} />}
-                  </div>
-                ) : undefined
-              }
-            />
-          </div>
-        );
-      })}
+      {state && state.services.length > 0 && servicesList(false)}
     </Section>
     {audit && <AuditSection entries={audit.items} more={audit.nextCursor} busy={auditBusy} error={auditError} services={state?.services ?? []} onMore={() => audit.nextCursor && void loadAudit(audit.nextCursor)} />}
     </>
@@ -245,7 +302,8 @@ function ServiceFacts({ service }: { service: RegisteredMcpService }) {
 }
 
 /** One service's grants: who may turn it on / off for which agent. Each change writes the host's whole list at once. */
-function GrantsEditor({ service, state, onSaved, onConflict }: { service: RegisteredMcpService; state: RegisteredMcpState; onSaved(): void; onConflict(): void }) {
+function GrantsEditor({ service, state, onSaved, onConflict, onAll, all = false }: { service: RegisteredMcpService; state: RegisteredMcpState; onSaved(): void; onConflict(): void; /** 「全部（M）›」: the grants sub-page. */ onAll(): void; /** On that sub-page: every grant, paged. */ all?: boolean }) {
+  const { locale } = useI18n();
   const { t } = useI18n();
   const api = useTargetApi();
   const hostId = useTargetHostId();
@@ -262,19 +320,27 @@ function GrantsEditor({ service, state, onSaved, onConflict }: { service: Regist
   const [disable, setDisable] = useState(true);
   const mine = state.grants.filter((g) => g.serviceId === service.id);
   const same = (a: RegisteredMcpGrant, b: RegisteredMcpGrant) => a.serviceId === b.serviceId && a.actorSessionId === b.actorSessionId && a.targetSessionId === b.targetSessionId;
-  const write = async (next: RegisteredMcpGrant[]) => {
+  /** The written list's new revision, or null when refused (reported here). */
+  const write = async (next: RegisteredMcpGrant[], revision = state.revision): Promise<number | null> => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api.setRegisteredMcpGrants(next, state.revision);
-      if (r.ok) onSaved();
-      else if (r.code === "revision_conflict") onConflict();
+      const r = await api.setRegisteredMcpGrants(next, revision);
+      if (r.ok) { onSaved(); return r.value.revision; }
+      if (r.code === "revision_conflict") onConflict();
       else setError(errorText(r));
     } catch (e) {
       setError(errorText({ code: "other", message: String((e as Error)?.message ?? e) }));
     } finally {
       setBusy(false);
     }
+    return null;
+  };
+  /** Acts at once; 撤销 writes the list back over the revision this write made (a later change elsewhere is a conflict, not overwritten). */
+  const revoke = async (grant: RegisteredMcpGrant, name: string) => {
+    const before = state.grants;
+    const revision = await write(before.filter((x) => !same(x, grant)));
+    if (revision !== null) offerUndo(t("undoToast.revoked", { name }), () => write(before, revision));
   };
   const change = (grant: RegisteredMcpGrant, patch: Partial<Pick<RegisteredMcpGrant, "enable" | "disable">>) => {
     const next = { ...grant, ...patch };
@@ -286,35 +352,38 @@ function GrantsEditor({ service, state, onSaved, onConflict }: { service: Regist
     if (!o) return t("codex-config.registered.operator.former", { name: mcpAgentName(sidebar, id) });
     return o.kind === "assistant" ? t("codex-config.registered.operator.assistant", { name: o.name }) : t("codex-config.registered.operator.director", { name: o.name, project: o.project ?? "" });
   };
+  const grantName = (g: RegisteredMcpGrant) => `${operatorLabel(g.actorSessionId)} → ${mcpAgentName(sidebar, g.targetSessionId)}`;
   const exists = mine.some((g) => g.actorSessionId === actor && g.targetSessionId === target);
   const canAdd = !!actor && !!target && actor !== target && !exists && (enable || disable) && !busy;
   return (
-    <SettingsGroup agents="next" source="host"><div className="rounded-lg border border-border px-3 py-2" data-registered-grants={service.id}>
+    <SettingsGroup agents="next" source="host"><div className={all ? "" : "rounded-lg border border-border px-4 py-2"} data-registered-grants={service.id}>
       <div className="flex items-center gap-1 text-xs font-medium text-foreground">
         {t("codex-config.registered.grantsTitle")}
         <InfoTip>{t("codex-config.registered.grantsInfo")}</InfoTip>
       </div>
       {mine.length === 0 && <p className="py-1 text-xs text-subtle">{t("codex-config.registered.noGrantsYet")}</p>}
-      <ul className="divide-y divide-border">
-        {mine.map((g) => (
-          <li key={`${g.actorSessionId}|${g.targetSessionId}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-xs" data-registered-grant={`${g.actorSessionId}>${g.targetSessionId}`}>
-            <span className="min-w-0 flex-1 truncate" title={`${operatorLabel(g.actorSessionId)} → ${mcpAgentName(sidebar, g.targetSessionId)}`}>
-              <span className="text-foreground">{operatorLabel(g.actorSessionId)}</span>
-              <span className="text-subtle">{" → "}</span>
-              <span className="text-foreground">{mcpAgentName(sidebar, g.targetSessionId)}</span>
-            </span>
-            <label className="flex items-center gap-1 text-muted">
-              <Checkbox checked={g.enable} disabled={busy} onChange={(v) => change(g, { enable: v })} label={t("codex-config.registered.canEnable")} />
-              {t("codex-config.registered.canEnable")}
-            </label>
-            <label className="flex items-center gap-1 text-muted">
-              <Checkbox checked={g.disable} disabled={busy} onChange={(v) => change(g, { disable: v })} label={t("codex-config.registered.canDisable")} />
-              {t("codex-config.registered.canDisable")}
-            </label>
-            <ArmedRemove title={t("codex-config.registered.revoke")} label={t("codex-config.registered.revoke")} disabled={busy} onRemove={() => void write(state.grants.filter((x) => !same(x, g)))} />
-          </li>
-        ))}
-      </ul>
+      {/* Five here and 「全部（M）›」 to 外部 MCP › 授权 (long lists batch 1; inventory §2 #18). */}
+      {mine.length > 0 && <ListCard all={all} items={mine} id="registered-mcp.grants" anchor={settingsAnchorId("registered-grants-all")} compare={byName((g: RegisteredMcpGrant) => grantName(g), locale)}
+        text={(g) => [operatorLabel(g.actorSessionId), mcpAgentName(sidebar, g.targetSessionId), g.enable ? t("codex-config.registered.canEnable") : null, g.disable ? t("codex-config.registered.canDisable") : null]}
+        row={(g) => (
+            <div key={`${g.actorSessionId}|${g.targetSessionId}`} className="-mx-4 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-4 py-1.5 text-xs last:border-b-0" data-registered-grant={`${g.actorSessionId}>${g.targetSessionId}`}>
+              <span className="min-w-0 flex-1 truncate" title={`${operatorLabel(g.actorSessionId)} → ${mcpAgentName(sidebar, g.targetSessionId)}`}>
+                <span className="text-foreground">{operatorLabel(g.actorSessionId)}</span>
+                <span className="text-subtle">{" → "}</span>
+                <span className="text-foreground">{mcpAgentName(sidebar, g.targetSessionId)}</span>
+              </span>
+              <label className="flex items-center gap-1 text-muted">
+                <Checkbox checked={g.enable} disabled={busy} onChange={(v) => change(g, { enable: v })} label={t("codex-config.registered.canEnable")} />
+                {t("codex-config.registered.canEnable")}
+              </label>
+              <label className="flex items-center gap-1 text-muted">
+                <Checkbox checked={g.disable} disabled={busy} onChange={(v) => change(g, { disable: v })} label={t("codex-config.registered.canDisable")} />
+                {t("codex-config.registered.canDisable")}
+              </label>
+              <RemoveButton title={t("codex-config.registered.revoke")} label={t("codex-config.registered.revoke")} disabled={busy} onRemove={() => void revoke(g, `${operatorLabel(g.actorSessionId)} → ${mcpAgentName(sidebar, g.targetSessionId)}`)} />
+            </div>
+        )}
+        basis={t("list.order.name")} order={t("list.order.name")} empty={t("codex-config.registered.noGrantsYet")} effect={{ agents: "next", source: "host" }} onAll={onAll} />}
       <div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-border pt-2 text-xs" data-registered-grant-add="">
         <Select
           label={t("codex-config.registered.operator")}
@@ -469,4 +538,8 @@ function RegisterForm({ service, taken, revision, onDone, onConflict }: { servic
       </div>
     </div>
   );
+}
+
+function byNameSorted(services: readonly RegisteredMcpService[], locale: string): RegisteredMcpService[] {
+  return [...services].sort(byName((x: RegisteredMcpService) => x.name, locale));
 }

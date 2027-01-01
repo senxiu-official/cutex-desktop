@@ -2,12 +2,18 @@
 //   hello        Windows: an RSA key inside Windows Hello wraps it; unwrapping shows Windows' own Hello prompt.
 //   safeStorage  Linux (libsecret / kwallet only, never basic_text) and macOS (Keychain): no per-use verification yet.
 //   devMemory    tests and the isolated dev runs: an injected verifier stands in for Hello; no OS dialog ever.
+import { APP_NAME } from "../../../shared/brand";
 import type { BrowserWindow } from "electron";
 import { createHash } from "node:crypto";
 import type { BrowserPasswordStoreStatus } from "../../../shared/browserIdentity";
+import { systemKeyringAvailable, type SystemKeyringProbe } from "../../systemKeyring";
 
 export type GuardFailure = "auth_cancelled" | "auth_unavailable" | "key_lost";
-export class GuardError extends Error { constructor(readonly code: GuardFailure) { super(code); } }
+export class GuardError extends Error {
+  constructor(readonly code: GuardFailure, native?: { stage: string; status: string }) {
+    super(native ? `${code} [${native.stage}: ${native.status}]` : code);
+  }
+}
 
 export type PromptReason = "create" | "fill" | "show" | "copy" | "grace";
 
@@ -34,18 +40,18 @@ const fingerprint = (bytes: Buffer) => createHash("sha256").update(bytes).digest
 
 const PROMPT: Record<"zh" | "en", Record<PromptReason, string>> = {
   zh: {
-    create: "Cutex 浏览器：建立保管已保存密码的钥匙",
-    fill: "Cutex 浏览器：填写保存的密码",
-    show: "Cutex 浏览器：显示保存的密码",
-    grace: "Cutex 浏览器：开启「验证后 5 分钟内不再问」",
-    copy: "Cutex 浏览器：复制保存的密码",
+    create: `${APP_NAME} 浏览器：建立保管已保存密码的钥匙`,
+    fill: `${APP_NAME} 浏览器：填写保存的密码`,
+    show: `${APP_NAME} 浏览器：显示保存的密码`,
+    grace: `${APP_NAME} 浏览器：开启「验证后 5 分钟内不再问」`,
+    copy: `${APP_NAME} 浏览器：复制保存的密码`,
   },
   en: {
-    create: "Cutex browser: set up the key that protects saved passwords",
-    fill: "Cutex browser: fill a saved password",
-    show: "Cutex browser: show a saved password",
-    grace: "Cutex browser: turn on \"don't ask again for 5 minutes\"",
-    copy: "Cutex browser: copy a saved password",
+    create: `${APP_NAME} browser: set up the key that protects saved passwords`,
+    fill: `${APP_NAME} browser: fill a saved password`,
+    show: `${APP_NAME} browser: show a saved password`,
+    grace: `${APP_NAME} browser: turn on "don't ask again for 5 minutes"`,
+    copy: `${APP_NAME} browser: copy a saved password`,
   },
 };
 export const promptText = (reason: PromptReason, locale: string) => PROMPT[locale.startsWith("zh") ? "zh" : "en"][reason];
@@ -60,9 +66,20 @@ const hwndOf = (window: BrowserWindow | null): bigint | null => {
  * Windows Hello guard (koffi, ./win32). `scope`: null for the app's own data folder; a short id for an instance
  * with its own CUTEX_DESKTOP_USER_DATA (rehearsals, isolated runs), so it never reuses or replaces the owner's key.
  */
-export function helloGuard(locale: () => string, scope: string | null = null): KeyGuard {
+export function helloGuard(locale: () => string, scope: string | null = null, onFailure?: (stage: string, status: string) => void): KeyGuard {
   const HELLO_KEY = scope ? `vault-v1-${scope}` : "vault-v1";
   const win = () => import("./win32");
+  const report = (error: import("./win32").Win32Error) => {
+    const status = `0x${(error.code >>> 0).toString(16).padStart(8, "0").toUpperCase()}`;
+    onFailure?.(error.op, status);
+    return { stage: error.op, status };
+  };
+  function failure(error: unknown, w: typeof import("./win32")) {
+    if (error instanceof GuardError) return error;
+    return error instanceof w.Win32Error
+      ? new GuardError(w.helloFailure(error.code), report(error))
+      : new GuardError("auth_unavailable");
+  }
   return {
     kind: "hello",
     async availability() {
@@ -73,22 +90,24 @@ export function helloGuard(locale: () => string, scope: string | null = null): K
     },
     async wrap(secret, window) {
       const w = await win();
-      let spki: Buffer;
-      if (await w.helloKeyExists(HELLO_KEY)) spki = await w.helloKeyPublic(HELLO_KEY);
-      else {
-        // Brings the app forward so Windows' prompt sits on it (the prompt is owned by this window's handle too).
-        if (window && !window.isDestroyed()) window.focus();
-        try { spki = await w.helloKeyCreate(HELLO_KEY, hwndOf(window), promptText("create", locale())); }
-        catch (error) { throw new GuardError(error instanceof w.Win32Error ? w.helloFailure(error.code) : "auth_unavailable"); }
-      }
-      return { guardId: fingerprint(spki), wrapped: w.helloWrap(spki, secret) };
+      try {
+        let spki: Buffer;
+        if (await w.helloKeyExists(HELLO_KEY)) spki = await w.helloKeyPublic(HELLO_KEY);
+        else {
+          // The app window owns the Windows prompt.
+          if (window && !window.isDestroyed()) window.focus();
+          spki = await w.helloKeyCreate(HELLO_KEY, hwndOf(window), promptText("create", locale()), report);
+        }
+        return { guardId: fingerprint(spki), wrapped: w.helloWrap(spki, secret) };
+      } catch (error) { throw failure(error, w); }
     },
     async unwrap(wrapped, guardId, reason, window) {
       const w = await win();
-      if (!(await this.present(guardId))) throw new GuardError("key_lost");
-      if (window && !window.isDestroyed()) window.focus();
-      try { return await w.helloUnwrap(HELLO_KEY, wrapped, hwndOf(window), promptText(reason, locale())); }
-      catch (error) { throw new GuardError(error instanceof w.Win32Error ? w.helloFailure(error.code) : "auth_unavailable"); }
+      try {
+        if (!(await this.present(guardId))) throw new GuardError("key_lost");
+        if (window && !window.isDestroyed()) window.focus();
+        return await w.helloUnwrap(HELLO_KEY, wrapped, hwndOf(window), promptText(reason, locale()), report);
+      } catch (error) { throw failure(error, w); }
     },
     async present(guardId) {
       const w = await win();
@@ -116,34 +135,32 @@ export function credentialSlots(prefix = credentialPrefix(null)): SecretSlots {
 }
 
 /** safeStorage guard (Linux / macOS). `basic_text` (no keyring) is refused: never a plaintext fallback. */
-export type SafeStorageLike = Pick<Electron.SafeStorage, "isEncryptionAvailable" | "encryptString" | "decryptString"> & { getSelectedStorageBackend?: () => string };
+export type SafeStorageLike = SystemKeyringProbe & Pick<Electron.SafeStorage, "encryptString" | "decryptString">;
 /** `source`: Electron's safeStorage, read when first used. */
 export function safeStorageGuard(source: SafeStorageLike | (() => SafeStorageLike)): KeyGuard {
-  const storage = () => (typeof source === "function" ? source() : source);
-  const safeStorage = {
-    isEncryptionAvailable: () => storage().isEncryptionAvailable(),
-    encryptString: (text: string) => storage().encryptString(text),
-    decryptString: (data: Buffer) => storage().decryptString(data),
-    getSelectedStorageBackend: () => storage().getSelectedStorageBackend?.() ?? "unknown",
-  };
-  const usable = () => {
-    if (!safeStorage.isEncryptionAvailable()) return false;
-    if (process.platform !== "linux") return true;
-    const backend = safeStorage.getSelectedStorageBackend?.() ?? "unknown";
-    return backend === "gnome_libsecret" || backend.startsWith("kwallet");
+  const usableStorage = () => {
+    try {
+      const storage = typeof source === "function" ? source() : source;
+      return systemKeyringAvailable(storage) ? storage : null;
+    } catch {
+      return null;
+    }
   };
   return {
     kind: "safeStorage",
-    async availability() { return usable() ? { available: true } : { available: false, reason: "noKeyring" }; },
+    async availability() { return usableStorage() ? { available: true } : { available: false, reason: "noKeyring" }; },
     async wrap(secret) {
-      if (!usable()) throw new GuardError("auth_unavailable");
-      return { guardId: "safeStorage", wrapped: safeStorage.encryptString(secret.toString("base64")) };
+      const storage = usableStorage();
+      if (!storage) throw new GuardError("auth_unavailable");
+      try { return { guardId: "safeStorage", wrapped: storage.encryptString(secret.toString("base64")) }; }
+      catch { throw new GuardError("auth_unavailable"); }
     },
     async unwrap(wrapped) {
-      if (!usable()) throw new GuardError("auth_unavailable");
-      try { return Buffer.from(safeStorage.decryptString(wrapped), "base64"); } catch { throw new GuardError("key_lost"); }
+      const storage = usableStorage();
+      if (!storage) throw new GuardError("auth_unavailable");
+      try { return Buffer.from(storage.decryptString(wrapped), "base64"); } catch { throw new GuardError("key_lost"); }
     },
-    async present() { return usable(); },
+    async present() { return usableStorage() !== null; },
   };
 }
 
@@ -196,7 +213,12 @@ export function memorySlots(initial?: Map<string, { username: string; comment: s
 /** Linux / macOS: sealed entries in one private JSON file beside the index (owner-only mode on POSIX). */
 export function fileSlots(path: string, io: { read(path: string): string | null; write(path: string, text: string): void }): SecretSlots {
   type Row = { username: string; comment: string; blob: string };
-  const load = (): Record<string, Row> => { try { const v = JSON.parse(io.read(path) ?? "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; } };
+  const load = (): Record<string, Row> => {
+    const rows: Record<string, Row> = JSON.parse(io.read(path) ?? "{}");
+    if (!rows || typeof rows !== "object" || Array.isArray(rows) || !Object.values(rows).every(row =>
+      row && typeof row.username === "string" && typeof row.comment === "string" && typeof row.blob === "string")) throw Error("password_store_unavailable");
+    return rows;
+  };
   const save = (rows: Record<string, Row>) => io.write(path, JSON.stringify(rows));
   return {
     async write(name, username, comment, blob) { const rows = load(); rows[name] = { username, comment, blob: blob.toString("base64") }; save(rows); },

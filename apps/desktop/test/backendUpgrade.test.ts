@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
 import type { UpgradeRun, UpgradeStatus } from "../src/shared/backendUpgrade";
-import { applyRequest, canCancel, formatDuration, intervalChoices, intervalWords, minutesOf, modeKeys, RECENT_RUN_MS, refusalKey, releaseNative, runDisplay, runModeKeys, runPhases, runRuntime, runSteps, runtimeLine, upgradeAttention } from "../src/renderer/src/modules/backend-upgrade/model";
+import { BOOTSTRAP_RELEASE } from "../src/shared/hostUpgrade";
+import { applyRequest, canCancel, oldBootstrapEntry, formatDuration, intervalChoices, intervalWords, minutesOf, modeKeys, RECENT_RUN_MS, recoveryCommand, refusalKey, releaseNative, runDisplay, runModeKeys, runPhases, runRuntime, runSteps, runtimeLine, upgradeAttention } from "../src/renderer/src/modules/backend-upgrade/model";
 import { OWNER_ONLY_CAPABILITIES } from "../src/shared/users";
+
+describe("host recovery commands", () => {
+  it.each(["cutex", "tethys-une-core"])("keeps the program reported for the run and rebuilds known arguments for %s", program => {
+    for (const args of ["upgrade status", "service install --dry-run", "upgrade rollback --to r360 --no-follow", "upgrade rollback --to 0.3.0"]) {
+      expect(recoveryCommand(`${program} ${args}`)).toBe(`${program} ${args}`);
+    }
+    expect(recoveryCommand(`${program} upgrade status && echo extra`)).toBeNull();
+    expect(recoveryCommand(`${program};echo extra`)).toBeNull();
+    expect(recoveryCommand(`${program} upgrade rollback --to r360;echo`)).toBeNull();
+    expect(recoveryCommand(`${program} upgrade status\nextra`)).toBeNull();
+  });
+  it("does not rewrite other tools or paths", () => {
+    for (const line of ["systemctl --user status cutex-management-api.service", "/opt/cutex upgrade status"]) {
+      expect(recoveryCommand(line)).toBe(line);
+    }
+  });
+});
 
 const SETTINGS = { channel: "release" as const, source: "https://example.invalid", checkIntervalHours: 6, autoStage: true, autoApply: false, packageRun: "after" as const, packageRunBatch: 5, maxWaitSecs: 3600 };
 
@@ -30,6 +48,14 @@ describe("backend upgrade attention (nav dot)", () => {
     expect(upgradeAttention(status({ run: run({ phase: "committed" }) }))).toBe("none");
     expect(upgradeAttention(status({ managed: false, run: run({ phase: "needs-owner" }) }))).toBe("needsOwner");
     expect(upgradeAttention(status(), { reason: "state", hostId: "h", run: { runId: "upg-000000000001", kind: "apply", phase: "stopping", fromRelease: "r240", toRelease: "r241", servicesDown: true }, available: null, staged: null })).toBe("running");
+  });
+
+  it("uses a recovery event while the last status still offers an install", () => {
+    const staged = { release: "r241", sequence: 241, stagedAt: "", manifestSha256: "x", preflightOk: true };
+    const stale = status({ staged });
+    const needsOwner = { ...run({ phase: "needs-owner" }), servicesDown: true };
+    expect(upgradeAttention(stale, { reason: "state", hostId: "h", run: needsOwner, available: null, staged: "r241" }))
+      .toBe("needsOwner");
   });
 });
 
@@ -167,5 +193,51 @@ describe("backend upgrade: a finished run and the full-mode wording", () => {
     }
     expect(runModeKeys(runRuntime(base, null)).mode).toBe("backend-upgrade.mode.fullPackage");
     expect(runModeKeys(runRuntime({ mode: "reload" }, "0.162.1-r53")).mode).toBe("backend-upgrade.mode.reload");
+  });
+});
+
+describe("signed bootstrap entry on an older managed host", () => {
+  const available = (over: Partial<NonNullable<UpgradeStatus["available"]>> = {}) =>
+    ({ release: "0.3.0", sequence: 19, tag: "cutex-0.3.0", manifestSha256: "a".repeat(64), class: "rollback-safe" as const, mode: "full" as const, ...over });
+  const installed = { release: "0.2.10" };
+  // A bootstrap release in the installed series, so only the update / run decides.
+  const same = "0.2.11";
+
+  it("is folded until the update cannot be used or its last run failed", () => {
+    expect(oldBootstrapEntry(status({ installed }), same)).toBe("folded");
+    expect(oldBootstrapEntry(status({ installed, available: available() }), same)).toBe("folded");
+    expect(oldBootstrapEntry(status({ installed, available: available({ belowFloor: "0.2.9" }) }), same)).toBe("open");
+    for (const phase of ["failed", "rolled-back", "needs-owner"] as const) {
+      expect(oldBootstrapEntry(status({ installed, run: run({ fromRelease: "0.2.10", toRelease: "0.3.0", phase }) }), same)).toBe("open");
+    }
+    expect(oldBootstrapEntry(status({ installed, run: run({ toRelease: "0.3.0", phase: "committed" }) }), same)).toBe("folded");
+    // No bootstrap release, or an installed release it cannot read: the series rule does not apply.
+    expect(oldBootstrapEntry(status({ installed }), null)).toBe("folded");
+    expect(oldBootstrapEntry(status({ installed: { release: "r363" } }))).toBe("folded");
+  });
+
+  it("is not offered for a one-way update: the launcher refuses one on an existing install", () => {
+    expect(oldBootstrapEntry(status({ installed, available: available({ class: "one-way" }) }), same)).toBe("hidden");
+    // Even when it would have opened: below the floor, or after a failed one-way run.
+    expect(oldBootstrapEntry(status({ installed, available: available({ class: "one-way", belowFloor: "0.2.9" }) }), same)).toBe("hidden");
+    for (const phase of ["failed", "rolled-back", "needs-owner"] as const) {
+      expect(oldBootstrapEntry(status({ installed, run: run({ fromRelease: "0.2.10", toRelease: "0.3.0", class: "one-way", phase }) }), same)).toBe("hidden");
+    }
+    // A one-way run that already installed its release says nothing about the next update.
+    expect(oldBootstrapEntry(status({ installed: { release: "0.3.0" }, run: run({ fromRelease: "0.2.10", toRelease: "0.3.0", class: "one-way", phase: "needs-owner" }) }), "0.3.1")).toBe("open");
+    expect(oldBootstrapEntry(status({ installed: { release: "0.3.0" }, run: run({ toRelease: "0.3.0", class: "one-way", phase: "committed" }) }), "0.3.1")).toBe("folded");
+  });
+
+  it("is hidden on every 0.2.x host with the 0.3.1 launcher, reported update or not (every 0.2.x → 0.3.1 upgrade is one-way)", () => {
+    expect(BOOTSTRAP_RELEASE).toBe("0.3.1");
+    // No update reported (check not run, check failed, channel not at 0.3.1 yet), a rollback-safe one, below the floor, a failed run.
+    expect(oldBootstrapEntry(status({ installed }))).toBe("hidden");
+    expect(oldBootstrapEntry(status({ installed: { release: "0.2.12-beta.1" } }))).toBe("hidden");
+    expect(oldBootstrapEntry(status({ installed, available: available() }))).toBe("hidden");
+    expect(oldBootstrapEntry(status({ installed, available: available({ belowFloor: "0.2.9" }) }))).toBe("hidden");
+    expect(oldBootstrapEntry(status({ installed, run: run({ fromRelease: "0.2.10", toRelease: "0.3.1", phase: "failed" }) }))).toBe("hidden");
+    // A later bootstrap release (0.4.x) hides it on 0.3.x hosts; within a series the update / run decides again.
+    expect(oldBootstrapEntry(status({ installed: { release: "0.3.1" } }), "0.4.0")).toBe("hidden");
+    expect(oldBootstrapEntry(status({ installed: { release: "0.3.1" } }))).toBe("folded");
   });
 });

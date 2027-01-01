@@ -91,4 +91,17 @@ describe("QuickChatPromoteDialog", () => {
     expect(sendPromote.mock.calls.at(-1)![2]).toBe(uncertain);
     expect(stopChat).not.toHaveBeenCalled();
   });
+
+  it("an unknown refusal keeps the host's code beside its message (bugs §16)", async () => {
+    state = { sidebar: sidebar("offline") };
+    draw();
+    type("Researcher");
+    sendPromote.mockResolvedValueOnce({ ok: false, error: { code: "promote_weird", message: "boom", retrySame: false }, request: {} });
+    act(() => submit().click());
+    await flush();
+    const alert = host.querySelector("[role=alert]")?.textContent ?? "";
+    expect(alert).toContain("promote.error.other");
+    expect(alert).toContain("boom");
+    expect(alert).toContain("promote_weird");
+  });
 });

@@ -1,17 +1,18 @@
 import type { ApprovalKind, ApprovalRule, ApprovalRuleDraft, PersonalAssistantsApi } from "@cutex-desktop/cutex-client";
 import type { PaContactsApi } from "./paContacts";
+import type { UninstallBridge } from "./uninstall";
+import type { ProfileIsolationView } from "./profileIsolation";
 import type { PaProjectCreationSelection } from "@cutex-desktop/cutex-client/personalAssistants";
-import type { AliasFields } from "@cutex-desktop/cutex-client/models";
 import type { SessionForkRequest, SessionForkResult, SessionForkPreview, SessionForkPreviewRequest } from "./sessionFork";
-import type { AgentMcpResult } from "./sessionMcp";
+import type { AgentMcpResult, ProjectMcpResult } from "./sessionMcp";
 import type { FilesRevertRequest, FilesRevertResult } from "./filesRevert";
-import type { AskReviewFields } from "./delegationReviews";
-import type { CrossHost } from "./crossHost";
 import type { ApprovalPage, OwnerStorePageQuery } from "./notificationPaging";
 import type { ServiceNotificationOpen } from "./serviceNotifications";
+import type { NotifySettingsShellTarget } from "./ownerAlert";
 // IPC contract between Electron main and the renderer. The renderer never sees the cutex token
 // and never talks to the daemon directly; everything goes through these calls.
 import type { AgentPauseResult } from "./agentPause";
+import type { IncomingReviewApi } from "./incomingReview";
 import type { InboundMailInput, InboundMailStatus, MarkExternalInput, NciHelper, NciVerificationInput, NciVerificationStatus } from "./remoteJobs";
 import type { AppLocale } from "./locales";
 import type { CredentialSourcePatch, InterfaceBaseUrls, ProfileVariantFields, ProviderInterface, RuntimeCompatibility, VariantAddRequest, VariantDefaults, VariantResult } from "./profileVariants";
@@ -68,32 +69,77 @@ import type { ResetSchedulePolicy, ResetScheduleView } from "./resetCreditSchedu
 import type { ClaudeAccountCreate, ClaudeAccountList, ClaudeAccountRemoveResult, ClaudeAccountResult, ProfileQuotaDetail } from "./claudeAccounts";
 import type { KimiAccountList, KimiAccountRemoveResult, KimiAccountResult, KimiLoginResult, KimiRegion } from "./kimiAccounts";
 import type { AlarmCancelResult, AlarmList } from "./alarms";
-import type { OwnerPinChange, OwnerPinList, OwnerPinUpdateResult } from "./ownerPins";
+import type { OwnerPinAnswerRequest, OwnerPinChange, OwnerPinList, OwnerPinUpdateResult } from "./ownerPins";
 import type { SkillArchiveList, SkillArchiveResult } from "./skillsArchive";
 import type { RuntimeSkillsAnswer, SkillCopyAnswer, SkillCopyPreviewAnswer, SkillCopyRequest, SkillCopySelection, SkillRuntime } from "./runtimeSkills";
 import type { QuotaAttribution, QuotaHistory } from "./quotaAttribution";
 import type { UsageSourceCreate, UsageSourceDeleteResult, UsageSourcePatch, UsageSourceResult, UsageSourcesView } from "./usageSources";
 import type { WorkflowRunAction, WorkflowRunList, WorkflowRunView } from "./workflows";
+import type { ExternalRequest, ExternalResponse } from "./externalSubagent";
 import type { RestoreCandidates } from "./runtimeRestore";
 import type { HostServiceInfo, UpgradeApplyRequest, UpgradeResult, UpgradeRollbackRequest, UpgradeRollbackResult, UpgradeRun, UpgradeSettings, UpgradeSettingsPatch, UpgradeStaging, UpgradeStatus } from "./backendUpgrade";
 import type { ComponentAction, ComponentResult, ComponentsList } from "./components";
-import type { QuotaContinueResult, QuotaContinueView } from "./quotaContinue";
+import type { QuotaContinueResult, QuotaContinueView, QuotaDefaults, QuotaDefaultsResult, QuotaSetting } from "./quotaContinue";
+import type { QuotaGuardChange, QuotaGuardResult, QuotaGuardView } from "./quotaGuard";
 import type { QueueMergeResult } from "./queueMerge";
 import type { ClaudeRepinResult, ClaudeRuntimeView } from "./claudeRepin";
+import type { AcpRepinResult, AcpRuntimeView } from "./acpRepin";
 import type { HomeResult } from "./home";
 import type { CapabilitiesUser, PeerBindingResult, SelfProfile, SelfProfilePatch, TokenBindingResult, UserCreate, UserPatch, UsersList, UsersResult, UsersSettings, UserWriteResult } from "./users";
-import type { PeerAgents, PeerAuditEntry, PeerCaps, PeerInvite, PeerList, PeerPatch, PeerResult, PeersSettings, PeersSettingsPatch, PeerView } from "./peers";
-import type { ArtifactContent, ArtifactDeleteResult, ArtifactDetail, ArtifactDiff, ArtifactList, ArtifactListQuery, ArtifactPatch, ArtifactPatchResult, ArtifactPublishRequest, ArtifactPublishResult, ArtifactResolveItem, ArtifactUsage } from "./artifactStore";
+import type { OwnHostApplied, OwnHostSource, PeerAgents, PeerUsage, PeerUsagePage, PeerUsageQuery, PeerAuditEntry, PeerInvite, PeerList, PeerPatch, PeerResult, PeersSettings, PeersSettingsPatch, PeerView } from "./peers";
+import type { ArtifactLimitValues } from "./artifactStore";
+import type { ArtifactContent, ArtifactDeleteResult, ArtifactDetail, ArtifactDiff, ArtifactNotifyReadersResult, ArtifactReadersPage, ArtifactList, ArtifactListQuery, ArtifactPatch, ArtifactPatchResult, ArtifactPublishRequest, ArtifactPublishResult, ArtifactResolveItem, ArtifactUsage } from "./artifactStore";
 
 export type { AddSshHostRequest, DirBrowse, HostAppearancePatch, HostConnView, HostGroup, HostGroupDraft, HostOwner, HostPlatform, HostResult, HostsState, HostStartOn, HostTestResult, HostView, SshConnectAs, SshConnectAsRequest, SshErrorView, SshHostPatch, TunnelView, ViewScope } from "./hosts";
 
 export type { ApprovalPolicy, LaunchOverrides, LaunchPermissions, NewThreadDefaults, NewThreadDefaultsPatch, SandboxMode, ThreadKind } from "./launch";
 
+import type {
+  QuotaGauge, QuotaReaderConfig, QuotaConfigView, ProfileAccountLink, ProfileAppearanceRevisions,
+  ProfileConfig, ModelContextSupport, ProfileModelsView, CatalogModelPatch, ModelOption,
+} from "./ipcProfiles";
+export type {
+  QuotaGauge, QuotaReaderConfig, QuotaReaderName, QuotaConfigView, ProfileAccountLink,
+  ProfileAppearanceRevisions, ReasoningSummaryMode, WebSearchMode, ProfileConfig, ContextSource,
+  ContextEffective, ContextValues, ContextSettingsLayers, ModelContextSupport, CatalogModel, ModelsSource,
+  UnavailableModel, ProfileModelsView, CatalogModelPatch, ModelOption,
+} from "./ipcProfiles";
+
+import type { ImageBusyBehavior, QueuePromoteResult, SubmitOptions, PickedImage } from "./ipcInput";
+export type {
+  ImageBusyBehavior, ImageDelivery, ExtraInput, QueuePromoteResult, SubmitOptions, PickedImage,
+} from "./ipcInput";
+
+import type {
+  ServiceView, ServicePatch, ServiceRegisterRequest, ServicesList, ServicesSettings,
+  ServicesSettingsPatch,
+} from "./ipcServices";
+export type {
+  ServiceIdlePreset, ServiceView, ServicePatch, ServiceRegisterRequest, ServicesList,
+  ServiceReclaimReason, ServiceTombstone, AgentPersistentApproval, ServicesSettings,
+  ServicesSettingsPatch,
+} from "./ipcServices";
+
+import type { AskSummary, AskFilter, AskIdLookup, AskDetail, AskAnswerPage } from "./ipcDelegations";
+export type {
+  AskExecution, AskHold, AskReview, AskClosed, AskInterruptReason, AskRequester, AskRemote, AskLateAnswer,
+  AskAttemptView, AskAwaitView, AskJobView, AskSummary, ContinuationWait, AskFilter, AskIdLookupHit,
+  AskIdLookup, AskDetail, AskQuestion, AskAnswerPage,
+} from "./ipcDelegations";
+
+import type {
+  JobStream, JobListPage, JobListParams, JobServiceCapabilities, JobOutputPage, JobResult,
+} from "./ipcJobs";
+export type {
+  JobState, JobStream, JobStreamSummary, JobRow, JobListPage, JobListParams, JobServiceCapabilities,
+  JobOutputPage, JobResult,
+} from "./ipcJobs";
+
 export type LocalDaemonSetup = "notInstalled" | "notRunning";
 export type DaemonState =
   | { kind: "connecting"; baseUrl: string }
   /** `platform`: cutex `/v2/host.platform` (absent in older fixtures). */
-  | { kind: "connected"; baseUrl: string; hostId: string; platform?: string; instanceId?: string }
+  | { kind: "connected"; baseUrl: string; hostId: string; platform?: string; arch?: string; instanceId?: string }
   /** `setup` (this machine only): no cutex config / token here = cutex is not installed yet (first
    *  run), else installed but its management service is not running. Absent for remote hosts. */
   | { kind: "unreachable"; baseUrl: string; message: string; setup?: LocalDaemonSetup }
@@ -112,10 +158,12 @@ export interface SidebarSnapshot {
   /** The host's Claude runtime for new sessions (`GET /v2/sessions` `claudeRuntime`); absent on older cutex. */
   claudeRuntime?: HostClaudeRuntime;
   /**
-   * The list leaves agents out (the archived listing failed, or hidden agents were refused): nothing may be judged
+   * The list leaves agents out (archives pending, unreadable rows, or hidden agents refused): nothing may be judged
    * deleted by it (storage audit 2026-10-23: stored Shelves were pruned against such a list).
    */
   partial?: true;
+  /** On a partial live snapshot, only the archives are incomplete. A cached list or peek never proves absence. */
+  activeComplete?: true;
   /**
    * The archived agents are not read yet (`retired` is empty, `partial` is set): they are read on demand
    * (`sidebarLoadArchived`). `count` comes from the catalog's ID pages; null on older cutex.
@@ -127,70 +175,9 @@ export interface SidebarSnapshot {
   cached?: true;
 }
 
-/** One quota gauge (cutex `GET /v2/profiles/{profile}/quota`, or derived from codex rate limits). */
-export interface QuotaGauge {
-  id: string;
-  label: string;
-  kind: "window" | "balance";
-  remainingPercent: number | null;
-  balance: string | null;
-  /** Unix seconds. */
-  resetAt: number | null;
-  windowLabel: string | null;
-  /** cutex `quota-display-label`: free-text label (e.g. 余额) shown instead of `label`; null / absent otherwise. */
-  displayLabel?: string | null;
-  observedAt: number | null;
-  stale: boolean;
-  /** Set when cutex could not resolve the reader config. */
-  error?: string | null;
-}
-
-/** cutex quota reader config (stored snake_case; mirrors `src/profiles/quota.rs` Config). */
-export interface QuotaReaderConfig {
-  enabled: boolean;
-  url: string;
-  auth: "profile_api_key" | "none";
-  label: string;
-  refresh_seconds: number;
-  /** `used_ratio`: used share 0..1 (cutex `kimi-code-plan`; e.g. the Kimi Code monthly total). */
-  mode: "remaining_and_limit" | "used_and_limit" | "remaining_percent" | "used_percent" | "used_ratio" | "balance";
-  value_pointer: string;
-  limit_pointer: string;
-  reset_pointer: string;
-  reset_format: "rfc3339" | "unix_seconds" | "unix_millis";
-  window_label?: string | null;
-  /** cutex `quota-display-label`: 1–6 display columns (CJK = 2) shown instead of `label`; "" clears it on PUT. */
-  display_label?: string | null;
-  /** cutex `kimi-code-plan`: a window the response may leave out; never read → no gauge. Absent = false. */
-  optional?: boolean;
-}
-
-/**
- * cutex `profile-generic-switches`: explicit quota readers (`quota-config` `preset`). `usage_endpoint`,
- * `zhipu_coding_plan` and `kimi_code_plan` follow the profile's Base URL; the balance readers use their fixed
- * endpoint.
- */
-export type QuotaReaderName = "usage_endpoint" | "deepseek_balance" | "moonshot_balance" | "moonshot_cn_balance" | "zhipu_coding_plan" | "openrouter_key" | "kimi_code_plan";
-
-export interface QuotaConfigView {
-  profile: { id: string; name: string };
-  /**
-   * `custom`, a reader (cutex profile-generic-switches) or `auto`: older cutex's host-based choice; on a
-   * cutex with readers only a legacy, read-only leftover (PUT refuses it). A newer cutex may name a
-   * reader this build doesn't know (shown by its raw name).
-   */
-  preset: "custom" | "auto" | QuotaReaderName | (string & {});
-  /** profile-generic-switches: the values PUT accepts for `preset` (`custom` + readers). Absent on older cutex. */
-  presetOptions?: string[];
-  primary: QuotaReaderConfig;
-  extras: QuotaReaderConfig[];
-  resolvedPrimary: QuotaReaderConfig | null;
-  presetError: string | null;
-}
-
 export interface CapabilitiesView {
   /** r260 non-durable text opt-in (normalized into featureList by main). */
-  features?: { runtimePruneV1?: boolean; liveTextDeltas?: boolean; ownerAdmissionHeldV1?: boolean; ownerAdmissionStateV1?: boolean; ownerAdmissionBusyV1?: boolean; formalAgentNameRenameV1?: boolean; quickChatPromoteV1?: boolean; baiduPan?: boolean; servicesWorkersV1?: boolean; profileAvatarStyleTheme32?: boolean; profileModelVisibility?: boolean; sessionAvatarPictures?: boolean; peerAgentAvatarPictures?: boolean };
+  features?: { profileLoginHints?: boolean; profileKeyCheckV2?: boolean; sameServiceProfileSwitchV1?: boolean; profileAccountCleanup?: boolean; runtimePruneV1?: boolean; liveTextDeltas?: boolean; ownerAdmissionHeldV1?: boolean; ownerIngressV1?: boolean; ownerIngressAllV1?: boolean; ownerAdmissionStateV1?: boolean; ownerAdmissionBusyV1?: boolean; formalAgentNameRenameV1?: boolean; quickChatPromoteV1?: boolean; baiduPan?: boolean; workModesV1?: boolean; servicesWorkersV1?: boolean; profileAvatarStyleTheme32?: boolean; profileModelVisibility?: boolean; sessionAvatarPictures?: boolean; projectIconPictures?: boolean; peerAgentAvatarPictures?: boolean; paParityV1?: boolean };
   /** r258 native event media references (also advertised in featureList). */
   eventMediaBlobs?: boolean;
   /** Build identity (cutex r224+; absent on older cutex). */
@@ -224,6 +211,8 @@ export interface UsageAmounts {
   apiEquivalentUsd?: number;
   /** cutex `usage-turn-shape`: the largest input of one model request in this row (the context one step carried). */
   maxRequestInput?: number;
+  /** cutex usage-pricing: the priced part in its own non-USD currency (rate: units per 1 USD); rows only, when one currency. */
+  originalCost?: { currency: string; amount: number; rate: number; rateDate?: string | null; rateSource?: string | null } | null;
 }
 
 /** `GET /v2/usage` (cutex usage ledger; local calendar days, inclusive). */
@@ -285,6 +274,9 @@ export interface FsDir {
 }
 
 export interface FsFile {
+  /** fs-file-window: byte position and revision echoed for an explicit offset. */
+  offset?: number;
+  revision?: string;
   path: string;
   size: number;
   modifiedAt: string;
@@ -314,14 +306,6 @@ export interface GitStatus {
   /** Files changed while cutex scanned (newer cutex; absent on older hosts): shown, and read once more soon. */
   possiblyStale?: boolean;
 }
-
-export interface ProfileAccountLink {
-  accountKey: string;
-  basis: "claude-account" | "chatgpt-user" | "api-key" | "manual";
-  source: "auto" | "manual";
-  secretId: string;
-}
-export type ProfileAppearanceRevisions = Partial<Record<"color" | "avatarThemes" | "avatarStyle" | "introGreeting" | "avatar" | "introPortrait" | "planLabel", { etag: string | null; updatedAt: string | null }>>;
 
 /** `GET /v2/profiles` item. */
 /** `ProfileVariantFields`: cutex profile-runtime-variants (shared/profileVariants.ts); absent on older hosts. */
@@ -477,6 +461,7 @@ export interface DshProfileOptions {
  * providers carry their own `baseUrl`; `custom` has none (`baseUrlRequired`).
  */
 export interface ProfilePreset {
+  candidateModels?: string[];
   /** Additive backend authority for the new-profile preview. */
   runtimeCompatibility?: RuntimeCompatibility[];
   providerInterfaces?: ProviderInterface[];
@@ -548,6 +533,8 @@ export interface CutexRefusal {
   sessions?: { cutexSessionId: string; displayName: string; lifecycle?: "active" | "retired" }[];
   /** session_referenced: forks still read this agent's history (native refuses thread/delete). */
   forkReferences?: boolean;
+  /** A peer route's refusal relayed from the other host: its own code (cutex `details.remoteCode`). */
+  remoteCode?: string;
   /** owner_local_only / owner_person_local_only / device_scope_denied: cutex `details` (shared/users.ts accessRefusalOf). */
   access?: import("./users").AccessRefusalDetails;
   /** variant_in_use: how many agents (archived included) are bound to the variant. */
@@ -574,45 +561,8 @@ export interface SafetyGrantNotice { inputId: string; messageId: string }
 /** Longest owner reply cutex accepts (`cutex/ownerNotify/reply` text 1–20000). */
 export const OWNER_REPLY_MAX = 20000;
 
-export type ReasoningSummaryMode = "auto" | "detailed" | "concise" | "none";
-/** Codex `web_search` (its WebSearchMode). */
-export type WebSearchMode = "disabled" | "cached" | "indexed" | "live";
-
-export interface ProfileConfig {
-  model: string | null;
-  modelProvider: string | null;
-  forcedLoginMethod: string | null;
-  modelReasoningEffort: string | null;
-  /** Reasoning summaries (Codex `model_reasoning_summary`); null = the model's default (GPT models:
-   *  none). Absent from cutex builds that don't expose it (profile-reasoning-summary). */
-  modelReasoningSummary?: ReasoningSummaryMode | null;
-  /** Codex `tools.update_plan.enabled`: registers the `update_plan` tool (the capsule's 进程); null =
-   *  Codex default (off). Absent from cutex builds that don't expose it (profile-update-plan). */
-  updatePlanEnabled?: boolean | null;
-  /** Codex `web_search`: the built-in web search tool; null = Codex default (cached). Gemini relays
-   *  need "disabled" (they refuse built-in tools next to function calls). Absent from cutex builds
-   *  that don't expose it (profile-web-search). */
-  webSearch?: WebSearchMode | null;
-  modelCatalogJson: string | null;
-  modelContextWindow: number | null;
-  modelAutoCompactTokenLimit: number | null;
-  /** profile-model-context-v1 (Native): exclusive with modelAutoCompactTokenLimit (setting one clears the other). */
-  modelAutoCompactPercent?: number | null;
-  /** profile-model-context-v1 (Native): the one-shot migration marker (read only). */
-  modelContextSettingsV1?: boolean;
-  providerName: string | null;
-  providerBaseUrl: string | null;
-  providerEnvKey: string | null;
-  providerWireApi: string | null;
-  requestMaxRetries: number | null;
-  streamMaxRetries: number | null;
-  streamIdleTimeoutMs: number | null;
-  websocketConnectTimeoutMs: number | null;
-  requiresOpenaiAuth: boolean | null;
-  supportsWebsockets: boolean | null;
-}
-
 export interface ProfileDetail extends ProfileItem {
+  isolation?: ProfileIsolationView;
   /** Owner/full-only manual marker for exact undo; never an automatic identity. */
   accountLink?: string | null;
   detail: {
@@ -740,162 +690,6 @@ export type ProfilePatch = { options?: { dsh: DshProfileOptions } } & Partial<{ 
   proxy?: ProfileProxyPatch | null;
 };
 
-/** `reference` / `notApplicable`: Claude rows (the adapter's nominal window; Claude Code decides compaction).
- *  profile-model-context-v1 adds `model` (the row's own setting), `runtimeDefault` and `unsupported`. */
-export type ContextSource = "model" | "profile" | "catalog" | "default90Percent" | "runtimeDefault" | "unsupported" | "unknown" | "reference" | "notApplicable" | "preserved" | (string & {});
-
-/** A row's resolved context values with each field's own source (window and compaction are independent). */
-export interface ContextEffective {
-  contextWindow: number | null;
-  contextWindowSource: ContextSource;
-  /** Claude: the window is a reference / compaction-calculation window, not server capacity. */
-  contextWindowIsReference?: boolean;
-  autoCompactTokenLimit: number | null;
-  autoCompactTokenLimitSource: ContextSource;
-  /** profile-model-context-v1. Null in absolute mode (never derived from two numbers). */
-  autoCompactPercent?: number | null;
-  autoCompactPercentSource?: ContextSource;
-}
-
-/** One layer of a row's context settings (P13 B, docs/model-context-contract.md); a missing / null number = absent. */
-export interface ContextValues {
-  contextWindow?: number | null;
-  autoCompactPercent?: number | null;
-  autoCompactTokenLimit?: number | null;
-}
-
-/** P13 B: `catalog` = built-in recommendations, `owner` = what the owner set on this model, `preserved` = the old
- *  effective value kept at upgrade where B would have changed it (wins until restored or edited). */
-export interface ContextSettingsLayers {
-  catalog: ContextValues;
-  owner: ContextValues;
-  preserved: ContextValues;
-}
-
-/** profile-model-context-v1: `reason` is a code (nativeModelContextSettingsV2Required — earlier …V1Required —,
- *  claudeModelContextSettingsV1Required, dshContextSettingsUnsupported, kimiContextSettingsUnsupported) or null. */
-export interface ModelContextSupport {
-  supported: boolean;
-  reason: string | null;
-}
-
-export interface CatalogModel extends AliasFields {
-  id: string;
-  /** cutex profile-model visibility (r300-kit): `hide` = left out of the composer's model menu, still listed and
-   *  editable on the Profile page (lib/modelVisibility). Absent on older cutex. */
-  visibility?: "list" | "hide";
-  /** The owner chose `visibility` (false: the backend default, e.g. non-chat models start hidden). */
-  visibilityOwnerSet?: boolean;
-  /** Row revision for `expectedRevision`: an opaque 64-character hex string (a stale one answers 409 revision_conflict). */
-  revision?: string | null;
-  /** Codex `modelSpecialty` (search, image, …) when the provider metadata names one. */
-  modelSpecialty?: string | null;
-  /** Mock / pre-contract spelling of `visibility: "hide"` (read only). */
-  hidden?: boolean;
-  /** Actual upstream model for a named configuration; absent/null for ordinary model rows. */
-  requestModel?: string | null;
-  /** cutex `profile-model-display-names`: this profile's name for the entry (null = none). */
-  entryDisplayName?: string | null;
-  displayName: string | null;
-  contextWindow: number | null;
-  maxContextWindow: number | null;
-  autoCompactTokenLimit: number | null;
-  /** profile-model-context-v1: the row's own auto-compact share (exclusive with autoCompactTokenLimit). */
-  autoCompactPercent?: number | null;
-  effectiveContextWindowPercent: number | null;
-  inputModalities: string[];
-  supportedReasoningEfforts: string[];
-  defaultReasoningEffort: string | null;
-  isDefault: boolean;
-  discovered: boolean;
-  effective: ContextEffective;
-  /** P13 B: the row's layers. Present: the flat numbers above are catalog recommendations, not owner settings. */
-  contextSettings?: ContextSettingsLayers;
-  /** P13 B: resolved defaults for the labels — `model` as if this row's own setting were cleared (keeps the Profile's),
-   *  `profile` as if the Profile's were cleared too. Null numbers = not known (show 默认 without a number). */
-  defaultValues?: { model: ContextEffective; profile: ContextEffective };
-  /** Claude reference rows: `alias` / `pinned` / `default` / `custom`; absent on Codex rows. */
-  kind?: string;
-  /** Claude reference rows: false when the model's effort levels are unknown (aliases); true + no levels = it has none. */
-  effortSupportKnown?: boolean;
-  /** cutex resolved-reasoning-effort: the owner's own level for this model (null = none). */
-  modelReasoningEffort?: string | null;
-  /** cutex resolved-reasoning-effort: the resolution a new agent on this row gets (read with cutex-client models/modelResolution). */
-  reasoningEffort?: unknown;
-}
-
-/**
- * Where a profile's model list came from (cutex `/models` → `modelsSource`):
- * `catalog` (editable model catalog), `nativeCache` (cute-codex models_cache.json), `nativeBundled`
- * (the list compiled into cute-codex), `claudeAliases`. Newer cutex adds `native` (the installed
- * cute-codex) and `notInBundled` (cached slugs missing from the compiled list).
- */
-export interface ModelsSource {
-  kind: "catalog" | "nativeCache" | "nativeBundled" | "claudeReference" | "claudeAliases" | "overlay" | (string & {});
-  /** `claudeReference`: the adapter catalog's date. */
-  updatedAt?: string | null;
-  clientVersion?: string | null;
-  fetchedAt?: string | null;
-  cliSha256?: string | null;
-  native?: { version?: string | null; cliSha256?: string | null } | null;
-  notInBundled?: string[] | null;
-  /** `overlay` (cutex `profile-catalog-overlay`): the live upstream list the profile's edits apply to; null when unavailable. */
-  upstream?: ModelsSource | null;
-}
-
-/** cutex `profile-catalog-overlay`: an edited entry whose model (or a configuration's base model) left upstream. */
-export interface UnavailableModel {
-  id: string;
-  requestModel: string | null;
-  displayName: string | null;
-  entryDisplayName?: string | null;
-  reason: "baseModelMissing" | "modelMissing" | (string & {});
-}
-
-export interface ProfileModelsView {
-  profile: { id: string; name: string };
-  catalogSupported: boolean;
-  /** Requires both profile-model-variants and a compatible native runtime. */
-  modelVariantsSupported?: boolean;
-  /** cutex profile-model visibility: this Profile's rows take `visibility` writes (absent on older cutex). */
-  modelVisibilitySupported?: boolean;
-  /** Older daemons only expose editable catalogs for API-key discovery. */
-  discoverySupported?: boolean;
-  /** Absent on older cutex. */
-  modelsSource?: ModelsSource | null;
-  /** Why `models` is empty (e.g. no native cache yet); absent on older cutex. */
-  modelsUnavailableReason?: string | null;
-  catalogPresent: boolean;
-  /** cutex `profile-catalog-overlay`: the list follows upstream (official profiles); edits are kept as this profile's overlay. */
-  followsUpstream?: boolean;
-  catalogOverlay?: { entries: number; migratedFrom: string | null } | null;
-  unavailableModels?: UnavailableModel[];
-  selectedModel: string | null;
-  /** false: the runtime decides compaction itself (Claude profiles); absent on older cutex. */
-  autoCompactApplies?: boolean;
-  /** profile-model-context-v1: the selected Native supports the unified settings (Claude: false; see the support). */
-  modelContextSettingsV1Supported?: boolean;
-  /** profile-model-context-v1: this Profile's migration marker. */
-  modelContextSettingsV1?: boolean;
-  modelContextSettingsSupport?: ModelContextSupport;
-  profileOverrides: { modelContextWindow: number | null; modelAutoCompactTokenLimit: number | null };
-  /** P13 B: the Profile controls' default labels — the selected model's `defaultValues.profile` (byModel: every row's). */
-  profileDefaultValues?: { selectedModel: string | null; selected: ContextEffective | null; byModel?: Record<string, ContextEffective> };
-  discovery: { sourceUrl: string; fetchedAt: string; models: string[] } | null;
-  models: CatalogModel[];
-  unsupportedModelFields: string[];
-  precedence: unknown;
-}
-
-export type CatalogModelPatch = Partial<Pick<CatalogModel, "requestModel" | "displayName" | "contextWindow" | "maxContextWindow" | "autoCompactTokenLimit" | "autoCompactPercent" | "effectiveContextWindowPercent" | "inputModalities" | "supportedReasoningEfforts" | "defaultReasoningEffort" | "visibility">> & {
-  /** With `visibility`: the row's `revision` (opaque hex string); cutex answers 409 revision_conflict when it is stale. */
-  expectedRevision?: string;
-  /** P13 B: drop the row's upgrade-preserved window / compaction (the owner's own setting shows again). A separate
-   *  request: never together with an edit of the same field (cutex refuses it). */
-  restorePreservedContextWindow?: true;
-  restorePreservedAutoCompaction?: true;
-};
-
 export interface UserInstructions {
   path: string;
   exists: boolean;
@@ -907,6 +701,27 @@ export interface UserInstructions {
 }
 
 export type PromptCacheKeyStatus = "off" | "pending" | "active" | "unsupported" | "probe_failed";
+
+/** cutex project-workspace-root: `root` is the effective absolute path; `configuredRoot` the owner's choice (null = default). */
+export interface ProjectWorkspaceRootView {
+  root: string;
+  configuredRoot: string | null;
+}
+
+/** cutex `operation-notice-switches-v1`: the routine operation-notice switches (absent field = unchanged in a PATCH).
+ *  `serviceChanges` (SERVICE_CHANGED notices) is absent on hosts that predate it. */
+export interface OperationNoticeSwitches {
+  memberLifecycle?: boolean;
+  runtimeSettings?: boolean;
+  serviceChanges?: boolean;
+}
+
+/** cutex r357 A: limits on agents' external commands (lib/externalCommandLimits). A PATCH carries one or more fields. */
+export interface ExternalCommandLimits {
+  perAgent: number;
+  perHost: number;
+  timeoutSeconds: number;
+}
 
 export interface GlobalSettings {
   /** Newer hosts: Claude Code source; omitted by hosts without bundled CLI support. */
@@ -973,10 +788,19 @@ export interface GlobalSettings {
   /** cutex `wake-busy-wait` (r220; absent on older cutex): a wake / delegation results for a busy Codex
    *  agent wait this long for the turn to end, then are read at its next step. 0 = next step at once;
    *  null = never early (wait for the turn end). Read per delivery (no restart). PATCH `{agentBus:
-   *  {wakeBusyWaitSecs}}`; a negative value is stored as null. */
-  agentBus?: { wakeBusyWaitSecs: number | null };
-  agentBusDefault?: { wakeBusyWaitSecs: number | null };
-  agentBusRange?: { wakeBusyWaitSecs: [number, number] };
+   *  {wakeBusyWaitSecs}}`; a negative value is stored as null.
+   *  cutex `agent-wake-chain-limit-v1` (r332) adds `wakeChainLimit`: how many times in a row two local agents may
+   *  wake each other without an owner action before a wake is delivered as a note (1-20; null = no limit;
+   *  default 5; owner only). PATCH merges by key, so each field can be sent alone.
+   *  cutex `operation-notice-switches-v1` (r357) adds `operationNotices`: whether this host's newly generated routine
+   *  operation notices reach agent conversations — `memberLifecycle` (online / offline / restart) and
+   *  `runtimeSettings` (model / effort / fast / service tier). Both default true; PATCH merges by key, so
+   *  `{agentBus: {operationNotices: {runtimeSettings: false}}}` leaves the other switch alone. */
+  agentBus?: { wakeBusyWaitSecs?: number | null; wakeChainLimit?: number | null; operationNotices?: OperationNoticeSwitches };
+  agentBusDefault?: { wakeBusyWaitSecs?: number | null; wakeChainLimit?: number | null; operationNotices?: OperationNoticeSwitches };
+  agentBusRange?: { wakeBusyWaitSecs?: [number, number]; wakeChainLimit?: [number, number] };
+  /** cutex r357 A; absent on older hosts. Partial in a PATCH. */
+  externalCommandLimits?: Partial<ExternalCommandLimits>;
   /** cutex `peers-v2`: global cross-host settings. Changed through `patchPeersSettings`. */
   peers?: PeersSettings;
   /** cutex `admission-order` (absent on older cutex): `ownerMayPassAsks` (default true) lets the owner
@@ -998,17 +822,14 @@ export interface GlobalSettings {
   heavyReadConcurrencyActive?: number;
   /** Allowed manual choices, currently [2, 4, 6, 8] (read-only). */
   heavyReadConcurrencyOptions?: number[];
+  /** The artifact store's limits for the whole host (shared/artifactStore ArtifactLimits; read at every publish).
+   *  PATCH takes any subset, e.g. `{ artifacts: { quotaBytes } }`. */
+  artifacts?: Partial<ArtifactLimitValues> & Record<string, unknown>;
+  /** The built-in limits (read-only). */
+  artifactsDefault?: Partial<ArtifactLimitValues> & Record<string, unknown>;
+  /** Each limit's `[min, max]` in bytes (read-only). */
+  artifactsRange?: Record<string, unknown>;
 }
-
-/** `imageInput.busyBehavior` of the host settings (image-input-steering). */
-export type ImageBusyBehavior = "queue" | "steer";
-
-/**
- * image-input-steering: how the native actually took a message's images (submit / queue-steer success,
- * `cutex/userInput/submitted`), only when it really accepted them: `pathText` = the image's file path on
- * the target host as text (Claude), `nativeImage` = the image itself. Not "the model saw the image".
- */
-export type ImageDelivery = "pathText" | "nativeImage";
 
 /** cutex capability for {@link SessionSandboxExtras}: live network / extra writable roots of a session. */
 export const SESSION_SANDBOX_EXTRAS_FEATURE = "session-sandbox-extras";
@@ -1271,7 +1092,7 @@ export interface AgentSecurityPatch {
 /** cutex owner approval (`GET /v2/approvals`, feature `owner-approvals`). */
 export interface ApprovalRecord {
   approvalId: string;
-  kind: "managed_service" | "service_lifetime" | "static_root" | "agent_profile" | "ask_delivery" | "browser_claim" | "browser_open" | "workflow_run" | (string & {});
+  kind: "managed_service" | "service_lifetime" | "static_root" | "agent_profile" | "ask_delivery" | "browser_claim" | "browser_open" | "workflow_run" | "personal_assistant_permanent_delete" | (string & {});
   /** `outside_caller_envelope`, `profile_requires_approval`, … */
   reason: string;
   requesterCutexSessionId: string;
@@ -1388,6 +1209,10 @@ export interface OutdatedRuntimeAgent {
   threadStatus: string | null;
   /** Its pinned package files were deleted: the upgrade is a repair (cutex feat/runtime-packages-repair). */
   repair?: boolean;
+  /** cutex runtime-upgrade-archived-v1: an archived agent; moved offline, without an undo record. */
+  archived?: boolean;
+  /** Archived, and its history is in the archive location: cutex skips it (`historyArchived`) until it is restored. */
+  historyArchived?: boolean;
 }
 
 export type RuntimePackageItemState = "pending" | "running" | "moved" | "skipped" | "failed";
@@ -1492,6 +1317,11 @@ export interface DirectorRotationStart {
   /** 60–86400; cutex default 600. */
   handoffTimeoutSecs?: number;
   successor: { name?: string; profile?: string; model?: string; reasoningEffort?: string; cwd?: string };
+  /**
+   * An existing member as the successor (cutex `owner-rotation-existing-v1`): the old Director writes its handoff note,
+   * then this member takes the seat; nothing is created and `successor` stays empty.
+   */
+  successorCutexSessionId?: string;
 }
 
 export interface DirectorRotation {
@@ -1582,32 +1412,18 @@ export interface StuckBusDiscarded {
   messageId: string;
   /** False when it was already discarded (or already gone from every queue). */
   changed: boolean;
-  /** The record is terminal, but the live bus could not be told to drop it (the runtime ACKs it on its next poll). */
+  /** The live bus could not be told to drop it. With a durable terminal record the runtime ACKs it on its next poll;
+   *  for a message only in memory the removal stays unconfirmed (it may still be delivered). */
   liveWithdrawError: string | null;
+  /** cutex `durable`: true = a durable record is now terminal; false = the message was only in memory (`liveOnly` / null);
+   *  null = the host did not say (an older reply): the row's own `durable` decides. */
+  durableRecord: boolean | null;
+  /** cutex r323+: the in-memory withdrawal failed and nothing durable stops delivery (null: an older host — decided from
+   *  `liveWithdrawError` and `durableRecord`). */
+  withdrawUnconfirmed: boolean | null;
 }
 
 export type StuckBusDiscardResult = { ok: true; discarded: StuckBusDiscarded } | { ok: false; error: CutexRefusal };
-
-/** cutex resolved-reasoning-effort: Claude `model/list` rows carry the SDK alias resolution (cutex-client models/modelResolution). */
-export interface ModelOption extends AliasFields {
-  id: string;
-  model: string;
-  displayName: string;
-  description: string;
-  efforts: string[];
-  defaultEffort: string;
-  isDefault: boolean;
-  /** cute-codex InputModality tags ("text", "image", …). */
-  inputModalities: string[];
-  /** The model's Fast service tier id (`priority`) from `serviceTiers`; null / absent = no Fast mode (shared/fastMode). */
-  fastTier?: string | null;
-  /** The model's tiers above standard (Fast / Ultrafast) from `serviceTiers` (shared/fastMode speedTiersOf); absent on older mains. */
-  speedTiers?: import("./fastMode").SpeedTier[];
-  /** Hidden from the composer's model menu (listed with `includeHidden`, so a hidden current model is not 「不支持」). */
-  hidden?: boolean;
-  /** Codex `Model.modelSpecialty` (search, image, …), when the backend fills it: the menu puts it under 专用模型. */
-  specialty?: string;
-}
 
 export type ServerRequestReply = { result: unknown } | { error: { code: number; message: string } };
 
@@ -1707,7 +1523,10 @@ export interface ThreadSearchPage {
 
 import type { StorageOverview, StorageRefresh, StorageItemsPage, StorageItemQuery } from "./storage";
 import type { StorageCleanupApi } from "./storageCleanup";
+import type { StorageLocationsApi } from "./storageLocations";
+import type { ArchivedWorkspacesApi } from "./archivedWorkspaces";
 import type { SearchTurnPreview, SessionSearchQuery, SessionSearchResponse } from "./sessionSearch";
+import type { MemberScopeList, MemberScopeRow } from "./memberScope";
 
 export interface HistoryMediaExpected { mime: string; size: number }
 export type HistoryMediaPayload = { bytes: Uint8Array; mime: string; size: number } | { dataUrl: string };
@@ -1715,7 +1534,16 @@ export type ImageActionInput = { kind: "media" | "blob"; sessionId: string; sha2
   | { kind: "inline"; dataUrl: string };
 export type ImageActionResult = { status: "copied" | "saved" | "cancelled" };
 
-export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi, "paOverview">, PaContactsApi {
+/**
+ * What thread/settings/update answered. `appliesOn: "nextTurn"` (r324 Claude runtime): a model / effort switch during a
+ * running turn waits for the next turn — the running turn keeps its pair. Absent (older hosts / runtimes): applied now.
+ */
+export interface ThreadSettingsUpdateResult {
+  appliesOn?: "now" | "nextTurn";
+}
+
+import type { SameServiceApi } from "./sameService";
+export interface DaemonApi extends IncomingReviewApi, StorageCleanupApi, StorageLocationsApi, ArchivedWorkspacesApi, Omit<PersonalAssistantsApi, "paOverview">, PaContactsApi, SameServiceApi {
   storage(): Promise<StorageOverview | null>;
   storageRefresh(stores?: string[]): Promise<StorageRefresh>;
   storageItems(storeId: string, query?: StorageItemQuery): Promise<StorageItemsPage>;
@@ -1743,6 +1571,8 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   sidebarLoadArchived(): Promise<void>;
   /** During the host's first sidebar read: the agents read so far; null otherwise. */
   sidebarPeek(): Promise<SidebarSnapshot | null>;
+  /** Single-session Management evidence when output predates the live subscription. */
+  sessionWork(sessionId: string, generation: number, turnId: string): Promise<"generating" | "toolExecuting" | "held" | null>;
   /**
    * `turnLimit` (history-pages): newest turns only + `historyPage`; ignored by older cutex.
    * `opts.boundedBus` (ordinary page opens only): `bus=bounded` when the host offers bootstrap-bounded-bus.
@@ -1780,15 +1610,17 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
    */
   submit(sessionId: string, text: string, strategy: SubmitStrategy, startIfOffline?: boolean, options?: SubmitOptions): Promise<UserInputSubmitResult>;
   /**
-   * Native image chooser (local host only): picked files as `localImage` paths + small previews.
+   * Native image chooser: selected paths plus short-lived preview tickets.
    * `maxBytes`: the agent's per-image limit (Claude: 5 MB), never above MAX_IMAGE_BYTES.
    */
   pickImages(maxBytes?: number): Promise<PickedImage[]>;
+  readPickedImage(ticket: string): Promise<Uint8Array<ArrayBuffer>>;
+  releasePickedImages(tickets: string[]): Promise<void>;
   interrupt(sessionId: string, threadId: string, turnId: string): Promise<void>;
   /** cute-codex `model/list` (forwarded through cutex). */
   listModels(sessionId: string): Promise<ModelOption[]>;
-  /** cute-codex `thread/settings/update` (model, effort, approvalPolicy, sandboxPolicy, …). */
-  updateThreadSettings(sessionId: string, threadId: string, patch: Record<string, unknown>): Promise<void>;
+  /** cute-codex `thread/settings/update` (model, effort, approvalPolicy, sandboxPolicy, …); `appliesOn` when the runtime says when it applies. */
+  updateThreadSettings(sessionId: string, threadId: string, patch: Record<string, unknown>): Promise<ThreadSettingsUpdateResult>;
   /** cute-codex `thread/compact/start`. */
   compactThread(sessionId: string, threadId: string): Promise<void>;
   /** Profile quota gauges from cutex; [] when unconfigured or the daemon predates the route. */
@@ -1814,7 +1646,7 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   mentionGrantGet(grantId: string): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").Grant>>;
   mentionGrantRevoke(grantId: string, body: { actionId: string; expectedRevision: number }): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantRevokeResult>>;
   /** The durable receipt of a grant-bearing message (after an uncertain send; the timeline's record). */
-  mentionGrantSubmission(messageId: string): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantReceipt>>;
+  mentionGrantSubmission(messageId: string, recipientSessionId?: string): Promise<import("@cutex-desktop/cutex-client/mentions").MentionGrantAnswer<import("@cutex-desktop/cutex-client/mentions").GrantReceipt>>;
   /**
    * Stop-gap: native `account/rateLimits/read` on this agent's runtime (the `rateLimits` snapshot),
    * used only while cutex lacks `profile-quota-native`. null on any error.
@@ -1849,6 +1681,8 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   /** `POST /v2/usage/sources/{id}/rescan` (202; the scan runs in the background). */
   rescanUsageSource(id: string): Promise<UsageSourceResult>;
   usagePrices(): Promise<UsagePrices>;
+  /** cutex `usage-price-periods`: the price period now (DeepSeek off-peak) for a profile / model; null without the route. */
+  usagePricePeriods(query: { profile?: string | null; model?: string | null }): Promise<import("./pricePeriods").PricePeriods | null>;
   putUsagePrices(prices: UsagePrices): Promise<UsagePrices>;
   /** `GET /v2/usage/quota-history` (capability `usage-ledger`): a profile's quota snapshots by local day; null when the route is missing. */
   quotaHistory(query: { profile: string; from: string; to: string }): Promise<QuotaHistory | null>;
@@ -1859,9 +1693,9 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   /** `PUT /v2/human/preferences/guides` (owner-full): `skippedThrough` null resets it. */
   putGuidesPreferences(skippedThrough: string | null): Promise<GuidesPreferences>;
   fsDir(scope: WorkspaceScope, path: string): Promise<FsDir>;
-  fsFile(scope: WorkspaceScope, path: string, maxBytes?: number): Promise<FsFile>;
+  fsFile(scope: WorkspaceScope, path: string, maxBytes?: number, offset?: number): Promise<FsFile>;
   /** `GET /v2/fs/file` (fs-file-read): any absolute path on the active host (owner-only), same body as `fsFile`. */
-  hostFile(path: string, maxBytes?: number): Promise<FsFile>;
+  hostFile(path: string, maxBytes?: number, offset?: number): Promise<FsFile>;
   fsSearch(scope: WorkspaceScope, q: string, limit?: number): Promise<{ query: string; results: { path: string; score: number }[] }>;
   gitStatus(scope: WorkspaceScope): Promise<GitStatus>;
   gitDiff(scope: WorkspaceScope, path?: string, staged?: boolean): Promise<{ path: string | null; staged: boolean; diff: string; truncated: boolean }>;
@@ -1896,7 +1730,7 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   /** `effortFallback` (cutex agent-create-effort-fallback): the profile default effort the model does not offer was replaced. */
   /** `profile: "auto:<providerFamily>"` (cutex profile-auto-pick): cutex picks the profile; `profilePick` says which and why. */
   /** `avatarMode` (cutex human-agent-avatar-mode, r318): inherit = 跟随 Profile, fixed = the face written right after; omitted = the old default. */
-  createAgent(request: { name: string; avatarMode?: "inherit" | "fixed"; projectId?: string; cwd?: string; profile?: string; variantId?: string; start: boolean; launch?: LaunchOverrides; /** cutex agent-memory-injection: false = no project memory (sent only when false). */ memoryInjection?: boolean }): Promise<{ cutexSessionId: string; effortFallback?: EffortFallback | null; profilePick?: import("./profileAutoPick").ProfilePick | null }>;
+  createAgent(request: { name: string; avatarMode?: "inherit" | "fixed"; projectId?: string; cwd?: string; profile?: string; variantId?: string; start: boolean; launch?: LaunchOverrides; /** cutex agent-memory-injection: false = no project memory (sent only when false). */ memoryInjection?: boolean; /** managed-worktrees-create-v1: a new linked worktree at this committed base (cutex-client/worktrees). */ worktree?: { baseSha: string }; /** The operation's identity: the renderer keeps it across retries of the same payload (cutex-client RequestIdentity). Absent: a new one. */ requestId?: string }): Promise<{ cutexSessionId: string; effortFallback?: EffortFallback | null; profilePick?: import("./profileAutoPick").ProfilePick | null; /** runtime-create-permissions-v1: what the runtime does instead of the resolved sandbox / approval. */ permissionFallback?: string | null }>;
   /** `GET /v2/profile-auto-pick` (cutex profile-auto-pick): per-provider ranking of the opted-in profiles, nothing created. */
   profileAutoPick(query: { provider?: string | null; model?: string | null; effort?: string | null }): Promise<import("./profileAutoPick").AutoPickPreview>;
   /** Owner abandon of an unfinished agent_create (cutex agent-create-abandon); `dryRun` lists what would be removed. */
@@ -1907,6 +1741,10 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   renameFormalAgent(cutexSessionId: string, request: import("./agentRename").FormalRenameRequest): Promise<import("./agentRename").FormalRenameResult>;
   /** `POST /v2/human/sessions/{id}/promote` (quick-chat-promote-v1): quick chat → agent; refusals and transport errors come back as `ok: false`. */
   promoteQuickChat(cutexSessionId: string, request: import("./quickChatPromote").PromoteRequest): Promise<import("./quickChatPromote").PromoteResult>;
+  /** `GET /v2/worktrees` (managed-worktrees-ownership-v1): this daemon's registered checkouts of a project or a session. */
+  worktrees(filter: import("@cutex-desktop/cutex-client/worktrees").WorktreeFilter): Promise<import("@cutex-desktop/cutex-client/worktrees").WorktreeRow[]>;
+  /** `POST /v2/worktrees/external`: register a member's own checkout (external ownership, no removal rights). */
+  registerExternalWorktree(request: import("@cutex-desktop/cutex-client/worktrees").ExternalWorktreeRequest): Promise<import("@cutex-desktop/cutex-client/worktrees").WorktreeRow>;
   /** `GET /v2/human/agents/{id}/name-history`: permanent rename log, newest first. */
   formalNameHistory(cutexSessionId: string, before: number | null): Promise<import("./agentRename").NameHistoryPage>;
   /** Per-native-thread attention level (cutex /v2/notifications/session; the TUI's Alt+N). */
@@ -1957,6 +1795,11 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   deleteProfileVariant(profile: string, variantId: string): Promise<{ ok: true; defaultVariant: string | null; profile?: ProfileDetail } | { ok: false; error: CutexRefusal }>;
   /** `GET /v2/profile-presets` (feature profile-create): API-key providers; null when the host has no such route. */
   profilePresets(): Promise<ProfilePreset[] | null>;
+  /** Resolves on CLI exit, not spawn. Confirm account status before creating a profile. */
+  startDefaultClaudeLogin(): Promise<boolean | "timeout" | "backendRootConflict">;
+  cancelDefaultClaudeLogin(): Promise<void>;
+  profileLoginHints(): Promise<import("./firstChat").LoginHints | null>;
+  checkProfileKey(request: import("./firstChat").KeyCheckRequest): Promise<import("./firstChat").KeyCheck | null>;
   duplicateProfile(profile: string, name: string): Promise<ProfileDetail>;
   /** cutex `profile-import-cc-switch` (owner): CC Switch's providers on the host, without keys; null when the host has no such route. */
   ccSwitchImportList(): Promise<CcSwitchImportList | null>;
@@ -1968,6 +1811,7 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
    * cutex clears their profile (a restore uses the default profile). Active ones still refuse.
    */
   deleteProfile(profile: string, options?: { archived?: "detach" }): Promise<MutationResult>;
+  accountCleanup(request: import("./accountCleanup").CleanupRequest): Promise<import("./accountCleanup").CleanupReply>;
   profileModels(profile: string): Promise<ProfileModelsView>;
   discoverModels(profile: string): Promise<ProfileModelsView>;
   patchModel(profile: string, modelId: string, patch: CatalogModelPatch): Promise<ProfileModelsView>;
@@ -1990,12 +1834,13 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   patchApprovalRule(ruleId: string, expectedRevision: number, rule: ApprovalRuleDraft, confirmationToken?: string): Promise<ApprovalRuleMutation>;
   deleteApprovalRule(ruleId: string, expectedRevision: number): Promise<ApprovalRuleMutation>;
   approvalRuleAudit(cursor?: number, limit?: number): Promise<ApprovalRuleAuditPage>;
-  /** `GET /v2/runtime-packages` (feature runtime-package-upgrade, root); null when the daemon predates it. */
-  runtimePackages(): Promise<RuntimePackagesView | null>;
+  /** `GET /v2/runtime-packages` (feature runtime-package-upgrade, root); null when the daemon predates it.
+   *  `includeArchived`: archived agents too (only where the host has runtime-upgrade-archived-v1). */
+  runtimePackages(includeArchived?: boolean): Promise<RuntimePackagesView | null>;
   /** `GET /v2/runtime-packages/runs/{runId}`; null when unknown or the daemon predates it. */
   runtimePackageRun(runId: string): Promise<RuntimePackageRun | null>;
   /** `POST /v2/runtime-packages/runs {all: true}` (or the explicitly retried agentIds) (busy agents are skipped by cutex); 4xx (run_in_progress, …) come back as a refusal. */
-  startRuntimePackageRun(agentIds?: string[]): Promise<RuntimePackageRunResult>;
+  startRuntimePackageRun(agentIds?: string[], includeArchived?: boolean): Promise<RuntimePackageRunResult>;
   /** `POST /v2/runtime-packages/runs/{runId}/revert {}` (all moved items); 4xx come back as a refusal. */
   revertRuntimePackageRun(runId: string, agentIds?: string[]): Promise<RuntimePackageRunResult>;
   /** `GET /v2/director-rotations?projectId=` newest first (feature owner-rotation, root); null when the daemon predates it. */
@@ -2060,7 +1905,8 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   /** 测试连接 (feature-profile-test-v1): a saved row by ID, or an unsaved draft with the typed key (never saved or
    *  returned). Resolves with the result of a completed test; HTTP errors throw like other Management calls. */
   testFeatureProfile(request: import("./featureProfiles").FeatureProfileTestRequest): Promise<import("./featureProfiles").FeatureProfileTestResult>;
-  pruneRuntimes(ids: string[]): Promise<RuntimePruneResult>;
+  /** `discardUndo` (runtime-prune-undo-v1): give up the undo records that alone keep these versions, then delete. */
+  pruneRuntimes(ids: string[], options?: { discardUndo?: boolean }): Promise<RuntimePruneResult>;
   /** `GET /v2/claude/accounts` (feature claude-accounts); null when the daemon predates it. */
   claudeAccounts(): Promise<ClaudeAccountList | null>;
   /** `POST /v2/claude/accounts` (validated in main; an API account may carry the write-only `apiKey`); 4xx come back as a refusal. */
@@ -2096,10 +1942,14 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   /** `DELETE /v2/kimi/accounts/{id}/login/{loginId}`. */
   cancelKimiLogin(id: string, loginId: string): Promise<KimiLoginResult>;
   /** `GET /v2/profiles/{p}/quota` with `source` + `nativeQuota` (Claude account windows / API usage); null when the route is missing. */
-  profileQuotaDetail(profile: string): Promise<ProfileQuotaDetail | null>;
+  profileQuotaDetail(profile: string, options?: { cacheOnly?: boolean }): Promise<ProfileQuotaDetail | null>;
   patchSettings(patch: Partial<GlobalSettings>): Promise<GlobalSettings & { restartRequired: string[] }>;
   /** `PATCH /v2/settings {proxy}` (cutex `proxy-modes`; 403 `proxy_owner_credential_required` on a paired device). */
   patchProxySettings(patch: HostProxyPatch): Promise<GlobalSettings>;
+  /** `GET /v2/settings/project-workspace-root` (feature project-workspace-root). */
+  projectWorkspaceRoot(): Promise<ProjectWorkspaceRootView>;
+  /** `PUT /v2/settings/project-workspace-root {root}`, owner only; null = back to the default. */
+  setProjectWorkspaceRoot(root: string | null): Promise<ProjectWorkspaceRootView>;
   /** `PATCH /v2/settings {newThreadDefaults}` (feature new-thread-defaults); a null field = back to built-in. */
   patchNewThreadDefaults(patch: NewThreadDefaultsPatch): Promise<GlobalSettings & { restartRequired: string[] }>;
   /**
@@ -2107,11 +1957,12 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
    * (cutex `device-scope`; omitted = full). Throws; owner-local-only hosts refuse a paired device's
    * token with `owner_local_only` (shared/users.ts accessRefusalOf(error, {action: "pairingCode"})).
    */
-  createPairingCode(label?: string, userId?: string, scope?: import("./users").DeviceScope): Promise<PairingCodeView>;
+  /** `includeTailnet` (r327): also put this host's Tailscale addresses in the QR; omitted = none. */
+  createPairingCode(label?: string, userId?: string, scope?: import("./users").DeviceScope, includeTailnet?: boolean): Promise<PairingCodeView>;
   /** Pairing v2 owner list (`GET /v2/pairing/invites`, owner-local). Refusals as values. */
   pairingInvites(): Promise<import("./users").UsersResult<PairingInviteView[]>>;
   /** Pairing v2: a 5-minute invite for this user / scope (owner-local). */
-  createPairingInvite(options: { userId?: string; scope?: import("./users").DeviceScope; label?: string; deviceId?: string }): Promise<import("./users").UsersResult<CreatedPairingInviteView>>;
+  createPairingInvite(options: { userId?: string; scope?: import("./users").DeviceScope; label?: string; deviceId?: string; includeTailnet?: boolean }): Promise<import("./users").UsersResult<CreatedPairingInviteView>>;
   /** 中继开通: pending enrollments (`GET /v2/relay/enrollments`; owner). Refusals as values. */
   relayEnrollments(): Promise<import("./users").UsersResult<RelayEnrollmentView[]>>;
   /** 中继开通: native confirm with code + fingerprints, a second read, then `POST /v2/relay/certificates` for exactly that row. */
@@ -2174,6 +2025,10 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
    * (`target` = the release the dialog showed); a refusal (409 claude_repin_refused, claude_runtime_changed, …) as `ok: false`.
    */
   repinClaudeRuntime(sessionId: string, target: string): Promise<ClaudeRepinResult>;
+  /** `GET /v2/sessions/{id}/acp-runtime` (cutex r329 `acp-runtime-repin`; Antigravity / Kimi / DSH agents). */
+  acpRuntime(sessionId: string): Promise<AcpRuntimeView>;
+  /** `POST /v2/sessions/{id}/acp-runtime/repin` `{target, requestId?}` (owner); a refusal (409 acp_runtime_changed, acp_repin_refused, …) as `ok: false`. */
+  repinAcpRuntime(sessionId: string, target: string, requestId?: string): Promise<AcpRepinResult>;
   /**
    * `GET /v2/sessions/{id}/skills` (cutex `claude-session-skills`, root): a Claude agent's managed skills in
    * the Codex `skills/list` shape (works while its runtime is offline).
@@ -2181,6 +2036,10 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   sessionSkills(sessionId: string): Promise<unknown>;
   /** Claude adapter `claude/model/status` (modelObservation): the model that actually answered; null when offline. */
   claudeModelStatus(sessionId: string, threadId: string): Promise<unknown>;
+  /** `GET /v2/sessions/{id}/fork-reminder` (feature session-fork-reminder, owner): shared/forkReminder ForkReminderView. */
+  forkReminder(sessionId: string): Promise<unknown>;
+  /** `PUT /v2/sessions/{id}/fork-reminder`: `{actionId, reminderDismissed}` → ForkReminderReceipt. */
+  setForkReminder(sessionId: string, body: import("./forkReminder").ForkReminderPut): Promise<unknown>;
   /** `GET /v2/sessions/{id}/sandbox-extras` (feature session-sandbox-extras, owner). */
   sessionSandboxExtras(sessionId: string): Promise<SessionSandboxExtras>;
   /** `PATCH /v2/sessions/{id}/sandbox-extras`: store + apply to the running thread (next turn). */
@@ -2260,9 +2119,9 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   /** Follow GET /v2/pan/events until unwatchPan; updates arrive as panEvents. Returns a watch id. */
   watchPan(): Promise<string>;
   unwatchPan(watchId: string): Promise<void>;
-  /** cute-codex `thread/read` of a sub-agent thread spawned by this agent (cutex `subagent-threads`). Raw native result.
-   *  `includeTurns: false` = the thread only (nickname / role / status), no history. */
-  subAgentThread(sessionId: string, threadId: string, opts?: { includeTurns?: boolean }): Promise<unknown>;
+  /** A sub-agent thread spawned by this agent (cutex `subagent-threads`), shaped like native `thread/read` (shared/subagentRead).
+   *  `mode`: "full" (default) = the latest turns with items; "settle" = the last turn without items; "light" = the thread only. */
+  subAgentThread(sessionId: string, threadId: string, opts?: { mode?: import("./subagentRead").SubAgentReadMode }): Promise<unknown>;
   /** Native `thread/searchOccurrences` on the agent's own thread (cutex `thread-search-occurrences`): visible user and final
    *  assistant messages containing `term` (case-insensitive), oldest first, one page. */
   searchThread(sessionId: string, threadId: string, term: string, cursor?: string | null): Promise<ThreadSearchPage>;
@@ -2270,7 +2129,14 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   projectRead(projectId: string): Promise<OperatorProjectWorkspace>;
   operatorRuntimeNotice(projectId: string, sessionId: string): Promise<{ state: "required" | "offline" }>;
   operatorAction(request: OperatorActionRequest): Promise<OperatorActionReceipt>;
-  projectMutation(projectId: string, expected: { authorityEpoch: number; projectRevision: number }, operation: ProjectMutationOperation): Promise<unknown>;
+  /** `opts.actionId`: one id for a confirm and its retries (shared/projectMutationAction PROJECT_ACTION_ID); absent = a fresh one. */
+  projectMutation(projectId: string, expected: { authorityEpoch: number; projectRevision: number }, operation: ProjectMutationOperation, opts?: { actionId?: string }): Promise<unknown>;
+  /** project-permanent-delete-v1: the read-only preview (what goes, what stays, what blocks it); shared/projectDelete. */
+  projectDeletePreview(projectId: string): Promise<import("./projectDelete").ProjectDeletePreviewResult>;
+  /** Runs blocker `blocker`'s action `action` of the last preview (`digest`), as cutex filled it in; read a fresh preview after. */
+  projectDeleteAction(projectId: string, digest: string, blocker: number, action: number): Promise<import("./projectDelete").ProjectDeleteActionResult>;
+  /** The permanent delete; an interrupted one continues only with the same request. */
+  projectDelete(projectId: string, request: import("./projectDelete").ProjectDeleteRequest): Promise<import("./projectDelete").ProjectDeleteResult>;
   /** 项目 table batch: archive / restore answered with what it proves (a lost reply is `unknown`, shared/projectBatchOutcome). */
   projectLifecycle(projectId: string, expected: { authorityEpoch: number; projectRevision: number }, kind: "archive" | "restore"): Promise<import("./projectBatchOutcome").WriteOutcome>;
   /** The project's run control alone (cutex `project-run-control-v1`). */
@@ -2278,7 +2144,13 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   /** 项目 table batch: pause / resume every member, answered with what the receipt proves. */
   projectBatchControl(projectId: string, action: import("./projectBatchOutcome").RunControlWrite): Promise<import("./projectBatchOutcome").WriteOutcome>;
   /** cutex project presentation update (name / badge / color; `icon` on cutex `project-icon`: omitted keeps it, null clears it). */
+  projectIconPicture(projectId: string, version: string): Promise<{ dataUrl: string } | null>;
+  putProjectIconPicture(projectId: string, write: import("@cutex-desktop/cutex-client").ProjectPictureWrite): Promise<void>;
   projectPresentation(projectId: string, expected: { authorityEpoch: number; presentationRevision: number }, presentation: ProjectPresentationUpdate): Promise<unknown>;
+  /** Members' 职责 (cutex `project-member-scope-v1`, owner only): the local memberships that have one. */
+  memberScopes(): Promise<MemberScopeList>;
+  /** Sets one member's 职责 (one line, at most 80 characters); null or "" clears it. Answers the updated row. */
+  memberScopeSet(projectId: string, sessionId: string, scope: string | null): Promise<MemberScopeRow>;
   /** `GET /v2/projects/{id}/memory`; null on older cutex. */
   projectMemory(projectId: string): Promise<ProjectMemoryView | null>;
   projectMemoryFile(projectId: string, file: string): Promise<{ file: string; content: string; bytes: number; updatedAt: string | null; revision?: string }>;
@@ -2287,8 +2159,18 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   projectMemoryWrite(projectId: string, file: string, content: string, expectedRevision: string | null, updateIndex: boolean): Promise<ProjectMemoryMutation>;
   /** `DELETE /v2/projects/{id}/memory/{file}?expectedRevision=`: removes the file and its MEMORY.md line(s). */
   projectMemoryDelete(projectId: string, file: string, expectedRevision: string): Promise<ProjectMemoryMutation>;
+  /** cutex memory-revert-v1 (owner): recorded versions, newest first, deleted topics included (`file`: one topic). */
+  projectMemoryVersions(projectId: string, query?: import("./memoryRevert").MemoryVersionQuery): Promise<import("./memoryRevert").MemoryVersionPage>;
+  /** One version with the text before and after it (null = absent). */
+  projectMemoryVersion(projectId: string, versionId: string): Promise<import("./memoryRevert").MemoryVersionDetail>;
+  /** Undo a topic's head version (back to its before-image) or forget the topic (irreversible: the current text and every
+   *  recoverable version go; a body-free record stays). `actionId`: the same on a retry of the same choice. */
+  projectMemoryVersionAction(projectId: string, versionId: string, action: "undo" | "forget", actionId: string): Promise<import("./memoryRevert").MemoryVersionResult>;
+  /** memory-rewind-release-v1 (root): release a held Claude rewind's memory write protection; confirmSdkStopped is fixed true. */
+  projectMemoryRewindRelease(projectId: string, actionId: string, acknowledgeUnverifiedWriter?: boolean): Promise<import("./memoryRevert").MemoryRewindRelease>;
   /** `GET /v2/projects/{id}/mcp` (project layer of scoped MCP); null on older cutex. */
   projectMcp(projectId: string): Promise<{ servers: Record<string, unknown>; revision: number; updatedAt: string | null } | null>;
+  setProjectMcp(projectId: string, servers: Record<string, unknown>, expectedRevision: number): Promise<ProjectMcpResult>;
   /** cutex `scoped-mcp`: the MCP servers this agent launches with (merged layers) and its own on / off list. */
   agentMcp(sessionId: string): Promise<AgentMcpResult>;
   /** cutex `scoped-mcp`: this agent's `disabled` names (inherited servers it turns off); applies at its next launch. */
@@ -2325,6 +2207,10 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   artifactStoreContent(artifactId: string, version: number | "latest", opts?: { offset?: number; maxBytes?: number; imagePreview?: boolean }): Promise<ArtifactContent | null>;
   /** `GET /v2/artifact-store/{id}/diff?from&to`. */
   artifactStoreDiff(artifactId: string, from: number, to: number): Promise<ArtifactDiff | null>;
+  /** artifact-version-notices: `GET /v2/artifact-store/{id}/readers` (one page of 200, newest first). */
+  artifactStoreReaders(artifactId: string, cursor?: number | null): Promise<ArtifactReadersPage | null>;
+  /** artifact-version-notices: `POST /v2/artifact-store/{id}/versions/{n}/notify-readers` (body `{}`). */
+  artifactStoreNotifyReaders(artifactId: string, version: number): Promise<ArtifactNotifyReadersResult>;
   /** `POST /v2/artifact-store/resolve` (≤ 200 refs). */
   artifactStoreResolve(refs: string[]): Promise<ArtifactResolveItem[] | null>;
   /** `GET /v2/artifact-store/usage`. */
@@ -2343,6 +2229,8 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   ownerPins(query: { state?: "open" | "all"; agentId?: string; limit?: number }): Promise<OwnerPinList | null>;
   /** `PATCH /v2/owner-pins/{id}` (state) or `DELETE` (`{delete: true}`): the owner resolves, reopens or removes a pin. */
   ownerPinUpdate(pinId: string, change: OwnerPinChange): Promise<OwnerPinUpdateResult>;
+  /** `POST /v2/owner-pins/{id}/answer` (r336 owner-pin-answers): the owner answers a decision pin (option or own text, optional note). */
+  ownerPinAnswer(pinId: string, req: OwnerPinAnswerRequest): Promise<OwnerPinUpdateResult>;
   /** `GET /v2/workflows/runs` (cutex workflows): runs, newest first; null on an older cutex. */
   workflowRuns(query: { state?: "open" | "closed" | "all"; sessionId?: string; projectId?: string; limit?: number }): Promise<WorkflowRunList | null>;
   /** `GET /v2/workflows/runs/{id}?include=`: phases, steps, log tail (more with include). */
@@ -2363,19 +2251,42 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   setQuotaAutoContinue(sessionId: string, enabled: boolean): Promise<QuotaContinueResult>;
   /** `DELETE /v2/quota-auto-continue/{sessionId}/pending`: cancel the pending continuation. */
   cancelQuotaAutoContinue(sessionId: string): Promise<QuotaContinueResult>;
+  /** `PATCH /v2/quota-auto-continue/{sessionId} {setting}` (quota-auto-continue-layers-v1): the agent's own switch. */
+  setQuotaAutoContinueSetting(sessionId: string, setting: QuotaSetting): Promise<QuotaContinueResult>;
+  /** `GET /v2/quota-auto-continue/defaults`: the global and account switches; null on an older cutex. */
+  quotaAutoContinueDefaults(): Promise<QuotaDefaults | null>;
+  /** `PUT /v2/quota-auto-continue/defaults {global}`. */
+  setQuotaAutoContinueGlobal(global: boolean): Promise<QuotaDefaultsResult>;
+  /** `PUT /v2/quota-auto-continue/accounts/{accountId} {setting}` (account = profile id). */
+  setQuotaAutoContinueAccount(accountId: string, setting: QuotaSetting): Promise<QuotaDefaultsResult>;
+  /** Quota guard (cutex quota-guard, shared/quotaGuard): `GET /v2/quota-guard[?sessionId=]`; null on an older cutex. */
+  quotaGuards(sessionId?: string): Promise<QuotaGuardView[] | null>;
+  /** `PUT` (set) / `DELETE` (clear) `/v2/quota-guard/{sessionId}`, `POST …/resume` (resume now): the new view or the refusal. */
+  changeQuotaGuard(sessionId: string, change: QuotaGuardChange): Promise<QuotaGuardResult>;
   // Cross-host peers (cutex peers-v2, shared/peers.ts). Root only; writes refuse with loopback_only off loopback.
   /** `GET /v2/peers`; null on a cutex without the route. */
   peers(): Promise<PeerList | null>;
   /** `POST /v2/peers/invites`: a one-time code (10 min) + this host's peer URLs. */
-  createPeerInvite(request: { label?: string }): Promise<PeerResult<PeerInvite>>;
+  createPeerInvite(request: { label?: string; sameOwnerInstanceId?: string }): Promise<PeerResult<PeerInvite>>;
   /** `POST /v2/peers {url, code, label?}`: pair with the host that issued the code. */
-  addPeer(request: { url: string; code: string; label?: string }): Promise<PeerResult<PeerView>>;
+  addPeer(request: { url: string; code: string; label?: string; sameOwnerInstanceId?: string }): Promise<PeerResult<PeerView>>;
+  /** The owner-to-owner preset on this host's side of the peer (owner-local, full scope; else owner_local_only). */
+  applyPeerOwnHost(peerId: string, source?: OwnHostSource): Promise<PeerResult<{ peer: PeerView; ownHost: OwnHostApplied }>>;
+  /** cutex r338: put back what this host's own-host preset replaced (owner only; 428 `peerOwnHostRevert` answered once). */
+  revertPeerOwnHost(peerId: string, request: import("./peers").OwnHostRevertBody): Promise<PeerResult<{ peer: PeerView; revert: import("./peers").OwnHostRevert }>>;
+  /** Same-owner enrollment: confirm `epoch` for this peer on this host (full owner). */
+  confirmOwnerPair(peerId: string, epoch: string): Promise<PeerResult<{ confirmed: boolean; epoch: string }>>;
+  /** Upgrade an existing peer to same-owner (OWNER_PAIR_UPGRADE_PEER_FEATURE): prepare on B → `upgradeToken`, commit on
+   *  A → `confirmed` (A completes B over the peer link). A 428 owner_confirm_required is answered once with its token. */
+  upgradeOwnerPair(peerId: string, body: import("./peers").OwnerPairUpgradeBody): Promise<PeerResult<{ epoch: string; upgradeToken?: string; confirmed?: boolean }>>;
   /** `PATCH /v2/peers/{id}` (label, urls, enabled, policy: merged per field, exports replaced whole). */
   patchPeer(peerId: string, patch: PeerPatch): Promise<PeerResult<PeerView>>;
   /** `DELETE /v2/peers/{id}` (best-effort remote unpair; open asks are interrupted / stopped). */
   deletePeer(peerId: string): Promise<PeerResult<{ removed: boolean }>>;
   /** `GET /v2/peers/{id}/inflight`: open outgoing / incoming asks (owner views) that a delete would end. */
   peerInflight(peerId: string): Promise<AskDetail[]>;
+  /** `GET /v2/peers/{id}/tell-rate-limit`: usage for one sender or one page. */
+  peerTellUsage(peerId: string, query?: PeerUsageQuery): Promise<PeerUsage | PeerUsagePage | null>;
   /** `GET /v2/peers/{id}/agents`: the remote directory (or the last cached one). */
   peerAgents(peerId: string): Promise<PeerAgents>;
   /** `GET /v2/peers/{id}/audit?limit=`: newest first, no bodies / tokens. */
@@ -2385,6 +2296,94 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   // Users and grants (cutex `users`, shared/users.ts). Owner only (403 owner_required otherwise).
   /** `GET /v2/users`; null on a cutex without the route. */
   users(): Promise<UsersList | null>;
+  // 项目议程 (cutex project-agendas-v1, shared/agendas.ts; module agenda). Fixed routes under
+  // /v2/projects/{projectId}/agendas and /agenda-settings; main checks every request and parses every reply.
+  agendaSettings(projectId: string): Promise<JobResult<import("./agendas").AgendaSettings>>;
+  /** Owner only; revision-checked (a stale write is the host's conflict code). */
+  setAgendaSettings(projectId: string, patch: { actionId: string; choice: import("./agendas").AgendaChoice; expectedRevision: number }): Promise<JobResult<import("./agendas").AgendaSettings>>;
+  agendas(projectId: string, query?: { state?: import("./agendas").AgendaState | "all"; cursor?: string; limit?: number }): Promise<JobResult<import("./agendas").AgendaList>>;
+  agenda(projectId: string, agendaId: string): Promise<JobResult<import("./agendas").AgendaDetail>>;
+  /** An agenda's history, most recent first (`GET /{agendaId}/events`; opaque cursor). */
+  agendaEvents(projectId: string, agendaId: string, cursor?: string | null): Promise<JobResult<import("./agendas").AgendaEvents>>;
+  agendaAction(projectId: string, action: import("./agendas").AgendaAction): Promise<JobResult<import("./agendas").AgendaActionResult>>;
+  /** Each delegation's agenda in one read (the cards of a list share it; at most 100 askRefs). */
+  agendaLookup(projectId: string, askRefs: import("./agendas").AgendaAskRef[]): Promise<JobResult<import("./agendas").AgendaLookupItem[]>>;
+  // 成员请示 (cutex project-member-requests; module member-requests, main/memberRequestsApi.ts). Owner only on the host.
+  /** A project's requests: `pending` (default: still open) or `all` (with recent closed ones); opaque cursor, 50 a page. */
+  memberRequests(projectId: string, query?: { state?: "pending" | "all"; cursor?: string | null }): Promise<JobResult<import("@cutex-desktop/cutex-client/memberRequests").MemberRequestPage>>;
+  /** The project's trial switch; revision-checked (a stale write is the host's `revision_conflict`). */
+  setMemberRequestsEnabled(projectId: string, patch: { enabled: boolean; expectedRevision: number }): Promise<JobResult<import("@cutex-desktop/cutex-client/memberRequests").MemberRequestSettings>>;
+  // 构筑 (Loadout; cutex workModesV1, G management v1 — shared/workModes.ts, main/workModesApi.ts, module work-modes).
+  // Owner on the host (management root, full device scope, active project grant). Main refuses every call with
+  // `work_modes_unsupported` while the host does not advertise the capability, so no request leaves this desktop.
+  /** The project's head and saved loadouts (each folded to its latest saved version). */
+  workModesList(projectId: string, query?: import("./workModes").ListQuery): Promise<JobResult<import("./workModes").WorkModesList>>;
+  /** Command receipts, newest first; `before` is an exclusive revision. */
+  workModesHistory(projectId: string, query?: import("./workModes").HistoryQuery): Promise<JobResult<import("./workModes").WorkModesHistory>>;
+  workModesDetail(projectId: string, revision: number): Promise<JobResult<import("./workModes").WorkModesDetail>>;
+  /** Save / activate / disable, fenced; a lost reply is replayed with the same actionId and body. */
+  workModesChange(projectId: string, command: import("./workModes").Command): Promise<JobResult<import("./workModes").WorkModesChangeResult>>;
+  /** Computes only: sends nothing, starts nothing, creates no approval or reservation. */
+  workModesPreview(projectId: string, preview: import("./workModes").Preview): Promise<JobResult<import("./workModes").PreviewResult>>;
+  workModesIsolation(projectId: string, query?: import("./workModes").IsolationQuery): Promise<JobResult<import("./workModes").Isolation>>;
+  workModesResolve(projectId: string, resolve: import("./workModes").Resolve): Promise<JobResult<import("./workModes").Resolved>>;
+  workModesTraffic(projectId: string, query?: import("./workModes").TrafficQuery): Promise<JobResult<import("./workModes").Traffic>>;
+  workModesReason(projectId: string, eventId: string): Promise<JobResult<import("./workModes").Reason>>;
+  workModesCards(projectId: string, query?: import("./workModes").CardsQuery): Promise<JobResult<import("./workModes").Page<import("./workModes").Card>>>;
+  workModesAct(projectId: string, cardId: string, act: import("./workModes").Act): Promise<JobResult<import("./workModes").ActResult>>;
+  // 额度提醒发送方式 (cutex profile-quota-alert-mode-v1; module quota-alerts, lib/quotaAlerts, main/quotaAlertsApi.ts).
+  // Owner Management rights on the host.
+  /** The host-wide mode: always / thisCycle / off (default), or a newer host's code. */
+  quotaAlertMode(): Promise<JobResult<import("@cutex-desktop/cutex-client/quotaAlerts").QuotaAlertMode>>;
+  /** Change it (a real change clears every 本周期提醒; the same value keeps them). */
+  setQuotaAlertMode(mode: import("@cutex-desktop/cutex-client/quotaAlerts").QuotaAlertKnownMode): Promise<JobResult<import("@cutex-desktop/cutex-client/quotaAlerts").QuotaAlertMode>>;
+  /** A Profile's windows with their 本周期提醒 (shared by the Profiles of the same quota pool). */
+  profileQuotaAlerts(profile: string): Promise<JobResult<import("@cutex-desktop/cutex-client/quotaAlerts").ProfileQuotaAlerts>>;
+  /** Turn 本周期提醒 on / off for the cycle read (`resetAt` from the last read; 409 quota_alert_cycle_changed / quota_alert_mode_changed). */
+  setProfileQuotaAlert(profile: string, patch: { windowId: string; resetAt: number; armed: boolean }): Promise<JobResult<import("@cutex-desktop/cutex-client/quotaAlerts").ProfileQuotaAlerts>>;
+  // 项目可用 Profile (cutex project-profile-scope-v1; lib/profileScope, main/profileScopeApi.ts). Owner only on the host.
+  /** The project's Profile list (empty: no limit), its default and the members outside it. */
+  projectProfileScope(projectId: string): Promise<JobResult<import("@cutex-desktop/cutex-client/profileScope").ProjectProfileScope>>;
+  /** The whole setting, revision-checked (a stale write: the host's project_profile_scope_revision_conflict). */
+  setProjectProfileScope(projectId: string, write: import("@cutex-desktop/cutex-client/profileScope").ProjectProfileScopeWrite): Promise<JobResult<import("@cutex-desktop/cutex-client/profileScope").ProjectProfileScope>>;
+  /** One fixed, local owner route. */
+  externalSubagent(request: ExternalRequest): Promise<JobResult<ExternalResponse>>;
+
+  // 主人变量 (cutex ownerVariables; module owner-variables, main/ownerVariablesApi.ts). Owner only on the host; every write
+  // is revision-checked (a stale one is the host's `owner_variable_revision_conflict`) and answers with the whole store.
+  ownerVariables(): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesView>>;
+  /** The whole host's switch, or a project's (`projectId`). */
+  ownerVariablesSettings(patch: import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesSettingsPatch): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesView>>;
+  /** A new variable (its key is fixed once made). */
+  ownerVariableDefine(def: import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariableDefine): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesView>>;
+  /** Edit a variable's name, purpose or (单选) options; removing an option a saved value uses is the host's 409
+   *  `owner_variable_option_in_use` (details: the uses). */
+  ownerVariableEdit(key: string, edit: import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariableEdit): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesView>>;
+  /** Delete a variable with all its values (kept for undo); the answer's revision is the restore's deletedRevision. */
+  ownerVariableDelete(key: string, expectedRevision: number): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesView>>;
+  /** Undo a deletion: the variable, its values and their expiry come back. */
+  ownerVariableRestore(key: string, restore: import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariableRestore): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesView>>;
+  /** Set / clear a value at one scope, or remove that scope's record (`inherit`). */
+  ownerVariableWrite(write: import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariableWrite): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariablesView>>;
+  /** The reminders queued for one agent, newest first (50 a page; `before`: the page's nextBefore). */
+  ownerVariableNotices(sessionId: string, before?: string | null): Promise<JobResult<import("@cutex-desktop/cutex-client/ownerVariables").OwnerVariableNoticePage>>;
+  // 聊天气泡 (cutex chat-bubbles-v1, shared/chatBubbles.ts; module chat-bubbles). A pack's bytes are the
+  // `.cutexbubble` file; the renderer opens and checks it again before drawing.
+  chatBubbles(): Promise<JobResult<import("./chatBubbles").BubbleLibraryEntry[]>>;
+  chatBubbleBytes(sha256: string): Promise<JobResult<Uint8Array>>;
+  /** main's open dialog → the shared check → upload. `cancelled` when nothing was picked; the renderer never sees the file. */
+  importChatBubble(): Promise<import("./chatBubbles").BubbleImportResult>;
+  /** main's open dialog with several files: one-use tokens and file names (`cancelled` when none); never the paths. */
+  pickChatBubbleFiles(): Promise<JobResult<import("./chatBubbles").BubblePickedFile[]>>;
+  /** One picked file: the shared check, then (when the host lacks that sha256) the upload. A token works once. */
+  importChatBubbleFile(token: string): Promise<import("./chatBubbles").BubbleFileImport>;
+  deleteChatBubble(sha256: string): Promise<JobResult<{ deleted: true }>>;
+  userAppearance(user: import("./chatBubbles").AppearanceUser): Promise<JobResult<import("./chatBubbles").UserAppearance>>;
+  setUserAppearance(user: import("./chatBubbles").AppearanceUser, patch: import("./chatBubbles").UserAppearancePatch): Promise<JobResult<import("./chatBubbles").UserAppearance>>;
+  /** The caller's own colours for a pack (chat-bubble-colors-v1; revision 0 and nulls when untouched). */
+  bubbleColors(sha256: string): Promise<JobResult<import("./chatBubbles").BubbleColors>>;
+  /** Revision-checked; a stale write is `bubble_colors_revision_conflict` with the host's current record. */
+  setBubbleColors(sha256: string, patch: import("./chatBubbles").BubbleColorsPatch): Promise<import("./chatBubbles").BubbleColorsWrite>;
   /** `POST /v2/users`. */
   createUser(request: UserCreate): Promise<UsersResult<UserWriteResult>>;
   /** `PATCH /v2/users/{id}`. */
@@ -2475,6 +2474,30 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   componentConfigure(name: string, req: import("./components").ComponentConfigureRequest): Promise<ComponentResult>;
   /** r269 `POST /v2/components/index/check` → 202 `{operation}` (GET's `indexOperation`; event `cutex/components/indexUpdated`). */
   componentIndexCheck(): Promise<ComponentResult>;
+  // Host maintenance (cutex maintenance-mode-v1, shared/hostMaintenance.ts). Refusals as values.
+  /** `GET /v2/host/maintenance`; null on a cutex without the route. */
+  hostMaintenance(): Promise<import("./hostMaintenance").HostMaintenance | null>;
+  /** Start an operation on a verified plan (owner). */
+  hostMaintenanceStart(request: import("./hostMaintenance").MaintenanceStart): Promise<import("./hostMaintenance").MaintenanceResult<import("./hostMaintenance").MaintenanceReceipt>>;
+  /** extendWait / interruptAgent / cancel on the current operation. */
+  hostMaintenanceCommand(operationId: string, command: import("./hostMaintenance").MaintenanceCommand): Promise<import("./hostMaintenance").MaintenanceResult<import("./hostMaintenance").MaintenanceReceipt>>;
+  /** Grant (or with no permissions revoke) one session's maintenance permissions (owner). */
+  hostMaintenanceGrant(sessionId: string, change: import("./hostMaintenance").MaintenanceGrantChange): Promise<import("./hostMaintenance").MaintenanceResult<import("./hostMaintenance").MaintenanceGrant>>;
+  // 升级主机 (cutex host-upgrade-v1 DRAFT, shared/hostUpgrade.ts). Refusals as values.
+  /** `GET /v2/host/upgrade`; null on a cutex without the route. */
+  hostUpgrade(): Promise<import("./hostUpgrade").HostUpgradeView | null>;
+  /** `POST /v2/host/upgrade/check`: check (and prepare) again now. */
+  hostUpgradeCheck(): Promise<import("./hostUpgrade").HostUpgradeResultValue<import("./hostUpgrade").HostUpgradeView>>;
+  /** Start the operation on the shown plan (owner; the same request id is the same operation). */
+  hostUpgradeStart(request: import("./hostUpgrade").HostUpgradeStart): Promise<import("./hostUpgrade").HostUpgradeResultValue<import("./hostUpgrade").HostUpgradeReceipt>>;
+  /** One operation by id, or by the request id of a start whose answer did not arrive (404 `operation_not_found` as a value). */
+  hostUpgradeOperation(lookup: import("./hostUpgrade").HostUpgradeLookup): Promise<import("./hostUpgrade").HostUpgradeResultValue<import("./hostUpgrade").HostUpgradeOperation>>;
+  /** Cancel before the switch (`cancellable`). */
+  hostUpgradeCancel(operationId: string, requestId: string): Promise<import("./hostUpgrade").HostUpgradeResultValue<import("./hostUpgrade").HostUpgradeOperation>>;
+  /** cutex `runtime-setup-v1`: what each way of signing in still needs on this host (shared/runtimeSetup); null on a cutex without the route. A malformed query is refused here. */
+  runtimeSetup(query?: import("./runtimeSetup").SetupQuery | null): Promise<import("./runtimeSetup").RuntimeSetup | null>;
+  /** `POST …/runtime-setup/refresh` (signed index) | `install` `{name, version}` | `uninstall` `{name, version}` (runtime-setup-uninstall-v1; a 409 carries `uninstall`) | `detect` `{name, paths?}` (paths only on runtime-setup-antigravity-v1) → 202 `{operation}`; refusals as values. */
+  runtimeSetupAction(action: "refresh" | "install" | "uninstall" | "detect", body?: import("./runtimeSetup").SetupRequest): Promise<ComponentResult>;
   /**
    * Owner command on a delegation (`cutex/ask/stop|close|retry`), sent on the target agent's
    * session. Not via sessionAction: cutex rejects extra fields like expectedRevision.
@@ -2533,6 +2556,8 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   saveNciHelper(): Promise<JobResult<{ path: string }>>;
   /** Open an http(s) URL in the OS browser. */
   openExternal(url: string): Promise<void>;
+  /** 在系统浏览器打开 for a service tab: main opens the service's own http://127.0.0.1:<port><path> on this machine only. */
+  openServiceExternal(slug: string, path: string): Promise<void>;
   /** Native folder chooser (local host only); null when cancelled. */
   pickFolder(defaultPath?: string): Promise<string | null>;
   /** Show a file in the OS file manager (local host only; never opens or runs it). */
@@ -2541,8 +2566,11 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   switchProfile(sessionId: string, profile: string, when: "now" | "afterTurn", expectedRevision: number): Promise<{ status: "switched" | "scheduled"; from: string; to: string }>;
   inputGet(sessionId: string, inputIds: readonly string[]): Promise<import("@cutex-desktop/protocol").InputGetResult>;
   inputList(sessionId: string, query?: import("@cutex-desktop/protocol").InputListParams): Promise<import("@cutex-desktop/protocol").InputListResult>;
-  inputInterruptSend(sessionId: string, params: import("@cutex-desktop/protocol").InputInterruptSendParams): Promise<import("@cutex-desktop/protocol").InputInterruptSendResult>;
+  inputInterruptSend(sessionId: string, params: import("@cutex-desktop/protocol").InputInterruptSendParams, requestId?: string): Promise<import("@cutex-desktop/protocol").InputInterruptSendResult | import("@cutex-desktop/protocol").InputInterruptReceipt>;
+  inputInterruptStatus(sessionId: string, interruptRequestId: string): Promise<import("@cutex-desktop/protocol").InputInterruptStatus>;
   inputHold(sessionId: string, params: import("@cutex-desktop/protocol").InputHoldParams): Promise<import("@cutex-desktop/protocol").InputHoldResult>;
+  /** input-skip-wait-v1 (`cutex/input/skipWait`): end one waiting wake's busy wait now. */
+  inputSkipWait(sessionId: string, params: import("@cutex-desktop/protocol").InputSkipWaitParams): Promise<import("@cutex-desktop/protocol").InputSkipWaitResult>;
   inputRetry(sessionId: string, inputId: string, expectedRev: number): Promise<unknown>;
   inputDismiss(sessionId: string, inputId: string, expectedRev: number): Promise<import("@cutex-desktop/protocol").InputDismissResult>;
   /** input-disposal-v1 (`cutex/input/dispose`): id-only durable owner decision; returns its receipt. */
@@ -2613,6 +2641,10 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   ownerNotifyAction(agentId: string, action: OwnerNotifyAction, notificationId: string, text?: string): Promise<OwnerNotifyResult>;
   /** `PATCH /v2/settings {ownerNotify}` (only the writable fields are forwarded). */
   patchOwnerNotify(patch: OwnerNotifySettingsPatch): Promise<GlobalSettings>;
+  /** cutex owner-notify-agent-allowlist: one agent's 可以通知你 / delivery (owner only; shared/ownerNotifyAgent). */
+  ownerNotifyAgent(cutexSessionId: string): Promise<import("./ownerNotifyAgent").OwnerNotifyAgentView>;
+  /** Fenced by `expectedRevision` (409 stale_revision: read again). */
+  patchOwnerNotifyAgent(cutexSessionId: string, patch: import("./ownerNotifyAgent").OwnerNotifyAgentPatch): Promise<import("./ownerNotifyAgent").OwnerNotifyAgentView>;
   /**
    * claude-safety-grants: 批准一次 / 不批准 on a safety block of that agent (`cutex/safetyCheck/grant|dismiss`).
    * `notificationId`: the notice carrying the block (its own id: cutex makes it apart from the runtime's `blockId`),
@@ -2628,31 +2660,6 @@ export interface DaemonApi extends StorageCleanupApi, Omit<PersonalAssistantsApi
   evaluateNotification(request: NotificationEvaluateRequest): Promise<NotificationDecision>;
 }
 
-/** Extra cute-codex UserInput items the composer can attach (images, palette skills). */
-export type ExtraInput =
-  | { type: "image"; url: string }
-  | { type: "localImage"; path: string }
-  | { type: "skill"; name: string; path: string }
-  | { type: "mention"; name: string; path: string };
-
-export interface QueuePromoteResult {
-  /** `imageDelivery`: the queue-steer receipt (image-input-steering), only when cutex sent one. */
-  result: UserInputSubmitResult & { imageDelivery?: ImageDelivery };
-  clientUserMessageId: string;
-  /** Legacy remove/submit returns its input. Atomic steer uses the renderer's CAS-matched item. */
-  input?: unknown[];
-}
-
-export interface SubmitOptions {
-  joinDelegation?: OwnerJoinDelegation;
-  extra?: ExtraInput[];
-  clientUserMessageId?: string;
-  /** interrupt-send-many-v1, strategy "interrupt": the unread owner inputs (by id + rev) that go along before the draft. */
-  interruptSend?: import("@cutex-desktop/protocol").InputInterruptSendManyParams;
-  /** mention-grants-v1: the grants this message carries (main checks them; absent = a legacy send). */
-  mentionGrants?: import("@cutex-desktop/cutex-client/mentions").MentionGrantsSubmit;
-}
-
 /** Largest image the composer attaches (cute-codex / providers reject much bigger payloads). */
 export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 /** Claude agents: Claude rejects images over 5 MB (claude-adapter docs/DESKTOP_PARITY.md). */
@@ -2663,18 +2670,6 @@ export const CLAUDE_MAX_IMAGE_BYTES = 5 * 1024 * 1024;
  * `data.unsupported` (a Claude agent lacking that Codex feature): `<prefix>: <feature or method>`.
  */
 export const UNSUPPORTED_ERROR_PREFIX = "agent_feature_unsupported";
-
-export interface PickedImage {
-  path: string;
-  name: string;
-  size: number;
-  /** data: URL for the thumbnail only (the file itself is sent by path) — unless `shrunk`. */
-  preview: string | null;
-  /** The file was over the limit and main shrank it: `preview` is the image to send (not the path). */
-  shrunk?: boolean;
-  /** Set when the file is rejected (too large / unreadable). */
-  error?: string;
-}
 
 export interface ExperimentalFeatureView {
   name: string;
@@ -2713,161 +2708,6 @@ export interface ProfileAccountView {
   activeLogin: ProfileLogin | null;
 }
 
-/** cutex services registry entry (agent-started web services; Bridgeboard replacement). */
-export type ServiceIdlePreset = "1h" | "24h" | "7d" | "forever";
-export interface ServiceView {
-  slug: string;
-  displayName: string;
-  host: string;
-  /** null for a worker and for static files (cutex sends null; no port). */
-  port: number | null;
-  path: string | null;
-  /** The registering session (with `ownerScope` project: the registrant; null once cleared / deleted). */
-  ownerCutexSessionId: string | null;
-  projectId: string | null;
-  /**
-   * cutex `services-project-scope`: who manages it. Absent (older hosts) or any other value = `session`
-   * (its registrant only); `project` (always with a projectId) = also the project's current Director.
-   */
-  ownerScope?: "session" | "project";
-  /** Agent `service_list` views only (the owner's Management list omits it: the owner manages every service). */
-  youMayManage?: boolean;
-  /** `worker` (cutex services-workers-v1): a supervised background program with no port or web page. */
-  runtime: "external" | "managed" | "static" | "worker" | "integration";
-  portAllocated?: boolean;
-  createdAt: string;
-  updatedAt?: string;
-  lastSeenAt: string | null;
-  lastProbeAt?: string | null;
-  /** A worker: reachable = its process is alive (no probe), unreachable = waiting to restart. crashLooped = finite restarts used up. */
-  health: "reachable" | "unreachable" | "starting" | "stopped" | "stoppedIdle" | "crashLooped";
-  /** service-idle-presets-v1; old registrations report forever. */
-  idleStopPreset?: ServiceIdlePreset;
-  stoppedIdle?: boolean;
-  stoppedIdleAt?: string | null;
-  idleWakeFailedAt?: string | null;
-  idleStopAt?: string | null;
-  /** null for a worker and for static files. */
-  url: string | null;
-  localUrl: string | null;
-  command?: string | string[] | null;
-  cwd?: string | null;
-  envKeys?: string[];
-  lifetime?: "persistent" | "ephemeral";
-  /** Persistent-service purpose; unknown future values render as uncategorised. */
-  purpose?: string | null;
-  /** Per-service idle TTL override; absent/null follows the host default. */
-  idleTtlMinutes?: number | null;
-  /** Effective idle TTL; null means kept until owner archive or persistent. */
-  effectiveIdleTtlMinutes?: number | null;
-  /** Host maximum an agent may request. */
-  maxIdleTtlMinutes?: number;
-  /** Owner pin: suppress automatic TTL reclaim until the owner is archived. */
-  pinned?: boolean;
-  /** cutex services-remote-access-v1: open to the owner's iPad gateway (absent on older hosts = false). */
-  remoteAccess?: boolean;
-  /** Owner-only organisation (`services-organize`). */
-  groupName?: string | null;
-  starred?: boolean;
-  sortOrder?: number;
-  note?: string | null;
-  hidden?: boolean;
-  archived?: boolean;
-  archivedAt?: string | null;
-  activeConnections?: number;
-  lastTrafficAt?: string | null;
-  proxyHostHeader?: "preserve" | "upstream";
-  /** Owner views on a cutex with `services-login-link`. */
-  loginLinkCommand?: string | string[] | null;
-  stopped?: boolean;
-  process?: { pid: number | null; startedAt: string | null; restarts: number; lastExitCode: number | null; lastExitAt: string | null; nextRestartAt: string | null } | null;
-}
-
-export interface ServicePatch {
-  idleStopPreset?: ServiceIdlePreset;
-  displayName?: string;
-  port?: number;
-  path?: string | null;
-  ownerCutexSessionId?: string | null;
-  /** cutex `services-project-scope` (owner): `project` needs a projectId, settable in the same request. */
-  ownerScope?: "session" | "project";
-  projectId?: string | null;
-  lifetime?: "persistent" | "ephemeral";
-  purpose?: "foreground" | "background" | null;
-  idleTtlMinutes?: number | null;
-  pinned?: boolean;
-  groupName?: string | null;
-  starred?: boolean;
-  sortOrder?: number;
-  note?: string | null;
-  hidden?: boolean;
-  /** cutex services-remote-access-v1 (owner only). */
-  remoteAccess?: boolean;
-  /** The registration it was decided on (409 service_registration_changed when it has changed since). */
-  ifRegistration?: { createdAt: string; ownerCutexSessionId: string | null };
-}
-
-/** `POST /v2/services` body (owner). */
-export type ServiceRegisterRequest = {
-  idleStopPreset?: ServiceIdlePreset;
-  slug: string;
-  displayName?: string;
-  port?: number;
-  path?: string;
-  runtime?: ServiceView["runtime"];
-  /** A shell line (`sh -c` / `cmd /C`) or an argv; `{port}` is substituted. */
-  command?: string | string[];
-  cwd?: string;
-  env?: Record<string, string>;
-  lifetime?: "persistent" | "ephemeral";
-  purpose?: "foreground" | "background";
-  /** `upstream`: the service sees Host `127.0.0.1:<port>` (and, with `services-login-link`, its own Origin). */
-  proxyHostHeader?: "preserve" | "upstream";
-  /** cutex `services-login-link`, managed only: prints a one-time loopback login URL of the running service. */
-  loginLinkCommand?: string | string[];
-};
-
-export interface ServicesList {
-  hostId: string;
-  services: ServiceView[];
-  settings: ServicesSettings;
-  /** Recently reclaimed services (cutex `services.json` `tombstone`). */
-  tombstones?: ServiceTombstone[];
-}
-
-/** Why cutex reclaimed a service; open, so a reason a newer cutex adds still parses (r267: `project_archived`). */
-export type ServiceReclaimReason = "idle" | "ttl" | "owner_archived" | "project_archived" | (string & {});
-
-export interface ServiceTombstone {
-  slug: string;
-  displayName: string;
-  ownerCutexSessionId: string | null;
-  lifetime: "ephemeral" | "persistent";
-  reason: ServiceReclaimReason;
-  reclaimedAt: string;
-}
-
-/** cutex `services-persistent-approval`: does an agent's persistent-lifetime request need the owner's approval. */
-export type AgentPersistentApproval = "ask" | "off";
-
-/** Registry settings (`GET /v2/services` `settings`); fields the desktop reads, the rest passes through. */
-export interface ServicesSettings {
-  portRangeStart: number;
-  portRangeEnd: number;
-  /** Absent on a cutex without `services-persistent-approval`. */
-  agentPersistentApproval?: AgentPersistentApproval;
-  /** cutex `services-ephemeral-ttl`; 0 means until owner archive. */
-  ephemeralIdleMinutes?: number;
-  /** Maximum TTL an agent may request. */
-  ephemeralTtlHours?: number;
-}
-
-/** Service settings patch; TTL goes through `/v2/settings.services`. */
-export interface ServicesSettingsPatch {
-  agentPersistentApproval?: AgentPersistentApproval;
-  ephemeralIdleMinutes?: number;
-}
-
 export type NotificationLevel = "important" | "normal" | "off";
 
 export interface TerminalSummary {
@@ -2890,7 +2730,8 @@ export interface DaemonEvents {
   /** Host-wide event; renderer uses it to refresh the sidebar. */
   hostEvent: EventEnvelope;
   /** The host feed restarted without replaying the missed events. */
-  hostResync: { reason: string };
+  /** Only a new stream starting at the tail can have skipped durable list changes. */
+  hostResync: { reason: string; refreshLists?: ("approvals" | "services")[] };
   /** The host's sidebar changed after the last read handed out (changes arrived during it): read it again. */
   sidebarChanged: { reason: string };
   /** The host's first sidebar read progresses (`sidebarPeek` shows the rows so far). */
@@ -2925,6 +2766,8 @@ export interface HostTag {
 }
 
 export interface DesktopEvents {
+  /** Plain file attachments: every draft upload (main is the authority; the renderer shows its session's). */
+  fileUploads: import("./fileUploads").FileUploadView[];
   portraitCollections: { view: import("./portraitCollections").PortraitCollectionsView; packsChanged: boolean };
   debug: import("./debug").DebugEvent;
   profileLinkState: import("./profileLink").ProfileLinkState;
@@ -2955,19 +2798,21 @@ export interface DesktopEvents {
   attentionChanged: HostTag & DaemonEvents["attentionChanged"];
   attentionFeed: HostTag & DaemonEvents["attentionFeed"];
   /** From the main process (tray menu): "newChat" = the window was shown; start a quick chat. */
-  shellCommand: { command: ShellCommand };
+  shellCommand: { command: ShellCommand; /** notifySettings: the alert's host and event (lib/notifySettingsNav). */ target?: NotifySettingsShellTarget };
   /** A desk window closed / took the focus / changed its state (main/deskShell.ts). */
   deskWindow: DeskWindowEvent;
   /** The main window was maximised / restored / put in or out of full screen (its drawn buttons). */
   windowState: WindowState;
+  /** System suspend / resume (main/mainStall), for the renderer's freeze heartbeat (lib/freezeReport). */
+  powerState: { state: "suspend" | "resume" };
+  /** 后台页面保留: memory pressure or 离开 changed (main/keepAliveSignals.ts; the whole state). */
+  keepAliveSignals: import("./keepAlive").KeepAliveSignals;
   updateStatus: UpdateStatus;
   /** 打开 on a big alert (main/ownerAlert.ts): the window was shown; open this agent (of that host) at that message. */
   ownerNotifyOpen: { hostId: string; agentId: string; notificationId: string };
   /** A desktop notification / event big alert the renderer raised was clicked (the window was shown). */
   notifyClick: { key: string };
   serviceNotificationOpen: ServiceNotificationOpen;
-  /** A click in the 项目看板 window (main/board.ts): the main window was shown; open this target. */
-  boardOpen: { target: import("./board").BoardTarget };
   /** P2 person identity: key or per-host claim state changed (main/personIdentity.ts). */
   identityState: import("./personIdentity").PersonIdentityView;
   /** The open SSH questions changed (main/sshAskpass.ts; the whole list, oldest first). */
@@ -2976,11 +2821,15 @@ export interface DesktopEvents {
   modulePacks: import("./modulePacks").ModulePacksView;
   /** 中文字体包 download progress (main/fontPack.ts). */
   fontPack: import("./fontCatalog").FontPackState;
+  /** 显卡加速: the GPU status after a change (main/gpuStatus.ts). */
+  gpuStatus: import("./gpuStatus").GpuStatusView;
   /** Modules loaded from a folder: the whole view after any change (main/moduleDev.ts, §30.5). */
   moduleDev: import("./moduleDev").ModuleDevView;
   /** The desk pet window service (main/deskPet.ts, §29): its whole view after any change, and 设置 in its menu. */
   deskPet: import("./deskPet").DeskPetView;
   deskPetOpenSettings: Record<string, never>;
+  /** The voice call (main/voice): its whole view after any change. No SDP, ICE or credentials in it. */
+  voice: import("./voice").VoiceView;
   /** A host asked this desktop to close (cutex `client-remote-close`, main/clientPresence.ts): the countdown, null when it ended. */
   remoteClose: { view: import("./remoteClose").RemoteCloseView | null };
 }
@@ -2997,6 +2846,7 @@ export const EVENT_CHANNEL = "cutex-desktop:event";
 export type InvokeMethod = keyof DesktopApi;
 
 export interface PreloadBridge {
+  uninstall: UninstallBridge;
   imageCache?: import("./imageCache").ImageCacheBridge;
   debug?: import("./debug").DebugBridge;
   browser?: import("./browser").BrowserBridge;
@@ -3018,7 +2868,11 @@ export interface PreloadBridge {
   moduleData?: import("./moduleData").ModuleDataBridge;
   /** The desk pet window service (shared/deskPet.ts, §29). Absent in plain browser previews unless mocked. */
   deskPet?: import("./deskPet").DeskPetBridge;
+  /** The one voice call (shared/voice.ts). Absent in plain browser previews unless mocked. */
+  voice?: import("./voice").VoiceBridge;
   on<K extends keyof DesktopEvents>(event: K, listener: (payload: DesktopEvents[K]) => void): () => void;
+  /** Event delivery timing for freeze records (shared/eventTiming): counts and durations only. Absent in the browser preview. */
+  eventTiming?: import("./eventTiming").EventTimingBridge;
   platform: NodeJS.Platform;
   /** Window chrome (custom title bar). Absent in the browser preview. */
   window?: WindowBridge;
@@ -3028,13 +2882,14 @@ export interface PreloadBridge {
   update?: UpdateBridge;
   /** Settings → 关于 → 已知问题 from the release branch (shared/knownIssues.ts). Absent in the browser preview. */
   knownIssues?: import("./knownIssues").KnownIssuesBridge;
-  /** Settings → 外观 → 启动页立绘: imported launcher art (shared/launchArt.ts). Absent in a plain browser. */
-  launchArt?: import("./launchArt").LaunchArtBridge;
+  /** 显卡加速 (shared/gpuStatus.ts): Settings → 关于 and the one-time notice. Absent in the browser preview unless mocked. */
+  gpuStatus?: import("./gpuStatus").GpuStatusBridge;
   /** 「Director 头像」 personal portrait folder in userData (shared/directorAvatars.ts). Absent in a plain browser. */
   directorAvatars?: import("./directorAvatars").DirectorAvatarsBridge;
   /** 中文字体包 in userData (shared/fontCatalog.ts, main/fontPack.ts). Absent in a plain browser. */
   fontPack?: import("./fontCatalog").FontPackBridge;
   /** 拟人头像包 in the owner's folder in userData (shared/portraitPacks.ts). Absent in a plain browser. */
+  iconPacks?: import("./iconPacks").IconPacksBridge;
   portraitPacks?: import("./portraitPacks").PortraitPacksBridge;
   portraitCollections?: import("./portraitCollections").PortraitCollectionsBridge;
 }
@@ -3049,11 +2904,15 @@ export interface DeskWindowEvent {
   /** `state`: the window now. */
   maximized?: boolean;
   fullscreen?: boolean;
+  /** `state` of a message popout: 置顶 (its bar's pin, main/popoutOnTop.ts). */
+  onTop?: boolean;
 }
 /** A window's state for its drawn buttons (components/WindowControls): □ or the restore icon; none in full screen. */
 export interface WindowState {
   maximized: boolean;
   fullscreen: boolean;
+  /** A message popout's 置顶 (absent: not a popout, or an older main). */
+  onTop?: boolean;
 }
 /** Main's answer to a desk request: the desk id and the one-use window.open name. */
 export interface DeskTicket {
@@ -3064,9 +2923,19 @@ export interface DeskTicket {
 export interface DeskBridge {
   /** A ticket for one window.open("about:blank", ticket.name); `deskId` reopens a remembered desk. Null: too many desks. */
   ticket(deskId?: string): Promise<DeskTicket | null>;
+  /**
+   * A ticket for a message popout (在浮窗中打开, owner 2026-12-12): the same one-use window.open name, not behind 多窗口, its
+   * own cap; the window opens where DesktopPrefs.messagePopoutDisplay says. Null: too many popouts. Absent: older preloads.
+   */
+  popoutTicket?(): Promise<DeskTicket | null>;
   /** Bring a desk window (null: the main window) to the front. False: no such desk. */
   focus(deskId: string | null): Promise<boolean>;
   close(deskId: string): Promise<void>;
+  /**
+   * 置顶 on / off for a message popout (its bar's pin, owner 2026-12-14); the next popout opens the same way. False: no
+   * such popout. Absent: older preloads.
+   */
+  setOnTop?(deskId: string, on: boolean): Promise<boolean>;
 }
 export interface WindowBridge {
   /** `deskId`: a desk window's own controls (main checks it opened that desk); absent = the main window. */
@@ -3096,7 +2965,8 @@ export interface WindowBridge {
 }
 
 export const SHELL_CHANNEL = "cutex-desktop:shell";
-export type ShellCommand = "newChat";
+/** `newChat`: start a quick chat (tray); `notifySettings`: open Settings › 通知 at 通知方式 (the 置顶提醒窗's 全部设置). */
+export type ShellCommand = "newChat" | "notifySettings";
 /** What the window close button does: hide to the tray (default) or quit the app. */
 export type CloseBehavior = "tray" | "quit";
 export type ShellLocale = AppLocale;
@@ -3138,6 +3008,8 @@ export interface DesktopPrefs {
   /** True once the owner picked 关闭窗口时 (Settings or the first-close notice). Until then Linux may
    *  fall back to quitting (no StatusNotifier host) or asks once (shared/shell.ts closeAction). */
   closeBehaviorChosen?: boolean;
+  /** macOS 开机时自动打开 → 启动后最小化到托盘 (no launch arguments there; Windows / Linux keep it in the login item). */
+  loginStartHiddenMac?: boolean;
   /** The one-time Linux first-close notice was shown. */
   trayNoticeShown?: boolean;
   /** Last UI locale reported by the renderer (tray labels before the renderer has loaded). */
@@ -3165,6 +3037,10 @@ export interface DesktopPrefs {
   multiWindow?: boolean;
   /** The one-time migration of the renderer's old 多窗口 value is used up (shared/shell.ts multiWindowChange). */
   multiWindowMigrated?: boolean;
+  /** Where the 置顶提醒窗 shows (shared/alertDisplay.ts); absent = 跟随当前窗口. */
+  ownerAlertDisplay?: import("./alertDisplay").AlertDisplayPref;
+  /** Where a message popout (在浮窗中打开) opens (shared/popoutDisplay.ts); absent = 跟随当前窗口. */
+  messagePopoutDisplay?: import("./popoutDisplay").PopoutDisplayPref;
 }
 export interface ShellState {
   prefs: DesktopPrefs;
@@ -3175,9 +3051,14 @@ export interface ShellState {
   trayHostMissing?: boolean;
   /** Electron `Notification.isSupported()` (desktop notifications from main). */
   notificationsSupported?: boolean;
+  /**
+   * false: this run may not alert outside its window (a side instance: shared/osAlerts.ts) — no desktop notification,
+   * sound or 置顶提醒窗; in-app marks still work. Absent (older main) = allowed.
+   */
+  osAlerts?: boolean;
   /** The OS account name (`os.userInfo().username`): the default 「你的名字」 of the identity menu. Never sent anywhere. */
   osUserName?: string | null;
-  /** Help & docs can open QUICKSTART: a local copy (source checkout, release package, dev repo) or, on a packaged app, the published page. */
+  /** Help & docs can open the README: a local copy (source checkout, release package, dev repo) or, on a packaged app, the published page. */
   quickstart?: boolean;
   /** 外观 → 应用图标 as applied here. `shortcuts`: Windows shortcuts of this install now showing it (Start menu,
    *  desktop, taskbar pins); null where this install has none main manages (macOS / Linux / a dev or side run). */
@@ -3190,6 +3071,8 @@ export interface ShellNotification {
   key: string;
   title: string;
   body: string;
+  /** Urgent (notification level 紧急): on Windows 11 an important notification, shown during Do Not Disturb when allowed (shared/toastXml.ts). */
+  urgent?: boolean;
 }
 /** A big alert for any urgent event (not an owner_notify record): the alert window with 打开 / 知道了. */
 export interface ShellEventAlert {
@@ -3213,11 +3096,19 @@ export interface ShellRetract {
 }
 export type ShellRequest =
   | { op: "remoteCopies"; request: import("./remoteCopyRequests").CopyRequest }
+  /** Plain file attachments (shared file transfer 1C); `addPaths` only from preload's addFiles. */
+  | { op: "fileUploads"; request: import("./fileUploads").FileUploadRequest | { kind: "addPaths"; hostId: string; sessionId: string; paths: string[] } }
   | { op: "filePathInfo"; hostId: string; path: string }
   | { op: "filePath"; hostId: string; path: string; action: "reveal" | "open" | "run" }
   | { op: "state" }
+  /** 后台页面保留: memory / pressure / 离开 now (main/keepAliveSignals.ts; then the keepAliveSignals event). */
+  | { op: "keepAliveSignals" }
   | { op: "setCloseBehavior"; value: CloseBehavior }
+  /** 开机时自动打开 (shared/loginItem.ts): read back from the system / change it (refused for side instances). */
+  | { op: "loginItem" }
+  | { op: "setLoginItem"; enabled: boolean; startHidden: boolean }
   | { op: "setAppIcon"; id: string }
+  | { op: "ensureAppearance"; id: string }
   | { op: "setLocale"; value: ShellLocale }
   | { op: "setTerms"; value: ShellTermsPref | null }
   | { op: "setAttention"; count: number }
@@ -3225,11 +3116,16 @@ export type ShellRequest =
   | { op: "setUpdateProxy"; value: UpdateProxyRequest }
   | { op: "logError"; kind: "error" | "unhandledrejection" | "reported"; message: string; stack?: string }
   | { op: "openLogs" }
+  | { op: "openUpdateLog" }
   | { op: "openQuickstart" }
   | { op: "quit" }
   | { op: "rendererReady" }
   | { op: "setZoom"; factor: number }
   | { op: "setNotifyOff"; value: DeviceOff }
+  | { op: "alertDisplays" }
+  | { op: "setAlertDisplay"; value: import("./alertDisplay").AlertDisplayPref }
+  | { op: "popoutDisplays" }
+  | { op: "setPopoutDisplay"; value: import("./popoutDisplay").PopoutDisplayPref }
   | { op: "notify"; notification: ShellNotification }
   | { op: "eventAlert"; alert: ShellEventAlert }
   | { op: "retractAlerts"; retract: ShellRetract }
@@ -3239,19 +3135,26 @@ export type ShellRequest =
   | { op: "migrateMultiWindow"; value: boolean }
   | { op: "remoteClose" }
   | { op: "answerRemoteClose"; action: import("./remoteClose").RemoteCloseAction }
-  | { op: "openBoard" }
-  | { op: "boardOpenOnLaunch" }
-  | { op: "setBoardOpenOnLaunch"; value: boolean };
+  | { op: "boardWasUsed" };
 export interface ShellBridge {
   remoteCopies?<T = import("./remoteCopies").CopyState>(request: import("./remoteCopyRequests").CopyRequest): Promise<T>;
+  /** Plain file attachments of a draft: list / pick (main's dialog) / retry / discard / remove a committed one. */
+  fileUploads?<T = unknown>(request: import("./fileUploads").FileUploadRequest): Promise<T>;
+  /** Dropped or pasted files: preload resolves each File's own path (none for in-memory data: those are skipped). */
+  addFiles?(hostId: string, sessionId: string, files: File[]): Promise<import("./fileUploads").FileUploadView[]>;
   /** Eligibility only; main revalidates immediately before opening. `runnable`: a script / program (打开 refuses it; 运行… may). */
   filePathInfo?(hostId: string, path: string): Promise<{ canOpen: boolean; runnable?: "script" | "program" }>;
   /** User-selected local filesystem actions, independent of daemon connectivity. `run`: main asks in its own native dialog first. */
   filePath?(hostId: string, path: string, action: "reveal" | "open" | "run"): Promise<void>;
   state(): Promise<ShellState>;
+  /** 后台页面保留: this machine's memory, pressure and 离开 now (then the keepAliveSignals event). */
+  keepAliveSignals?(): Promise<import("./keepAlive").KeepAliveSignals>;
   setCloseBehavior(value: CloseBehavior): Promise<ShellState>;
+  loginItem(): Promise<import("./loginItem").LoginItemState>;
+  setLoginItem(enabled: boolean, startHidden: boolean): Promise<import("./loginItem").LoginItemState>;
   /** 外观 → 应用图标: a style id of shared/appIcons.ts (main refuses others); resolves once main applied it. */
   setAppIcon?(id: string): Promise<ShellState>;
+  ensureAppearance?(id: string): Promise<void>;
   setLocale(value: ShellLocale): Promise<void>;
   /** The resolved terms of the current UI locale (Settings → 通用 → 称呼); null = back to defaults. */
   setTerms?(value: ShellTermsPref | null): Promise<void>;
@@ -3264,7 +3167,8 @@ export interface ShellBridge {
   logError(entry: { kind: "error" | "unhandledrejection" | "reported"; message: string; stack?: string }): Promise<void>;
   /** Open the log folder in the file manager. */
   openLogs(): Promise<void>;
-  /** Open docs/QUICKSTART.md: the local copy, or the published page on a packaged app (only when `ShellState.quickstart`). */
+  openUpdateLog(): Promise<void>;
+  /** Open the README in the UI's language: the local copy, or the published page on a packaged app or when the file cannot be opened (only when `ShellState.quickstart`). */
   openQuickstart?(): Promise<void>;
   /** Quit the app for real (not hide to the tray): the tray menu's 退出. */
   quit?(): Promise<void>;
@@ -3274,6 +3178,14 @@ export interface ShellBridge {
   setZoom?(factor: number): Promise<void>;
   /** This device's off switches for device methods (persisted by main). */
   setNotifyOff?(value: DeviceOff): Promise<ShellState>;
+  /** The connected displays and where the 置顶提醒窗 shows (shared/alertDisplay.ts). */
+  alertDisplays?(): Promise<{ displays: import("./alertDisplay").DisplayInfo[]; pref: import("./alertDisplay").AlertDisplayPref }>;
+  /** Where the 置顶提醒窗 shows on this device (main checks it). */
+  setAlertDisplay?(value: import("./alertDisplay").AlertDisplayPref): Promise<ShellState>;
+  /** The connected displays and where a message popout opens (shared/popoutDisplay.ts). */
+  popoutDisplays?(): Promise<{ displays: import("./alertDisplay").DisplayInfo[]; pref: import("./popoutDisplay").PopoutDisplayPref }>;
+  /** Where a message popout opens on this device (main checks it). */
+  setPopoutDisplay?(value: import("./popoutDisplay").PopoutDisplayPref): Promise<ShellState>;
   /** Show a desktop notification from main (silent: sound is its own method). */
   notify?(notification: ShellNotification): Promise<void>;
   /** Show an event in the big alert window. */
@@ -3291,11 +3203,9 @@ export interface ShellBridge {
   remoteClose?(): Promise<import("./remoteClose").RemoteCloseView | null>;
   /** The countdown's 取消 / 立即关闭. */
   answerRemoteClose?(action: import("./remoteClose").RemoteCloseAction): Promise<void>;
-  /** Open (or bring up) the 项目看板 window (main/board.ts). */
-  openBoard?(): Promise<void>;
-  /** Settings → 通用 → 项目看板 → 启动时打开 (stored by main in userData/board-window.json). */
-  boardOpenOnLaunch?(): Promise<boolean>;
-  setBoardOpenOnLaunch?(value: boolean): Promise<boolean>;
+  /** 项目看板 retired (owner 2026-12-21): whether this device used the old window (its prefs file exists), read once for
+   *  the one-time note (lib/boardRetired). */
+  boardWasUsed?(): Promise<boolean>;
 }
 
 export const UPDATE_CHANNEL = "cutex-desktop:update";
@@ -3337,20 +3247,32 @@ export interface UpdateStatus {
   step?: UpdateStep;
   /** Last lines of the failing step (state "error"). */
   error?: string;
+  /** Only a local AppArmor policy check may flag its error as actionable installation guidance. */
+  appArmorBlocked?: boolean;
+  /** An unfinished switch this process cannot recover: the next start resumes it (finishes or restores the previous
+   *  release), so Settings says to restart the app instead of offering a retry that cannot act. */
+  restartToRecover?: boolean;
+  /** The start's own recovery failed (a restart already did not help): the owner resolves it from the update log. */
+  manualRecovery?: boolean;
   checkedAt?: string;
   /** Releases moved out of `<base>/releases` into `dir` (`<base>/old-releases`, shared/releases.ts);
    *  deleted automatically `autoDeleteDays` after the move, or now via deleteOldReleases. Absent until
-   *  the first housekeeping run after start (portable installs only). */
-  oldReleases?: { count: number; bytes: number; autoDeleteDays: number; dir: string };
+   *  Settings requests it or resource preservation fails (portable installs only). */
+  oldReleases?: { count: number; bytes: number; autoDeleteDays: number; dir: string; partialCode?: "EPERM" | "EACCES" };
+  /** The archive could not be measured. Never retain a previous total or expose a filesystem message. */
+  oldReleasesIssue?: { code?: string; deleteFailed: boolean };
 }
-export type UpdateRequest = { op: "state" } | { op: "check" } | { op: "apply" } | { op: "setChannel"; channel: string } | { op: "deleteOldReleases" };
+export type UpdateRequest = { op: "state" } | { op: "check" } | { op: "apply" } | { op: "restartToRecover" } | { op: "setChannel"; channel: string } | { op: "requestOldReleases" } | { op: "deleteOldReleases" };
 export interface UpdateBridge {
   state(): Promise<UpdateStatus>;
   check(): Promise<UpdateStatus>;
   /** Starts the update; progress arrives as updateStatus events; ends with a relaunch. */
   apply(): Promise<UpdateStatus>;
+  /** status.restartToRecover: quit completely and reopen through `current`, which resumes the unfinished switch. */
+  restartToRecover?(): Promise<UpdateStatus>;
   /** Follow another channel (`main` / `release`): writes `<base>/channel`, then checks again. */
   setChannel?(channel: string): Promise<UpdateStatus>;
+  requestOldReleases?(): Promise<void>;
   /** Delete everything in `<base>/old-releases` now (Settings → 更新与诊断 → 删除旧版本). */
   deleteOldReleases?(): Promise<UpdateStatus>;
 }
@@ -3361,6 +3283,9 @@ export interface UpdateBridge {
  * {pendingNotes, started}. Sent on the session-requests route like the other session actions.
  */
 export const MESSAGES_WAKE_METHOD = "cutex/agentBus/wake";
+import { GEMINI_AUTHORITY_METHOD } from "./geminiAuthority";
+import { AUTO_ONLINE_METHOD } from "./autoOnline";
+import { OWNER_START_LOCK_METHOD } from "./ownerStartLock";
 
 export const SESSION_ACTION_METHODS = [
   "cutex/session/metadata/update",
@@ -3375,6 +3300,12 @@ export const SESSION_ACTION_METHODS = [
   // Only the Claude tool switches, memoryInjection and an offline agent's model / effort (`patch` checked in main: shared/sessionDefaults).
   "cutex/session/defaults/update",
   MESSAGES_WAKE_METHOD,
+  // Gemini 「Cutex 接管 / agy 原生」 (owner-only; keys checked in main: shared/geminiAuthority).
+  GEMINI_AUTHORITY_METHOD,
+  // 开机自动上线 (owner-only; `{ enabled }` checked in main: shared/autoOnline).
+  AUTO_ONLINE_METHOD,
+  // 主人启动锁 (owner-only; `{ enabled }` checked in main: shared/ownerStartLock).
+  OWNER_START_LOCK_METHOD,
 ] as const;
 /** The `cutex/session/defaults/update` patch keys the renderer may send (boolean values; memoryInjection: cutex agent-memory-injection). */
 export const SESSION_DEFAULTS_KEYS = ["claudeAllowWrite", "claudeAllowExec", "memoryInjection"] as const;
@@ -3397,7 +3328,8 @@ export type ProjectMutationOperation =
   | { kind: "add_member"; cutex_session_id: string }
   | { kind: "detach_member"; cutex_session_id: string }
   | { kind: "set_workspace_root"; workspace_root: string | null }
-  | { kind: "archive" }
+  // project-archive-members (cutex): archive the members with it (skipped ones listed in `member_changes`); omitted = only the project.
+  | { kind: "archive"; archive_members?: true }
   | { kind: "restore" }
   | { kind: "create"; director_cutex_session_id: string; presentation: { display_name: string; badge_label: string; color: string } }
   // project-optional-director (cutex): the Director is optional and can be assigned / cleared later.
@@ -3446,269 +3378,11 @@ export interface MemoryCheck { code: string; value?: string; actual?: number; li
 /** A project memory write / delete. Refusals come back as data (codes are cutex's), not as thrown errors, so a
  *  conflict's revision survives IPC. `currentRevision` on `revision_conflict`: the file's revision now (null = gone). */
 export type ProjectMemoryMutation =
-  | { ok: true; file: string; revision: string | null; indexUpdated: boolean }
+  /** `createdVersionId` (memory-revert hosts that report it): the version this write / delete recorded; absent when it
+   *  recorded none, or on an older host. */
+  | { ok: true; file: string; revision: string | null; indexUpdated: boolean; createdVersionId?: string }
   | { ok: false; code: "revision_conflict"; currentRevision: string | null; message: string }
   | { ok: false; code: "invalid_memory_file" | "invalid_memory_content" | "memory_not_found" | "memory_index_read_only" | "other"; message: string };
-
-// ---------- delegations (委托; cutex "asks", wire names kept) ----------
-
-/** `execution` of a delegation (cutex asks model). */
-export type AskExecution = "pendingReview" | "queued" | "admitted" | "running" | "answered" | "failed" | "interrupted" | "cancelled" | "rejected";
-/** Why a queued / admitted / running delegation is held (zero or one reason). */
-export type AskHold =
-  | { reason: "targetBusy"; position?: number | null }
-  | { reason: "paused"; by: "owner" | "planMode" }
-  | { reason: "heldByRuntime"; native?: string | null }
-  | { reason: "blocked"; by: string }
-  | { reason: "waitingForApproval" }
-  | { reason: "waitingForInput" }
-  // The handler ended its turn with delegation_await (execution stays running, no lease, no turn). cutex serializes
-  // these fields as written in Rust (`timeout_at`); the row's `await` has the same wait in camelCase.
-  | { reason: "waitingForEvent"; jobs?: string[]; until?: "all" | "any"; since?: string; timeout_at?: string | null }
-  | { reason: "profileSwitchPending" }
-  | { reason: "runtimeUnsupported"; missing?: string }
-  // peers-v2: an outgoing mirror whose peer cannot be reached / changed identity / speaks another
-  // version; peerUnknown = the destination reported a state this cutex does not know (`raw`, display only).
-  | { reason: "peerUnreachable" }
-  | { reason: "peerIdentityChanged" }
-  | { reason: "peerVersionMismatch" }
-  | { reason: "peerUnknown"; raw?: string };
-export type AskReview = "awaitingAcceptance" | "accepted" | "changesRequested" | "abandoned";
-export type AskClosed = "completed" | "accepted" | "abandoned" | "stopped" | "cancelled" | "superseded";
-export type AskInterruptReason = "stopped" | "ownerStopped" | "runtimeRestart" | "outcomeUnknown" | "peerRemoved" | "peerDisabled" | "peersDisabled" | "removedByPeer" | "peerStripped";
-/**
- * Who made the delegation. The stored form is `{kind:"agent", cutex_session_id, name}`; cutex
- * `delegation-views` also emits `cutexSessionId` in views (both accepted).
- */
-export type AskRequester =
-  | { kind: "agent"; cutexSessionId?: string; cutex_session_id?: string; name?: string | null }
-  | { kind: "owner" }
-  /**
-   * peers-v2: an agent of a paired host (`cutexSessionId` is the REMOTE session id, never a local one).
-   * `name` / `label` are sanitized single lines; `claimedCaps` is what the remote says about the
-   * requester — display only, never the approval baseline (that is the peer policy's assumedCaps).
-   */
-  | { kind: "peer"; peerId: string; cutexSessionId: string; name?: string | null; label: string; claimedCaps?: Partial<PeerCaps> | null };
-
-/** peers-v2: the destination side of an outgoing mirror (`AskSummary.remote`). */
-export interface AskRemote {
-  peerId: string;
-  label: string;
-  targetName: string;
-  /** "queued" | "synced" | "remoteStateUnknown" | a local error / reason code (peer_unreachable, outcomeUnknown, peerDisabled, …). */
-  syncState: string;
-  /** Sanitized single-line diagnostic (≤ 512 bytes). */
-  lastError?: string | null;
-  interruptReason?: AskInterruptReason | (string & {}) | null;
-  /** The destination's last snapshot metadata (no answer text). */
-  remoteState?: { execution?: string; hold?: { reason?: string; raw?: string } | null; closed?: string | null; review?: string | null; lastError?: string | null; [key: string]: unknown } | null;
-}
-
-/** peers-v2: an answer that arrived after the mirror closed locally (no new delivery; full text in a local artifact). */
-export interface AskLateAnswer {
-  artifactId?: string | null;
-  preview?: string | null;
-  lastError?: string | null;
-  execution?: string;
-  [key: string]: unknown;
-}
-
-/** The current attempt as `AskSummary.attempt` carries it (cutex `delegation-views`). */
-export interface AskAttemptView {
-  n: number;
-  state?: string;
-  turnId?: string | null;
-  startedAt?: string | null;
-  endedAt?: string | null;
-  profile?: string | null;
-  model?: string | null;
-  activity?: { toolCalls?: number; line?: string | null } | null;
-  interruptReason?: AskInterruptReason | null;
-  lastError?: string | null;
-  /** Latest progress notes kept by cutex (delegation-views, last 5). */
-  progress?: { text: string; at: string }[] | null;
-  /**
-   * A stop (or the requester's abandon) was accepted and waits for the turn to end. The full record
-   * (`GET /v2/asks/{id}`, `cutex/ask/created`) has it; list rows do not yet (cutex r222).
-   */
-  stopRequested?: boolean;
-  /** ask-stop-settlement-v1: the absolute stop deadline (first stop request + N; never reset by reconnects), RFC 3339. */
-  stopDeadline?: string | null;
-  /** ask-stop-settlement-v1: the deadline passed and the attempt is still not proven ended. */
-  stopUnconfirmed?: boolean;
-}
-
-/** The handler's current delegation_await (`AskSummary.await`, cutex delegation-await). */
-export interface AskAwaitView {
-  attempt?: number;
-  jobs?: string[];
-  until?: "all" | "any";
-  resume?: "all" | "each";
-  since?: string;
-  timeoutAt?: string | null;
-  /** The handler's own note on what it waits for. */
-  note?: string | null;
-}
-
-/** A job bound to the delegation (`AskSummary.jobs`). */
-export interface AskJobView {
-  jobId: string;
-  source?: string | null;
-  /** "running" until it ends. */
-  status?: string;
-  exitCode?: number | null;
-  ok?: boolean | null;
-}
-
-/** `GET /v2/asks` row. Fields after `revision` come with cutex `delegation-views` (absent before). */
-export interface AskSummary extends AskReviewFields {
-  /** The requester's own tool result said this wait can be resumed (`waiting.can_resume`); owner rows don't carry it. */
-  canResume?: boolean;
-  askId: string;
-  title: string;
-  requester: AskRequester;
-  /** Target agent (cutex session id). */
-  target: string;
-  targetName?: string | null;
-  projectId?: string | null;
-  execution: AskExecution;
-  hold?: AskHold | null;
-  /** Reset on every hold change (incl. queue moves): not a wait time. */
-  holdSince?: string | null;
-  review?: AskReview | null;
-  closed?: AskClosed | null;
-  queuePosition?: number | null;
-  /** Number of attempts. */
-  attempts: number;
-  /** ask-stop-settlement-v1: closed by the owner's 结束跟进 (closed = stopped, execution unconfirmed). */
-  followUpEnded?: boolean;
-  answerId?: string | null;
-  openQuestions?: number;
-  createdAt: string;
-  updatedAt: string;
-  revision: number;
-  attempt?: AskAttemptView | null;
-  closedAt?: string | null;
-  followUpOf?: string | null;
-  /** Open questions routed to the owner. */
-  ownerQuestions?: number;
-  /** First ≤300 chars of the answer. */
-  answerPreview?: string | null;
-  // ---------- peers-v2 ----------
-  /** Cross-host hops along the delegation chain (0 = local). */
-  hops?: number;
-  /** An outgoing mirror: the remote target and its sync state. */
-  remote?: AskRemote | null;
-  /** peer-delivery-receipts-v1: the delivery receipt and the peer's instance id (shared/crossHost; read with asCrossHost). */
-  crossHost?: CrossHost | null;
-  lateAnswer?: AskLateAnswer | null;
-  /** An incoming ask whose result could not be sent back to the requesting host. */
-  resultUndeliverable?: boolean;
-  // ---------- delegation-await ----------
-  await?: AskAwaitView | null;
-  jobs?: AskJobView[] | null;
-  // ---------- r290 P14 ----------
-  /** The handler ended its turn and continues this delegation later (yielded continuation); null = no such wait.
-   *  Absent on hosts without it (the status then follows execution / hold as before). */
-  continuationWait?: ContinuationWait | null;
-  // ---------- r295 Z3 ----------
-  /** Current blocker, next step and destination references (cutex `activityLink`), as the wire sent it: read it only
-   *  through renderer lib/activityStep `askActivityLink`. Valid for this row's revision: a newer state event drops it
-   *  until the next list read. Absent on older hosts. */
-  activityLink?: unknown;
-}
-
-/** r290 P14 yielded wait (cutex docs/r290-p14-yielded-deliver.md). `nextWakeAt` (UTC) only for a timed wait. */
-export interface ContinuationWait {
-  /** `paused` (delegation-continuation-stall-v1): stopped after wakes without progress or on low quota; `limited`: older hosts' fixed cap. */
-  state: "waiting" | "ready" | "limited" | "paused" | (string & {});
-  kind: "after" | "children" | "jobs" | (string & {});
-  /** Why a `paused` wait paused (`stall` / `quota`; a newer host may add others); absent otherwise. */
-  pauseReason?: string | null;
-  since: string | null;
-  nextWakeAt: string | null;
-  /** Why a wait has not continued (cutex continuation-audit, 2026-11-25); absent on older hosts or when none is known. */
-  blockedReason?: string | null;
-}
-
-export interface AskFilter {
-  /** Local admission for automatic refreshes; never part of the daemon query. */
-  background?: boolean;
-  project?: string;
-  /** A cutex session id or "owner". */
-  requester?: string;
-  target?: string;
-  /** Requester or target (cutex `delegation-views`). */
-  involving?: string;
-  /** "open" | "closed" | an execution state. */
-  state?: string;
-  limit?: number;
-}
-
-/** One hit of cutex r296 short-id lookup (`GET /v2/asks?idPrefix=`): the full stored id and a few row fields. */
-export interface AskIdLookupHit {
-  askId: string;
-  title?: string;
-  target?: string;
-  targetName?: string | null;
-  projectId?: string | null;
-  execution?: AskExecution;
-  closed?: AskClosed | null;
-  updatedAt?: string;
-}
-/** `hasMore`: the host's candidate window was cut — a longer id narrows it. */
-export interface AskIdLookup {
-  hostId: string | null;
-  asks: AskIdLookupHit[];
-  hasMore: boolean;
-}
-
-/** `GET /v2/asks/{id}` → `ask`: the stored record plus queue position, attempts, answer, questions. */
-export interface AskDetail {
-  askId: string;
-  title: string;
-  requester: AskRequester;
-  targetCutexSessionId: string;
-  targetName?: string | null;
-  body?: { text?: string; textArtifact?: string | null; textBytes?: number } | null;
-  execution: AskExecution;
-  hold?: AskHold | null;
-  review?: AskReview | null;
-  closed?: AskClosed | null;
-  attempts?: (AskAttemptView & { attemptId?: string; submittedAt?: string })[];
-  answer?: { answerId?: string; status?: string; bytes?: number; metadata?: Record<string, unknown> | null } | null;
-  questions?: AskQuestion[];
-  queuePosition?: number | null;
-  createdAt: string;
-  updatedAt: string;
-  revision: number;
-  [key: string]: unknown;
-}
-
-/** A question of a running delegation (cutex QuestionRecord). */
-export interface AskQuestion {
-  questionId: string;
-  askId: string;
-  attempt?: number;
-  questions: unknown;
-  route?: "requester" | "owner";
-  routedToOwnerAt?: string | null;
-  state: "open" | "resolved" | "stale";
-  createdAt?: string;
-}
-
-/** `GET /v2/asks/{id}/answer?cursor=` page (8 KiB). */
-export interface AskAnswerPage {
-  askId: string;
-  answerId: string;
-  revision: number;
-  status: string;
-  cursor: number;
-  nextCursor: number | null;
-  bytes: number;
-  text: string;
-  metadata?: Record<string, unknown> | null;
-}
 
 /** `GET /v2/artifacts/{id}`. */
 export interface ArtifactView {
@@ -3720,103 +3394,3 @@ export interface ArtifactView {
 /** Owner commands on a delegation (`POST /v2/sessions/{id}/cutex/requests`). */
 export type AskCommandMethod = "cutex/ask/stop" | "cutex/ask/close" | "cutex/ask/retry" | "cutex/ask/resume";
 export const ASK_COMMAND_METHODS: readonly AskCommandMethod[] = ["cutex/ask/stop", "cutex/ask/close", "cutex/ask/retry", "cutex/ask/resume"];
-
-// ---------- jobs (cutex Job Service, wire names kept) ----------
-
-/**
- * Job Service state, passed through as-is: launch_pending, running, exited, failed, cancelled,
- * interrupted, launch_unknown today; a future scheduler may add more (lib/jobs JOB_STATES maps
- * them; unknown ones show their raw name).
- */
-export type JobState = string;
-export type JobStream = "stdout" | "stderr";
-
-export interface JobStreamSummary {
-  retainedBytes?: number;
-  observedBytes?: number;
-  truncated?: boolean;
-}
-
-/** A `cutex/job-list/v1` row (bounded metadata; `command` only from a Job Service that sends it). */
-export interface JobRow {
-  jobId: string;
-  actionId: string;
-  /** Submitting agent (cutex session id). */
-  sessionId: string;
-  agentName?: string | null;
-  state: JobState;
-  /** Epoch seconds. */
-  createdAt: number;
-  updatedAt: number;
-  exitCode?: number | null;
-  cwd?: string | null;
-  command?: string | null;
-  stdout?: JobStreamSummary | null;
-  stderr?: JobStreamSummary | null;
-  revision: number;
-  outputReference?: string | null;
-  delivery?: string | null;
-  /** `local` (run by the Job Service) or an external source (`nci`); absent on an older Job Service = local. */
-  source?: string | null;
-  /** External scheduler id, e.g. the PBS job id `123456.gadi-pbs`. */
-  remoteId?: string | null;
-  remoteName?: string | null;
-  /** Epoch seconds of the last trusted source event (mail-triggered qstat, fallback poll). */
-  lastSourceEventAt?: number | null;
-  /** External job without a source event for longer than the stale interval (state unchanged). */
-  stale?: boolean | null;
-  /** Job Service 0.1.2+, a running local job on Linux: what its process was last seen doing. Not a job state or an outcome. */
-  observedProcessState?: { state: string; observedAtEpochMillis: number } | null;
-  /** The launch is still being set up (counted as running). */
-  launchPending?: boolean | null;
-  /** A local process of the job is still alive, whatever the state (counted as running; r296 grouping). */
-  processAlive?: boolean | null;
-  /** r296 `includeWaiters` with a trusted snapshot (`waitersAvailable`): open delegations bound to this job and still
-   *  waiting for it ([] = none). Absent: not asked, the snapshot could not be read, or an older host. */
-  waitingDelegationIds?: string[];
-}
-
-export interface JobListPage {
-  data: JobRow[];
-  nextCursor: string | null;
-  /** r296: the host's running / queued totals (whole host, independent of query, limit and cursor); absent on older hosts. */
-  activeCounts?: { running: number; queued: number } | null;
-  /** r296 `includeWaiters`: true = rows carry `waitingDelegationIds`; false = the waiting state could not be read (never
-   *  "nobody waits"); absent = not asked / older host. */
-  waitersAvailable?: boolean | null;
-  /** Records the Job Service keeps and its cap. */
-  retention?: { records: number; limit: number } | null;
-}
-
-/** `jobs` parameters. `activeOnly` / `includeWaiters`: only to a host whose capabilities list `activeList` (r296). */
-export interface JobListParams {
-  query?: string;
-  cursor?: string | null;
-  limit?: number;
-  activeOnly?: boolean;
-  includeWaiters?: boolean;
-}
-
-export interface JobServiceCapabilities {
-  /** Human (root) operations: "list", "cancel", "readOutput", "closeFollowUp" (r289). Absent on an older Job Service = list only. */
-  humanOperations?: string[];
-  [key: string]: unknown;
-}
-
-export interface JobOutputPage {
-  jobId: string;
-  stream: JobStream;
-  fromOffset: number;
-  nextOffset: number;
-  text: string;
-  gap?: boolean;
-  omittedBytes?: number;
-  eof: boolean;
-  truncated?: boolean;
-}
-
-/**
- * A job call's outcome. `code`: cutex error code (job_service_unavailable, job_not_found,
- * job_conflict, job_service_operation_unsupported, …) or `unsupported` when cutex has no such route.
- */
-export type JobResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string };

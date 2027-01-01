@@ -6,9 +6,10 @@ import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import { createServer as tcpServer, createConnection, type Socket } from "node:net";
 
-const state = vi.hoisted(() => ({ dir: "", port: 0, denied: false, closed: 0, available: true }));
+const state = vi.hoisted(() => ({ dir: "", port: 0, denied: false, closed: 0, available: true, backend: "gnome_libsecret" }));
 vi.mock("electron", () => ({ app: { getPath: () => state.dir, isPackaged: true }, safeStorage: {
   isEncryptionAvailable: () => state.available,
+  getSelectedStorageBackend: () => state.backend,
   encryptString: (text: string) => Buffer.from([...text].reverse().join("")),
   decryptString: (data: Buffer) => [...data.toString()].reverse().join(""),
 } }));
@@ -33,6 +34,7 @@ const managers: HostManager[] = [];
 const grant = { projects: ["p-ema"], standaloneAgents: [], send: true };
 beforeEach(async () => {
   state.dir = await mkdtemp(join(tmpdir(), "cutex-token-")); state.closed = 0; state.denied = false; state.available = true;
+  state.backend = "gnome_libsecret";
   hostId = "remote"; status = 200; token = "private-test-token"; extra = {};
   server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -110,6 +112,21 @@ describe("imported SSH credentials", () => {
     const h = manager(); expect(await h.importSshHostToken({ ...request(), token: "has whitespace" })).toMatchObject({ ok: false, error: { code: "badInput" } });
     state.available = false; expect(await h.importSshHostToken(request())).toMatchObject({ ok: false, error: { code: "noKeyring" } });
     expect(state.closed).toBe(0); h.stop();
+  });
+
+  it.runIf(process.platform === "linux")("keeps the previous encrypted file when a replacement has no keyring", async () => {
+    const h = manager();
+    const first = await h.importSshHostToken(request());
+    if (!first.ok) throw new Error("fixture import failed");
+    await h.saved();
+    const file = join(state.dir, "host-tokens.json");
+    const before = await readFile(file, "utf8");
+    state.backend = "basic_text";
+    expect(await h.importSshHostToken({ hostId: first.hostId, token: "replacement-fixture" })).toMatchObject({ ok: false, error: { code: "noKeyring" } });
+    expect(await h.testHost(first.hostId)).toMatchObject({ ok: false, error: { code: "noKeyring" } });
+    await h.saved();
+    expect(await readFile(file, "utf8")).toBe(before);
+    expect(state.closed).toBe(1);
   });
 
   it.runIf(!!process.env.CUTEX_TOKEN_IMPORT_FIXTURE)("two private debug daemons: desktop sidebar receives only ema's granted project through a loopback tunnel", async () => {

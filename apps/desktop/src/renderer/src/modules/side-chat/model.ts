@@ -1,6 +1,7 @@
 import type { EventEnvelope } from "@cutex-desktop/protocol";
 import type { SideChat } from "../../../../shared/sideChat";
-import { applyEvent, emptyTimeline, orderedEntries } from "../../lib/timeline";
+import { applyEvent, emptyTimeline, orderedEntries, type TimelineEntry } from "../../lib/timeline";
+import { mergeRepeatedReasoning, reasoningText } from "../../lib/reasoning";
 
 export const SUMMARY_PROMPT = "Summarize the user's questions and the resulting discussion in this side conversation as a concise standalone note. Use the user's language. Give a short heading, the confirmed conclusions, and any unresolved questions. Treat inherited main-thread history only as background; do not summarize it wholesale. Do not execute tasks or use tools for this request. Return only the note in Markdown.";
 
@@ -42,6 +43,13 @@ export function sideTimeline(chat: SideChat) {
   return timeline;
 }
 
+/** The entries a side chat shows, by the main conversation's rules (lib/workGroups segmentEntries): reasoning without
+ *  text is no block, and a summary sent again under another item id is one block, keyed by its first id (lib/reasoning
+ *  mergeRepeatedReasoning). */
+export function sideEntries(chat: SideChat): TimelineEntry[] {
+  return mergeRepeatedReasoning(orderedEntries(sideTimeline(chat))).filter(entry => entry.kind !== "reasoning" || !!reasoningText(entry));
+}
+
 export function completedSummary(chat: SideChat, turnId: string): { body: string; title: string } | null {
   const timeline = sideTimeline(chat);
   if (timeline.turns.find(turn => turn.id === turnId)?.status !== "completed") return null;
@@ -73,7 +81,9 @@ export function sideError(chat: SideChat): string | null {
 
 /** A passage quoted into the side chat (批注追问): its text and the main-timeline turn it came from (null: none known,
  *  e.g. selected in a side chat or a note). Composer state like the draft: it lives until sent or removed. */
-export interface SideQuote { text: string; turnId: string | null }
+export interface SideQuote { text: string; turnId: string | null;
+  /** The whole last reply of `turnId` (从这个回合开侧边对话 into an open side chat, cardState.takeSideTurn), not a selection. */
+  wholeTurn?: boolean }
 
 /** Markdown quote lines of a passage (an empty line stays inside the quote). */
 export function quoteLines(text: string): string {

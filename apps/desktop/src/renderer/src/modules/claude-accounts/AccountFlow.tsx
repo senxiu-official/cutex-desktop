@@ -6,21 +6,23 @@
 // it lives only in this form's state until it is sent (renderer → preload → main → cutex), is cleared right
 // after, and never goes to drafts, notices or error text; cutex answers only `apiKeyPresent`.
 import { useSettingsCard } from "../../lib/settingsDrafts";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { isImeComposing } from "../../lib/ime";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Plus, X } from "lucide-react";
 import { CLAUDE_KEY_ENVS, type ClaudeAccount, type ClaudeAccountKind, type ClaudeKeyEnv } from "../../../../shared/claudeAccounts";
 import { Button, Card, FormFields, IconButton, Segmented, Select, SettingRow, SettingsGroup, TextArea, TextInput } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
+import { credentialFailureText } from "../../lib/credentialFailure";
 import { useOverlayState } from "../../lib/contextMenu";
 import { useTrackOverlay } from "../../lib/openOverlays";
 import { services } from "../app";
 import type { ProfileFieldActionProps } from "../slots";
-import { accountCreateRequest, apiKeyCommand, guessKeyShell, type KeyShell } from "./accountView";
+import { accountCreateRequest, apiKeyCommand, claudeLoginCommand, guessKeyShell, type KeyShell } from "./accountView";
 import { errorText, useAccountTitle, useHostLabel, useRefusalText } from "./hooks";
 import { useTargetApi } from "../../lib/targetHost";
 import { useOwnerWindow } from "../../lib/ownerContext";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 /** One command to copy (the whole line selects on click too). */
 function CommandBox({ text }: { text: string }) {
@@ -29,7 +31,7 @@ function CommandBox({ text }: { text: string }) {
     <div className="flex items-start gap-2 rounded-md border border-border bg-background px-2.5 py-1.5">
       <code className="min-w-0 flex-1 font-mono text-xs break-all select-all">{text}</code>
       <IconButton label={t("claude-accounts.guide.copy")} onClick={() => void navigator.clipboard.writeText(text).catch(() => {})}>
-        <Copy size={13} />
+        <Icon name="copy" />
       </IconButton>
     </div>
   );
@@ -44,7 +46,7 @@ function GuideFrame({ title, onClose, children }: { title: string; onClose?(): v
         <p className="min-w-0 flex-1 truncate text-xs font-medium">{title}</p>
         {onClose && (
           <IconButton label={t("common.close")} onClick={onClose}>
-            <X size={13} />
+            <Icon name="close" />
           </IconButton>
         )}
       </div>
@@ -113,11 +115,12 @@ function LoginGuide({ account: a, onChecked, onClose, closable = true }: GuidePr
     },
   );
   const commands = a.loginCommand;
+  const login = claudeLoginCommand(a.id, commands?.cutex);
   return (
     <GuideFrame title={t("claude-accounts.guide.loginTitle", { label: titleOf(a) })} onClose={closable ? onClose : undefined}>
       <Step n={1}>
         <p>{t("claude-accounts.guide.step1", { host })}</p>
-        {commands ? (
+        {commands && login ? (
           <>
             {/* Which shell the shown command is for: a view choice, not a setting. */}
             <div role="toolbar" aria-label={t("claude-accounts.guide.shell")} className="contents"><Segmented
@@ -125,18 +128,18 @@ function LoginGuide({ account: a, onChecked, onClose, closable = true }: GuidePr
               value={shell}
               onChange={setShell}
               options={[
-                { value: "cutex", label: "cutex" },
+                { value: "cutex", label: login.program },
                 { value: "powershell", label: "PowerShell" },
                 { value: "posix", label: "bash / zsh" },
               ]}
             /></div>
-            <CommandBox text={commands[shell]} />
+            <CommandBox text={shell === "cutex" ? login.text : commands[shell]} />
             <p className="truncate text-caption/[inherit] text-subtle" title={commands.claudeConfigDir}>
               {t("claude-accounts.guide.home")}: <span className="font-mono">{commands.claudeConfigDir}</span>
             </p>
           </>
         ) : (
-          <CommandBox text={`cutex human claude account login ${a.id}`} />
+          login && <CommandBox text={login.text} />
         )}
       </Step>
       <Step n={2}>
@@ -174,7 +177,7 @@ function KeyEntry({ account: a, onStored }: { account: ClaudeAccount; onStored(a
       if (r.ok) onStored(r.account);
       else setProblem(refusalText(r.error));
     } catch (error) {
-      setProblem(errorText(error));
+      setProblem(credentialFailureText(error, t) ?? errorText(error));
     } finally {
       setBusy(false);
     }
@@ -295,7 +298,7 @@ export function AddForm({ kind, onCancel, onCreated, dialog }: { kind: ClaudeAcc
       if (created.ok) onCreated(created.account);
       else setProblem(refusalText(created.error));
     } catch (error) {
-      setProblem(errorText(error));
+      setProblem(credentialFailureText(error, t) ?? errorText(error));
     } finally {
       setBusy(false);
     }
@@ -373,12 +376,12 @@ function AddSubscriptionDialog({ onPicked, onClose }: { onPicked(id: string): vo
   }, [onClose, overlayOpen, win]);
   const title = t("claude-accounts.addSubscription");
   return createPortal(
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal aria-label={title} className="flex max-h-[80vh] w-[34rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+    <div {...dialogScrim({ onDismiss: () => void (onClose()) })}>
+      <div role="dialog" aria-modal aria-label={title} className={dialogPanel({ width: null, scroll: false, className: "flex w-[34rem] flex-col overflow-hidden" })}>
         <header className="flex items-center gap-2 border-b border-border px-5 py-3">
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           <IconButton label={t("common.close")} onClick={onClose}>
-            <X size={15} />
+            <Icon name="close" size="md" />
           </IconButton>
         </header>
         {account ? (
@@ -421,7 +424,7 @@ export function AddSubscriptionAction({ pick, disabled }: ProfileFieldActionProp
         onClick={() => setOpen(true)}
         className="flex shrink-0 items-center gap-0.5 rounded text-xs whitespace-nowrap text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-40 disabled:hover:no-underline"
       >
-        <Plus size={12} />
+        <Icon name="add" size="xs" />
         {t("claude-accounts.addSubscriptionShort")}
       </button>
       {open && <AddSubscriptionDialog onPicked={pick} onClose={() => setOpen(false)} />}

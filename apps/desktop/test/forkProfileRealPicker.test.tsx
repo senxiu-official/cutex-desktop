@@ -10,10 +10,9 @@ const env=vi.hoisted(()=>({features:new Set(["session-fork-profile","session-for
 vi.mock("../src/renderer/src/bridge",()=>({api:{},bridge:{on:()=>()=>{}},onEvent:()=>()=>{},cleanIpcMessage:(m:string)=>m,apiFor:()=>({forkPreview:env.preview,profileAutoPick:env.quota})}));
 vi.mock("../src/renderer/src/store",()=>({featuresOf:()=>env.features,useApp:Object.assign((selector:(v:object)=>unknown)=>selector({}),{getState:()=>({forkSession:env.fork})})}));
 vi.mock("../src/renderer/src/lib/profileSnapshot",()=>({loadProfileList:env.profiles}));
-vi.mock("../src/renderer/src/lib/contextMenu",()=>({closeDialog:env.close,forkProfileDialog:env.choose}));
 vi.mock("../src/renderer/src/lib/hostSwitch",()=>({captureHostAction:()=>()=>env.live,onHostSwitch:()=>()=>{},onHostReset:(fn:(host:string)=>void)=>{env.resets.add(fn);return()=>env.resets.delete(fn);}}));
 vi.mock("../src/renderer/src/i18n",()=>({useI18n:()=>({t:(k:string,v?:Record<string,unknown>)=>v?`${k} ${Object.values(v).join(" ")}`:k})}));
-import { ForkProfileDialog } from "../src/renderer/src/components/ForkProfileDialog";
+import { ForkForm } from "../src/renderer/src/components/ForkForm";
 vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?:boolean}).IS_REACT_ACT_ENVIRONMENT=true;
 let root:Root,host:HTMLDivElement; const resolve=vi.fn();
@@ -24,7 +23,7 @@ function preview(request:SessionForkPreviewRequest={}):SessionForkPreview{return
 ],eligible:true,reason:null,historyBytes:8*1024**2,historyBytesEstimate:"upperBound",historyBytesMeaning:"Includes later turns",coldCache:!!request.profile,boundaryNote:"Source obligations stay with source"};}
 beforeEach(()=>{env.features=new Set(["session-fork-profile","session-fork-preview","profile-auto-pick"]);env.live=true;env.preview.mockReset().mockImplementation(async(_id:string,request:SessionForkPreviewRequest)=>preview(request));env.profiles.mockReset().mockResolvedValue({profiles:[]});env.quota.mockReset().mockResolvedValue({providers:[{pick:{candidates:[{profile:"target-b",remainingPercent:42}]}}]});env.fork.mockReset().mockResolvedValue(undefined);env.choose.mockReset().mockResolvedValue(undefined);env.close.mockReset();resolve.mockReset();env.resets.clear();host=document.createElement("div");document.body.append(host);root=createRoot(host);});
 afterEach(()=>{act(()=>root.unmount());host.remove();});
-async function mount(){await act(async()=>root.render(h(ForkProfileDialog,{sessionId:"source",hostId:"host-A",afterTurnId:"turn-1",resolve})));}
+async function mount(){await act(async()=>root.render(h(ForkForm,{sessionId:"source",hostId:"host-A",afterTurnId:"turn-1",onBack:env.close})));}
 const trigger = () => host.querySelector<HTMLButtonElement>("[data-entity-select]")!;
 const escape = (el: Element) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
 

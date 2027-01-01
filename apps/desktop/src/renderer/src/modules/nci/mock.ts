@@ -58,6 +58,7 @@ if (typeof location !== "undefined" && new URLSearchParams(location.search).has(
 }
 
 function nciStatus(): NciVerificationStatus {
+  const empty = typeof location !== "undefined" && new URLSearchParams(location.search).has("nciempty");
   return {
     configured: !!config,
     enabled: !!config?.enabled,
@@ -83,8 +84,8 @@ function nciStatus(): NciVerificationStatus {
     // r296 (`?jobv1`: an older host without them).
     ...(typeof location !== "undefined" && new URLSearchParams(location.search).has("jobv1") ? {} : {
       lastVerifiedAt: queries.success,
-      nextCheckAt: config?.enabled === false ? null : Math.floor(Date.now() / 1000) + 25 * 60,
-      pendingDeliveries: 1,
+      nextCheckAt: config?.enabled === false || empty ? null : Math.floor(Date.now() / 1000) + 25 * 60,
+      pendingDeliveries: empty ? 0 : 1,
       deliveryErrorCode: null,
     }),
   };

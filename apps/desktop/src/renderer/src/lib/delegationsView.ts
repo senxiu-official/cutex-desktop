@@ -1,21 +1,27 @@
 // React hooks for the delegation components (kept out of components/*.tsx for Fast Refresh).
 import { useEffect, useMemo } from "react";
+import { joinStalled, useContinuationReads } from "./continuationReads";
+import { statusWords } from "./delegationStatusWords";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
 import { useApp } from "../store";
 import { convSidebarOf, useConvFeatures, useConvHost, useConvScope, useConvView } from "./conversationScope";
 import { useViewRows, viewRow } from "./viewHost";
-import { agentDelegations, ASKS_FEATURE, awaitingDelegation, fallbackSummary, inferDelegations, needsYouCount, ownerSteeredOf, pendingForAgent, type ContextOf, type DelegateCall, type DelegationStatus } from "./delegations";
+import { agentDelegations, ASKS_FEATURE, awaitingDelegation, fallbackSummary, inferDelegations, needsYouCount, ownerSteeredOf, pendingForAgent, stalledForAgent, type ContextOf, type DelegateCall, type DelegationStatus } from "./delegations";
 import { hostDelegations, loadCardDelegation, loadDelegationDetail, useDelegation, useDelegations, useFocusDelegations, useHostRecords } from "./delegationStore";
-import { currentDelegationTurn, type DelegationTurn } from "./delegationTurn";
+import { currentDelegationTurn, type DelegationTurn, type HostTurn } from "./delegationTurn";
 import { hostKey } from "./hostKeys";
 import { findById, isShortId, parseIdRef, resolveId, sameId } from "./shortIds";
+import { sessionResolver } from "./sessionRefIndex";
 import { orderedEntries, type TimelineState } from "./timeline";
+
+
+export { statusWords };
 
 /** The status word with `{name}` / `{n}` filled in. */
 export function useStatusWord(): (status: DelegationStatus, name: string) => string {
   const { t } = useI18n();
-  return (status, name) => t(`delegation.status.${status.key}` as MessageKey, { name, n: status.n ?? "", host: status.host ?? "" });
+  return (status, name) => statusWords(t, status, name);
 }
 
 
@@ -57,6 +63,18 @@ export function useAgentProfile(id: string | null): string | null {
  */
 export const useAgentHost = (): string => useConvHost();
 
+// The timeline mutates in place. Its structural version advances for history pages
+// and tool results, but not for streamed reply, plan or reasoning text.
+const inferredByTimeline = new WeakMap<TimelineState, { version: number; rows: ReturnType<typeof inferDelegations> }>();
+function transcriptDelegation(timeline: TimelineState, version: number, askId: string) {
+  let cached = inferredByTimeline.get(timeline);
+  if (!cached || cached.version !== version) {
+    cached = { version, rows: inferDelegations(orderedEntries(timeline)) };
+    inferredByTimeline.set(timeline, cached);
+  }
+  return findById(cached.rows, askId);
+}
+
 /**
  * A requester card's delegation: the live record (store; the open agent's host's), else what this
  * agent's transcript says (the call, later waits and closes). `live` false = transcript only.
@@ -71,13 +89,13 @@ export function useCardDelegation(askId: string, call: DelegateCall, sessionId: 
   // Only scanned while there is no record (purged > 30 days, or before the first load), or to see
   // whether the requester's tool results offered resuming a wait (owner rows don't say).
   const scan = !record || record.hold?.reason === "waitingForEvent";
-  const version = useConvView(sessionId, (v) => (scan ? (v?.version ?? 0) : 0));
+  const version = useConvView(sessionId, (v) => (scan && v ? v.version - (v.textVersion ?? 0) : 0));
   const timeline = useConvView(sessionId, (v) => (scan ? (v?.timeline ?? null) : null));
   // A short target from the call result (`cutex.…3f9a1c`): the sidebar's full id, else no link.
   const targetId = useResolvedSessionId(record ? null : call.targetId);
   const fallback = useMemo(() => {
     if (record) return null;
-    const inferred = timeline ? findById(inferDelegations(orderedEntries(timeline)), askId) : undefined;
+    const inferred = timeline ? transcriptDelegation(timeline, version, askId) : undefined;
     const summary = fallbackSummary(askId, call, inferred, sessionId);
     if (!isShortId(summary.target)) return summary;
     const full = targetId && sameId(targetId, summary.target) ? targetId : null;
@@ -86,7 +104,7 @@ export function useCardDelegation(askId: string, call: DelegateCall, sessionId: 
   }, [record, askId, call, sessionId, timeline, version, targetId]);
   const live = useMemo(() => {
     if (!record || !timeline) return record;
-    return findById(inferDelegations(orderedEntries(timeline)), askId)?.canResume ? { ...record, canResume: true } : record;
+    return transcriptDelegation(timeline, version, askId)?.canResume ? { ...record, canResume: true } : record;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [record, askId, timeline, version]);
   return live ? { d: live, live: true } : { d: fallback!, live: false };
@@ -113,11 +131,8 @@ export function useResolvedAskId(ref: string, hostId?: string): string {
 /** The sidebar's full session id for a (possibly short) session reference; null when unknown or ambiguous. */
 export function useResolvedSessionId(ref: string | null | undefined): string | null {
   const scope = useConvScope();
-  return useApp((s) => {
-    if (!ref) return null;
-    const ids = [...new Set([s.sidebar, convSidebarOf(scope, s)].flatMap((sb) => [...(sb?.active ?? []), ...(sb?.retired ?? [])].map((x) => x.cutexSessionId)))];
-    return resolveId(ref, ids);
-  });
+  const resolve = useMemo(() => sessionResolver(ref), [ref]);
+  return useApp((s) => ref ? resolve(s.sidebar, convSidebarOf(scope, s)) : null);
 }
 
 /** Sidebar 委托 badge: delegations that need the owner; null without cutex asks (no badge). */
@@ -139,8 +154,14 @@ export function useAgentDelegations(sessionId: string) {
 /** The queue panel's 待处理委托 of an agent. */
 export function usePendingDelegations(sessionId: string) {
   const enabled = useConvFeatures().has(ASKS_FEATURE);
-  const byId = useHostRecords(useAgentHost());
-  return useMemo(() => (enabled ? pendingForAgent(byId, sessionId) : []), [enabled, byId, sessionId]);
+  const host = useAgentHost();
+  const byId = useHostRecords(host);
+  const base = useMemo(() => (enabled ? pendingForAgent(byId, sessionId) : []), [enabled, byId, sessionId]);
+  // r357 (registry 2.24): a stalled delegation joins 接下来 when the viewer may continue it — the tree node allows it
+  // (canResume) and the card lets this viewer approve. An older host's (no facts) never does.
+  const stalled = useMemo(() => (enabled ? stalledForAgent(byId, sessionId) : []), [enabled, byId, sessionId]);
+  const reads = useContinuationReads(host, stalled);
+  return useMemo(() => joinStalled(base, stalled, reads), [base, stalled, reads]);
 }
 
 /**
@@ -162,10 +183,10 @@ export function useOwnerSteered(askId: string, load: boolean): boolean {
  * The delegation this agent's running turn handles (composer), or null. Not memoized: the timeline
  * is updated in place; the scan covers only the running turn's entries.
  */
-export function useDelegationTurn(timeline: TimelineState | null): DelegationTurn | null {
+export function useDelegationTurn(timeline: TimelineState | null, hostTurn?: HostTurn | null, sessionId?: string): DelegationTurn | null {
   const features = useConvFeatures();
   const byId = useHostRecords(useAgentHost());
-  return currentDelegationTurn(timeline, byId, features);
+  return currentDelegationTurn(timeline, byId, features, hostTurn, sessionId);
 }
 
 export function useAwaitingDelegation(sessionId: string): AskSummary | null {

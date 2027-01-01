@@ -1,16 +1,13 @@
 /// <reference path="../src/main/env.d.ts" />
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { pathToFileURL } from "node:url";
 import type { DaemonService } from "../src/main/daemon";
 import type { PreloadBridge } from "../src/shared/ipc";
 import type { HostsState } from "../src/shared/hosts";
 import { viewKey } from "../src/renderer/src/lib/viewKey";
-import type { MenuAction, MenuEntry } from "../src/renderer/src/lib/contextMenu";
-
-function staticSubmenu(entries: MenuAction["submenu"]): MenuEntry[] {
-  expect(Array.isArray(entries)).toBe(true);
-  if (!Array.isArray(entries)) throw new Error("Expected a static submenu fixture");
-  return entries;
-}
 /** The one host connection of these tests (multi-host P0: main routes by the binding's host). */
 type TestConn = { hostId: string; routingEpoch: string; daemon: DaemonService };
 /** One shown, connected host (the transport shape; P0 scope = that host). */
@@ -26,6 +23,7 @@ function shownHost(host: string, epoch: string): HostsState {
   };
 }
 const fake = vi.hoisted(() => ({
+  userData: "",
   contents: null as null | { id: number; mainFrame: { url: string } },
   handlers: new Map<string, (...args: unknown[]) => Promise<unknown>>(),
   event: null as null | ((event: unknown, name: string, payload: unknown) => void),
@@ -48,10 +46,11 @@ const fake = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   app: {
     requestSingleInstanceLock: () => true,
+    commandLine: { appendSwitch() {} },
     on() {},
     whenReady: () => Promise.resolve(),
     setPath() {},
-    getPath: () => "/isolated/host-actions"
+    getPath: () => fake.userData
   },
   ipcMain: {
     on() {},
@@ -79,17 +78,20 @@ vi.mock("electron", () => ({
   BrowserWindow: class {
     webContents = {
       id: 42,
-      mainFrame: { url: "file:///isolated/index.html" },
+      mainFrame: { url: "about:blank" },
       setWindowOpenHandler() {},
       on() {},
       send() {}
     };
     constructor() { fake.contents = this.webContents; }
+    setAutoHideMenuBar() {}
+    setMenuBarVisibility() {}
     once() {}
     on() {}
-    loadFile() {}
+    loadFile(path: string) { this.webContents.mainFrame.url = pathToFileURL(path).href; }
   },
   nativeTheme: {},
+  powerMonitor: { on: () => undefined },
   screen: { on() {} },
   protocol: { registerSchemesAsPrivileged() {}, handle() {} },
   session: {
@@ -195,13 +197,29 @@ vi.mock("../src/main/shell", () => ({
     }
   }
 }));
+// Each test boots a new main. Avoid process-wide listeners and background writes after teardown.
+vi.mock("../src/main/mainExitDiagnostics", () => ({ installMainExitDiagnostics() {} }));
+vi.mock("../src/main/portraitCollections", async original => {
+  const mod = await original<typeof import("../src/main/portraitCollections")>();
+  return { ...mod, PortraitCollectionStore: class extends mod.PortraitCollectionStore {
+    override async ready() {}
+  } };
+});
+vi.mock("../src/main/loginItem", async original => ({
+  ...await original<object>(),
+  migrateLoginItem: vi.fn(),
+}));
 vi.mock("../src/main/updater", () => ({
+  realExecPath: () => process.execPath,
   Updater: class {
+    recoverLaunch() { return true; }
     schedule() {}
     watchLaunch() {}
   }
 }));
 vi.mock("../src/main/errorLog", () => ({
+  // appendErrorSync: main/mainExitDiagnostics (quit phases), installed by main/index.
+  appendErrorSync() {},
   errorFields: () => ({}),
   logDir: () => "",
   logError() {}
@@ -337,7 +355,13 @@ async function boot() {
 // The first boot transforms main, preload, the store and the menus: 7.8 s alone, so under the full suite's load the
 // first test's beforeEach ran into the 10 s hook timeout. One boot before all fills the transform cache (its own
 // explicit time); each test's boot then only re-evaluates the fresh modules (~40 ms), as before.
-beforeAll(boot, 60_000);
+beforeAll(async () => {
+  fake.userData = mkdtempSync(join(tmpdir(), "cutex-host-actions-"));
+  await boot();
+}, 60_000);
+afterAll(() => {
+  if (fake.userData) rmSync(fake.userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
 beforeEach(boot);
 /** A working agent: archive keeps its dialog (an idle one with no services arms in place, lib/menus archiveAgent). */
 function busyResource(name: string, revision: number) {
@@ -489,9 +513,7 @@ describe("route-scoped actual menu/store/preload/main actions", () => {
       claudeAllowWrite: false,
       claudeAllowExec: true
     };
-    const entry = menus.agentMenu(agent, key => key).find(item => item && typeof item === "object" && item.label === "menu.agentSettings");
-    if (!entry || typeof entry !== "object") throw Error("missing tools action");
-    const action = staticSubmenu(entry.submenu).find(item => item && typeof item === "object" && item.label === "menu.claudeWrite");
+    const action = menus.agentSettingsParts(agent, key => key, "local").claude.find(item => item.label === "menu.claudeWrite");
     if (!action || typeof action !== "object") throw Error("missing write action");
     action.onSelect();
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -625,6 +647,18 @@ describe("route-scoped actual menu/store/preload/main actions", () => {
     expect(fake.calls).toEqual([expect.objectContaining({ session: "same-session", method: "cutex/session/defaults/update", params: { expectedRevision: 7, patch: { model: "gpt-6.2", reasoningEffort: null } } })]);
     expect(pinnedModelBlock(store.getState().sessions[viewKey("local", "same-session")]?.startError)).not.toBeNull();
   });
+  it("Gemini acpApproval/update reaches the daemon with only its own keys (no revision fence) and its result lands in the store", async () => {
+    // Regression: the store used to add expectedRevision here and main's key check refused the call before cutex saw it.
+    const { saveGeminiAuthority } = await import("../src/renderer/src/lib/geminiAuthoritySave");
+    const { GEMINI_AUTHORITY_METHOD } = await import("../src/shared/geminiAuthority");
+    seed("GEMINI AGENT", 7);
+    const acpApproval = { authority: "native", authorityChosen: true, nativeSupported: true, nativeModes: ["default", "plan"], nativeModeNames: {}, nativeMode: "plan", effectiveAuthority: "cutex", effectiveNativeMode: null, pending: false, skipPermissions: false, skipPermissionsPending: null };
+    fake.calls.length = 0;
+    fake.reply = Promise.resolve({ acpApproval });
+    await saveGeminiAuthority("local", "same-session", { authority: "native", nativeMode: "plan" });
+    expect(fake.calls).toEqual([expect.objectContaining({ session: "same-session", method: GEMINI_AUTHORITY_METHOD, params: { authority: "native", nativeMode: "plan", authorityChosen: true } })]);
+    expect((store.getState().sidebar?.active[0] as { acpApproval?: unknown }).acpApproval).toEqual(acpApproval);
+  });
   it("a runtime start answered with a non-online status counts as failed", async () => {
     const agent = resource("LOCAL OLD AGENT", 7);
     agent.runtime.status = "offline";
@@ -633,13 +667,13 @@ describe("route-scoped actual menu/store/preload/main actions", () => {
     await expect(store.getState().sessionAction("same-session", "cutex/runtime/online", { openVisibleTerminal: false })).rejects.toThrow(/error/);
     expect(store.getState().sessions[viewKey("local", "same-session")]?.startError).toMatch(/error/);
   });
-  it("runtime stop (click twice) preserves the originally displayed runtime generation", async () => {
+  it("runtime stop (idle: at once, owner 2026-12-05) preserves the originally displayed runtime generation", async () => {
     const agent = resource("LOCAL OLD AGENT", 7);
     agent.runtime.status = "online";
     agent.runtime.runtimeGeneration = 11;
     const action = menus.runtimeItem(agent, key => key);
     if (!action) throw Error("missing stop action");
-    expect(action.armed).toBeTruthy();
+    expect(action.armed).toBeUndefined();
     expect(action.confirm).toBeUndefined();
     const replacement = resource("NEWER SAME HOST RUNTIME", 99);
     replacement.runtime.runtimeGeneration = 22;
@@ -649,7 +683,7 @@ describe("route-scoped actual menu/store/preload/main actions", () => {
         active: [replacement]
       }
     });
-    // The second click lands after the sidebar moved on.
+    // The click lands after the sidebar moved on.
     await overlays.runAction(action);
     for (let i = 0; i < 20; i++) await Promise.resolve();
     expect(fake.calls[0]).toEqual({

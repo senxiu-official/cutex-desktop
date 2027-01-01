@@ -34,3 +34,22 @@ export function traySide(el: Element | null): PanelSide {
   const at = el?.closest("[data-tray-at]")?.getAttribute("data-tray-at");
   return at === "top" ? "below" : at === "left" ? "right" : at === "right" ? "left" : "above";
 }
+
+/**
+ * A panel that must never cover its button (design 040 浮层 v4; review of 4166c58b9: 运行时清理's 放弃撤销 confirmation
+ * grew past the window bottom and was pushed up over 清理…): its own side while the whole panel fits there, else the
+ * other side if it fits there, else the roomier side with the panel's height capped to that room (its content scrolls).
+ */
+export function clearSide(
+  anchor: { top: number; bottom: number },
+  natural: number,
+  side: "above" | "below",
+  view: { height: number },
+): { side: "above" | "below"; room: number } {
+  const below = Math.max(0, view.height - anchor.bottom - GAP - MARGIN);
+  const above = Math.max(0, anchor.top - GAP - MARGIN);
+  const [mine, other] = side === "below" ? [below, above] : [above, below];
+  const flip = side === "below" ? "above" : "below";
+  const use = natural <= mine ? side : natural <= other || other > mine ? flip : side;
+  return { side: use, room: use === side ? mine : other };
+}

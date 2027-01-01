@@ -2,7 +2,7 @@
 // relay route is live now.
 import { describe, expect, it } from "vitest";
 import type { RelayPairingStatusView } from "../src/shared/ipc";
-import { offerInAddDevice, relayPairingKind, relayPairingReasonKey, relayRouteNow } from "../src/renderer/src/lib/relayPairingModel";
+import { inviteRoute, offerInAddDevice, relayPairingKind, relayPairingReasonKey, relayRouteFacts, relayRouteNow } from "../src/renderer/src/lib/relayPairingModel";
 import { zhCN } from "../src/renderer/src/modules/users/i18n";
 import { en } from "../src/renderer/src/modules/users/i18n.en";
 
@@ -41,6 +41,31 @@ describe("relay pairing switch model", () => {
     expect(relayRouteNow(true, null)).toBe(true);
   });
 
+  // Public-release defaults audit (2026-12-21): configured, allowed and reachable now are separate facts.
+  it("configured, allowed and reachable are told apart; unknown while the switch is not read", () => {
+    expect(relayRouteFacts(true, ON, true)).toEqual({ configured: true, allowed: true, reachable: true });
+    expect(relayRouteFacts(true, OFF, true)).toEqual({ configured: true, allowed: false, reachable: false });
+    expect(relayRouteFacts(true, STUCK, true)).toEqual({ configured: true, allowed: true, reachable: false });
+    expect(relayRouteFacts(false, NONE, true)).toEqual({ configured: false, allowed: false, reachable: false });
+    expect(relayRouteFacts(true, null, true)).toEqual({ configured: true, allowed: null, reachable: null });
+    // Before the switch (contract 9.4) a configured entry was always on.
+    expect(relayRouteFacts(true, null, false)).toEqual({ configured: true, allowed: true, reachable: true });
+    expect(relayRouteFacts(false, null, false)).toEqual({ configured: false, allowed: false, reachable: false });
+  });
+
+  it("a live QR's route: relay when reachable, else its own addresses, else why nothing works now", () => {
+    const facts = (status: RelayPairingStatusView | null, hasSwitch = true) => relayRouteFacts(true, status, hasSwitch);
+    expect(inviteRoute(true, 0, facts(ON))).toBe("relay");
+    expect(inviteRoute(true, 2, facts(ON))).toBe("relay");
+    expect(inviteRoute(true, 2, facts(OFF))).toBe("direct");
+    expect(inviteRoute(false, 1, relayRouteFacts(false, NONE, true))).toBe("direct");
+    expect(inviteRoute(true, 0, facts(OFF))).toBe("relayOff");
+    expect(inviteRoute(true, 0, facts(STUCK))).toBe("relayDown");
+    expect(inviteRoute(true, 0, facts(null))).toBe("relayUnknown");
+    expect(inviteRoute(true, 0, facts(null, false))).toBe("relay");
+    expect(inviteRoute(false, 0, relayRouteFacts(false, NONE, true))).toBe("none");
+  });
+
   it("zh-CN and en strings exist for the row, the states and the 添加设备 offer", () => {
     for (const table of [zhCN, en] as Record<string, string>[]) {
       for (const key of ["users.relayPairing.title", "users.relayPairing.hint", "users.relayPairing.state.listening", "users.relayPairing.state.off", "users.relayPairing.state.notConfigured", "users.relayPairing.state.failed", "users.relayPairing.offer", "users.relayPairing.turnOn", "users.relayPairing.reason.bind_unavailable", "users.relayPairing.reason.other"] as const) {
@@ -49,6 +74,8 @@ describe("relay pairing switch model", () => {
     }
     expect((zhCN as Record<string, string>)["users.relayPairing.title"]).toBe("公网扫码配对");
     expect((zhCN as Record<string, string>)["users.relayPairing.state.listening"]).toBe("已开启，正在监听");
-    expect((zhCN as Record<string, string>)["users.relayPairing.hint"]).toContain("已配对的设备不受影响");
+    // r327 (owner 2026-12-09): the switch is only the enrollment entry; paired devices keep sending data through the relay.
+    expect((zhCN as Record<string, string>)["users.relayPairing.hint"]).toContain("只控制新设备的登记入口");
+    expect((zhCN as Record<string, string>)["users.relayPairing.hint"]).toContain("不受这个开关影响");
   });
 });

@@ -42,15 +42,16 @@ export const INDEPENDENT_GROUP: SidebarGroup["id"] = "__independent__";
 export type BulkConfirm = "none" | "armed" | "dialog";
 
 /**
- * Bulk stop / archive of idle agents and 移出项目 are restorable: the toolbar button arms in place. A running turn
- * (it would be interrupted) or, for archive, owned services (they lose their owner) keep the dialog that names them.
- * Starting more than START_CONFIRM_OVER arms too (each starts a runtime); restore runs at once.
+ * owner 2026-12-05 (「二次确认太过分」): stop / archive of idle agents act at once and offer 撤销 (the list's toast:
+ * start / restore again); a running turn (it would be interrupted) or, for archive, owned services (cutex reclaims an
+ * archived owner's ephemeral services, so 撤销 would not bring them back) keep the dialog that names them. 移出项目 is
+ * deferred behind its 撤销 toast (the list hides the rows; re-adding would not bring back a revoked 副主管 grant), so it
+ * never confirms. Starting more than START_CONFIRM_OVER arms (each starts a runtime, uses quota); restore runs at once.
  */
 export function bulkConfirmLevel(action: AgentListAction | "detach", o: { count: number; busy: number; owners: number }): BulkConfirm {
   switch (action) {
-    case "stop": return o.busy > 0 ? "dialog" : "armed";
-    case "archive": return o.busy > 0 || o.owners > 0 ? "dialog" : "armed";
-    case "detach": return "armed";
+    case "stop": return o.busy > 0 ? "dialog" : "none";
+    case "archive": return o.busy > 0 || o.owners > 0 ? "dialog" : "none";
     case "start":
     case "restoreStart": return o.count > START_CONFIRM_OVER ? "armed" : "none";
     default: return "none";
@@ -100,15 +101,17 @@ export interface ListQuery {
   query: string;
   sort: AgentSort;
   runtime: RuntimeFilter;
+  /** The member's 职责 (cutex project-member-scope-v1, lib/memberScopes), searched too. */
+  scopeOf?(row: AgentRow): string | null;
 }
 
-/** Search (name, note, id) + runtime filter, then sort. */
+/** Search (name, 职责, note, id) + runtime filter, then sort. */
 export function filterSortAgents(rows: readonly AgentRow[], q: ListQuery, lastOf: (row: AgentRow) => number): AgentRow[] {
   const needle = q.query.trim().toLowerCase();
   const out = rows.filter(
     (r) =>
       (q.runtime === "all" || runtimeOf(r.session) === q.runtime) &&
-      agentMatches(r.session, r.name, needle),
+      (agentMatches(r.session, r.name, needle) || (!!needle && !!q.scopeOf?.(r)?.toLowerCase().includes(needle))),
   );
   const byName = byNameThenId<AgentRow>((r) => r.name, (r) => r.id);
   if (q.sort === "name") return out.sort(byName);

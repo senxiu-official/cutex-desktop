@@ -22,17 +22,25 @@ function load(): WindowStates {
 }
 
 /** Which record a window is: the main window, or a desk by its id. */
-export type WindowKey = { kind: "main" } | { kind: "desk"; deskId: string };
+export type WindowKey = { kind: "main" } | { kind: "desk"; deskId: string } | { kind: "popout" };
 
 function write(key: WindowKey, state: WindowState | null): void {
-  try {
-    const states = load();
+  update((states) => {
     if (key.kind === "main") states.main = state;
+    else if (key.kind === "popout") states.popout = state;
     else {
       delete states.desks[key.deskId];
       // The newest record first; the oldest beyond MAX_DESK_RECORDS are dropped.
       if (state) states.desks = Object.fromEntries([[key.deskId, state] as const, ...Object.entries(states.desks)].slice(0, MAX_DESK_RECORDS));
     }
+  });
+}
+
+/** Read the file, change one record, write it back (the other records stay as stored). */
+function update(change: (states: WindowStates) => void): void {
+  try {
+    const states = load();
+    change(states);
     const target = file();
     writeFileSync(`${target}.tmp`, `${JSON.stringify(states)}\n`, "utf8");
     renameSync(`${target}.tmp`, target);
@@ -102,6 +110,24 @@ export function settleRestoredBounds(win: BrowserWindow, bounds: Partial<Rect> &
 /** A desk window's first bounds: its own record, else next to the main window (`anchor`). */
 export function initialDeskBounds(deskId: string, anchor: Rect | null): { bounds: Rect; maximized: boolean } {
   return restoreDeskBounds(load().desks[deskId] ?? null, workAreas(), anchor);
+}
+
+/** The last message popout's bounds (its 上次的位置), or null. */
+export function lastPopoutState(): WindowState | null {
+  return load().popout ?? null;
+}
+
+/** Whether the next message popout opens 置顶 (the last one pinned or unpinned said so). */
+export function lastPopoutOnTop(): boolean {
+  return load().popoutOnTop === true;
+}
+
+/** A popout pinned / unpinned: remembered for the next one. */
+export function savePopoutOnTop(onTop: boolean): void {
+  update((states) => {
+    if (onTop) states.popoutOnTop = true;
+    else delete states.popoutOnTop;
+  });
 }
 
 /** A desk closed by the owner: its record goes (reopening it later starts next to the main window). */

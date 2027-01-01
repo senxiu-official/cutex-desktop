@@ -9,6 +9,7 @@ import { APP_ICON_PREVIEW_SIZES, appIconLooks, applyAppIcon, useAppIcon, type Ap
 import { radioKeyTarget, useRowA11y } from "../../lib/formA11y";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { settingsControlChanged } from "../../lib/settingsDrafts";
+import { useAppearanceSelection } from "../../lib/useAppearanceSelection";
 import { ResetButton, Section, SettingRow } from "./Form";
 
 const RING = "outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-2 focus-visible:ring-offset-surface";
@@ -95,14 +96,17 @@ function IconPreview({ look }: { look: AppIconLook }) {
 export function AppIconSection() {
   const { t, locale } = useI18n();
   const looks = appIconLooks();
+  const { choose, status } = useAppearanceSelection();
   const value = useAppIcon();
   const [pointed, setPointed] = useState<string | null>(null);
   const shortcuts = useShortcutCount(value);
   const platform = bridge?.platform === "darwin" || bridge?.platform === "linux" ? bridge.platform : "win32";
   const where = t(`appearance.appIcon.where.${platform}` as MessageKey);
   // One short line; where it applies (and why shortcuts may not change) is in the (i).
-  const shortcutNote = platform === "win32" ? (shortcuts === null ? t("appearance.appIcon.noShortcuts") : t("appearance.appIcon.shortcuts", { n: shortcuts })) : null;
-  const info = [where, platform === "win32" && shortcuts === null ? t("appearance.appIcon.noShortcutsInfo") : null, t("appearance.appIcon.syncInfo")].filter(Boolean).join(" ");
+  // Linux: the app-menu entry (main/linuxDesktopEntry.ts) is the one 快捷方式 there.
+  const managed = platform === "win32" || platform === "linux";
+  const shortcutNote = !managed ? null : shortcuts === null ? t("appearance.appIcon.noShortcuts") : platform === "linux" ? t("appearance.appIcon.menuEntries", { n: shortcuts }) : t("appearance.appIcon.shortcuts", { n: shortcuts });
+  const info = [where, managed && shortcuts === null ? t("appearance.appIcon.noShortcutsInfo") : null, t("appearance.appIcon.syncInfo")].filter(Boolean).join(" ");
   const shown = looks.find((l) => l.id === (pointed ?? value)) ?? looks[0]!;
   return (
     <Section id={settingsAnchorId("app-icon")} title={t("appearance.appIcon")} hint={t("appearance.appIconHint")}>
@@ -113,9 +117,10 @@ export function AppIconSection() {
         label={t("appearance.appIcon.style")}
         hint={shortcutNote ? `${t("appearance.appIcon.applies")} · ${shortcutNote}` : t("appearance.appIcon.applies")}
         info={info}
-        reset={<ResetButton disabled={value === DEFAULT_APP_ICON} onClick={() => applyAppIcon(DEFAULT_APP_ICON)} />}
-        sample={<IconTiles looks={looks} value={value} label={t("appearance.appIcon.style")} onPoint={setPointed} onPick={(id, el) => settingsControlChanged(el, applyAppIcon(id))} />}
+        reset={<ResetButton disabled={value === DEFAULT_APP_ICON && !status} onClick={() => choose(null, () => applyAppIcon(DEFAULT_APP_ICON))} />}
+        sample={<IconTiles looks={looks} value={value} label={t("appearance.appIcon.style")} onPoint={setPointed} onPick={(id, el) => choose(id === DEFAULT_APP_ICON ? null : id, () => settingsControlChanged(el, applyAppIcon(id)))} />}
       />
+      {status && <span role="status" className="block text-caption text-subtle">{status}</span>}
       <SettingRow agents="none" source="local" readOnly label={t("appearance.appIcon.previewTitle")} hint={shown.label(locale)}>
         <IconPreview look={shown} />
       </SettingRow>

@@ -179,7 +179,7 @@ describe("agent-bus messages", () => {
 });
 
 it("the new methods are in both narrow IPC allowlists", () => {
-  for (const file of ["../src/main/index.ts", "../src/preload/index.ts"]) {
+  for (const file of ["../src/main/invokeAllowlist.ts", "../src/preload/index.ts"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     for (const name of ["askDispose", "ownerDispositionSupport", "jobCloseFollowUp", "messageEndFollowUp"]) expect(source).toContain(`"${name}",`);
   }

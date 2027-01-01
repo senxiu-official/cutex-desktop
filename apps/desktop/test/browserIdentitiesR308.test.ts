@@ -9,6 +9,7 @@ import { browserAgentPartition, LEGACY_AGENT_IDENTITY_ID as LEGACY, parseBrowser
 import { matchBrowserPartition } from "../src/main/browser/attachPolicy";
 import { agentIdentityKey, agentPartitionDirectory, BrowserAgentIdentities, cleanClearedAgentPartitions, MAX_ONCE_PER_AGENT } from "../src/main/browser/identity/agents";
 import { BrowserIdentities } from "../src/main/browser/identity/identities";
+import { drainRetiredPartitions } from "../src/main/browser/identity/disk";
 import { createBrowserTabIdentity } from "../src/main/browser/tabIdentity";
 import { BrowserSitePermissionStore } from "../src/main/browser/sitePermissions";
 import { IDENTITIES_CAPABILITY, parseRelayGrant, parseRelayMessage, relayActor, type RelayCommand } from "../src/main/browser/relayTypes";
@@ -69,6 +70,36 @@ describe("agents' own identities", () => {
     expect(ids.list().map(e => [e.key, e.openTabs])).toEqual([[b.key, 0], [a.key, 2]]);
     expect(await ids.signedInSites(a.key, "local")).toEqual(["docs.example", "mail.example"]);
   });
+  it("keeps a failed retirement blocked across restart, then drains without touching the replacement", async () => {
+    const f = agents(), own = f.ids.ensure("local", "s", "A");
+    const dir = agentPartitionDirectory(f.userData, own.key, "local");
+    mkdirSync(dir, { recursive: true });
+    await f.ids.clear(own.key);
+    const blocked = join(f.userData, "Partitions", ".cutex-retired");
+    writeFileSync(blocked, "occupied");
+    cleanClearedAgentPartitions(f.userData, f.userData);
+    expect(existsSync(dir)).toBe(true);
+    expect(() => agents(f.userData).ids.ensure("local", "s", "A")).toThrow("browser_identity_unavailable");
+    rmSync(blocked);
+    cleanClearedAgentPartitions(f.userData, f.userData);
+    expect(existsSync(dir)).toBe(false);
+    expect(agents(f.userData).ids.ensure("local", "s", "A")).toEqual(own);
+    mkdirSync(dir);
+    await drainRetiredPartitions(f.userData);
+    expect(existsSync(dir)).toBe(true);
+  });
+
+  it("preserves a cleared partition explicitly reused before restart", async () => {
+    const f = agents(), own = f.ids.ensure("local", "s", "A");
+    const dir = agentPartitionDirectory(f.userData, own.key, "local");
+    mkdirSync(dir, { recursive: true });
+    await f.ids.clear(own.key);
+    expect(f.ids.ensure("local", "s", "A")).toEqual(own);
+    cleanClearedAgentPartitions(f.userData, f.userData);
+    await drainRetiredPartitions(f.userData);
+    expect(existsSync(dir)).toBe(true);
+  });
+
   it("clearing closes its tabs, wipes the partition, forgets its permissions; the directory goes at the next start", async () => {
     const f = agents(), own = f.ids.ensure("local", "s", "A");
     const dir = agentPartitionDirectory(f.userData, own.key, "local"); mkdirSync(dir, { recursive: true });
@@ -88,7 +119,10 @@ describe("one-time identities", () => {
     const f = agents();
     const once = Array.from({ length: MAX_ONCE_PER_AGENT }, () => f.ids.createOnce("local", "s"));
     expect(once[0]!.partition).toMatch(/^browser-once-[a-f0-9]{32}-local$/);
-    expect(() => f.ids.createOnce("local", "s")).toThrow("once_identity_limit");
+    // Every one in use (operated / opening right now): the only refusal left.
+    const inUse = new BrowserAgentIdentities({ ...f.options, onceInUse: () => true });
+    Array.from({ length: MAX_ONCE_PER_AGENT }, () => inUse.createOnce("local", "s"));
+    expect(() => inUse.createOnce("local", "s")).toThrow("once_identity_limit");
     expect(() => f.ids.createOnce("local", "other")).not.toThrow();
     expect(f.ids.agentOfPartition(once[0]!.partition)).toEqual({ key: once[0]!.key, hostId: "local" });
     expect(f.ids.onceOwner(once[0]!.key)).toEqual({ hostId: "local", sessionId: "s" });
@@ -102,6 +136,26 @@ describe("one-time identities", () => {
     expect(f.options.revoke).toHaveBeenCalledWith(once[0]!.partition);
     expect(f.session(once[0]!.partition).clearStorageData).toHaveBeenCalled();
     expect(() => f.ids.createOnce("local", "s")).not.toThrow(); // a slot is free again
+  });
+  it("rolls over at the limit: the agent's oldest one not in use is retired (tabs closed, data cleared), never another agent's", async () => {
+    const f = agents();
+    const busy = new Set<string>();
+    const ids = new BrowserAgentIdentities({ ...f.options, onceInUse: (key: string) => busy.has(key) });
+    const other = ids.createOnce("local", "other");
+    const once = Array.from({ length: MAX_ONCE_PER_AGENT }, () => ids.createOnce("local", "s"));
+    busy.add(once[0]!.key); // the oldest is being operated: the next oldest goes
+    const fifth = ids.createOnce("local", "s");
+    expect(f.options.close).toHaveBeenCalledWith(once[1]!.key, "local");
+    expect(ids.agentOfPartition(once[1]!.partition)).toBeUndefined();
+    expect(ids.agentOfPartition(once[0]!.partition)).toBeDefined();
+    expect(ids.agentOfPartition(other.partition)).toBeDefined();
+    expect(ids.agentOfPartition(fifth.partition)).toBeDefined();
+    await Promise.resolve();
+    expect(f.options.revoke).toHaveBeenCalledWith(once[1]!.partition);
+    expect(f.options.forgetAdmissions).toHaveBeenCalledWith(once[1]!.key);
+    // A later releaseOnce of the retired key (its tab-closed event) changes nothing.
+    await ids.releaseOnce(once[1]!.key);
+    expect(f.options.revoke).toHaveBeenCalledTimes(1);
   });
   it("a restored one-time tab is adopted with no agent", () => {
     const f = agents(), key = `once-${"c".repeat(32)}`;

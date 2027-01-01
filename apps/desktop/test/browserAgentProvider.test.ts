@@ -71,7 +71,7 @@ describe("agent-open deferred in-app grants", () => {
     await f.provider.grant(guestId, settings, { grantee: "Background", deferBinding: true });
     for (const run of [() => f.provider.act(guestId, "old-ref", "click"), () => f.provider.screenshot(guestId),
       () => f.provider.navigate(guestId, "about:blank")])
-      await expect(run()).rejects.toMatchObject({ code: "target_hidden" });
+      await expect(run()).rejects.toMatchObject({ code: "unsupported_operation", reason: "legacy_tab_layout_unavailable" });
     expect(f.visible).toHaveBeenCalledTimes(3); expect(f.debug.attach).not.toHaveBeenCalled();
     expect(f.debug.sendCommand).not.toHaveBeenCalled(); f.provider.dispose();
   });

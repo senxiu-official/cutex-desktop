@@ -9,7 +9,7 @@
     "inputState": { "enum": ["received", "held", "waiting", "sending", "accepted", "inContext", "uncertain", "failed", "rejected", "discarded", "superseded"] },
     "terminalState": { "enum": ["inContext", "failed", "rejected", "discarded", "superseded"] },
     "settledState": { "description": "Terminal states plus uncertain: cutex takes no further automatic action.", "enum": ["inContext", "uncertain", "failed", "rejected", "discarded", "superseded"] },
-    "heldReason": { "enum": ["hostBusy"] },
+    "heldReason": { "enum": ["hostBusy", "ownerIngress"] },
     "waitingReason": { "enum": ["explicitQueue", "afterTurn", "nextStep", "passive", "turnRunning", "turnFinishing", "adapterQueued", "ownerQueueAhead", "rideAlongAhead", "delegationLease", "eventLease", "paused", "stopHold", "ownerPause", "agentOffline", "runtimeDisconnected", "hostBusy", "resultCoalescing", "autoRetry", "reviewPending", "targetBusy", "staleHeld", "nativeHeld", "nativeRetry", "returned", "ownerRetry"] },
     "uncertainReason": { "enum": ["turnInterrupted", "turnFailed", "runtimeLost", "receiptTimeout", "outcomeUnknown", "leaseReleased", "nativeConflict"] },
     "failedReason": { "enum": ["admission_timeout", "notDelivered", "runtimeRefused", "routeLost", "interrupt_timeout", "session_offline", "tooLarge"] },

@@ -19,6 +19,7 @@
 // (`useHostDelegations`). A host the store stops following drops its records; the app store resets
 // everything when the focus host changes (resetForHostSwitch).
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { invalidateContinuationRead } from "./continuationReads";
 import { create } from "zustand";
 import type { AskCommandMethod, AskDetail, AskQuestion, AskSummary, DaemonApi, MutationResult } from "../../../shared/ipc";
 import { hostEpoch, type HostsState } from "../../../shared/hosts";
@@ -28,7 +29,8 @@ import { applyAskEvent, ASKS_FEATURE, DELEGATION_VIEWS_FEATURE, followUpActionId
 import { delegationRefresh } from "./delegationRefresh";
 import { focusHostId, hostKey, parseHostKey, type HostKey } from "./hostKeys";
 import { onEveryAppWindow } from "./appWindowSet";
-import { isShortId, parseIdRef, resolveId } from "./shortIds";
+import { delegationDisplayId, isShortId, parseIdRef, resolveId } from "./shortIds";
+import { settle } from "./resumeGate";
 
 export interface DelegationsState {
   /** Delegations by `hostKey(hostId, askId)`: open ones, those of agents opened, closed ones loaded. */
@@ -506,20 +508,26 @@ export function loadDelegationDetail(hostId: string, askId: string): Promise<Ask
 }
 
 /**
- * A row with the state of a newer full record (`GET /v2/asks/{id}`); the same row when the record is
- * not newer. Only what the daemon says changes: execution, hold, review, closed, attempt, answer.
+ * A newer full record (`GET /v2/asks/{id}`) updates state. Same-revision details can
+ * supply missing mirror and follow-up information. Only what the daemon says changes: execution, hold, review, closed, attempt, answer.
  */
 export function withDetailState(row: AskSummary, detail: AskDetail): AskSummary {
   const fresh = summaryFromRecord({ ...detail, answerId: typeof detail.answerId === "string" ? detail.answerId : (detail.answer?.answerId ?? null) });
-  if (!fresh || fresh.askId !== row.askId) return row;
+  if (!fresh || fresh.askId !== row.askId || fresh.revision < row.revision) return row;
+  // A stateChanged event can advance the revision before it has the mirror's error.
+  // Take the complete remote snapshot together with its receipt. A later successful
+  // delivery must also replace the previous refusal and its rateLimit.
+  const peer = { ...(fresh.remote ? { remote: fresh.remote } : {}), ...(fresh.crossHost ? { crossHost: fresh.crossHost } : {}) };
   // 结束跟进 is only on the record: cutex's `closed` event (same revision) says `stopped` without it.
-  if (fresh.revision === row.revision && fresh.followUpEnded && !row.followUpEnded && row.closed) return { ...row, followUpEnded: true };
-  if (fresh.revision <= row.revision) return row;
+  if (fresh.revision === row.revision) {
+    if (fresh.followUpEnded && !row.followUpEnded && row.closed) return { ...row, ...peer, followUpEnded: true };
+    return fresh.remote ? { ...row, ...peer } : row;
+  }
   const { execution, hold, holdSince, review, closed, closedAt, revision, updatedAt, attempt, attempts } = fresh;
   // Review references too (r295): a renewed approval replaces a stale one on the record; omitted fields stay as they were.
   const refs = { ...("reviewRef" in fresh ? { reviewRef: fresh.reviewRef } : {}), ...("reviewRefs" in fresh ? { reviewRefs: fresh.reviewRefs } : {}), ...("reviewDenialReason" in fresh ? { reviewDenialReason: fresh.reviewDenialReason } : {}) };
   // The list row's `activityLink` described the older revision (the full record has none): dropped until the next list read.
-  return { ...withoutLink(row), execution, hold, holdSince, review, closed, closedAt, revision, updatedAt, attempt: attempt ?? row.attempt, attempts, answerId: fresh.answerId ?? row.answerId, ...(fresh.followUpEnded ? { followUpEnded: true } : {}), ...("continuationWait" in fresh ? { continuationWait: fresh.continuationWait } : {}), ...(fresh.crossHost ? { crossHost: fresh.crossHost } : {}), ...refs };
+  return { ...withoutLink(row), execution, hold, holdSince, review, closed, closedAt, revision, updatedAt, attempt: attempt ?? row.attempt, attempts, answerId: fresh.answerId ?? row.answerId, ...(fresh.followUpEnded ? { followUpEnded: true } : {}), ...("continuationWait" in fresh ? { continuationWait: fresh.continuationWait } : {}), ...peer, ...refs };
 }
 
 /**
@@ -584,7 +592,7 @@ function deliveryFailedText(raw: unknown): string {
   const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const asks = Array.isArray(p.askIds) ? p.askIds.filter((x): x is string => typeof x === "string") : [];
   const agent = typeof p.targetName === "string" && p.targetName ? p.targetName : typeof p.target === "string" ? p.target : "";
-  const vars = { agent, asks: asks.join(", "), detail: typeof p.detail === "string" ? p.detail : "" };
+  const vars = { agent, asks: asks.map(delegationDisplayId).join(", "), detail: typeof p.detail === "string" ? p.detail : "" };
   return translate(p.kind === "results" ? "delegation.resultsUndelivered" : "delegation.deliveryFailed", vars);
 }
 
@@ -619,7 +627,15 @@ export function startDelegationSync(handle: AppHandle): () => void {
     if (!followed(hostId)) return;
     const method = envelope.cutex?.method;
     // r290 P14: a yielded wait changed (also announced as cutex/ask/updated with changed continuationWait): re-read.
-    if (method === "cutex/delegation/continuationChanged" && supported(hostId)) return scheduleRefresh(hostId);
+    // r357: a stall paused it (cutex/delegation/continuationPaused, reason stall, resourceId = the delegation; waitingFor
+    // redacted): its tree node and card are read again with the current rights (lib/continuationReads), not filled in
+    // from the event.
+    if ((method === "cutex/delegation/continuationChanged" || method === "cutex/delegation/continuationPaused") && supported(hostId)) {
+      const p = envelope.cutex?.params as { resourceId?: unknown; askId?: unknown; delegation?: unknown } | undefined;
+      const id = [p?.resourceId, p?.askId, p?.delegation].find((v): v is string => typeof v === "string" && !!v);
+      invalidateContinuationRead(hostId, id);
+      return scheduleRefresh(hostId);
+    }
     if (!method?.startsWith("cutex/ask/") || !supported(hostId)) return;
     if (method === "cutex/ask/deliveryFailed") app?.getState().notify(deliveryFailedText(envelope.cutex?.params), "error");
     // The event's host's records only (the other side of a peers delegation has its own).
@@ -694,8 +710,10 @@ export function startDelegationSync(handle: AppHandle): () => void {
   };
   // Any app window getting the focus (a desk window too, multi-window).
   const stopFocus = typeof window !== "undefined" ? onEveryAppWindow((win) => {
-    win.addEventListener("focus", onFocus);
-    return () => win.removeEventListener("focus", onFocus);
+    // After the first frame back (lib/resumeGate): several hosts' resyncs never compete with the first click.
+    const settled = () => settle("delegations:focus", onFocus);
+    win.addEventListener("focus", settled);
+    return () => win.removeEventListener("focus", settled);
   }) : () => {};
   if (supported()) void refreshOpenDelegations();
   let disposed = false;

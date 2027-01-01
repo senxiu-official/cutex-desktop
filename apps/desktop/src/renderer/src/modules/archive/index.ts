@@ -1,5 +1,5 @@
-import { Archive } from "lucide-react";
 import { defineModule } from "../slots";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { lazyPage } from "../../lib/lazyPage";
 
 // Loaded on first open (lib/lazyPage).
@@ -16,7 +16,7 @@ export default defineModule({
   titleKey: "archive.title",
   descriptionKey: "archive.description",
   contributes: {
-    "settings.page": [{ id: "archive.settings", page: "archive", group: "data", order: 200, icon: Archive, titleKey: "archive.page", hintKey: "settings.pageHint.archive", source: "host", Page: ArchivePage, keywords: ["archive.deleteEmpty"], sections: [{ anchor: "idle", titleKey: "archive.idle.page" }, { anchor: "list", titleKey: "archive.list" }],
+    "settings.page": [{ id: "archive.settings", page: "archive", group: "data", order: 200, icon: ICONS.archive, titleKey: "archive.page", hintKey: "settings.pageHint.archive", source: "host", Page: ArchivePage, keywords: ["archive.deleteEmpty"], sections: [{ anchor: "idle", titleKey: "archive.idle.page" }, { anchor: "archive-storage", titleKey: "archive.storage.title" }, { anchor: "list", titleKey: "archive.list" }],
       subPages: { list: { titleKey: "archive.list", hintKey: "archive.archiveHint", Page: ArchivedSubPage, anchors: ["list-all"] },
         idle: { titleKey: "archive.idle.page", hintKey: "archive.idle.entry", Page: IdleSubPage, anchors: ["idle-all"] } } }],
   },

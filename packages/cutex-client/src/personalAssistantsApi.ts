@@ -8,7 +8,7 @@ import type { CutexClient } from "./client";
 import { CutexApiError } from "./errors";
 import { projectAssistantsPath, readProjectAssistants, type ProjectAssistant } from "./projectAssistants";
 import {
-  PA_PATH, paAgendaQuery, paCalendarBody, paCalendarSubscriptionBody, paCalendarSubscriptionRemoveBody, readPaCalendarSubscription, paCalendarClearBody, paCancelBody, paConfirmBody, paCreateBody, paId, paListQuery, paNotesQuery,
+  PA_PATH, paAgendaQuery, paCalendarBody, paCalendarSubscriptionBody, paCalendarSubscriptionRemoveBody, readPaCalendarSubscription, paCalendarClearBody, paCancelBody, paConfirmBody, paCreateBody, paId, paListQuery, paNotesQuery, paNoteDeleteBody, readPaNoteDeleted,
   paOwnerRequestsQuery, paRequestsQuery, paRunsQuery, paSeqQuery, paTemplateBody, paTemplateStopBody, paTemplatesQuery, paUpdateBody,
   readPaCreateOptions, readPaAgenda, readPaAudit, readPaCalendar, readPaList, readPaNotes, readPaRequestDetail, readPaRequestPage, readPaRequestReply, readPaRuns,
   readPaTemplateReply, readPaTemplates, readPaView, paLifecycleBody, readPaLifecycleReceipt,
@@ -79,6 +79,8 @@ export interface PersonalAssistantsApi {
   /** r296 owner query: requests of every assistant for a project and/or a Director seat (newest first). */
   paOwnerRequests(query: PA.PaOwnerRequestsQuery): Promise<PA.PaRequestPage>;
   paNotes(id: string, query?: PA.PaNotesQuery): Promise<PA.PaNotePage>;
+  /** personal-assistants-notes-delete-v1: one memory entry at the revision the owner saw. */
+  paNoteDelete(id: string, input: PA.PaNoteDelete): Promise<PA.PaNoteDeleted>;
   paTemplates(id: string, query?: { cursor?: string | null; limit?: number }): Promise<PA.PaTemplatePage>;
   /** A new 定期任务 (`key` null) or the re-confirmation of one (resume, change, after the assistant / Director changed). */
   paTemplateConfirm(id: string, key: string | null, input: PA.PaTemplateConfirmInput): Promise<PA.PaTemplate>;
@@ -184,6 +186,9 @@ export function personalAssistantsApi(client: Pick<CutexClient, "request">): Per
     },
     async paNotes(id, q) {
       return readPaNotes(await client.request("GET", `${one(id)}/notes`, { query: paNotesQuery(q), background: true }));
+    },
+    async paNoteDelete(id, input) {
+      return readPaNoteDeleted(await client.request("DELETE", `${one(id)}/notes`, { body: paNoteDeleteBody(input) }));
     },
     async paTemplates(id, q) {
       return readPaTemplates(await client.request("GET", `${one(id)}/templates`, { query: paTemplatesQuery(q), background: true }));

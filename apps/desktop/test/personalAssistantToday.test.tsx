@@ -32,7 +32,11 @@ vi.mock("../src/renderer/src/lib/hostLists", () => ({
   openHostAgent: (...args: unknown[]) => (calls.push({ method: "openHostAgent", args }), Promise.resolve()),
 }));
 const services = vi.hoisted(() => ({ ui: { openPage: () => {}, toast: () => {}, notice: () => {} }, side: { open: () => {}, list: () => [] }, panes: { open: () => {} } }));
-vi.mock("../src/renderer/src/modules/app", () => ({ services }));
+vi.mock("../src/renderer/src/modules/app", () => {
+  const empty: never[] = [];
+  const host = { subscribe: () => () => {}, snapshot: () => empty };
+  return { services, appModules: () => host };
+});
 vi.mock("../src/renderer/src/lib/dateText", async (orig) => ({ ...(await orig<object>()), localTimeZone: () => "Australia/Sydney" }));
 
 import { I18nProvider } from "../src/renderer/src/i18n";
@@ -46,7 +50,8 @@ import { todayTarget } from "../src/renderer/src/modules/personal-assistants/tod
 import { TodayShelf } from "../src/renderer/src/modules/personal-assistants/TodayShelf";
 import { RequestSplit, ShelfToday } from "../src/renderer/src/modules/personal-assistants/ShelfToday";
 import { AssistantsPage } from "../src/renderer/src/modules/personal-assistants/AssistantsPage";
-import { FLAT_TABS_SLACK, flatShelfTabs, openShelf, setShelf, SHELF_TABS, useMainShelf, usePaShelf } from "../src/renderer/src/modules/personal-assistants/shelfModel";
+import { AssistantDetail } from "../src/renderer/src/modules/personal-assistants/AssistantDetail";
+import { FLAT_TABS_SLACK, flatShelfTabs, openShelf, shelfTabsMode, setShelf, SHELF_TABS, useMainShelf, usePaShelf } from "../src/renderer/src/modules/personal-assistants/shelfModel";
 import { setAlaUneScope, useAlaUneScopes } from "../src/renderer/src/modules/personal-assistants/alauneScope";
 import { PaHead } from "../src/renderer/src/modules/personal-assistants/PaHead";
 import { setProjectPicker, type ProjectPickerSlotProps } from "../src/renderer/src/lib/projectPickerSlot";
@@ -405,7 +410,7 @@ describe("今日 Shelf tabs: flat when they fit, else grouped under 管理", () 
     await render(h(TodayShelf, { hostId: "a", assistant: a, own: true }));
     expect(mode()).toBe("flat");
     expect(tabs()).toEqual(["today", "projects", "requests", "templates", "notes", "settings", "grants", "contacts", "history"]);
-    expect($$("[data-pa-shelf-tab]").map((e) => e.textContent)).toEqual(["À LA UNE", "项目", "请求", "定期任务", "笔记", "设置", "权限", "联络", "历史"]);
+    expect($$("[data-pa-shelf-tab]").map((e) => e.textContent)).toEqual(["要闻", "项目", "请求", "定期任务", "记忆", "设置", "权限", "联络", "历史"]);
     expect($("[data-pa-shelf-manage-tabs]")).toBeNull();
     await act(async () => $("[data-pa-shelf-tab=settings]")!.click());
     expect($("[data-pa-shelf-manage-body]")?.getAttribute("data-pa-shelf-manage-body")).toBe("settings");
@@ -436,6 +441,32 @@ describe("今日 Shelf tabs: flat when they fit, else grouped under 管理", () 
     expect(mode()).toBe("flat");
     await resize(NEED);
     expect(mode()).toBe("flat");
+  });
+  // Astra review of 1c05ebf31 §2: English at ~328 px cut 「Manage」 off the grouped row. When even the grouped row does not
+  // fit, it wraps: 管理 stays on screen, its tabs open, and 进展 is reachable again.
+  it("narrower than the grouped row: it wraps, 管理 stays and works (with and without 进展)", async () => {
+    const GROUPED = 4 * CELL + 3 * 4;
+    rowWidth = GROUPED - 1;
+    await render(h(TodayShelf, { hostId: "a", assistant: a, own: true }));
+    expect(mode()).toBe("wrap");
+    expect($("[data-pa-shelf-tabs]")!.className).toContain("flex-wrap");
+    expect(tabs()).toEqual(["today", "projects", "requests", "manage"]);
+    await resize(GROUPED);
+    expect(mode()).toBe("grouped");
+    expect($("[data-pa-shelf-tabs]")!.className).not.toContain("flex-wrap");
+    // With 进展 the grouped row is one tab longer.
+    rowWidth = GROUPED + CELL;
+    await render(h(TodayShelf, { hostId: "a", assistant: a, own: true, progress: h("div", { "data-test-progress": "" }) }));
+    expect(mode()).toBe("wrap");
+    expect(tabs()).toEqual(["today", "progress", "projects", "requests", "manage"]);
+    await act(async () => $("[data-pa-shelf-tab=manage]")!.click());
+    await act(async () => $("[data-pa-shelf-manage-tab=grants]")!.click());
+    expect(usePaShelf.getState().tab).toBe("grants");
+    await act(async () => $("[data-pa-shelf-tab=progress]")!.click());
+    expect($("[data-test-progress]")).not.toBeNull();
+    expect(shelfTabsMode(false, 999, 300, 299)).toBe("wrap");
+    expect(shelfTabsMode(false, 999, 300, 300)).toBe("grouped");
+    expect(shelfTabsMode(true, 300, 200, 0)).toBe("flat");
   });
   it("old links to a 管理 section land on its tab; 「管理」 alone (title-bar menu) goes back to the last one; the header has no 管理 button", async () => {
     rowWidth = 1000;
@@ -524,6 +555,25 @@ describe("个人助理 page head", () => {
 });
 
 const view = (a: PaAssistant, extra: Partial<PaView> = {}): PaView => ({ assistant: a, overlaps: [], moreOverlaps: false, availability: "ready", activeProfile: "claude", capabilities: { localDirectorRequests: true, agenda: true }, ...extra }) as PaView;
+
+it("shows the assistant's host on settings, runtime and briefing while another host has focus", async () => {
+  const previousHosts = useApp.getState().hosts;
+  onTestFinished(() => useApp.setState({ hosts: previousHosts }));
+  useApp.setState({ hosts: { active: "a", hosts: [{ id: "a", label: "EVA" }, { id: "b", label: "Remote" }] } } as never);
+  const saved = assistant("pa-2", "工作助理", null);
+  const a = { ...saved, config: { ...saved.config, homeInstanceId: B, projectIds: [] } };
+  const policy = { version: 1 as const, initialPermissionMode: "auto" as const, checkInFullAccess: false, authorizedWriteProjects: [] };
+  const remote = view(a, { runtime: { behavior: "agent", permissionMode: "auto", policy, workspace: null } });
+  await render(h(AssistantDetail, {
+    row: { hostId: "b", assistant: a, view: remote, requests: [] },
+    hosts: [paHost([]), hostB], refreshKey: 0, tab: "settings", onTab() {},
+  }));
+  for (const id of ["basics", "runtime", "today"]) {
+    const scope = $(`[data-shell-section="${id}"] [data-effect-scope-marker="host:b"]`);
+    expect(scope?.textContent).toContain("主机 · Remote");
+  }
+  expect($('[data-shell-section="assistant-operations"]')?.textContent).toContain("升级该主机的 TethysUNE Core 后即可设置。");
+});
 
 describe("范围规则 card", () => {
   const a = { ...assistant("pa-1", "生活助理"), config: { ...assistant("pa-1", "x").config, name: "生活助理", projectRefs: [ref(A, "desktop"), ref(A, "waveline")] } } as PaAssistant;

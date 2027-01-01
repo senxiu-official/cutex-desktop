@@ -3,7 +3,7 @@
 // 进度 2/4 opening the same list. The last non-empty list stays (lib/planState): greyed with 已清空
 // once the agent emptied it; the eye-off button hides it until a different list arrives.
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, EyeOff, ListChecks } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { PlanStepRow } from "./PlanCard";
 import { StatusChip } from "../../components/StatusChip";
 import { ProgressLine } from "../../components/ProgressLine";
@@ -24,7 +24,7 @@ function Fold({ label, open, onToggle, children }: { label: string; open: boolea
     <>
       <li>
         <button onClick={() => userToggle(onToggle)} aria-expanded={open} data-capsule-line="" className={`${CAPSULE_LINE} gap-2 hover:bg-hover hover:text-foreground`}>
-          <span className={CAPSULE_ROW_ICON}>{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>
+          <span className={CAPSULE_ROW_ICON}>{open ? <Icon name="expand" /> : <Icon name="collapsed" />}</span>
           {label}
         </button>
       </li>
@@ -78,7 +78,7 @@ function PlanTools({ sessionId, plan }: { sessionId: string; plan: PlanSnapshot 
         aria-label={t("plan.dismiss")}
         className="flex size-5 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-foreground"
       >
-        <EyeOff size={12} />
+        <Icon name="hide" size="xs" />
       </button>
     </>
   );
@@ -131,7 +131,7 @@ export function PlanStatusBar({ sessionId, inline }: StatusBarProps) {
         aria-label={t("plan.restore")}
         className="flex items-center gap-1 rounded px-1 text-xs text-subtle opacity-60 hover:bg-surface-2 hover:text-foreground hover:opacity-100"
       >
-        <ListChecks size={13} />
+        <Icon name="task" />
       </button>
     );
   }
@@ -145,7 +145,7 @@ export function PlanStatusBar({ sessionId, inline }: StatusBarProps) {
       panelClassName="right-6 w-96"
       label={
         <>
-          <ListChecks size={13} />
+          <Icon name="task" />
           {t("plan.count", { done, total })}
           {plan.cleared && <span className="text-caption/[inherit]">· {t("plan.cleared")}</span>}
         </>

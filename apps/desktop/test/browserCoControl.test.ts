@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
-import { BROWSER_OWNER_TYPING_QUIET_MS, InAppProvider, type InAppProviderOptions } from "../src/main/browser/provider";
+import { InAppProvider, type InAppProviderOptions } from "../src/main/browser/provider";
 import { browserFocusRestoreScript } from "../src/main/browser/visibility";
 import { runInNewContext } from "node:vm";
 import cdpFixture from "../../../packages/browser-cdp/fixtures/cdp-shapes.json";
@@ -70,27 +70,15 @@ describe("shared tab co-control", () => {
     f.provider.ownerActivity(guestId, "guest-pointer"); // within the grace window right after it
     await expect(f.provider.act(guestId, target, "click")).resolves.toMatchObject({ status: "dispatched" });
   });
-  it("agent writes wait while the owner types (guest or app) and run after the quiet; reads do not wait", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    try {
-      const f = fixture(); await f.provider.grant(guestId);
-      const target = await ref(f);
-      f.provider.ownerActivity(undefined, "app-keyboard"); // composer typing, every granted tab
-      expect(f.provider.ownerTyping(guestId)).toBe(true);
-      await expect(f.provider.snapshot(guestId)).resolves.toBeDefined();
-      const click = f.provider.act(guestId, (await f.provider.snapshot(guestId)).nodes.find(node => node.name === "Message")!.ref, "click", "", { deadline: Date.now() + 10_000 });
-      let settled = false; void click.then(() => { settled = true; }, () => { settled = true; });
-      await vi.advanceTimersByTimeAsync(300); expect(settled).toBe(false);
-      f.advance(BROWSER_OWNER_TYPING_QUIET_MS); await vi.advanceTimersByTimeAsync(BROWSER_OWNER_TYPING_QUIET_MS);
-      await expect(click).resolves.toMatchObject({ status: "dispatched" });
-      void target;
-    } finally { vi.useRealTimers(); }
-  });
-  it("a write whose deadline ends inside the owner's typing answers busy (retry), never a pause", async () => {
+  it.each(["app-keyboard", "guest-keyboard"] as const)("agent writes continue after %s with per-input focus emulation", async kind => {
     const f = fixture(); await f.provider.grant(guestId);
     const target = await ref(f);
-    f.provider.ownerActivity(guestId, "guest-keyboard");
-    await expect(f.provider.act(guestId, target, "click", "", { deadline: Date.now() + 200 })).rejects.toMatchObject({ code: "busy" });
+    f.provider.ownerActivity(kind === "app-keyboard" ? undefined : guestId, kind);
+    await expect(f.provider.act(guestId, target, "click", "", { deadline: Date.now() + 500 })).resolves.toMatchObject({ status: "dispatched" });
+    const inputCalls = f.debug.sendCommand.mock.calls.filter(([method]) => method.startsWith("Input.") || method === "Emulation.setFocusEmulationEnabled");
+    expect(inputCalls.map(([method, args]) => method === "Emulation.setFocusEmulationEnabled" ? args.enabled : args.type)).toEqual([
+      true, "mousePressed", true, "mouseReleased", false,
+    ]);
     expect(f.provider.controlView(guestId)?.state).toBe("granted");
   });
   it("an agent click that pulled app focus into the page hands it back; keyboard actions still need the page's focus", async () => {
@@ -103,6 +91,53 @@ describe("shared tab co-control", () => {
     expect(f.restoreFocus).not.toHaveBeenCalled();
     f.keyboardFocused.mockResolvedValue(false);
     await expect(f.provider.act(guestId, await ref(f), "fill", "x")).rejects.toMatchObject({ code: "unsupported_operation" });
+  });
+  it("focusReturn holds only while an agent press that pulled focus into the page is running (P0 2026-12-28)", async () => {
+    const f = fixture(); await f.provider.grant(guestId);
+    const target = await ref(f);
+    let open!: () => void; const gate = new Promise<void>(resolve => { open = resolve; });
+    const original = f.debug.sendCommand.getMockImplementation()!;
+    const during: boolean[] = [];
+    f.debug.sendCommand.mockImplementation(async (method: string, params?: any) => {
+      if (method === "Input.dispatchMouseEvent") { during.push(f.provider.focusReturn(guestId)); await gate; }
+      return original(method, params);
+    });
+    expect(f.provider.focusReturn(guestId)).toBe(false);
+    const running = f.provider.act(guestId, target, "click");
+    await vi.waitFor(() => expect(during.length).toBeGreaterThan(0));
+    open(); await running;
+    expect(during.every(Boolean)).toBe(true);
+    // Over, and within the agent-input grace: nothing more is given back (an owner press there is the owner's).
+    expect(f.provider.focusReturn(guestId)).toBe(false);
+    // The owner had the page focused already: the agent's press leaves it there.
+    f.keyboardFocused.mockResolvedValue(true); during.length = 0;
+    await f.provider.act(guestId, await ref(f), "click");
+    expect(during.length).toBeGreaterThan(0);
+    expect(during.some(Boolean)).toBe(false);
+    f.debug.sendCommand.mockImplementation(original);
+  });
+  it("agentMouse: each dispatched press's echo is the agent's once; any other press is the owner's, also mid-action (review P3)", async () => {
+    const f = fixture(); await f.provider.grant(guestId);
+    const target = await ref(f);
+    const original = f.debug.sendCommand.getMockImplementation()!;
+    const seen: Array<[string, boolean, boolean]> = [];
+    f.debug.sendCommand.mockImplementation(async (method: string, params?: any) => {
+      if (method === "Input.dispatchMouseEvent" && (params.type === "mousePressed" || params.type === "mouseReleased")) {
+        const echo = params.type === "mousePressed" ? "mouseDown" : "mouseUp";
+        // The owner presses into the page while the agent's press is in flight, before its echo...
+        const ownerFirst = f.provider.agentMouse(guestId, echo === "mouseDown" ? "mouseUp" : "mouseDown");
+        // ...then the echo comes (Electron sends it before CDP answers), then a second press of the same type.
+        const agentEcho = f.provider.agentMouse(guestId, echo);
+        seen.push([echo, agentEcho, ownerFirst || f.provider.agentMouse(guestId, echo)]);
+      }
+      return original(method, params);
+    });
+    await f.provider.act(guestId, target, "click");
+    f.debug.sendCommand.mockImplementation(original);
+    expect(seen).toEqual([["mouseDown", true, false], ["mouseUp", true, false]]);
+    // After the dispatch: nothing is the agent's (an unconsumed expectation would have ended with its dispatch).
+    expect(f.provider.agentMouse(guestId, "mouseDown")).toBe(false);
+    expect(f.provider.agentInput(guestId)).toBe(true); // still within the grace window: the old test said "agent"
   });
   it("explicit pause still stops everything until one-click resume (grant again)", async () => {
     const f = fixture(); await f.provider.grant(guestId);
@@ -151,6 +186,67 @@ describe("background carrier hand-over at the provider", () => {
     drained!();
     await expect(f.provider.snapshot(guestId)).resolves.toBeDefined();
   });
+  // Test-speed review 2026-12-19: drain polled every 20 ms on a real timer, so a hand-over (and the relay test of
+  // 「放到前台」) waited on wall-clock time after the action ended. It now wakes when the action ends.
+  it("drain resumes as soon as the running action ends, with no timer to wait for", async () => {
+    const f = fixture(); await f.provider.grant(guestId);
+    const target = await ref(f);
+    let open!: () => void; const gate = new Promise<void>(resolve => { open = resolve; });
+    const original = f.debug.sendCommand.getMockImplementation()!;
+    f.debug.sendCommand.mockImplementation(async (method: string, params?: any) => { if (method === "Input.dispatchMouseEvent") await gate; return original(method, params); });
+    const running = f.provider.act(guestId, target, "click");
+    await vi.waitFor(() => expect(f.debug.sendCommand.mock.calls.some(([method]) => method === "Input.dispatchMouseEvent")).toBe(true));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let drained = false;
+      const draining = f.provider.drain(guestId, Date.now() + 5_000).then(release => { drained = true; return release; });
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(drained).toBe(false);
+      open(); await running;
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(drained).toBe(true);
+      (await draining)();
+      // Releasing the grant also wakes a waiting hand-over (no grant: nothing to wait for). The key press stays held
+      // waiting for the page's keyboard focus, so only the release can end the wait (review 745c1540c P3-1).
+      f.keyboardFocused.mockImplementationOnce(() => new Promise<boolean>(() => {}));
+      void f.provider.act(guestId, target, "press", "Enter").catch(() => {});
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(f.keyboardFocused).toHaveBeenCalled();
+      let gone = false;
+      void f.provider.drain(guestId, Date.now() + 5_000).then(() => { gone = true; });
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(gone).toBe(false);
+      f.provider.release(guestId);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(gone).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+  // Review 745c1540c P3-2: a hand-over that starts while the grant itself is still binding resumes when the grant ends.
+  it("drain started during the grant resumes when the grant finishes, with no timer to wait for", async () => {
+    const f = fixture();
+    let open!: () => void; const gate = new Promise<void>(resolve => { open = resolve; });
+    f.ensureVisible.mockImplementationOnce(async () => { await gate; return { width: 640, height: 360 }; });
+    const granting = f.provider.grant(guestId);
+    await vi.waitFor(() => expect(f.ensureVisible).toHaveBeenCalled());
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let drained = false;
+      const draining = f.provider.drain(guestId, Date.now() + 5_000).then(release => { drained = true; return release; });
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(drained).toBe(false);
+      open(); await granting;
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(drained).toBe(true);
+      (await draining)();
+    } finally { vi.useRealTimers(); }
+  });
+  // Review 745c1540c P3-3: a deadline that is not a finite time is refused (it would otherwise spin on ~1 ms timers).
+  it("drain refuses a deadline that is not a finite time", async () => {
+    const f = fixture(); await f.provider.grant(guestId);
+    for (const deadline of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])
+      await expect(f.provider.drain(guestId, deadline)).rejects.toMatchObject({ code: "invalid_request" });
+    await expect(f.provider.snapshot(guestId)).resolves.toBeDefined();
+  });
   it("drain gives up at its deadline with busy (and releases), and is a no-op without a grant", async () => {
     const f = fixture(); await f.provider.grant(guestId);
     const target = await ref(f);
@@ -162,11 +258,5 @@ describe("background carrier hand-over at the provider", () => {
     const other = fixture();
     await expect(other.provider.drain(guestId, Date.now() + 40)).resolves.toBeTypeOf("function");
   });
-  it("owner typing in the app does not hold back writes on an isolated (background) guest", async () => {
-    const f = fixture({ isolated: () => true }); await f.provider.grant(guestId);
-    f.provider.ownerActivity(undefined, "app-keyboard");
-    expect(f.provider.ownerTyping(guestId)).toBe(false);
-    f.provider.ownerActivity(guestId, "guest-keyboard");
-    expect(f.provider.ownerTyping(guestId)).toBe(true);
-  });
+
 });

@@ -8,8 +8,10 @@
 // context-following project view shows it for an assistant), a band over the conversation in portrait / narrow windows,
 // and the title-bar button: click = the default assistant's conversation, right-click = a popover of what waits.
 import { requestToolMatches, requestToolStandalone } from "./requestTool";
-import { projectActionOfTool } from "./projectActionTool";
-import { CalendarCheck } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
+import { projectActionOfTool, projectActionStandalone } from "./projectActionTool";
+import { directorRespondMatches } from "./directorRequestTool";
+import { DirectorRespondRow } from "./DirectorRespondRow";
 import { PERSONAL_ASSISTANTS_FEATURE } from "../../../../shared/personalAssistants";
 import { pageTitle } from "../react";
 import { defineModule } from "../slots";
@@ -20,7 +22,7 @@ import { registerPageHead } from "../../lib/pageHeads";
 registerPageHead("personal-assistants.page", lazyPage(() => import("./PaHead").then((m) => m.PaHead)));
 import { useAssistantsBadge } from "./useAssistantsBadge";
 import { TodayBand } from "./TodayBand";
-import { allAssistants, parseTodayParams, TODAY_KIND, todayState, useTodayTitle } from "./todayModel";
+import { allAssistants, parseTodayParams, TODAY_KIND, todayState, useIsAssistantAgent, useTodayTitle } from "./todayModel";
 import { setPaDefaultAccess } from "../../lib/paDefaultAccess";
 import { usePa } from "../../lib/personalAssistantStore";
 import { defaultRow, getDefaultAssistant, setDefaultAssistant } from "./defaultAssistant";
@@ -51,6 +53,7 @@ const openTodayMenu = (anchor: HTMLElement) => void import("./todayMenu").then((
 const AssistantsPage = lazyPage(() => import("./AssistantsPage").then((m) => m.AssistantsPage));
 const ProjectRequestsTab = lazyPage(() => import("./ProjectRequestsTab").then((m) => m.ProjectRequestsTab));
 const TodayPaneBody = lazyPage(() => import("./TodayPane").then((m) => m.TodayPaneBody));
+const PaAgentLayout = lazyPage(() => import("./TodayPane").then((m) => m.PaAgentLayout));
 const RequestToolRow = lazyPage(() => import("./RequestToolRow").then((m) => m.RequestToolRow));
 const ProjectActionRow = lazyPage(() => import("./ProjectActionRow").then((m) => m.ProjectActionRow));
 const RequestNoticeRow = lazyPage(() => import("./RequestNoticeRow").then((m) => m.RequestNoticeRow));
@@ -63,13 +66,16 @@ export default defineModule({
   requires: { capabilities: [PERSONAL_ASSISTANTS_FEATURE] },
   contributes: {
     "nav.primary": [{ id: "personal-assistants.nav", order: 20, icon: AssistantNavIcon, titleKey: "personal-assistants.nav", unavailable: "hide", target: { run: openDefaultAssistant }, activePages: ["personal-assistants.page"], menu: { open: openTodayMenu, hintKey: "personal-assistants.menu.hint" }, useBadge: useAssistantsBadge }],
-    "main.page": [{ id: "personal-assistants.page", Page: AssistantsPage, useTitle: pageTitle("personal-assistants.nav") }],
+    "main.page": [{ id: "personal-assistants.page", Page: AssistantsPage, shelf: { titleKey: "personal-assistants.managePage", icon: AssistantNavIcon, order: 20 }, useTitle: pageTitle("personal-assistants.nav") }],
     // A request the assistant drafted is its card in the assistant's conversation (./RequestToolRow, owner 2026-11-29):
     // confirmed there; it stands outside folded tool groups. A running or refused call keeps the ordinary tool row.
     "timeline.tool": [
       { id: "personal-assistants.requestTool", order: 90, match: requestToolMatches, Row: RequestToolRow, standalone: requestToolStandalone },
       // r307: the assistant's project creation, one status line (other pa_project_manage results keep the ordinary row).
-      { id: "personal-assistants.projectAction", order: 91, match: (item) => projectActionOfTool(item) !== null, Row: ProjectActionRow },
+      // A createProject call is the request the assistant sent (owner 2026-12-05): it stands outside folded tool groups.
+      { id: "personal-assistants.projectAction", order: 91, match: (item) => projectActionOfTool(item) !== null, Row: ProjectActionRow, standalone: projectActionStandalone },
+      // The Director's answer to a request, in its own conversation: the same status line the assistant receives.
+      { id: "personal-assistants.directorRespond", order: 92, match: directorRespondMatches, Row: DirectorRespondRow, standalone: directorRespondMatches },
     ],
     // A request as its Director receives it (cutex r303+ request view; owner 2026-11-30): the assistant's bubble.
     "timeline.received": [
@@ -80,7 +86,7 @@ export default defineModule({
       {
         id: TODAY_KIND,
         titleKey: "personal-assistants.nav",
-        icon: CalendarCheck,
+        icon: ICONS.today,
         instances: "single",
         binding: "follow",
         parseParams: parseTodayParams,
@@ -89,9 +95,12 @@ export default defineModule({
         useTitle: useTodayTitle,
         Body: TodayPaneBody,
         minSize: { w: 300, h: 320 },
-        launcher: { order: 455, params: () => ({}) },
+        // No launcher (owner 2026-12-17): the 「{{agent}}」 page is this surface beside an assistant's conversation
+        // (`agent.layout` below). The kind stays for its entries and saved layouts.
       },
     ],
+    // The 「{{agent}}」 page's layout for an assistant's own conversation: this surface with the page's 进展 tab.
+    "agent.layout": [{ id: "personal-assistants.agentLayout", order: 10, useMatch: useIsAssistantAgent, titleKey: "personal-assistants.nav", Body: PaAgentLayout }],
     "conversation.overlay": [{ id: "personal-assistants.todayBand", order: 40, Overlay: TodayBand }],
     "project.tab": [{ id: "personal-assistants.projectTab", tab: "assistant-requests", order: 320, titleKey: "personal-assistants.projectTab", Body: ProjectRequestsTab }],
   },

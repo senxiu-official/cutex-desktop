@@ -263,9 +263,9 @@ describe("InteractionRow", () => {
     expect(markup).toContain("答：先不做、前端先做");
   });
 
-  it("settled elsewhere says so", () => {
+  it("reports that this device has no reply", () => {
     const markup = render(elsewhereRecord(COMMAND, "turn-2", 1));
-    expect(markup).toContain("已在别处处理：");
+    expect(markup).toContain("本机未回答：");
     expect(markup).toContain("cargo add serde --features derive");
   });
 

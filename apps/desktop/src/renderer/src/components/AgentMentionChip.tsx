@@ -1,15 +1,17 @@
 import { useEffect, useRef } from "react";
-import { agentIndex } from "../lib/agentLook";
-import { agentMentionMarkdown, parseAgentMentionHref, realAgentName } from "@cutex-desktop/cutex-client/mentions";
-import { useApp } from "../store";
-import { archivedUnread } from "../lib/useArchivedAgents";
+import { agentMentionMarkdown, parseAgentMentionHref } from "@cutex-desktop/cutex-client/mentions";
+import { hostEpoch } from "../../../shared/hosts";
+import { sidebarOf, useApp } from "../store";
 import { useI18n } from "../i18n";
 import { openMenuFrom } from "../lib/contextMenu";
 import { copyText } from "../lib/menus";
-import { Avatar } from "./Avatar";
+import { MentionAgentAvatar } from "./MentionAgentAvatar";
+import { PeerDirectoryAvatar, useVisiblePeerAgent } from "./PeerAvatar";
+import { copyResolvedAgentMention, mentionSessionOn, mentionTargetHost } from "../lib/mentionIdentity";
 import { stripSelectionChrome } from "../lib/contentSelection";
 import { isElement } from "../lib/ownerWindow";
 import { replaceMathSources } from "../lib/mathCopy";
+import { usePrefetchIntent } from "../lib/conversationPrefetch";
 
 const documents = new WeakMap<Document, { elements: Set<HTMLElement>; copy(event: ClipboardEvent): void }>();
 const blocks = new Set(["P", "DIV", "LI", "PRE", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6", "TR"]);
@@ -82,46 +84,74 @@ export const MENTION_AVATAR = 16;
 /**
  * Exact identity; the current authorized sidebar snapshots supply host, name and appearance. An id not in them
  * (archived, host offline) shows a plain @name; while a host's archived agents are not read yet it still opens,
- * reading them first. `host`: the link's host (another host's agent), kept in a copied link. `onOpen`: opens it
+ * reading them first. `host` is the link's explicit address, if any. `onOpen` opens the target
  * instead of openAgent (scoped Markdown: never widening the device scope).
  */
-export function AgentMentionChip({ id, name, host = null, interactive = true, onOpen }: { id: string; name: string; host?: string | null; interactive?: boolean; onOpen?: (id: string, hostId: string) => void }) {
+export function AgentMentionChip({ id, name, host = null, instanceId = null, hostId = null, raw, interactive = true, onOpen }: {
+  id: string; name: string; host?: string | null; instanceId?: string | null; hostId?: string | null; raw?: string;
+  interactive?: boolean; onOpen?: (id: string, hostId: string) => void;
+}) {
   const { t } = useI18n();
+  const receiver = useApp(s => hostId ?? s.selectedHost ?? s.hosts?.active ?? "local");
   const valid = parseAgentMentionHref(`cutex:agent/${id}`) !== null;
-  const entry = useApp(state => valid ? agentIndex(state).get(id) ?? null : null);
+  // A scoped opener can explain an out-of-scope address, but it never opens that host or prefetches it.
+  const target = useApp(s => valid ? mentionTargetHost(s, receiver, id, host, instanceId, !!onOpen) : null);
+  const epoch = useApp(s => host && target ? hostEpoch(s.hosts, target) : null);
+  const session = useApp(s => target ? mentionSessionOn(s, target, id) : null);
+  const peerAgent = useVisiblePeerAgent(receiver, host && !session && valid ? instanceId : null, id);
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => ref.current ? retainMentionCopy(ref.current.ownerDocument, ref.current) : undefined, []);
-  const currentName = entry?.session.displayName || entry?.session.formalAgentName || name || id;
-  // Copied as the link the agent would get: its own name (lib/mentionWire), the chip shows the 显示名称.
-  const wire = valid ? agentMentionMarkdown((entry && realAgentName(entry.session)) || name || id, id, host) : undefined;
-  const unread = useApp(state => valid && !entry && archivedUnread(state));
-  const open = interactive && (!!entry || unread);
+  const currentName = session?.displayName || session?.formalAgentName || peerAgent?.name || name || id;
+  const address = host ? `${currentName}@${host}` : currentName;
+  const shownName = instanceId && target !== receiver ? address : currentName;
+  const wire = useApp(s => {
+    if (!valid) return undefined;
+    if (target && session) return copyResolvedAgentMention(s, target, session);
+    return raw ?? agentMentionMarkdown(name || id, id, host, instanceId);
+  });
+  // Only navigation may ask the same host to load missing archived sessions.
+  const unread = useApp(s => valid && !host && !instanceId && !session && !!sidebarOf(s, receiver)?.archivedPending);
+  const open = interactive && (!!target || unread);
+  const unavailableBare = interactive && valid && !host && !instanceId && !open;
+  const idLine = valid ? t("mention.agentIdLine", { id }) : null;
+  const unavailableTip = unavailableBare ? `${t("mention.agentUnaddressedUnavailable")}\n${idLine}` : undefined;
+  const tooltipName = target === receiver ? currentName : address;
+  // Hover / focus reads the agent's conversation ahead of the click (lib/conversationPrefetch); not for a chip whose
+  // click goes elsewhere (onOpen).
+  const prefetch = usePrefetchIntent(interactive && !onOpen && target && session ? { hostId: target, sessionId: id } : null, "link");
   const activate = async () => {
     // Re-read at the gesture: rename/removal/host changes since render cannot route to a stale host.
-    let current = valid ? agentIndex(useApp.getState()).get(id) : null;
-    if (interactive && !current && valid && archivedUnread(useApp.getState())) { await useApp.getState().ensureArchived(); current = agentIndex(useApp.getState()).get(id); }
-    if (interactive && current) {
-      if (onOpen) onOpen(id, current.hostId);
-      else void useApp.getState().openAgent(id, current.hostId);
-    }
+    if (!valid || !interactive) return;
+    const current = () => mentionTargetHost(useApp.getState(), receiver, id, host, instanceId, !!onOpen);
+    const before = current();
+    const pendingArchive = !before && unread && !!sidebarOf(useApp.getState(), receiver)?.archivedPending;
+    const opening = before ?? (pendingArchive ? receiver : null);
+    if (!opening || opening !== (target ?? receiver) || (host && hostEpoch(useApp.getState().hosts, opening) !== epoch)) return;
+    if (pendingArchive) await useApp.getState().ensureArchived(opening);
+    if (current() !== opening) return;
+    if (onOpen) onOpen(id, opening);
+    else void useApp.getState().openAgent(id, opening);
   };
-  const presence = entry?.session.runtime.status === "online" ? "online" : entry?.session.runtime.status === "offline" ? "offline" : "unknown";
+  const runtime = session?.runtime?.status;
+  const presence = runtime === "online" || peerAgent?.status === "idle" || peerAgent?.status === "busy" ? "online" : runtime === "offline" || peerAgent?.status === "offline" ? "offline" : "unknown";
   return (
-    <span ref={ref} data-agent-mention={id} data-agent-mention-wire={wire} data-mention-host={entry?.hostId} data-mention-presence={presence}
-      role={open ? "link" : undefined} tabIndex={open ? 0 : undefined}
-      aria-label={open ? t("mention.agentOpen", { name: currentName }) + (entry ? ` · ${entry.hostId} · ${t(`mention.${presence}`)}` : "") : undefined}
-      title={entry ? `${currentName} · ${entry.hostId}` : currentName}
+    <span ref={ref} data-mention-chip="inline" data-agent-mention={id} data-agent-mention-wire={wire} data-mention-host={session ? target : undefined} data-mention-presence={presence}
+      role={open ? "link" : unavailableBare ? "note" : undefined} tabIndex={open || unavailableBare ? 0 : undefined} {...prefetch}
+      aria-label={open ? t("mention.agentOpen", { name: shownName }) + (session ? ` · ${target} · ${t(`mention.${presence}`)}` : "") : unavailableBare ? `@${shownName}` : undefined}
+      aria-description={unavailableTip} data-tip={unavailableTip}
+      title={unavailableBare ? undefined : [session ? `${tooltipName} · ${target}` : tooltipName, idLine].filter(Boolean).join("\n")}
       className={`inline-flex h-[1em] max-w-full items-baseline gap-[0.2em] rounded align-baseline leading-none text-accent ${open ? "cursor-pointer hover:bg-surface-2" : ""}`}
       onClick={open ? event => { event.preventDefault(); event.stopPropagation(); void activate(); } : undefined}
       onKeyDown={open ? event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); void activate(); } } : undefined}
       onContextMenu={wire && interactive ? event => { event.preventDefault(); event.stopPropagation(); openMenuFrom(event.currentTarget, [{ label: t("composer.mention.copy"), onSelect: () => copyText(wire) }], { toggle: false }); } : undefined}>
-      {entry && <span data-mention-avatar className="inline-flex size-[1em] flex-none items-center justify-center self-center">
+      {(session || peerAgent) && <span data-mention-avatar className="inline-flex size-[1em] flex-none items-center justify-center self-center">
         <span className="inline-flex flex-none" style={{ zoom: `calc(1em / ${MENTION_AVATAR}px)` }}>
-          <Avatar seed={id} name={currentName} avatar={entry.session.avatar} avatarMode={entry.session.avatarMode} size={MENTION_AVATAR} status={{ presence }} />
+          {target && session ? <MentionAgentAvatar hostId={target} session={session} name={currentName} size={MENTION_AVATAR} status={{ presence }} />
+            : <PeerDirectoryAvatar hostId={receiver} peerId={instanceId} agent={peerAgent} name={currentName} size={MENTION_AVATAR} />}
         </span>
       </span>}
       {/* An entity in running text: semibold (owner 2026-12-03); the composer token stays regular weight. */}
-      <span data-agent-mention-name className={`${interactive ? "font-semibold " : ""}min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap`}>@{currentName}</span>
+      <span data-agent-mention-name className={`${interactive ? "font-semibold " : ""}min-w-0 overflow-x-clip overflow-y-visible text-ellipsis whitespace-nowrap`}>@{shownName}</span>
     </span>
   );
 }

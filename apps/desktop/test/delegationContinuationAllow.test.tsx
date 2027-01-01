@@ -2,6 +2,7 @@
 // delegation-18f5c3 / 1a4b39 (owner 2026-11-25, Remote #47c47e): a delegation whose auto-continue expired offers 允许继续
 // on the card / side detail, gated by cutex's resumeContinuation. Reasons name only what the desktop sees, 上线 promises
 // nothing, an unknown outcome keeps its original action id until its receipt settles it.
+import { catalogText } from "./catalogText";
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,8 +38,7 @@ vi.mock("../src/renderer/src/lib/delegationStore", () => ({
   onContinuationGate: (_host: string, _project: string, listener: () => void) => { fx.gate = listener; return () => { fx.gate = null; }; },
 }));
 vi.mock("../src/renderer/src/i18n", () => {
-  const t = (key: keyof typeof en, params: Record<string, string | number> = {}) =>
-    (en[key] ?? key).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? ""));
+  const t = catalogText(en, "en");
   return { useI18n: () => ({ t, locale: "en" }), translate: t };
 });
 
@@ -89,6 +89,8 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); el.remove(); });
 
 describe("DelegationContinuationAllow", () => {
+  const notNow = "TethysUNE Core does not allow it right now and gave no reason";
+
   it("shows the expired state and an enabled 允许继续 when cutex allows it; the click carries revision and host", async () => {
     await render();
     expect(el.textContent).toContain(en["delegation.status.continuationLimited"]);
@@ -114,7 +116,7 @@ describe("DelegationContinuationAllow", () => {
     await render();
     expect(allowButton()!.disabled).toBe(true);
     expect(reason()).toBe(en["delegation.cont.needOnline"].replace("{name}", "Kai"));
-    expect(reasonEl()!.getAttribute("title")).toBe(en["delegation.cont.offlineHint"]);
+    expect(reasonEl()!.getAttribute("title")).toBe("Checked again once it is online, but that may not be enough: if it comes back on a new runtime, TethysUNE Core may still not allow it");
     await click(q("online")!);
     expect(fx.bringOnline).toHaveBeenCalledTimes(1);
     expect(fx.action).not.toHaveBeenCalled();
@@ -137,14 +139,14 @@ describe("DelegationContinuationAllow", () => {
     fx.read.mockResolvedValue({ ...ok, allowed: false });
     await render();
     expect(q("online")).toBeNull();
-    expect(reason()).toBe(en["delegation.cont.notNow"]);
+    expect(reason()).toBe(notNow);
     expect(reasonEl()!.getAttribute("title")).toBe(en["delegation.cont.notNowHint"]);
   });
 
   it.each([
     ["handler in a turn", { activeTurnId: "turn-1" }, { ...ok, allowed: false }, () => en["delegation.cont.working"].replace("{name}", "Kai")],
-    ["no reason from cutex (e.g. new runtime generation)", {}, { ...ok, allowed: false }, () => en["delegation.cont.notNow"]],
-    ["no revision", {}, { ...ok, expectedRevision: null }, () => en["delegation.cont.notNow"]],
+    ["no reason from cutex (e.g. new runtime generation)", {}, { ...ok, allowed: false }, () => notNow],
+    ["no revision", {}, { ...ok, expectedRevision: null }, () => notNow],
     ["project paused", {}, { ...ok, allowed: false, projectPaused: true }, () => en["delegation.cont.projectPaused"]],
   ])("disabled with a reason and 重新检查: %s", async (_name, runtime: Partial<Runtime>, read: ContinuationResumeRead, text: () => string) => {
     fx.runtime = online(runtime);
@@ -295,9 +297,9 @@ describe("DelegationContinuationAllow", () => {
     ["handlerBusy", () => en["delegation.cont.working"].replace("{name}", "Kai")],
     ["leaseHeld", () => en["delegation.cont.blockedLease"].replace("{name}", "Kai")],
     ["projectPaused", () => en["delegation.cont.projectPaused"]],
-    ["admissionBlocked", () => en["delegation.cont.blockedAdmission"]],
+    ["admissionBlocked", () => "TethysUNE Core's admission check refused it"],
     ["noApprovalAuthority", () => en["delegation.cont.blockedNoAuthority"]],
-    ["somethingNew", () => en["delegation.cont.notNow"]],
+    ["somethingNew", () => notNow],
   ])("r296 blocked reason %s (no approval): its own words; 上线 only for handlerOffline", async (code, text) => {
     fx.runtime = online({ status: code === "handlerOffline" ? "offline" : "online" });
     fx.read.mockResolvedValue({ ...ok, allowed: false, blockedReason: code });
@@ -425,7 +427,7 @@ describe("wording (owner 2026-11-25)", () => {
     const root = resolve(process.cwd(), "src/renderer/src"); // vitest runs from apps/desktop
     const files = [
       "i18n/zh-CN.ts", "i18n/zh-Hant-CN.ts", "lib/continuationWaitMessages.ts",
-      "modules/delegations/upgradeTreeMessages.ts", "modules/delegations/upgradeRunMessages.ts", "modules/delegations/i18n.locales.ts",
+      "modules/delegations/upgradeTreeMessages.ts", "modules/delegations/upgradeRunMessages.ts",
     ];
     for (const f of files) expect(readFileSync(resolve(root, f), "utf8"), f).not.toMatch(/续接|续跑|續接|續跑/);
   });

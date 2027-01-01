@@ -2,7 +2,8 @@
 
 The SVG files in this directory are copied from
 [`@lobehub/icons-static-svg`](https://github.com/lobehub/lobe-icons) 1.95.1, except
-`codex-color.svg`: its white background tile was removed (modified).
+`codex-color.svg`: its white background tile was removed (modified), and `kimi-color.svg`: its white K
+takes the text colour (modified).
 
 MIT License — Copyright (c) 2023 LobeHub
 

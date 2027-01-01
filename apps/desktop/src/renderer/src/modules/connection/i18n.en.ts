@@ -9,14 +9,14 @@ export const en: Record<keyof typeof zhCN, string> = {
   "connection.diagnostics": "Diagnostics",
   "connection.page": "Hosts",
   "connection.endpoint": "Endpoint",
-  "connection.version": "cutex version",
-  "connection.noCaps": "Older cutex (no /v2/capabilities)",
+  "connection.version": "{{core}} version",
+  "connection.noCaps": "Older {{core}} (no /v2/capabilities)",
   "connection.features": "Capabilities",
   // ---- Device management (connection restructure 2026-10-19) ----
   "connection.pageHint": "Every host this computer connects to, and desktop settings for all hosts.",
   "connection.openHost": "See the connection and access of {host}",
-  "connection.thisDevice": "This machine",
+  "connection.thisDevice": "This device",
   "connection.member": "You are a member",
   "connection.add": "Add a host",
-  "connection.addHint": "Connect to a cutex host over SSH. Tokens stay on this computer (system encrypted storage).",
+  "connection.addHint": "Connect to a {{core}} host over SSH. Tokens are kept only in this device’s encrypted system storage.",
 };

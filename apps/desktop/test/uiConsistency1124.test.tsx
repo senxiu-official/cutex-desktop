@@ -107,12 +107,12 @@ describe("#1 permanent delete: one high-risk dialog", () => {
 
   it("every agent delete goes through it: agent menu, 设置 → 归档, Profile references (one and all)", () => {
     const menus = source("lib/menus.tsx");
-    expect(menus).toMatch(/export async function deleteAgent\([\s\S]*?confirmPermanentDelete\(t\(busy \? "menu\.deleteConfirmBusy" : "menu\.deleteConfirm"/);
+    expect(menus).toMatch(/export async function deleteAgent\([\s\S]*?const ask = busy \? \(kept \? "menu\.deleteConfirmBusyKept" : "menu\.deleteConfirmBusy"\) : kept \? "menu\.deleteConfirmKept" : "menu\.deleteConfirm";\s*if \(!\(await confirmPermanentDelete\(t\(ask,/);
     const archive = source("components/settings/AppSettings.tsx");
     const row = archive.slice(archive.indexOf("function ArchivedRow"), archive.indexOf("export function ArchiveBehaviour"));
     expect(row).toContain("deleteAgent(session, t, hostId)");
     expect(row).not.toMatch(/ArmedRemove|deleteAgentNow/);
-    expect(row).toContain("<Trash2");
+    expect(row).toContain("<Icon name=\"delete\"");
     const refs = source("components/settings/ProfileInUse.tsx");
     expect(refs).not.toMatch(/ArmedRemove|deleteArchivedArmed|"settings\.profile\.refs\.deleteArmed"/);
     // The menu row says what it is, like the other entries.
@@ -129,7 +129,8 @@ describe("#1 permanent delete: one high-risk dialog", () => {
     const refusal = { code: "profile_in_use", message: "in use", sessions: names.map((n, i) => ({ cutexSessionId: `a${i}`, displayName: n, lifecycle: "retired" as const })) };
     render(h(ProfileInUse, { refusal: refusal as never, profile: "relay", onDeleteProfile: async () => {} }));
     const trash = [...host.querySelectorAll<HTMLButtonElement>(`button[aria-label="${translate("settings.profile.refs.delete")}"]`)];
-    expect(trash).toHaveLength(7);
+    // Five rows here (long lists batch 2); 「全部（7）」 lists the rest.
+    expect(trash).toHaveLength(5);
     // One row: cancelled → nothing deleted; confirmed → that agent.
     await act(async () => trash[0]!.click());
     await settle();
@@ -174,7 +175,7 @@ describe("#4 下线空闲的: the list button says it opens the picker", () => {
   it("named like the project menu's 选择…", () => {
     expect(zhCN["stopIdle.button"]).toBe("选择要下线的空闲{{agent}}…");
     expect(en["stopIdle.button"]).toBe("Choose idle {{agents}} to take offline…");
-    expect(zhCN["stopIdle.review"].startsWith("选择")).toBe(true);
+    expect(zhCN["stopIdle.entryHint"].startsWith("打开选择窗口")).toBe(true);
   });
 });
 

@@ -7,6 +7,8 @@ import { Notification } from "electron";
 import type { ShellNotification } from "../shared/ipc";
 import { retractMatches, type RetractRequest } from "../shared/notificationLevels";
 import type { DesktopShell } from "./shell";
+import { urgentToastXml } from "../shared/toastXml";
+import { OS_ALERTS } from "./osAlerts";
 
 /** Shown notifications are kept referenced (a GC'd Notification loses its click handler on Windows). */
 const MAX_KEPT = 50;
@@ -28,11 +30,15 @@ export class DesktopNotifications {
   }
 
   show(n: ShellNotification): void {
-    if (!this.supported()) return;
+    // A side instance (an agent's isolated / QA run) never posts to the owner's notification centre.
+    if (!OS_ALERTS || !this.supported()) return;
     // Same key = an update of the same thing: replace instead of stacking.
     this.shown.get(n.key)?.close();
     this.shown.delete(n.key);
-    const notification = new Notification({ title: n.title, body: n.body, silent: true, icon: this.shell.appIcon() });
+    // Urgent on Windows 11: an important notification (scenario="urgent"), which Windows shows during Do Not Disturb
+    // when the owner allows it for Cutex; everything else, and other systems, a plain one.
+    const toastXml = urgentToastXml(n, process.platform, process.getSystemVersion?.() ?? "");
+    const notification = new Notification({ title: n.title, body: n.body, silent: true, icon: this.shell.appIcon(), ...(toastXml ? { toastXml } : {}) });
     notification.on("click", () => {
       this.shell.show();
       this.onClick(n.key);

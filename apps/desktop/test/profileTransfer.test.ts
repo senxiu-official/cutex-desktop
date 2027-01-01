@@ -1,6 +1,7 @@
 // 复制到其他主机 (cutex profile-transfer): main moves the bundle (main/profileTransfer.ts via HostManager
 // copyProfileToHost) and nothing secret reaches the renderer result, the error log or an error text;
 // the renderer helpers (targets, suggested name, warning text).
+import { catalogText } from "./catalogText";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,10 +14,11 @@ vi.mock("@cutex-desktop/cutex-client/node", () => ({ discoverLocalDaemon: () => 
 const { CutexApiError } = await import("@cutex-desktop/cutex-client");
 const { HostManager } = await import("../src/main/hosts");
 const { checkTransferRequest, transferProfile } = await import("../src/main/profileTransfer");
-const { parseTransferWarnings, redactSecrets, transferName, PROFILE_TRANSFER_FEATURE } = await import("../src/shared/profileTransfer");
+const { parseTransferWarnings, transferName, PROFILE_TRANSFER_FEATURE } = await import("../src/shared/profileTransfer");
 const { HOST_METHOD_NAMES } = await import("../src/shared/ipc");
-const { transferTargets, transferWarningText } = await import("../src/renderer/src/lib/profileTransfer");
+const { transferFailureText, transferTargets, transferWarningText } = await import("../src/renderer/src/lib/profileTransfer");
 const { en } = await import("../src/renderer/src/i18n/en");
+const { zhCN } = await import("../src/renderer/src/i18n/zh-CN");
 
 afterAll(() => rmSync(userData, { recursive: true, force: true }));
 
@@ -65,12 +67,28 @@ describe("main: transferProfile / HostManager.copyProfileToHost", () => {
       target: { importProfileBundle: async () => { throw new CutexApiError(400, "invalid_request", `bad key ${KEY}`, false, { echoed: KEY }); } },
     });
     const result = await m.copyProfileToHost(request);
-    expect(result).toEqual({ ok: false, stage: "import", error: { code: "invalid_request", status: 400, message: "bad key [redacted]" } });
+    expect(result).toEqual({ ok: false, stage: "import", error: { code: "invalid_request", status: 400, message: "The host rejected the profile copy request." } });
     const log = errorLog();
     expect(log).toContain("profile-transfer");
     expect(log).toContain("invalid_request");
     expect(log).not.toContain(KEY);
     expect(log).not.toContain("echoed");
+  });
+
+  it.each([
+    ["export", "Q7!"],
+    ["import", "Q7!"],
+    ["import", "apiKey"],
+  ] as const)("keeps %s failures containing fixture value %s out of the result and log", async (stage, key) => {
+    const rejected = async () => { throw new CutexApiError(400, key, `repeated ${key}`, false, { reflected: key }); };
+    const exportBundle = stage === "export"
+      ? rejected
+      : async () => ({ bundle: { ...bundle(), credentials: { kind: "apiKey", apiKey: key } } });
+    const log = vi.fn();
+    const result = await transferProfile(request, { exportBundle }, { importBundle: rejected }, log);
+    expect(result).toMatchObject({ ok: false, stage, error: { code: "credential_request_failed", status: 400 } });
+    expect(JSON.stringify(result)).not.toContain(key);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(key);
   });
 
   it("a refused export (loopback only) keeps its code; nothing is imported", async () => {
@@ -107,7 +125,7 @@ describe("main: transferProfile / HostManager.copyProfileToHost", () => {
 
   it("is a HostApi method; the bundle calls are not IPC methods", () => {
     expect(HOST_METHOD_NAMES).toContain("copyProfileToHost");
-    for (const file of ["../src/main/index.ts", "../src/preload/index.ts"]) {
+    for (const file of ["../src/main/invokeAllowlist.ts", "../src/preload/index.ts"]) {
       const text = readFileSync(new URL(file, import.meta.url), "utf8");
       expect(text).toContain('"copyProfileToHost"');
       expect(text).not.toMatch(/exportProfileBundle|importProfileBundle/);
@@ -135,7 +153,6 @@ describe("shared helpers", () => {
       { code: "other", name: "brandNew" },
     ]);
     expect(parseTransferWarnings("nope")).toEqual([]);
-    expect(redactSecrets(`a ${KEY} b ${KEY}`, [KEY])).toBe("a [redacted] b [redacted]");
   });
 
   it("suggests the source name, else `name (host)`, else numbered", () => {
@@ -175,5 +192,19 @@ describe("renderer: targets and warning text", () => {
     );
     expect(transferWarningText({ code: "claudeAccountRebound", matched: false, account: "default", accountLabel: null, sourceLabel: "work", loggedIn: null }, t)).toContain("default account");
     expect(transferWarningText({ code: "secretFieldsCleared", fields: ["a", "b"] }, t)).toContain("a, b");
+  });
+
+  it("uses only known failure codes and gives unknown failures a local next step", () => {
+    const t = catalogText(en, "en");
+    expect(transferFailureText("credentials_loopback_only", "Source host", t)).toContain("Untick");
+    expect(transferFailureText("profile_name_conflict", "Source host", t)).toContain("Choose a different name");
+    expect(transferFailureText("profile_not_found", "", t))
+      .toBe("This account could no longer be found on the source host. Refresh the account list and select an account again.");
+    expect(transferFailureText("profile_not_found", "", key => zhCN[key]))
+      .toBe("来源主机上已找不到这个账号。请刷新账号列表后重新选择。");
+    expect(transferFailureText("bad_bundle", "", t)).toContain("Update TethysUNE Core");
+    expect(transferFailureText("unreachable", "", t)).toContain("Check the connection");
+    expect(transferFailureText("invalid_request", "", t)).toContain("Check the target host and account name");
+    expect(transferFailureText("fixture private error", "", key => zhCN[key])).toBe(zhCN["agent-config.profile.transfer.failed"]);
   });
 });

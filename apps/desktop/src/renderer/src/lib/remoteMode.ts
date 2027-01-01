@@ -38,3 +38,8 @@ export function useImagePickBlocked(hostId?: string): boolean {
   const upload = useApp((s) => featuresOf(s, host).has(REMOTE_FEATURES.attachments));
   return host !== LOCAL_HOST_ID && !upload;
 }
+
+/** useFolderPickBlocked for a given host, outside React (a menu item, a host other than the page's). */
+export function folderPickBlockedOn(hostId: string): boolean {
+  return hostId !== LOCAL_HOST_ID && !featuresOf(useApp.getState(), hostId).has(REMOTE_FEATURES.dirBrowse);
+}

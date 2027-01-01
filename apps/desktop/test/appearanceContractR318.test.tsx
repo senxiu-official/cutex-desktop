@@ -82,6 +82,8 @@ describe("agent-badge-tint-hex", () => {
   });
   it("编辑信息 and the Dock tray pass the capability", () => {
     expect(src("lib/menus.tsx")).toContain("badgeTintHex: features.has(BADGE_TINT_HEX_FEATURE)");
+    // 编辑信息 (owner 2026-12-18): the hex range sits behind one swatch, which opens the shared picker.
+    expect(src("components/AgentInfoDialog.tsx")).toContain("options.badgeTintHex ? <ColorPopover color={projectColor(badgeColor(badgeTint))}");
     expect(src("components/AgentInfoDialog.tsx")).toContain("<BadgeTintPicker hex value={badgeTint}");
     expect(src("modules/home/Dock.tsx")).toContain("tintHex={features.has(BADGE_TINT_HEX_FEATURE)}");
   });

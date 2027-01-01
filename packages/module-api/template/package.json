@@ -9,7 +9,7 @@
     "pack": "tsc --noEmit && cutex-module pack"
   },
   "devDependencies": {
-    "@cutex-desktop/module-api": "file:MODULE_API_PATH",
+    "@tethysune/module-api": "file:MODULE_API_PATH",
     "@types/react": "^19.3.0",
     "lucide-react": "^1.17.0",
     "react": "^19.3.0",

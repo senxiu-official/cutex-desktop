@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync, writeFileSync, unlinkSync, rmdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { Plugin } from "vite";
 import { DEFAULT_PORTRAIT_PACK, DEFAULT_PORTRAIT_THEME_IDS } from "../src/shared/portraitDefaults";
 
@@ -54,17 +54,22 @@ export function bundledPortraitStarter(root: string): Plugin {
       starter = starterManifest(full, readFileSync(join(root, "src/dev/mockBridge.ts"), "utf8"));
     },
     transform(source, id) {
-      if (id.replaceAll("\\", "/").endsWith(`/assets/avatars/portraits/${DEFAULT_PORTRAIT_PACK}.json`)) return JSON.stringify(starter);
+      if (id.replaceAll("\\", "/").endsWith(`/assets/avatars/portraits/${DEFAULT_PORTRAIT_PACK}.json`)) return JSON.stringify({ ...full, entries: [], total: 0 });
       return null;
     },
     writeBundle() {
-      const keep = new Set(portraitFiles(starter));
+      const output = join(outDir, "avatars/portraits", DEFAULT_PORTRAIT_PACK);
+      if (output === portraitAssets(root)) throw Error("portrait build output must be separate from source");
+      const folders = new Set([output]);
       const files = portraitFiles(full).map(path => {
         const bytes = readFileSync(join(portraitAssets(root), path));
-        if (!keep.has(path)) unlinkSync(join(outDir, "avatars/portraits", DEFAULT_PORTRAIT_PACK, path));
+        const file = join(output, path);
+        for (let folder = dirname(file); folder !== output && folder.startsWith(output); folder = dirname(folder)) folders.add(folder);
+        unlinkSync(file);
         return { path, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
       });
-      writeFileSync(join(outDir, "portrait-legacy.json"), JSON.stringify({ manifest: full, files }));
+      for (const folder of [...folders].sort((left, right) => right.length - left.length)) rmdirSync(folder);
+      writeFileSync(join(outDir, "portrait-legacy.json"), JSON.stringify({ manifest: full, files, starterIds: starter.entries.map(entry => entry.id) }));
     },
   };
 }

@@ -8,8 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const fx = vi.hoisted(() => ({
   view: null as object | null,
+  doneRevision: 3,
   overlay: false,
   host: "a",
+  version: "0.2.0",
   openSettings: vi.fn(),
   external: vi.fn(),
   features: [] as string[],
@@ -23,9 +25,9 @@ vi.mock("../src/renderer/src/store", () => ({
   useApp: Object.assign((select: (s: unknown) => unknown) => select({ hosts: { active: fx.host } }), { getState: () => ({ openSettings: fx.openSettings, hosts: {active: fx.host} }) }),
   featuresOf: () => new Set(fx.features),
 }));
-vi.mock("../src/renderer/src/lib/onboarding", () => ({ useOnboardingView: () => fx.view, openOnboarding: vi.fn(), finishOnboarding: vi.fn() }));
+vi.mock("../src/renderer/src/lib/onboarding", () => ({ useOnboarding: () => ({ doneRevision: fx.doneRevision }), useOnboardingView: () => fx.view, openOnboarding: vi.fn(), finishOnboarding: vi.fn() }));
 vi.mock("../src/renderer/src/lib/openOverlays", () => ({ anyOverlayOpen: () => fx.overlay, useTrackOverlay: () => {} }));
-vi.mock("../src/renderer/src/lib/update", () => ({ useUpdateStatus: () => ({ current: { version: "0.2.0" } }) }));
+vi.mock("../src/renderer/src/lib/update", () => ({ useUpdateStatus: () => ({ current: { version: fx.version } }) }));
 vi.mock("../src/renderer/src/components/settings/Form", () => ({
   Button: ({ children, onClick }: { children: unknown; onClick(): void }) => h("button", { onClick }, children as never),
   Section: ({ title, children, actions }: { title?: string; children: unknown; actions?: unknown }) => h("section", { "data-section": title }, actions as never, children as never),
@@ -51,11 +53,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
   guides.reloadGuideState();
+  fx.host = "a";
   fx.features = [];
   fx.prefs = { schema: 1, skippedThrough: null, updatedAt: null };
   fx.put.mockClear();
   fx.view = null;
+  fx.doneRevision = 3;
   fx.overlay = false;
+  fx.version = "0.2.0";
   vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
   mount = document.createElement("div");
   document.body.append(mount);
@@ -69,6 +74,23 @@ afterEach(() => {
 });
 
 describe("anchored tips", () => {
+  it("a fresh install waits for the sidebar choice before asking via a tip or inline panel", () => {
+    fx.doneRevision = 0;
+    const anchor = document.createElement("button");
+    anchor.setAttribute("data-tray-item", "");
+    document.body.append(anchor);
+    try {
+      act(() => root.render(h("div", null, h(FirstUseTips), h(InlineGuide, { id: "inline.profile.claude" }))));
+      poll();
+      expect(tip()).toBeNull();
+      expect(mount.querySelector("[data-inline-guide]")).toBeNull();
+      act(() => guides.answerGuides());
+      expect(mount.querySelector("[data-inline-guide]")).toBeTruthy();
+    } finally {
+      anchor.remove();
+    }
+  });
+
   it("asks first, then shows the tip once; never over a dialog or the onboarding", () => {
     const anchor = document.createElement("button");
     anchor.setAttribute("data-tray-item", "");
@@ -95,6 +117,111 @@ describe("anchored tips", () => {
     act(() => root.render(h(FirstUseTips)));
     act(() => guides.replayGuide("tip.tray"));
     expect(tip()).toBeNull();
+  });
+
+  it("waits while 开始使用, 「接下来可以试试」, the runtime card or the start spotlight is on screen (one teaching thing at a time)", () => {
+    guides.answerGuides();
+    const anchor = document.createElement("button");
+    anchor.setAttribute("data-tray-item", "");
+    document.body.append(anchor);
+    act(() => root.render(h(FirstUseTips)));
+    for (const markup of ['<div data-start-card=""></div>', '<div data-try-next="card"></div>', '<aside data-start-bubble=""></aside>', '<div data-start-runtime-card=""></div>', '<div data-start-spotlight=""></div>']) {
+      const holder = document.createElement("div");
+      holder.innerHTML = markup;
+      document.body.append(holder);
+      poll();
+      expect(tip(), markup).toBeNull();
+      holder.remove();
+    }
+    // The folded 「接下来可以试试」 chip does not hold them.
+    const chip = document.createElement("div");
+    chip.innerHTML = '<button data-try-next="chip"></button>';
+    document.body.append(chip);
+    poll();
+    expect(tip()?.getAttribute("data-first-use-tip")).toBe("tip.tray");
+  });
+
+  it("the {{agent}} page tip rests on its launcher or empty-Shelf tile (hover), never on the page's own layout", () => {
+    fx.version = "0.2.12-r329";
+    guides.answerGuides();
+    const page = document.createElement("div");
+    page.setAttribute("data-agent-page-header", "");
+    document.body.append(page);
+    act(() => root.render(h(FirstUseTips)));
+    poll();
+    act(() => page.dispatchEvent(new Event("pointerover", { bubbles: true })));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(tip()?.getAttribute("data-first-use-tip")).not.toBe("tip.agentPage");
+    for (const markup of ['<button data-side-launcher="conversation.agentView"><span>i</span></button>', '<button data-shelf-tile="conversation.agentView"></button>', '<button data-agent-page-quick><span>open</span></button>']) {
+      localStorage.clear();
+      guides.reloadGuideState();
+      guides.answerGuides();
+      act(() => root.render(h(FirstUseTips)));
+      const holder = document.createElement("div");
+      holder.innerHTML = markup;
+      document.body.append(holder);
+      expect(tip(), markup).toBeNull(); // hover only: being on screen is not enough
+      act(() => (holder.querySelector("span") ?? holder.firstElementChild)!.dispatchEvent(new Event("pointerover", { bubbles: true })));
+      act(() => vi.advanceTimersByTime(1000));
+      expect(tip()?.getAttribute("data-first-use-tip"), markup).toBe("tip.agentPage");
+      expect(tip()!.textContent).toContain("onboarding.guide.agentPage.text");
+      click(tip()!.querySelector("[aria-label='onboarding.tips.dismiss']"));
+      holder.remove();
+    }
+  });
+
+  it("recognizes the quick bar on focus and only replays once when another launcher is also present", () => {
+    fx.version = "0.2.12-r329";
+    guides.answerGuides();
+    document.body.insertAdjacentHTML("beforeend", '<button data-agent-page-quick></button><button data-shelf-tile="conversation.agentView"></button>');
+    act(() => root.render(h(FirstUseTips)));
+    act(() => document.querySelector<HTMLButtonElement>("[data-agent-page-quick]")!.focus());
+    expect(tip()?.getAttribute("data-first-use-tip")).toBe("tip.agentPage");
+    click(tip()!.querySelector("[aria-label='onboarding.tips.dismiss']"));
+    act(() => document.querySelector<HTMLButtonElement>("[data-shelf-tile]")!.focus());
+    expect(tip()).toBeNull();
+    act(() => guides.replayGuide("tip.agentPage"));
+    expect(document.querySelectorAll("[data-first-use-tip]")).toHaveLength(1);
+  });
+
+  it("要处理 shows on the full trigger, the tray button, or the composer quick bar's icon once it carries a count", () => {
+    fx.version = "0.2.12-r329";
+    guides.answerGuides();
+    act(() => root.render(h(FirstUseTips)));
+    const bare = document.createElement("div");
+    bare.innerHTML = '<span data-quick-bar-icon="bookmarks.pinsGutter"><svg></svg></span><button data-owner-pins-trigger=""></button>';
+    document.body.append(bare);
+    poll();
+    expect(tip()).toBeNull(); // nothing to handle yet
+    for (const markup of ['<span data-quick-bar-icon="bookmarks.pinsGutter"><svg></svg><span data-quick-bar-badge="">2</span></span>', '<button data-owner-pins-trigger="" data-owner-pins-count="2"></button>', '<button data-owner-pins-tray=""></button>']) {
+      localStorage.clear();
+      guides.reloadGuideState();
+      guides.answerGuides();
+      act(() => root.render(h(FirstUseTips)));
+      const holder = document.createElement("div");
+      holder.innerHTML = markup;
+      document.body.append(holder);
+      act(() => vi.advanceTimersByTime(60_000));
+      expect(tip()?.getAttribute("data-first-use-tip"), markup).toBe("tip.ownerPins");
+      click(tip()!.querySelector("[aria-label='onboarding.tips.dismiss']"));
+      holder.remove();
+    }
+  });
+
+  it("an open dialog holds tips; a kept-mounted closed one (the folded 接下来 list in a short pane) does not", () => {
+    guides.answerGuides();
+    const anchor = document.createElement("button");
+    anchor.setAttribute("data-tray-item", "");
+    document.body.append(anchor);
+    const list = document.createElement("div");
+    list.setAttribute("role", "dialog");
+    document.body.append(list);
+    act(() => root.render(h(FirstUseTips)));
+    poll();
+    expect(tip()).toBeNull(); // open
+    list.setAttribute("aria-hidden", "true");
+    poll();
+    expect(tip()?.getAttribute("data-first-use-tip")).toBe("tip.tray");
   });
 
   it("「跳过所有引导」 in a tip marks every live guide seen", () => {
@@ -191,6 +318,23 @@ describe("cutex r258: who created an agent, and 全部跳过 shared by the owner
     rows('<div data-row-selectable=""><span data-avatar="dot"></span></div>');
     poll();
     expect(tip()?.getAttribute("data-first-use-tip")).toBe("tip.minorAgent");
+  });
+
+  it("explains the host scope before either skip button, including inline guides", async () => {
+    // A previous test may have queued a skip on "a" while it was offline.
+    fx.host = "scope";
+    fx.features = ["guides.preferences"];
+    rows('<button data-tray-item="">x</button>');
+    await act(async () => root.render(h("div", null, h(FirstUseTips), h(InlineGuide, { id: "inline.profile.apiKey" }))));
+    poll();
+    const expectScope = () => {
+      expect(tip()?.textContent).toContain("onboarding.guide.skipScope");
+      expect(mount.querySelector("[data-inline-guide]")?.textContent).toContain("onboarding.guide.skipScope");
+    };
+    expectScope();
+    click(tip()!.querySelector("[data-guides-answer=see] button"));
+    expectScope();
+    expect(fx.put).not.toHaveBeenCalled();
   });
 
   it("skipped through this version on another device: no question, every guide seen; 全部跳过 / 重置所有提示 write back", async () => {

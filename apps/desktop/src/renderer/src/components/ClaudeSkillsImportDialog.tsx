@@ -1,18 +1,19 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 // 从 ~/.claude/skills 导入… (cutex `claude-skills-import`, owner): lists the skills of a directory on
 // `hostId` (default: that host user's ~/.claude/skills), lets the owner pick some and copies them into
 // the host's shared ~/.cutex/claude-skills (lib/claudeSkillsImport). Opened from a Claude agent's
 // skills flyout and from a Claude Profile's 行为 section. Nothing here touches the local filesystem.
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, LoaderCircle, RefreshCw } from "lucide-react";
 import type { ClaudeSkillsImportList, ClaudeSkillsImportResult } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
-import { formatBytes, initialSelection, namesToImport, reasonKey, resultCounts, selectable } from "../lib/claudeSkillsImport";
+import { formatBytes, initialSelection, namesToImport, reasonWords, resultCounts, selectable } from "../lib/claudeSkillsImport";
 import { hostApi } from "../store";
-import { Checkbox } from "./settings/Form";
+import { Checkbox, Toggle } from "./settings/Form";
 import { Tag } from "./Tag";
 import { useOverlayRoot } from "../lib/ownerContext";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
 
 export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { hostId: string; onClose(): void; onImported?(): void }) {
   const overlayRoot = useOverlayRoot();
@@ -71,17 +72,17 @@ export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { host
 
   // Portalled: the composer column may contain fixed elements (transforms / containment).
   return createPortal(
-    <div className="fixed inset-0 z-[151] flex items-start justify-center bg-black/30 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+    <div {...dialogScrim({ layer: 151, onDismiss: () => void (!busy && onClose()) })}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="claude-skills-import-title"
         data-testid="claude-skills-import-dialog"
-        className="flex max-h-[76vh] w-[34rem] max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-border bg-surface p-4 shadow-2xl"
+        className={dialogPanel({ width: null, className: "flex w-[34rem] flex-col p-4" })}
         onKeyDown={(e) => !isImeComposing(e) && (e.key === "Escape" && !busy && onClose())}
       >
         <div id="claude-skills-import-title" className="mb-1 flex items-center gap-2 text-sm font-medium">
-          <Download size={16} className="shrink-0 text-muted" />
+          <Icon name="download" size="md" className="shrink-0 text-muted" />
           {t("claudeSkillsImport.title")}
         </div>
         <p className="mb-3 text-xs text-subtle">{t("claudeSkillsImport.intro", { target: list?.target ?? "~/.cutex/claude-skills" })}</p>
@@ -94,7 +95,7 @@ export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { host
               <ul className="list-disc space-y-0.5 pl-5 text-xs text-warn-text">
                 {[...result.skipped.map((s) => ({ ...s, message: "" })), ...result.failed].map((f) => (
                   <li key={f.name}>
-                    <span className="font-mono">{f.name}</span>: {t(reasonKey(f.reason))}
+                    <span className="font-mono">{f.name}</span>: {reasonWords(t, f.reason)}
                   </li>
                 ))}
               </ul>
@@ -131,13 +132,13 @@ export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { host
                   className="min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs outline-none focus:border-accent"
                 />
                 <button type="button" disabled={busy || loading} title={t("claudeSkillsImport.reload")} onClick={() => load(source.trim())} className="press rounded-md border border-border px-2 text-muted hover:bg-surface-2 disabled:opacity-50">
-                  <RefreshCw size={13} />
+                  <Icon name="refresh" />
                 </button>
               </span>
             </label>
             <div className="min-h-[6rem] flex-1 overflow-y-auto rounded-md border border-border">
               {loading ? (
-                <p className="flex items-center gap-2 px-3 py-3 text-xs text-subtle"><LoaderCircle size={13} className="animate-spin" />{t("common.loading")}</p>
+                <p className="flex items-center gap-2 px-3 py-3 text-xs text-subtle"><Icon name="loading" className="animate-spin" />{t("common.loading")}</p>
               ) : !list ? null : !list.sourceExists ? (
                 <p className="px-3 py-3 text-xs text-subtle">{t("claudeSkillsImport.noSource")}</p>
               ) : list.skills.length === 0 ? (
@@ -159,7 +160,7 @@ export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { host
                             <span className="ml-auto shrink-0 text-caption/[inherit] text-subtle tabular-nums">{formatBytes(s.bytes)}</span>
                           </span>
                           {s.description && <span className="block truncate text-xs text-subtle" title={s.description}>{s.description}</span>}
-                          {!s.importable && <span className="block text-xs text-warn-text">{t(reasonKey(s.reason))}</span>}
+                          {!s.importable && <span className="block text-xs text-warn-text">{reasonWords(t, s.reason)}</span>}
                           {s.importable && s.skippedLinks > 0 && <span className="block text-xs text-subtle">{t("claudeSkillsImport.skippedLinks", { n: s.skippedLinks })}</span>}
                         </span>
                       </li>
@@ -171,7 +172,7 @@ export function ClaudeSkillsImportDialog({ hostId, onClose, onImported }: { host
             {list?.truncated && <p className="text-xs text-subtle">{t("claudeSkillsImport.truncated")}</p>}
             {list && list.skills.some((s) => s.exists && s.importable) && (
               <label className="flex items-center gap-2 text-xs text-muted">
-                <Checkbox label={t("claudeSkillsImport.overwrite")} checked={overwrite} disabled={busy} onChange={setOverwrite} />
+                <Toggle size="sm" label={t("claudeSkillsImport.overwrite")} checked={overwrite} disabled={busy} onChange={setOverwrite} />
                 {t("claudeSkillsImport.overwrite")}
               </label>
             )}

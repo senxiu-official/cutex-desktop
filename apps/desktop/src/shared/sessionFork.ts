@@ -1,6 +1,20 @@
 /** Additive cutex session-fork-profile contract. */
 export const FORK_PROFILE_FEATURE = "session-fork-profile";
-export interface SessionForkRequest { afterTurnId?: string | null; name?: string; profile?: string }
+export const FORK_OPTIONS_FEATURE = "session-fork-options";
+export type ForkReminderPolicy = { mode: "off" | "first" | "always" } | { mode: "firstN"; limit?: number };
+export const validReminderLimit = (n: number) => Number.isInteger(n) && n > 0 && n <= 0xffffffff;
+export interface SessionForkRequest {
+  afterTurnId?: string | null;
+  name?: string;
+  profile?: string;
+  model?: string;
+  reasoningEffort?: string;
+  reminderPolicy?: ForkReminderPolicy;
+  /** managed-worktrees-create-v1: create a new linked worktree at this committed base. */
+  worktree?: { baseSha: string };
+  /** Kept across retries of the same payload (the cutex request envelope's ID). */
+  requestId?: string;
+}
 export interface SessionForkWarning {
   code: string;
   message: string;
@@ -40,6 +54,8 @@ export interface SessionForkTarget {
   eligible: boolean; reason: ForkRefusal | null;
 }
 export interface SessionForkPreview {
+  modelOverridesSupported?: boolean;
+  limitedReminderSupported?: boolean;
   contractVersion: 2;
   cutexSessionId: string;
   afterTurnId: string | null;

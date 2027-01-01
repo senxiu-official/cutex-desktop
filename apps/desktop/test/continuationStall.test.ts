@@ -1,5 +1,5 @@
 // delegation-continuation-stall-v1 (owner 2026-11-28, cutex feat/continuation-stall-detect): no fixed 32-wake / 24 h cap;
-// a self-waking delegation pauses after 8 wakes in a row without new progress or on low quota. Status words, the 接下来
+// a self-waking delegation pauses after 8 wakes in a row without new progress or for usage on older hosts. Status words, the 接下来
 // mapping, attempt rows, the 需要你 kind and the requester's notices (pure parts; cards in delegationContinuationAllow /
 // continuationInbox tests, reads in continuationResumeRead).
 import { describe, expect, it, vi } from "vitest";
@@ -15,7 +15,9 @@ import { attemptRowKey, continuationActor, continuationResultState, delegationRe
 import { nextUpDelegationStatus } from "../src/renderer/src/lib/nextUpDelegation";
 import { needsYouOf, reasonOfKind } from "../src/renderer/src/lib/needItems";
 import { pauseReasonOf, STALL_WAKES } from "../src/renderer/src/lib/continuationWait";
-import { en, zhCN, zhHant } from "../src/renderer/src/lib/continuationWaitMessages";
+import { en, zhCN } from "../src/renderer/src/lib/continuationWaitMessages";
+import { zhHantCN } from "../src/renderer/src/i18n/zh-Hant-CN";
+const zhHant = Object.fromEntries(Object.keys(zhCN).map((k) => [k, zhHantCN[k as keyof typeof zhHantCN]])) as Record<keyof typeof zhCN, string>;
 
 const wait = (over: Partial<ContinuationWait> = {}): ContinuationWait => ({ state: "paused", kind: "after", since: "2026-11-28T00:00:00Z", nextWakeAt: null, pauseReason: "stall", ...over });
 const row = (over: Partial<AskSummary> = {}): AskSummary => ({
@@ -25,11 +27,11 @@ const row = (over: Partial<AskSummary> = {}): AskSummary => ({
 } as AskSummary);
 
 describe("status words", () => {
-  it("stall: 连续 8 次没有新进展，已暂停; quota: 用量不足，已暂停; another reason: 自动继续已暂停 (all warn)", () => {
+  it("stall: 连续 8 次没有新进展，已暂停; quota: 自动继续已因用量暂停; another reason: 自动继续已暂停 (all warn)", () => {
     expect(delegationStatus(row())).toMatchObject({ key: "continuationPausedStall", tone: "warn", n: STALL_WAKES });
     expect(zhCN["delegation.status.continuationPausedStall"].replace("{n}", String(STALL_WAKES))).toBe("连续 8 次没有新进展，已暂停");
     expect(delegationStatus(row({ continuationWait: wait({ pauseReason: "quota" }) }))).toMatchObject({ key: "continuationPausedQuota", tone: "warn" });
-    expect(zhCN["delegation.status.continuationPausedQuota"]).toBe("用量不足，已暂停");
+    expect(zhCN["delegation.status.continuationPausedQuota"]).toBe("自动继续已因用量暂停");
     expect(delegationStatus(row({ continuationWait: wait({ pauseReason: "future" }) }))).toMatchObject({ key: "continuationPaused", tone: "warn" });
     expect(pauseReasonOf(wait({ state: "waiting" }))).toBeNull();
   });

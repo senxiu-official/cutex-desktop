@@ -42,7 +42,7 @@ describe("the PA's name on its agent", () => {
 
 const row = (id: string, name: string, hostId = "eva"): AgentRow => ({ id, name, subtitle: "", status: "idle", isDirector: false, pinned: false, lastActivity: 0, profile: null, color: null, session: {} as AgentRow["session"], hostId }) as AgentRow;
 const project = (id: string, online: AgentRow[], offline: AgentRow[] = []): SidebarGroup => ({ kind: "project", id, hostId: "eva", name: id, badge: "", color: "", online, offline }) as SidebarGroup;
-const byName = (a: AgentRow, b: AgentRow) => a.name.localeCompare(b.name);
+const byName = (a: AgentRow, b: AgentRow) => a.name.localeCompare(b.name, "zh-CN");
 
 describe("the 个人助理 group", () => {
   it("takes PA agents out of their groups, drops an emptied coordination project and keeps the rest", () => {

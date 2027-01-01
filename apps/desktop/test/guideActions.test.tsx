@@ -29,7 +29,7 @@ vi.mock("../src/renderer/src/lib/sideComponents", async (importOriginal) => ({
 
 import type { SessionResource } from "@cutex-desktop/protocol";
 import { GUIDES } from "../src/renderer/src/lib/guides";
-import { GUIDE_ACTIONS, guideActionBlocked, runGuideAction, settingsAction, type GuideAction } from "../src/renderer/src/lib/guideActions";
+import { GUIDE_ACTIONS, cancelGuideFlashes, guideActionBlocked, runGuideAction, settingsAction, type GuideAction } from "../src/renderer/src/lib/guideActions";
 import { liveShelfState } from "../src/renderer/src/lib/convPaneControls";
 import { collapseShelf, emptyLayout, shelvesOf } from "../src/renderer/src/lib/sideLayout";
 import { updateLayout, useSide } from "../src/renderer/src/lib/sideLayoutStore";
@@ -54,6 +54,8 @@ beforeEach(() => {
   useApp.setState({ hosts: null, selectedId: "eva", selectedHost: "local", view: { kind: "conversation" }, sidebar: { active: [session("eva")], retired: [], hostRows: {}, projects: null } as never });
   useSide.setState({ scope: null, layout: emptyLayout(), mode: null });
 });
+// A flash still searching or ending would fire after the environment is torn down (Director 2026-12-27).
+afterEach(() => cancelGuideFlashes());
 
 describe("settings actions", () => {
   it("every settings action opens the Settings Shelf on its page (the command Settings' nav and ⌘K use)", async () => {

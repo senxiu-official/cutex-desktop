@@ -1,4 +1,5 @@
 import type { SessionResource } from "@cutex-desktop/protocol";
+import { ACCOUNT_CLEANUP_FEATURE, type CleanupMember, type CleanupReceipt, type CleanupReply, type CleanupRequest, type CleanupStep } from "../../../../shared/accountCleanup";
 import type { SessionForkPreview } from "../../../../shared/sessionFork";
 // Browser-preview data for agent-config (dev/mockTypes.ts): cutex `agent-harness` — the
 // `agentHarness` setting and `GET /v2/sessions/{id}/harness` (指令 → 运行环境说明) — and cutex
@@ -10,7 +11,7 @@ import type { SessionForkPreview } from "../../../../shared/sessionFork";
 // `session-claude-runtime`: the agent list carries Sora's pin and the selected release, so the item shows
 // on the first right-click, before Sora was ever opened.
 import type { AgentHarnessPreview, SidebarSnapshot, ClaudeCodeLaunchSummary, ClaudeCodeServer, ClaudeCodeSources, ClaudeSettingSource, ClaudeSkillImportItem, ClaudeSkillsImportResult } from "../../../../shared/ipc";
-import type { ModuleMock, MockProfileRef, MockCore } from "../../dev/mockTypes";
+import type { ModuleMock, MockProfileRef, MockCore, MockLongLists } from "../../dev/mockTypes";
 import { agentMcpView, SCOPED_MCP_FEATURE } from "../../../../shared/sessionMcp";
 import { REGISTERED_MCP_FEATURE, definitionProblems, type RegisteredMcpActor, type RegisteredMcpAuditEntry, type RegisteredMcpDefinition, type RegisteredMcpGrant, type RegisteredMcpService } from "../../../../shared/registeredMcp";
 import { MEMORY_INJECTION_FEATURE } from "../../../../shared/memoryInjection";
@@ -155,17 +156,19 @@ function previewFork(id: string, afterTurnId: string | null, profile: string | u
   const unknownSize = typeof location !== "undefined" && new URLSearchParams(location.search).get("forkwarning") === "size";
   const source = forkSources.get(id);
   if (!source) throw new Error("session_not_found");
-  const family = (name: string | null) => name?.startsWith("claude") ? "anthropic" : name?.startsWith("gamma") ? "openai-chatgpt" : name === "omega" || name === "GLM" ? "responses-api" : "chat-completions";
+  const family = (name: string | null) => name?.startsWith("claude") ? "anthropic" : name?.startsWith("gamma") ? "openai-chatgpt" : name === "omega" || name === "omega-lab" || name === "GLM" ? "responses-api" : "chat-completions";
   const kind = (name: string | null) => name?.startsWith("claude") ? "claude" as const : "codex" as const;
   const sourceFamily = family(source.profile), sourceKind = kind(source.profile);
   const targets = [...forkProfileNames].map((name) => {
-    const allowed = name === "gamma-fork" || (name === "claude-work" && new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("forkprofile"));
+    const allowed = name === "gamma-fork" || name === "omega-lab" || (name === "claude-work" && new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("forkprofile"));
     const same = family(name) === sourceFamily && kind(name) === sourceKind;
     const eligible = same && allowed;
     return { id: name, name, cliKind: kind(name), providerFamily: family(name), eligible, reason: eligible ? null : { code: same ? "profile_fork_disallowed" : "provider_family_mismatch", message: same ? "Profile does not allow switching" : "Different provider family" } };
   });
   const selected = profile ? targets.find(t => t.name === profile) : null;
   return { contractVersion: 2, cutexSessionId: id, afterTurnId, profile: profile ?? null, sourceProfile: source.profile, sourceCliKind: sourceKind, sourceProviderFamily: sourceFamily,
+    modelOverridesSupported: source.profile !== "dsh",
+    limitedReminderSupported: source.profile !== "dsh" && !new URLSearchParams(typeof location === "undefined" ? "" : location.search).has("forkUnlimitedOnly"),
     targets, eligible: !profile || !!selected?.eligible, reason: profile && !selected?.eligible ? selected?.reason ?? {code:"profile_not_found",message:"Profile missing"} : null,
     historyBytes: unknownSize ? null : 8 * 1024 ** 2, historyBytesEstimate: unknownSize ? "unavailable" : "upperBound", historyBytesMeaning: "Upper bound includes source turns after the selected point; file bytes, not tokens or quota.", coldCache: !!profile && profile !== source.profile,
     boundaryNote: "Copied delegations, jobs and approvals remain with the source session." };
@@ -176,8 +179,103 @@ function claudeCompactionOk(v: { window?: unknown; percent?: unknown }): boolean
   const windowOk = (MODEL_CONTEXT_V1_SCENE && v.window == null) || (Number.isInteger(v.window) && (v.window as number) >= 100_000 && (v.window as number) <= 1_000_000);
   return windowOk && Number.isInteger(v.percent) && (v.percent as number) >= 1 && (v.percent as number) <= 100;
 }
+// ?accountCleanup=preview|blocked|unavailable|failed|running|default|missing|pause|interrupted|preserved|other. The real host
+// keeps the execution POST open while separate requests read its progress.
+const cleanupScene = REGISTERED_PARAMS.get("accountCleanup");
+function mockAccountCleanup(core: MockCore) {
+  let receipt: CleanupReceipt | undefined;
+  let started = 0;
+  let attempt = 0;
+  let cancelled = false;
+  const pause = cleanupScene === "pause" || cleanupScene === "interrupted" || cleanupScene === "preserved";
+  const retained = pause ? "Alden" : "Willow";
+  const steps: CleanupStep[] = [
+    { sessionId: "mira", action: "holdDelegationDelivery" }, { sessionId: "mira", action: "interruptTurn" },
+    { sessionId: "mira", action: "takeOffline" }, { sessionId: "mira", action: "archive" },
+    { sessionId: "atlas", action: "archive" }, ...(pause ? [{ sessionId: "alden", action: "holdDelegationDelivery" }, { sessionId: "alden", action: "interruptTurn" }] : []),
+    { sessionId: retained.toLowerCase(), action: "takeOffline" },
+    { projectId: "Studio", action: "revokeProjectAccess" }, { assistantId: "echo", action: "revokeAssistantAccess" },
+    { action: "disableResetCreditSchedule" }, { action: "clearGlobalProfileReferences" }, { action: "deleteAccount" },
+  ];
+  return async (request: CleanupRequest): Promise<CleanupReply> => {
+    if (request.action === "preview") {
+      const { profileId } = request;
+      const profileName = core.profileRecords.name(profileId);
+      const member = (name: string, state: string, actions: string[], blocker: string | null = null): CleanupMember => ({
+        name, sessionId: name.toLowerCase(), state, actions, visible: true, blocker, activeSideChats: blocker === "side_chat_active" ? ["chat-847"] : [],
+      });
+      const blocked = cleanupScene === "blocked";
+      const failed = cleanupScene === "unavailable";
+      const remaining = attempt > 0 && (receipt?.status === "failed" || receipt?.status === "interrupted");
+      const retainedMember = pause ? member(retained, "running", ["interruptTurn", "takeOffline"]) : member(retained, "idle", ["takeOffline"]);
+      return {
+        kind: "preview", ready: !blocked && !failed, planToken: failed ? null : "f".repeat(64), confirmation: "DELETE ACCOUNT",
+        ...(failed && { previewError: { code: "account_cleanup_review_unavailable" } }),
+        plan: {
+          profileId, profileName,
+          members: blocked ? [
+            member("Orion", "idle", [], "archive_requires_explicit_director_rotation"),
+            member("Echo", "idle", [], "personal_assistant_lifecycle_managed"),
+            member("Sora", "starting", [], "runtime_starting"), member("Mira", "running", [], "side_chat_active"),
+            member("Atlas", "unverified", [], "runtime_idle_unconfirmed"),
+          ] : remaining ? [retainedMember] : [
+            member("Mira", "running", ["interruptTurn", "takeOffline", "archive"]),
+            member("Atlas", "offline", ["archive"]),
+            retainedMember,
+            ...(cleanupScene === "other" ? [member("Luna", "offline", []), member("Taro", "idle", [])] : []),
+          ],
+          delegations: blocked || remaining ? [] : [{ askId: "d-1", title: "Weekly report", action: "settleTargetOnArchive", targetSessionId: "mira", requesterSessionId: "atlas", execution: "running" }],
+          projectGrants: [{ projectId: "Studio", removesDefault: false, removesExplicitAccess: true, unrestrictedAfterRemoval: true, accessAfterRemoval: "unrestricted" }],
+          assistantGrants: [{ assistantId: "echo", name: "Echo" }],
+          resetCreditSchedule: {}, settings: { clearDefaultProfile: core.settings.defaultProfile === profileName, clearQuickChatDefault: false, removeNewSessionDefaults: false,
+            clearLastQuickRunProfile: false, clearQuickRunDirectories: [], clearsActiveAccount: cleanupScene === "default", activeAccountFallbackId: cleanupScene === "default" ? "gamma" : null },
+        },
+      };
+    }
+    if (request.action === "execute") {
+      if (cleanupScene === "missing") return { kind: "error", error: { code: "request_outcome_unknown", outcomeUnknown: true } };
+      attempt++;
+      started = Date.now();
+      cancelled = false;
+      receipt = { kind: "receipt", requestId: request.requestId, profileId: request.profileId, status: "running", steps: [] };
+    }
+    if (!receipt || request.requestId !== receipt.requestId) return { kind: "error", error: { code: "request_not_found" } };
+    if (request.action === "cancel") {
+      cancelled = true;
+      return { kind: "cancelledRequest" };
+    }
+    const from = attempt > 1 ? 5 : 0;
+    const n = Math.min(steps.length, from + Math.floor((Date.now() - started) / 460));
+    const fail = cleanupScene === "failed" && attempt === 1 && n >= 5;
+    const interrupted = cleanupScene === "interrupted" && attempt === 1 && n >= 6;
+    const count = interrupted ? 6 : fail || cleanupScene === "running" && n > 5 ? 5 : n;
+    const row = steps[count];
+    const currentStep = row?.sessionId ? { kind: "member", sessionId: row.sessionId } :
+      row?.projectId ? { kind: "projectAccess", projectId: row.projectId } :
+      row?.assistantId ? { kind: "assistantAccess", assistantId: row.assistantId } :
+      row ? { kind: row.action === "deleteAccount" ? "accountDeletion" : row.action === "disableResetCreditSchedule" ? "resetCreditSchedule" : "settings" } : null;
+    receipt = { ...receipt, steps: steps.slice(from, count), currentStep, status: cancelled ? "cancelled" : interrupted ? "interrupted" : fail ? "failed" : row ? "running" : "completed",
+      error: fail ? { code: "runtime_idle_unconfirmed" } : undefined };
+    if (receipt.status === "completed" && receipt.profileId) {
+      if (cleanupScene === "interrupted") {
+        receipt.steps.push({ sessionId: "alden", action: "releaseTemporaryPauses", delegationDeliveryResumed: true, inputQueueResumed: true });
+      } else if (cleanupScene === "preserved") {
+        receipt.steps.push({ sessionId: "alden", action: "releaseTemporaryPauses", delegationDeliveryResumed: false, inputQueueResumed: false, errorCode: null });
+      } else if (cleanupScene === "pause") {
+        receipt.steps.push({ sessionId: "alden", action: "releaseTemporaryPauses", delegationDeliveryResumed: false, inputQueueResumed: false, errorCode: "event_persistence_unavailable" });
+        receipt.status = "failed";
+        receipt.error = { code: "event_persistence_unavailable" };
+      }
+      const name = core.profileRecords.name(receipt.profileId);
+      core.profileRecords.remove(name);
+      if (core.settings.defaultProfile === name) core.settings.defaultProfile = null;
+    }
+    return receipt;
+  };
+}
+
 export const mock: ModuleMock = {
-  features: { new: ["session-fork-profile", "session-fork-preview", "session-badge", "project-badge-wide", "agent-harness", "claude-code-sources", "claude-launch-permission-mode", `claude-skills-import`, "claude-runtime-repin", "claude-compaction", "claude-compaction-models", "prompt-cache-key", SESSION_CLAUDE_RUNTIME_FEATURE, ...CLAUDE_DISPLAY_FEATURES, SCOPED_MCP_FEATURE, ...(REGISTERED_OLD ? [] : [REGISTERED_MCP_FEATURE]), MEMORY_INJECTION_FEATURE, ...(MODEL_CONTEXT_V1_SCENE ? ["profile-model-context-v1"] : [])] },
+  features: { new: [...(cleanupScene ? [ACCOUNT_CLEANUP_FEATURE] : []), "session-fork-profile", "session-fork-preview", "session-badge", "project-badge-wide", "agent-harness", "claude-code-sources", "claude-launch-permission-mode", `claude-skills-import`, "claude-runtime-repin", "claude-compaction", "claude-compaction-models", "prompt-cache-key", SESSION_CLAUDE_RUNTIME_FEATURE, ...CLAUDE_DISPLAY_FEATURES, SCOPED_MCP_FEATURE, ...(REGISTERED_OLD ? [] : [REGISTERED_MCP_FEATURE]), MEMORY_INJECTION_FEATURE, ...(MODEL_CONTEXT_V1_SCENE ? ["profile-model-context-v1"] : [])] },
   // scoped-mcp: 设置 › MCP 服务器… (components/AgentMcpDialog); the live statuses as an agent start would report them.
   start: (core) => { if (!core.legacy) setTimeout(() => mcpStartupReplay(core), 1500); },
   // session-claude-runtime (not under ?legacy): each Claude agent's pin and the host's selected release.
@@ -247,6 +345,7 @@ export const mock: ModuleMock = {
     newRuntimesOnlyFields: [...((core.settings.newRuntimesOnlyFields as string[] | undefined) ?? []), "agentHarness"],
   }),
   api: (core) => ({
+      accountCleanup: mockAccountCleanup(core),
       agentMcp: async (sessionId) => (core.legacy ? { ok: false, code: "unsupported", message: "" } : { ok: true, view: mcpView(sessionId) }),
       async setAgentMcpDisabled(sessionId, disabled, expectedRevision) {
         const scope = mcpScope(sessionId);
@@ -258,6 +357,7 @@ export const mock: ModuleMock = {
       // 外部 MCP (cutex `registered-mcp`): the catalog, the owner's grants and per-agent attachments.
       async registeredMcp() {
         if (core.legacy || REGISTERED_OLD) return { ok: false, code: "unsupported", message: "" };
+        growRegistry(core.longLists);
         await new Promise((r) => setTimeout(r, 150));
         return { ok: true, value: { contractVersion: 1, revision: registry.revision, services: [...registry.services.values()].map((x) => ({ ...x })), grants: registry.grants.map((g) => ({ ...g })) } };
       },
@@ -448,7 +548,7 @@ const registry: { revision: number; services: Map<string, RegisteredMcpService>;
   if (REGISTERED_EMPTY) return { revision: 0, services: new Map(), grants: [] };
   const baidu = serviceOf("baidu_netdisk", { name: "百度网盘", description: "百度网盘官方 MCP：列目录、搜索、下载和上传文件。", dataScope: "只读「资料」和「论文」目录；上传只写「来自助理」目录。", version: "1.2.0", config: { command: "npx", args: ["-y", "@baidu/netdisk-mcp"], env: { BAIDU_NETDISK_TOKEN: "<redacted>" } } }, 3);
   const notion = serviceOf("notion_docs", { name: "Notion 文档", description: "读取 Notion 工作区页面。", dataScope: "只读「研究笔记」工作区。", version: "2026.11", config: { url: "https://mcp.notion.example/mcp", http_headers: { Authorization: "<redacted>" } } }, 5);
-  return {
+  const state = {
     revision: 6,
     services: new Map([[baidu.id, baidu], [notion.id, notion]]),
     grants: [
@@ -456,7 +556,38 @@ const registry: { revision: number; services: Map<string, RegisteredMcpService>;
       { actorSessionId: "eva", targetSessionId: "lead", serviceId: baidu.id, definitionSha256: baidu.definitionSha256, enable: true, disable: false },
     ],
   };
+  return state;
 })();
+
+/**
+ * `?longLists=N` (MockCore.longLists): N services in the catalog and N grants on 百度网盘 (the preview's agents first,
+ * then members the preview does not list, shown by id). Once, at install; not with `?registeredMcpEmpty`.
+ */
+let registryGrown = false;
+function growRegistry(long: MockLongLists | undefined): void {
+  const state = registry, baidu = registry.services.get("baidu_netdisk");
+  if (registryGrown || !long || long.rows === null || !baidu) return;
+  registryGrown = true;
+  const names = ["GitHub Issues", "Google Drive", "Jira 看板", "Slack 消息", "飞书文档", "Zotero 文献", "Linear", "Figma 设计稿", "Dropbox", "企业微信", "Confluence", "OneDrive", "PubMed 检索", "arXiv 检索", "Obsidian 笔记", "Todoist", "日历", "高德地图", "Postgres 只读", "Sentry"];
+  const extra = long.extra(state.services.size);
+  for (let i = 0; i < extra; i++) {
+    const round = Math.floor(i / names.length);
+    const name = `${names[i % names.length]}${round ? ` ${round + 1}` : ""}`;
+    const id = `svc_${long.slug(i).replace(/-/g, "_")}`;
+    const http = i % 3 === 1;
+    state.services.set(id, serviceOf(id, { name, description: `${name}：读取和搜索（预览生成的第 ${i + 1} 个服务）。`, dataScope: i % 2 ? "只读。" : "只读；写入只进「来自助理」。", version: `${1 + (i % 4)}.${i % 10}.0`, config: http ? { url: `https://mcp.example.com/${id}` } : { command: "npx", args: ["-y", `@example/${id}`] } }, 7 + i));
+  }
+  const actors = ["kai", "eva", "lead", "wave", "helper"];
+  const known = ["eva", "lead", "mika", "rei", "alden", "helper", "scratch", "wave", "widgets", "claude-play", "gemini-play", "ui-lead"];
+  const seen = new Set(state.grants.map((g) => `${g.actorSessionId}|${g.targetSessionId}`));
+  for (let i = 0; state.grants.filter((g) => g.serviceId === baidu.id).length < long.rows; i++) {
+    const actor = actors[i % actors.length]!;
+    const target = i < actors.length * known.length ? known[Math.floor(i / actors.length)]! : `member-${long.slug(i)}`;
+    if (actor === target || seen.has(`${actor}|${target}`)) continue;
+    seen.add(`${actor}|${target}`);
+    state.grants.push({ actorSessionId: actor, targetSessionId: target, serviceId: baidu.id, definitionSha256: baidu.definitionSha256, enable: i % 4 !== 3, disable: i % 3 !== 1 || i % 4 === 3 });
+  }
+}
 
 const OWNER: RegisteredMcpActor = { kind: "owner", sessionId: null };
 const agentActor = (sessionId: string): RegisteredMcpActor => ({ kind: "agent", sessionId });

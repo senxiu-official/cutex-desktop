@@ -14,7 +14,8 @@ vi.mock("../src/renderer/src/bridge", () => ({
   api: { jobs: env.jobs, jobServiceCapabilities: env.caps, nciVerification: vi.fn() },
   apiFor: () => ({}),
 }));
-const { refreshAllJobs, refreshActiveJobs, startJobSync, useJobs } = await import("../src/renderer/src/lib/jobStore");
+const { refreshAllJobs, refreshActiveJobs, refreshAgentJobs, startJobSync, useJobs } = await import("../src/renderer/src/lib/jobStore");
+import { fireHostSwitch } from "../src/renderer/src/lib/hostSwitch";
 
 startJobSync({ getState: () => ({ features: new Set(["job-service"]), selectedId: null }) });
 const row = (jobId: string, over: Partial<JobRow> = {}): JobRow => ({ jobId, actionId: "", sessionId: "eva", state: "running", createdAt: 1, updatedAt: 1, revision: 1, ...over });
@@ -27,6 +28,21 @@ beforeEach(() => {
 });
 
 describe("r296 list reads", () => {
+  it("ignores late focus-host jobs and capabilities without blocking the same agent on the new host", async () => {
+    let finishJobs!: (value: unknown) => void;
+    let finishCaps!: (value: unknown) => void;
+    env.jobs.mockReturnValueOnce(new Promise(resolve => { finishJobs = resolve; })).mockResolvedValueOnce(page([row("new")]));
+    env.caps.mockReturnValueOnce(new Promise(resolve => { finishCaps = resolve; })).mockResolvedValueOnce({ ok: true, value: { humanOperations: [] } });
+    const old = refreshAgentJobs("eva");
+    fireHostSwitch();
+    useJobs.getState().reset();
+    await refreshAgentJobs("eva");
+    finishCaps({ ok: true, value: { humanOperations: ["cancel"] } });
+    finishJobs(page([row("old")]));
+    await old;
+    expect(Object.keys(useJobs.getState().byId)).toEqual(["new"]);
+    expect(jobOperations(useJobs.getState().caps).cancel).toBe(false);
+  });
   it("a Job Service with activeList: waiters on the page read, then the active list; totals and the old running job are kept", async () => {
     env.caps.mockResolvedValue({ ok: true, value: { humanOperations: ["list", "activeList", "readOutputTail"] } });
     env.jobs.mockImplementation(async (p: { activeOnly?: boolean }) =>
@@ -92,6 +108,12 @@ describe("pieces", () => {
     expect(nciCheckWords({ ...base, lastVerifiedAt: now / 1000 - 600, nextCheckAt: now / 1000 + 1500, pendingDeliveries: 2, deliveryErrorCode: "x" }, now, "zh-CN").map((w) => w.key))
       .toEqual(["jobs.nci.lastVerified", "jobs.nci.nextCheck", "jobs.nci.pending", "jobs.nci.deliveryError"]);
     expect(nciCheckWords({ ...base, nextCheckAt: null, errorCode: "ssh_failed" }, now, "zh-CN").map((w) => w.key)).toEqual(["jobs.nci.neverVerified", "jobs.nci.noNextCheck", "jobs.nci.checkError"]);
+    expect(nciCheckWords({ ...base, lastVerifiedAt: now / 1000 - 86400, nextCheckAt: null, errorCode: null }, now, "zh-CN").map((w) => w.key))
+      .toEqual(["jobs.nci.lastVerified", "jobs.nci.noNextCheck"]);
+    expect(nciCheckWords({ ...base, nextCheckAt: now / 1000, errorCode: "job_service_unavailable" }, now, "zh-CN").map((w) => w.key))
+      .toEqual(["jobs.nci.neverVerified", "jobs.nci.checkError"]);
+    expect(nciCheckWords({ ...base, nextCheckAt: now / 1000 - 20 }, now, "en").map((w) => w.key))
+      .toEqual(["jobs.nci.neverVerified", "jobs.nci.due"]);
     // An older host: no nextCheckAt field → no next-check words (never guessed from nextQueryAllowedAt).
     expect(nciCheckWords({ ...base, lastSuccessAt: now / 1000 - 60, nextQueryAllowedAt: now / 1000 + 60 }, now, "en").map((w) => w.key)).toEqual(["jobs.nci.lastVerified"]);
   });

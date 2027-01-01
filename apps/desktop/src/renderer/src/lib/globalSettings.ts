@@ -22,16 +22,21 @@ export function useGlobalSettings() {
   useEffect(() => {
     api.getSettings().then(setSettings, (e: unknown) => setError(errorText(e)));
   }, []);
-  const patch = async (p: Partial<GlobalSettings>, restartNotice?: string) => {
+  /** Resolves true when cutex accepted the PATCH; a refusal is shown in `error`. */
+  const patch = async (p: Partial<GlobalSettings>, restartNotice?: string): Promise<boolean> => {
     setError(null);
     try {
       const next = await api.patchSettings(p);
       setSettings(next);
       setNotice(next.restartRequired?.length && restartNotice ? restartNotice : null);
+      return true;
     } catch (e) {
       setError(errorText(e));
+      return false;
     }
   };
+  /** Read the host's settings again (after a failed save the host may still have written it); keeps `error`. */
+  const reload = () => api.getSettings().then(setSettings, () => undefined);
   /** Replace the view with one a narrower PATCH returned (patchOwnerNotify, …). */
-  return { settings, error, notice, patch, replace: setSettings };
+  return { settings, error, notice, patch, reload, replace: setSettings };
 }

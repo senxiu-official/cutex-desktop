@@ -11,12 +11,12 @@ import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 import { en } from "../src/renderer/src/i18n/en";
 import { NEXT_UP_STATES, NEXT_UP_EFFECTS, RETIRED_WORDS, projectNextUp, DISABLED_REASONS } from "../src/renderer/src/lib/inputLedger/nextUpRegistry";
 
-const fx = vi.hoisted(() => ({ locale: "zh-CN", retry: vi.fn(), dismiss: vi.fn(), interrupt: vi.fn(), hold: vi.fn(), notify: vi.fn(), log: vi.fn(), refresh: vi.fn() }));
+const fx = vi.hoisted(() => ({ locale: "zh-CN", retry: vi.fn(), dismiss: vi.fn(), interrupt: vi.fn(), hold: vi.fn(), skipWait: vi.fn(), notify: vi.fn(), log: vi.fn(), refresh: vi.fn() }));
 const LEDGER = new Set(["input-ledger-v1"]);
 vi.mock("../src/renderer/src/store", async () => {
   const { create } = await import("zustand");
   const useApp = create(() => ({ inputs: {}, ledgerOwnerDrafts: {}, hosts: { active: "local" }, byHost: {},
-    retryInput: fx.retry, dismissInput: fx.dismiss, interruptSendInput: fx.interrupt, holdInput: fx.hold, notify: fx.notify, refreshInputs: fx.refresh, refreshApprovalsOn: () => {} }));
+    retryInput: fx.retry, dismissInput: fx.dismiss, interruptSendInput: fx.interrupt, holdInput: fx.hold, skipWaitInput: fx.skipWait, notify: fx.notify, refreshInputs: fx.refresh, refreshApprovalsOn: () => {} }));
   return { useApp, agentState: (map: Record<string, unknown>, host: string, session: string) => map?.[host + "\n" + session], featuresOf: () => LEDGER, hostData: () => null, selectedFeatures: () => LEDGER, agentHost: () => "local" };
 });
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, apiFor: () => ({}), bridge: { shell: { logError: fx.log } }, onEvent: () => () => {} }));
@@ -29,7 +29,8 @@ import { resetTombstonesForTest } from "../src/renderer/src/lib/inputLedger/next
 let root: ReturnType<typeof createRoot>, el: HTMLDivElement;
 beforeEach(() => {
   for (const fn of Object.values(fx)) if (typeof fn === "function") fn.mockReset();
-  fx.retry.mockResolvedValue({ ok: true }); fx.dismiss.mockResolvedValue({ ok: true }); fx.interrupt.mockResolvedValue({ ok: true }); fx.hold.mockResolvedValue({ ok: true });
+  fx.retry.mockResolvedValue({ ok: true }); fx.dismiss.mockResolvedValue({ ok: true }); fx.interrupt.mockResolvedValue({ ok: true }); fx.hold.mockResolvedValue({ ok: true }); fx.skipWait.mockResolvedValue({ ok: true });
+  LEDGER.delete("input-skip-wait-v1");
   fx.locale = "zh-CN"; localStorage.clear(); resetTombstonesForTest();
   el = document.createElement("div"); document.body.append(el); root = createRoot(el);
 });
@@ -195,11 +196,11 @@ describe("failures never leave a row without a way out", () => {
 });
 
 describe("state unknown (14)", () => {
-  it("plain words, Refresh / View details / Clear this notice; clearing is durable and only for this exact status", async () => {
+  it("plain words with the code, Refresh / View details / Clear this notice; clearing is durable and only for this exact status", async () => {
     const odd = { kind: "agentMessage" as const, state: "waiting" as const, reason: "futureReason" as never, actions: [] };
     draw(odd);
-    expect(label()!.textContent).toBe(zhCN["nextUp.state.unknown"]);
-    expect(el.textContent).not.toContain("futureReason");
+    // The words and the code on the label (owner 2026-12-06: unknown codes stay visible, the owner helps debug).
+    expect(label()!.textContent).toBe(`${zhCN["nextUp.state.unknown"]}（reason:futureReason）`);
     expect(fx.log).toHaveBeenCalledOnce();
     expect(effects()).toEqual(["refresh", "viewDetails", "clearNotice"]);
     await act(async () => button("refresh").click());
@@ -250,5 +251,46 @@ describe("review fixes 2026-11-14", () => {
       expect(!!el.querySelector("[data-testid=next-up-info]"), JSON.stringify(patch)).toBe(icon);
       expect(label()!.dataset.tip, JSON.stringify(patch)).toBeTruthy();
     }
+  });
+});
+
+describe("立即插入 (registry 2.15, owner 2026-12-10)", () => {
+  const wake = { kind: "agentMessage" as const, state: "waiting" as const, reason: "afterTurn" as const, surface: "nextUp" as const, actions: ["hold", "dismiss"] as InputRecord["actions"] };
+  const timed = { override: { state: "afterWork", variant: "timed", time: "1:15" } };
+  it("shows only on a counting row of another sender, on a host with input-skip-wait-v1", () => {
+    draw(wake, timed);
+    expect(effects()).not.toContain("skipWait"); // older host: no button, not even grey
+    LEDGER.add("input-skip-wait-v1");
+    draw(wake, timed);
+    expect(effects()[0]).toBe("skipWait");
+    expect(button("skipWait").textContent).toBe("立即插入");
+    expect(button("skipWait").disabled).toBe(false);
+    draw(wake, { override: { variant: "untimed" } });
+    expect(effects()).not.toContain("skipWait"); // no countdown to skip
+    draw({ ...wake, kind: "owner" }, timed);
+    expect(effects()).not.toContain("skipWait"); // the owner's own message keeps 打断并发送
+    draw({ ...wake, kind: "delegationRequest" }, timed);
+    expect(effects()).toContain("skipWait");
+  });
+  it("calls the store once; a refusal says the reason with the host's code", async () => {
+    LEDGER.add("input-skip-wait-v1");
+    draw(wake, timed);
+    await act(async () => button("skipWait").click());
+    expect(fx.skipWait).toHaveBeenCalledWith("s1", "in-1", "local");
+    expect(fx.notify).not.toHaveBeenCalled();
+    fx.skipWait.mockRejectedValue(new Error("Error invoking remote method 'cutex:inputSkipWait': Error: wake_frozen: the wake was already handed to the runtime"));
+    await act(async () => button("skipWait").click());
+    const said = String(fx.notify.mock.calls.at(-1)![0]);
+    expect(said).toContain("wake_frozen");
+    expect(said).toContain("the wake was already handed to the runtime");
+    expect(fx.notify.mock.calls.at(-1)![1]).toBe("error");
+  });
+  it("a row that already left the wait is said calmly and re-read", async () => {
+    LEDGER.add("input-skip-wait-v1");
+    fx.skipWait.mockRejectedValue(new Error("input_not_waiting: already at the next step"));
+    draw(wake, timed);
+    await act(async () => button("skipWait").click());
+    expect(fx.notify).toHaveBeenCalledWith("这条已不在等待，无需立即插入", "info", expect.anything());
+    expect(fx.refresh).toHaveBeenCalled();
   });
 });

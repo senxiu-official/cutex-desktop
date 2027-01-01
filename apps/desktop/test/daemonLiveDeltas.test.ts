@@ -24,6 +24,19 @@ const fixture = () => {
   return { daemon, events };
 };
 
+it("returns only Management work for the requested connected turn and runtime", async () => {
+  const { daemon } = fixture();
+  const runtime = { status: "online", appServerConnected: true, runtimeGeneration: 2, activeTurnId: "t", workState: "generating" };
+  const session = vi.fn(async () => ({ cutexSessionId: "s", runtime }));
+  (daemon as any).client.session = session;
+  expect(await daemon.sessionWork("s", 2, "t")).toBe("generating");
+  expect(session).toHaveBeenCalledWith("s", undefined, { background: true });
+  expect(await daemon.sessionWork("s", 1, "t")).toBeNull();
+  expect(await daemon.sessionWork("s", 2, "old")).toBeNull();
+  runtime.appServerConnected = false;
+  expect(await daemon.sessionWork("s", 2, "t")).toBeNull();
+});
+
 it("recovers only the held identities' missed admission receipts before the new feed, never native deltas", async () => {
   const receipt = (sequence: number, method: string, id = "held-1") => ({ sequence, streamId: "durable", cursor: `c${sequence}`, correlation: {}, cutex: { method, params: { clientUserMessageId: id } } });
   const timeout = receipt(12, "cutex/userInput/failed");

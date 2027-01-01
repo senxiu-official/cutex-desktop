@@ -67,6 +67,13 @@ export const mock: ModuleMock = {
       const next = () => { if (chat.status !== "running" || chat.activeTurnId !== turnId) return; steps.shift()?.(); if (steps.length) setTimeout(next, 700); };
       next();
     };
+    // `cutexMockSideRestart()` in the preview console: the host forgets every side chat, as a daemon / adapter restart
+    // does (direction B: the card takes over with a new one, the earlier one above it).
+    (globalThis as { cutexMockSideRestart?: () => void }).cutexMockSideRestart = () => {
+      const all = [...waiters.values()];
+      chats.clear(); waiters.clear();
+      for (const set of all) for (const resolve of set) resolve();
+    };
     return {
       async sideOpen(sessionId, input = {}) {
         const model = sideModel(input.model);
@@ -95,7 +102,7 @@ export const mock: ModuleMock = {
           const set = waiters.get(chatId) ?? new Set(); set.add(done); waiters.set(chatId, set);
           timer = setTimeout(done, Math.min(waitMs, 25_000));
         });
-        return copy(chat);
+        return copy(get(sessionId, chatId));
       },
       async sideSend(sessionId, chatId, input) {
         sideMessage(input.text); sideMessageId(input.clientMessageId);

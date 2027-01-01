@@ -2,22 +2,23 @@
 // owner 2026-11-29: arrange the 4–5 most used, at most PIN_MAX), the rest in a 「更多模型」 flyout, like Claude.
 // Pins are per host and Profile. Each row's ⋯ (or right-click) holds pin / unpin, move up / down and, when the host
 // stores it, 在菜单里隐藏; pinned rows also drag, and Alt+↑ / Alt+↓ moves the focused one.
-// Big catalogues (lib/modelMenu): without pins the current + recently picked models fill the top; 「更多模型」 groups
+// Big catalogues (lib/modelMenu): without pins the default, most used and newest fill the top; 「更多模型」 groups
 // by series, newest first, snapshots folded into +N, specialised models collapsed last, a filter above 12 rows.
 // Claude runtime lists keep their family folding (cutex-client models/claudeModels: primary rows up front).
 // The composer uses it as the combined "profile / model" chip: `trigger` shows both and `header`
 // puts the profile section above the model list (ZCode-style merged chip).
 // Row names go through the model display-name rules (lib/modelDisplay); values stay the raw ids.
 import { useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { TriangleAlert, ArrowDown, ArrowUp, ChevronDown, ChevronRight, EyeOff, GripVertical, MoreHorizontal, Pin, PinOff } from "lucide-react";
-import { modelMenu, type MenuLine } from "../lib/modelMenu";
+import { arrangeModels, replaceModelSlots, useModelArrangement } from "../lib/modelArrangement";
+import { orderedModels } from "../lib/modelOrder";
+import { modelMenu, SMALL, type MenuLine } from "../lib/modelMenu";
 import { openSettingsShelf } from "../lib/settingsShelf";
 import type { ModelOption } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
-import { DEFAULT_PINNED, PIN_MAX, pinDropped, pinMoved, pinsFor, pinToggled, splitPinned, withPins } from "../lib/models";
+import { DEFAULT_PINNED, PIN_MAX, pinDropped, pinMoved, pinToggled, splitPinned, withPins } from "../lib/models";
 import { rawIdTitle, useModelName } from "../lib/modelDisplay";
 import { useProfileVisibility } from "../lib/profileVisibility";
-import { getUiPrefs, setUiPref, useUiPrefs } from "../lib/prefs";
+import { getUiPrefs, setUiPref } from "../lib/prefs";
 import { Popover } from "./Menu";
 import { Tag } from "./Tag";
 import { MenuFlyout } from "./MenuFlyout";
@@ -35,12 +36,10 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
   const key = profile ?? "";
   // Pins are per host: the open agent's.
   const hostId = useComposerHost();
-  const prefs = useUiPrefs();
-  const pins = pinsFor(prefs.modelPins, hostId, key);
-  const recent = pinsFor(prefs.modelRecent ?? {}, hostId, key);
   // The Profile's current visibility wins over the runtime's list (a running Native may keep the catalogue it
   // started with); hidden here this session shows at once.
   const visibility = useProfileVisibility(hostId, profile);
+  const { manual, legacy, legacyKey, save } = useModelArrangement(hostId, key, visibility.account);
   const [hiddenNow, setHiddenNow] = useState<ReadonlySet<string>>(new Set());
   const marked = listed.map((m) => {
     const id = m.id ?? m.model;
@@ -49,20 +48,29 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
     return hidden === m.hidden && specialty === m.specialty ? m : { ...m, hidden, specialty };
   });
   // Hidden rows (Profile page) are not offered, except the current model.
-  const models = marked.filter((m) => !m.hidden || m.model === current);
-  const claude = models.some((m) => m.primary !== undefined);
+  const claude = marked.some(m => m.primary !== undefined);
+  const menu = claude || manual ? null : modelMenu(marked, { current, order: visibility.order, pins: legacy });
+  const automatic = menu?.models ?? orderedModels(marked.filter(m => !m.hidden || m.model === current),
+    m => ({ id: m.id ?? m.model, isDefault: m.isDefault, primary: m.primary }), visibility.order);
+  const rowId = (m: Item) => m.id ?? m.model;
+  // A hidden current value remains selectable but must not displace a visible favorite.
+  const models = manual ? [...arrangeModels(automatic.filter(m => !m.hidden), manual.ids, rowId), ...automatic.filter(m => m.hidden)] : automatic;
+  const pins = manual ? models.filter(m => !m.hidden).slice(0, Math.min(PIN_MAX, manual.count)).map(m => m.model) : legacy;
   const primaries = claude ? models.filter((m) => m.primary).length : undefined;
-  const menu = claude ? null : modelMenu(marked, { current, recent, pins });
   const split = menu ? null : splitPinned(models, pins, primaries ?? DEFAULT_PINNED);
-  const pinned = menu ? menu.top : split!.pinned.slice(0, PIN_MAX);
-  const pinnedCount = menu ? menu.pinnedCount : pinned.length;
+  const pinned = menu ? menu.top : manual && !claude && models.length <= SMALL ? models : split!.pinned.slice(0, PIN_MAX);
+  const pinnedCount = menu ? menu.pinnedCount : Math.min(PIN_MAX, split!.pinned.length);
   const rest = models.filter((m) => !pinned.includes(m));
   // The pin list an action edits: the stored pins, else what is shown pinned (auto top / Claude primaries), so the
   // first pin or move keeps the rows in view.
   const shownPins = pinned.slice(0, pinnedCount).map((m) => m.model);
-  const basePins = pins ? pins.filter((p) => listed.some((m) => m.model === p)) : shownPins;
+  const basePins = pins ? pins.filter((p) => models.some((m) => m.model === p)) : shownPins;
   const isPinned = (m: Item) => pinned.indexOf(m) >= 0 && pinned.indexOf(m) < pinnedCount;
-  const savePins = (next: string[]) => setUiPref("modelPins", withPins(getUiPrefs().modelPins, hostId, key, next));
+  const savePins = (next: string[]) => {
+    if (!manual) return setUiPref("modelPins", withPins(getUiPrefs().modelPins, hostId, legacyKey, next));
+    const sorted = arrangeModels(models.filter(m => !m.hidden), next, m => m.model);
+    save(replaceModelSlots(manual.ids, sorted.map(rowId)), next.length === shownPins.length ? manual.count : next.length);
+  };
   // Pinning a new model from an auto top keeps room for it.
   const togglePin = (model: string) => {
     const next = pinToggled(pins || basePins.includes(model) ? basePins : basePins.slice(0, PIN_MAX - 1), model);
@@ -75,11 +83,10 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
   const [error, setError] = useState<string | null>(null);
   const hide = (m: Item) => {
     setHiddenNow((s) => new Set([...s, m.model]));
-    if (pins?.includes(m.model)) savePins(pins.filter((p) => p !== m.model));
-    void hideModel!(m.id ?? m.model).catch((e: unknown) => {
-      setHiddenNow((s) => new Set([...s].filter((x) => x !== m.model)));
+    const label = modelName(m.model, m.displayName, profile);
+    void hideModel!(m.id ?? m.model, t("agent-config.profile.modelHiddenToast", { model: label })).catch((e: unknown) => {
       setError(e instanceof Error ? e.message : String(e));
-    });
+    }).finally(() => setHiddenNow(s => new Set([...s].filter(x => x !== m.model))));
   };
   const [more, setMore] = useState(false);
   const [filter, setFilter] = useState("");
@@ -87,12 +94,7 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
   const [showSpecial, setShowSpecial] = useState(false);
   const [actions, setActions] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ model: string; before: string | null } | null>(null);
-  const select = (model: string) => {
-    onSelect(model);
-    if (!menu) return;
-    const prev = pinsFor(getUiPrefs().modelRecent ?? {}, hostId, key) ?? [];
-    setUiPref("modelRecent", withPins(getUiPrefs().modelRecent ?? {}, hostId, key, [model, ...prev.filter((m) => m !== model)].slice(0, 3)));
-  };
+  const select = onSelect;
 
   const actionItem = (icon: ReactNode, text: string, run: () => void, opts: { disabled?: boolean; hint?: string; name: string }) => (
     <button key={opts.name} type="button" role="menuitem" data-model-action={opts.name} disabled={opts.disabled}
@@ -108,12 +110,12 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
     return (
       <MenuFlyout className="w-56">
         <div data-model-actions={m.model}>
-          {actionItem(pinnedRow ? <PinOff size={13} /> : <Pin size={13} />, t(pinnedRow ? "composer.model.unpin" : "composer.model.pin"), () => togglePin(m.model),
+          {actionItem(pinnedRow ? <Icon name="unpin" /> : <Icon name="pin" />, t(pinnedRow ? "composer.model.unpin" : "composer.model.pin"), () => togglePin(m.model),
             { name: pinnedRow ? "unpin" : "pin", disabled: pinFull(m), hint: pinFull(m) ? t("composer.model.pinFull", { n: String(PIN_MAX) }) : undefined })}
-          {pinnedRow && actionItem(<ArrowUp size={13} />, t("composer.model.moveUp"), () => move(m.model, -1), { name: "up", disabled: at <= 0 })}
-          {pinnedRow && actionItem(<ArrowDown size={13} />, t("composer.model.moveDown"), () => move(m.model, 1), { name: "down", disabled: at < 0 || at >= shownPins.length - 1 })}
+          {pinnedRow && actionItem(<Icon name="send" />, t("composer.model.moveUp"), () => move(m.model, -1), { name: "up", disabled: at <= 0 })}
+          {pinnedRow && actionItem(<Icon name="moveDown" />, t("composer.model.moveDown"), () => move(m.model, 1), { name: "down", disabled: at < 0 || at >= shownPins.length - 1 })}
           {canHide && <div className="my-1 border-t border-border" />}
-          {canHide && actionItem(<EyeOff size={13} />, t("composer.model.hide"), () => hide(m), { name: "hide", hint: t("composer.model.hideHint") })}
+          {canHide && actionItem(<Icon name="hide" />, t("composer.model.hide"), () => hide(m), { name: "hide", hint: t("composer.model.hideHint") })}
         </div>
       </MenuFlyout>
     );
@@ -145,13 +147,14 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
     const shown = modelName(m.model, m.displayName, profile);
     const movable = isPinned(m) && shownPins.length > 1;
     const dropLine = drag && drag.model !== m.model && drag.before === m.model;
-    const open = actions === m.model;
+    const actionable = !manual || !m.hidden;
+    const open = actionable && actions === m.model;
     return (
       <div key={m.model} data-model-row={m.model} data-model-pinned={isPinned(m) ? "" : undefined} {...dragProps(m)}
-        onContextMenu={(e) => { e.preventDefault(); setActions(m.model); }} onKeyDown={onRowKey(m)}
+        onContextMenu={(e) => { if (!actionable) return; e.preventDefault(); setActions(m.model); }} onKeyDown={onRowKey(m)}
         className={`group relative flex items-center rounded-lg hover:bg-surface-2 ${open ? "bg-surface-2" : ""} ${drag?.model === m.model ? "opacity-50" : ""}`}>
         {dropLine && <span aria-hidden className="pointer-events-none absolute inset-x-2 -top-px h-0.5 rounded bg-accent" />}
-        {movable && <GripVertical size={12} aria-hidden className="absolute left-0.5 cursor-grab text-subtle opacity-0 group-hover:opacity-100" />}
+        {movable && <Icon name="dragHandle" size="xs" className="absolute left-0.5 cursor-grab text-subtle opacity-0 group-hover:opacity-100" />}
         <button
           onClick={() => {
             select(m.model);
@@ -168,7 +171,7 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
           {index !== null && <span className={`w-3 text-right text-xs text-subtle ${open ? "hidden" : "group-hover:hidden group-focus-within:hidden"}`}>{index < 9 ? index + 1 : ""}</span>}
         </button>
         {extra}
-        <button
+        {actionable && <button
           type="button"
           onClick={() => setActions(open ? null : m.model)}
           aria-label={t("composer.model.actions", { model: shown })}
@@ -178,8 +181,8 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
           data-model-actions-button=""
           className={`mr-1.5 rounded p-1 text-subtle hover:bg-hover hover:text-foreground focus-visible:opacity-100 ${open ? "block" : index !== null ? "hidden group-hover:block group-focus-within:block" : "opacity-0 group-hover:opacity-100"}`}
         >
-          <MoreHorizontal size={12} />
-        </button>
+          <Icon name="more" size="xs" />
+        </button>}
         {open && actionsMenu(m)}
       </div>
     );
@@ -194,7 +197,7 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
       <button data-model-older="" title={t("composer.model.older", { n: String(older.length) })}
         onClick={() => setOpenLines((s) => { const n = new Set(s); if (open) n.delete(line.main.model); else n.add(line.main.model); return n; })}
         className={`mr-0.5 flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-xs hover:bg-hover ${open ? "text-foreground" : "text-subtle"}`}>
-        +{older.length}{open ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+        +{older.length}{open ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}
       </button>
     );
     return (
@@ -210,9 +213,9 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
     </button>
   );
   const moreBody = (close: () => void) => {
-    if (!menu) return rest.map((m) => row(m, close, null));
+    if (!menu && !manual) return rest.map((m) => row(m, close, null));
     const q = filter.trim().toLowerCase();
-    const head = menu.moreCount > 12 && (
+    const head = rest.length > 12 && (
       <input autoFocus value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("composer.model.filter")} data-model-filter=""
         className="mb-1 w-full rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent" onKeyDown={(e) => e.stopPropagation()} />
     );
@@ -220,13 +223,14 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
       const hits = rest.filter((m) => `${m.model} ${modelName(m.model, m.displayName, profile)}`.toLowerCase().includes(q));
       return <>{head}{hits.length ? hits.map((m) => row(m, close, null)) : <p className="px-2.5 py-1.5 text-xs text-subtle">{t("composer.model.noMatch")}</p>}</>;
     }
+    if (!menu) return <>{head}{rest.map(m => row(m, close, null))}{manage(close)}</>;
     const groups = menu.groups.filter((g) => g.lines.some((l) => [l.main, ...l.older].some((m) => !pinned.includes(m))));
     const special = menu.specialised.filter((m) => !pinned.includes(m));
     return (
       <>
         {head}
         {groups.map((g) => (
-          <div key={g.stem} data-model-group={g.stem}>
+          <div key={g.lines[0]!.main.model} data-model-group={g.stem}>
             {groups.length > 1 && <div className="px-2.5 pt-2 pb-0.5 text-xs text-subtle">{g.stem}</div>}
             {g.lines.map((l) => lineRows(l, close))}
           </div>
@@ -234,7 +238,7 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
         {special.length > 0 && (
           <div className="mt-1 border-t border-border pt-1" data-model-specialised="">
             <button onClick={() => setShowSpecial(!showSpecial)} className="flex w-full items-center gap-1 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface-2">
-              {showSpecial ? <ChevronDown size={14} className="text-subtle" /> : <ChevronRight size={14} className="text-subtle" />}
+              {showSpecial ? <Icon name="expand" className="text-subtle" /> : <Icon name="collapsed" className="text-subtle" />}
               <span className="flex-1">{t("composer.model.specialised")}<span className="block text-xs text-subtle">{t("composer.model.specialisedHint")}</span></span>
               <span className="text-xs text-subtle">{special.length}</span>
             </button>
@@ -260,7 +264,7 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
         onOpen();
       }}
       trigger={<span className={unavailable ? "inline-flex min-w-0 items-center gap-1 text-warn" : "contents"} data-model-unlisted={unavailable ? "" : undefined}>
-        {unavailable && <TriangleAlert size={12} className="shrink-0" />}{trigger ?? <span>{label}</span>}
+        {unavailable && <Icon name="warning" size="xs" className="shrink-0" />}{trigger ?? <span>{label}</span>}
         {unavailable && <span className="sr-only">{t("composer.model.chooseAvailable")}</span>}
       </span>}
       triggerTitle={unavailable ? `${t("composer.model.unlisted")}\n${t("composer.model.chooseAvailable")}` : triggerTitle}
@@ -294,14 +298,14 @@ export function ModelPicker({ profile, models: listed, current, label, trigger, 
               <button onClick={() => setMore(!more)} className={`flex w-full items-center rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface-2 ${more ? "bg-surface-2" : ""}`}>
                 <span className="flex-1">{t("composer.model.more")}</span>
                 <span className="mr-1 text-xs text-subtle">{rest.length}</span>
-                <ChevronRight size={14} className="text-subtle" />
+                <Icon name="collapsed" className="text-subtle" />
               </button>
               {more && (
                 <MenuFlyout align="bottom" className="w-80">{moreBody(close)}</MenuFlyout>
               )}
             </div>
           )}
-          {!rest.length && menu && manage(close)}
+          {!rest.length && (menu || manual) && manage(close)}
         </>
       )}
     </Popover>

@@ -3,7 +3,7 @@
 // one thread, no /clear.) A Claude agent gets Claude Code's plan approval choices instead
 // (ClaudePlanChoices: auto-accept edits / approve edits manually / keep planning with feedback).
 import { useState } from "react";
-import { Check, ChevronDown, ChevronRight, Circle, CircleDot, ListChecks, NotebookPen } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { useStatusPlacement } from "../../lib/statusItemsView";
 import { shownSomewhere } from "../../lib/statusSurfaces";
@@ -60,10 +60,10 @@ export function PlanCard({ sessionId, text, streaming, actionable }: { sessionId
   return (
     <div className={`my-3 rounded-xl border bg-surface px-4 py-2.5 ${open ? "border-accent/40" : "border-border"}`}>
       <button onClick={() => userToggle(() => setUserOpen(!open))} className="flex h-5 w-full items-center gap-1.5 text-left text-xs text-subtle hover:text-foreground">
-        <NotebookPen size={13} className="shrink-0 text-accent" />
+        <Icon name="plan" className="shrink-0 text-accent" />
         <span className="shrink-0">{t("plan.title")}</span>
         {!open && <span className="min-w-0 truncate text-sm text-foreground">{title}</span>}
-        <span className="ml-auto shrink-0">{open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+        <span className="ml-auto shrink-0">{open ? <Icon name="expand" /> : <Icon name="collapsed" />}</span>
       </button>
       {open && (
         <div className="mt-1.5">
@@ -75,16 +75,16 @@ export function PlanCard({ sessionId, text, streaming, actionable }: { sessionId
         <PlanChoicesGate sessionId={sessionId} current={current} onDecided={decide}>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
           <span className="mr-auto text-xs text-subtle">{t("plan.question")}</span>
-          <button onClick={decide} className={btn({ size: "sm" })} title={t("plan.stayHint")}>
+          <button type="button" onClick={decide} className={btn({ size: "sm" })} data-tip={t("plan.stayHint")}>
             {t("plan.stay")}
           </button>
-          <button onClick={() => void implement()} className="rounded-md bg-accent px-2.5 py-1 text-xs text-on-accent" title={t("plan.implementHint")}>
+          <button type="button" onClick={() => void implement()} className={btn({ variant: "primary", size: "sm" })} data-tip={t("plan.implementHint")}>
             {t("plan.implement")}
           </button>
         </div>
         </PlanChoicesGate>
       )}
-      {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+      {error && <p role="alert" className="mt-2 text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -96,7 +96,7 @@ export function PlanStepRow({ step, className = "", row = false }: { step: PlanS
   return (
     <li data-capsule-row={row ? "" : undefined} className={`flex items-start gap-2 ${s.status === "completed" ? "text-subtle line-through" : s.status === "inProgress" ? "text-foreground" : "text-muted"} ${className}`}>
       <span className="mt-0.5 shrink-0">
-        {s.status === "completed" ? <Check size={14} className="text-accent" /> : s.status === "inProgress" ? <CircleDot size={14} className="text-accent" /> : <Circle size={14} />}
+        {s.status === "completed" ? <Icon name="checked" className="text-accent" /> : s.status === "inProgress" ? <Icon name="running" className="text-accent" /> : <Icon name="pending" />}
       </span>
       <span className="min-w-0 break-words">{s.step}</span>
     </li>
@@ -109,7 +109,7 @@ export function Checklist({ explanation, steps }: { explanation: string | null; 
   return (
     <div className="my-2 text-sm">
       <div className="mb-1 flex items-center gap-1.5 text-xs text-subtle">
-        <ListChecks size={13} />
+        <Icon name="task" />
         {t("plan.checklist", { done, total })}
       </div>
       {explanation && <p className="mb-1 text-xs text-muted italic">{explanation}</p>}
@@ -139,7 +139,7 @@ export function ChecklistEntry({ explanation, steps }: { explanation: string | n
   if (steps.length === 0)
     return (
       <div className="my-1.5 flex h-5 items-center gap-1.5 text-xs text-subtle">
-        <ListChecks size={13} />
+        <Icon name="task" />
         {t("plan.clearedEntry")}
       </div>
     );
@@ -148,9 +148,9 @@ export function ChecklistEntry({ explanation, steps }: { explanation: string | n
   return (
     <div className="my-1.5 text-sm">
       <button onClick={() => userToggle(() => setOpen(!open))} className="flex h-5 items-center gap-1.5 text-xs text-subtle hover:text-foreground">
-        <ListChecks size={13} />
+        <Icon name="task" />
         {t("plan.updated", { done, total })}
-        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        {open ? <Icon name="expand" /> : <Icon name="collapsed" />}
       </button>
       {open && (
         <div className="mt-1 ml-5">

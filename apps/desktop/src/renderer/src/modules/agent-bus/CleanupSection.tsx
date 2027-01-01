@@ -5,7 +5,7 @@
 // hidden rows, this desktop's own display state); nothing is cleaned on a timer or faked locally.
 // One age filter (stored on this device) applies to delegations and messages.
 import { useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { STUCK_MESSAGES_FEATURE } from "../../../../shared/agentBusStuck";
 import { RefreshButton, Section, Select, SettingsGroup } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -89,7 +89,7 @@ function Category({ id, title, count, open, onToggle, actions, children }: { id:
     <div className="-mx-4 border-b border-border px-4 last:border-b-0" data-testid={`cleanup-${id}`}>
       <div className="flex min-h-9 items-center gap-2">
         <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-1.5 py-2 text-left text-sm hover:text-foreground">
-          {open ? <ChevronDown size={14} className="shrink-0 text-subtle" /> : <ChevronRight size={14} className="shrink-0 text-subtle" />}
+          {open ? <Icon name="expand" className="shrink-0 text-subtle" /> : <Icon name="collapsed" className="shrink-0 text-subtle" />}
           <span className="min-w-0 truncate">{title}</span>
           <span className="shrink-0 rounded-full bg-surface-2 px-1.5 text-xs text-subtle tabular-nums" data-testid={`cleanup-${id}-count`} aria-label={count === null ? t("agent-bus.cleanup.counting") : undefined}>
             {count ?? "…"}

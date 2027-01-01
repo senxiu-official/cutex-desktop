@@ -20,6 +20,9 @@ export interface ComponentVersion {
   /** Agents / sessions pinning this version. */
   pinnedBy: number;
   sizeBytes: number;
+  /** cutex r330: the split of pinnedBy (absent on older hosts). */
+  activeAgentCount?: number | null;
+  archivedAgentCount?: number | null;
 }
 
 export interface ComponentStatus {
@@ -166,7 +169,7 @@ export function readComponentStatus(value: unknown): ComponentStatus | null {
     ? c.versions.flatMap((v) => {
         const o = obj(v);
         const version = str(o?.version);
-        return o && version ? [{ version, pinnedBy: num(o.pinnedBy), sizeBytes: num(o.sizeBytes) }] : [];
+        return o && version ? [{ version, pinnedBy: num(o.pinnedBy), sizeBytes: num(o.sizeBytes), ...(typeof o.activeAgentCount === "number" && typeof o.archivedAgentCount === "number" ? { activeAgentCount: o.activeAgentCount, archivedAgentCount: o.archivedAgentCount } : {}) }] : [];
       })
     : [];
   return {

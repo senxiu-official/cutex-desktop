@@ -5,15 +5,22 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Select } from "../../components/settings/Form";
 import { PA_REQUEST_STATES, type PaAssistant, type PaRequest, type PaRequestPage } from "../../../../shared/personalAssistants";
+import { requestHostOf } from "./requestHost";
 import { RequestRow } from "./RequestList";
-import { paErrorText, type PaHost } from "./paHooks";
+import { paErrorText, usePaRequestCapsOf, type PaHost } from "./paHooks";
+import { requestRowText } from "./RequestList";
+import { useLongList } from "../../lib/longList";
+import { FilterNone, LongListBar } from "../../components/LongListBar";
+
+const NONE: readonly PaRequest[] = [];
 
 const PAGE = 50;
 const ALL = "all";
 
-export function PagedRequests({ hostId, host, load, assistantFor, refreshKey, showAssistant, readOnly, initialOpen = null, initialState, tools }: {
+export function PagedRequests({ hostId, host, hosts, load, assistantFor, refreshKey, showAssistant, readOnly, initialOpen = null, initialState, tools }: {
   hostId: string;
   host: PaHost | undefined;
+  hosts?: readonly PaHost[];
   /** One page (newest first; `state` empty = every state). */
   load(query: { state?: string; cursor: number | null; limit: number }): Promise<PaRequestPage>;
   /** The assistant a row belongs to (its name, and the id its card reads). */
@@ -64,6 +71,9 @@ export function PagedRequests({ hostId, host, load, assistantFor, refreshKey, sh
       setBusy(false);
     }
   };
+  // 长列表 C: a filter over the loaded pages on what a row shows; with a next page it says so.
+  const capsOf = usePaRequestCapsOf();
+  const search = useLongList(items ?? NONE, { page: Infinity, text: (r) => requestRowText(t, r, assistantFor(r), requestHostOf(r, host, hosts), capsOf(hostId, r.assistantId)) });
   const options = [{ value: ALL, label: t("personal-assistants.requests.filter.all") }, ...PA_REQUEST_STATES.map((s) => ({ value: s, label: t(`personal-assistants.state.${s}` as MessageKey) }))];
   return (
     <div data-pa-paged-requests="">
@@ -72,17 +82,18 @@ export function PagedRequests({ hostId, host, load, assistantFor, refreshKey, sh
         {tools}
       </div>
       {error && <div className="mb-2 text-caption/[inherit] text-danger" role="alert">{t("personal-assistants.requests.loadFailed", { error })}</div>}
-      {items && items.length === 0 ? (
+      <LongListBar list={search} loadedOnly={next !== null} />
+      {items && items.length > 0 && search.matched.length === 0 ? <FilterNone loadedOnly={next !== null} /> : items && items.length === 0 ? (
         <div className="py-3 text-ui/[inherit] text-subtle" data-pa-requests-none={state}>{t(state === ALL ? "personal-assistants.requests.none.all" : "personal-assistants.requests.none.filtered")}</div>
       ) : (
         <ul className="flex flex-col">
-          {items?.map((request) => (
+          {search.matched.map((request) => (
             <RequestRow
               key={request.id}
               hostId={hostId}
               assistant={assistantFor(request)}
               request={request}
-              host={host}
+              host={requestHostOf(request, host, hosts)}
               expanded={open === request.id}
               onToggle={() => setOpen(open === request.id ? null : request.id)}
               showHost={false}

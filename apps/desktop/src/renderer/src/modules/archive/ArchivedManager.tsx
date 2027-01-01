@@ -6,15 +6,16 @@
 //   settles, the progress shows, failures stay listed with their reason and stay selected for another try;
 // - figures (./archivedStats): totals and per-agent size / tokens / turns, read once per agent and kept.
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
-import { Trash2 } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Avatar } from "../../components/Avatar";
 import { RowCheck } from "../../components/RowCheck";
+import { ArchivedEmpty } from "../../components/settings/ArchivedEmpty";
 import { Button, EmptyState, ErrorNote, IconButton, ListRow, Section, Select, SettingsGroup, TextInput, TextLink } from "../../components/settings/Form";
 import { agentFeaturesOf, lacks } from "../../lib/agentFeatures";
 import { agentFamilyNow } from "../../lib/agentLook";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
+import { archiveWord } from "../../lib/archiveWords";
 import { archivedProjectOf, projectOfArchived } from "../../lib/archivedAgent";
 import { promptDialog } from "../../lib/contextMenu";
 import { hostApi } from "../../lib/hostLists";
@@ -25,11 +26,20 @@ import { restoreWithDirector } from "../../lib/projectArchive";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
 import { useSidebarModel } from "../../lib/sidebarView";
+import { useArchivedAgents } from "../../lib/useArchivedAgents";
 import { useTargetFeatures, useTargetHostId, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
 import { useApp } from "../../store";
+import { EntityMention } from "../../components/EntityIcon";
+import { Who } from "../../components/Parties";
+import { projectEntityIn } from "../../lib/entityIcon";
+import { tNodes } from "../../lib/textNodes";
+import { DetailParts } from "../../components/DetailParts";
 import { STORAGE_FEATURE } from "../../../../shared/storage";
+import { usePagedList } from "../../lib/listPages";
+import { ListPager } from "../../components/ListPager";
 import { EMPTY_FILTER, NO_PROJECT, archivedAtOf, lastActiveOf, matchesArchived, rangeIds, sortArchived, totalsOf, type ArchivedFacts, type ArchivedFilter, type ArchivedSort, type ArchivedWhen } from "./archivedFilter";
 import { BATCH_CONCURRENCY, USAGE_LEDGER_FEATURE, figuresKey, formatCount, formatSize, formatTokenCount, loadArchivedStats, runBounded, useArchivedStats, type ArchivedFigures } from "./archivedStats";
+import { keepsRecoveryCopy } from "../../lib/deleteRecoveryCopy";
 
 const WHENS: ArchivedWhen[] = ["all", "7d", "30d", "90d", "older90d"];
 const SORTS: ArchivedSort[] = ["archived", "size", "active", "name"];
@@ -47,6 +57,11 @@ export function ArchivedManager() {
   const { t, locale } = useI18n();
   const { archived } = useSidebarModel();
   const hostId = useTargetHostId();
+  // Archived agents are read on demand (main/sessionDeltaCatalog): this list asks for them while shown.
+  useArchivedAgents(hostId);
+  const sidebar = useTargetSidebar();
+  const reading = !!sidebar?.archivedPending;
+  const projectLists = sidebar?.projects;
   const features = useTargetFeatures();
   const canDelete = features.has(SESSION_FEATURES.delete);
   const support = useMemo(() => ({ size: features.has(STORAGE_FEATURE), usage: features.has(USAGE_LEDGER_FEATURE) }), [features]);
@@ -59,7 +74,6 @@ export function ArchivedManager() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [batch, setBatch] = useState<Batch | null>(null);
-  const [restoreArmed, setRestoreArmed] = useArmed(`${hostId}:${selected.size}`);
   const now = Date.now();
 
   const sessions = useMemo(() => archived.map((row) => row.session), [archived]);
@@ -93,7 +107,12 @@ export function ArchivedManager() {
   const rowOf = useMemo(() => new Map(archived.map((row) => [row.session.cutexSessionId, row])), [archived]);
   const shown = useMemo(() => sortArchived(facts.filter((x) => matchesArchived(x, filter, now)), sort, locale), [facts, filter, sort, locale, now]);
   const shownIds = shown.map((x) => x.id);
+  // Long lists batch 2 (owner 2026-12-19, docs/ui/long-list.md §3): the page is this list — paged under its own filters and
+  // sort (a change of either goes back to page 1); selecting and 全选 still cover every match, on every page.
+  const paged = usePagedList(shown, { id: "archive.manage", text: () => [], scope: JSON.stringify(filter), order: sort });
   const picked = shown.filter((x) => selected.has(x.id));
+  const restorable = picked.filter((x) => archiveWord(x.session) !== "permanent");
+  const skippedRestore = picked.length - restorable.length;
   const pickedTotals = totalsOf(picked);
   const all = totalsOf(facts);
   const filtered = filter !== EMPTY_FILTER && JSON.stringify(filter) !== JSON.stringify(EMPTY_FILTER);
@@ -135,8 +154,7 @@ export function ArchivedManager() {
     void useApp.getState().refreshHostSidebar(hostId).catch(() => {});
   };
   const restoreSelected = () => {
-    setRestoreArmed(false);
-    void run("restore", picked, (s) => restoreArchived(s, true, hostId));
+    if (restorable.length) void run("restore", restorable, (s) => restoreArchived(s, true, hostId));
   };
   const deleteSelected = async () => {
     const deletable = picked.filter((x) => canDelete && !lacks(agentFeaturesOf(x.session), "threadDelete"));
@@ -144,7 +162,7 @@ export function ArchivedManager() {
     const totals = totalsOf(deletable);
     const word = t("archive.manage.deleteWord");
     const title = totals.measured ? t("archive.manage.deleteTitle", { n: deletable.length, size: formatSize(totals.bytes, locale) }) : t("archive.manage.deleteTitleNoSize", { n: deletable.length });
-    const hint = [t("archive.manage.deleteHint", { word }), skipped ? t("archive.manage.deleteSkipped", { n: skipped }) : ""].filter(Boolean).join(" ");
+    const hint = [t(keepsRecoveryCopy(hostId, deletable.map((x) => x.session), features) ? "archive.manage.deleteHintKept" : "archive.manage.deleteHint", { word }), skipped ? t("archive.manage.deleteSkipped", { n: skipped }) : ""].filter(Boolean).join(" ");
     if (!deletable.length) return;
     const typed = await promptDialog(title, "", { expect: word, mismatch: t("archive.manage.deleteMismatch", { word }), hint, placeholder: word, danger: true, okLabel: t("archive.manage.deleteOk", { n: deletable.length }) });
     if (typed !== word) return;
@@ -163,7 +181,7 @@ export function ArchivedManager() {
     return parts.join(" · ");
   };
 
-  if (!archived.length) return <Section id={settingsAnchorId("list-all")} title={t("archive.list")}><EmptyState>{t("archive.archiveEmpty")}</EmptyState></Section>;
+  if (!archived.length) return <Section id={settingsAnchorId("list-all")} title={t("archive.list")}><ArchivedEmpty hostId={hostId} pending={reading} /></Section>;
   return (
     <Section id={settingsAnchorId("list-all")} title={t("archive.all", { n: archived.length })}>
       {/* Figures: totals of what is shown, how they were read, 重新统计. */}
@@ -183,7 +201,7 @@ export function ArchivedManager() {
         <TextInput search value={filter.text} onChange={(text) => setFilter({ text })} width="w-48" label={t("archive.manage.search")} placeholder={t("archive.manage.search")} />
         {projects.length > 0 && (
           <Select width="w-40" label={t("archive.manage.project")} value={filter.project} onChange={(project) => setFilter({ project })}
-            options={[{ value: "", label: t("archive.manage.projectAll") }, { value: NO_PROJECT, label: t("archive.manage.projectNone") }, ...projects.map(([id, name]) => ({ value: id, label: name }))]} />
+            options={[{ value: "", label: t("archive.manage.projectAll") }, { value: NO_PROJECT, label: t("archive.manage.projectNone") }, ...projects.map(([id, name]) => ({ value: id, label: name, entity: projectEntityIn(projectLists, hostId, id, name) }))]} />
         )}
         {families.length > 1 && (
           <Select width="w-32" label={t("archive.manage.family")} value={filter.family} onChange={(family) => setFilter({ family })}
@@ -200,14 +218,11 @@ export function ArchivedManager() {
           onClick={() => { setSelected(allPicked ? new Set() : new Set(shownIds)); setAnchor(null); }} />
         <span className="text-xs text-muted">{picked.length ? (pickedTotals.measured ? t("archive.manage.selected", { n: picked.length, size: formatSize(pickedTotals.bytes, locale) }) : t("archive.manage.selectedNoSize", { n: picked.length })) : t("archive.manage.selectAll", { n: shown.length })}</span>
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
-          {restoreArmed && picked.length > 0 ? (
-            <SettingsGroup agents="now" source="host"><button type="button" className={ARMED_FORM_BUTTON.replace("border-danger-solid bg-danger-solid", "border-accent bg-accent")} data-archived-restore-armed="" disabled={running} onClick={restoreSelected}>{t("archive.manage.restoreArmed", { n: picked.length })}</button></SettingsGroup>
-          ) : (
-            <Button disabled={running || !picked.length} onClick={() => setRestoreArmed(true)}>{t("archive.manage.restore")}</Button>
-          )}
+          {/* Restoring is harmless: at once (owner 2026-12-05); the note rides on the tooltip. */}
+          {skippedRestore > 0 && <span className="text-xs text-warn-text">{t("archive.manage.restoreSkipped", { n: skippedRestore })}</span>}
+          <Button disabled={running} reason={!picked.length ? t("archive.manage.pickRestore") : !restorable.length ? t("agentLifecycle.permanentlyRetiredHint") : null} title={restorable.length ? t("archive.manage.restoreNote") : undefined} onClick={restoreSelected}>{t("archive.manage.restore")}</Button>
           {canDelete && <Button disabled={running || !picked.length} onClick={() => void deleteSelected()}><span className="text-danger">{t("archive.manage.delete")}</span></Button>}
         </span>
-        {restoreArmed && picked.length > 0 && <p className="w-full text-xs text-subtle">{t("archive.manage.restoreNote")}</p>}
       </div>
 
       {batch && <BatchStatus batch={batch} onDismiss={() => setBatch(null)} />}
@@ -215,10 +230,11 @@ export function ArchivedManager() {
       {shown.length === 0 ? (
         <EmptyState>{t("archive.manage.noMatch")}</EmptyState>
       ) : (
-        <div data-archived-list="">
-          {shown.map((x) => (
+        <div data-archived-list="" data-list-top="">
+          {paged.rows.map((x) => (
             <ManagedRow key={x.id} facts={x} color={rowOf.get(x.id)?.color ?? null} checked={selected.has(x.id)} disabled={running} canDelete={canDelete} support={support} onToggle={(e) => toggle(x.id, e)} />
           ))}
+          <ListPager list={paged} />
         </div>
       )}
     </Section>
@@ -227,6 +243,7 @@ export function ArchivedManager() {
 
 function BatchStatus({ batch, onDismiss }: { batch: Batch; onDismiss(): void }) {
   const { t } = useI18n();
+  const hostId = useTargetHostId();
   const failed = batch.failures;
   return (
     <div className="my-2 rounded-md border border-border bg-surface-2/40 px-3 py-2 text-xs" role="status" data-archived-progress={batch.running ? "running" : "done"}>
@@ -243,7 +260,7 @@ function BatchStatus({ batch, onDismiss }: { batch: Batch; onDismiss(): void }) 
               <div className="text-danger" data-archived-failures={failed.length}>
                 <p>{t("archive.manage.failed", { n: failed.length })}</p>
                 <ul className="mt-0.5 list-disc pl-4">
-                  {failed.slice(0, FAILURES_SHOWN).map((f) => <li key={f.id}>{t("archive.manage.failedItem", { name: f.name, error: f.error })}</li>)}
+                  {failed.slice(0, FAILURES_SHOWN).map((f) => <li key={f.id}>{tNodes(t, "archive.manage.failedItem", { name: <Who id={f.id} name={f.name} hostId={hostId} strong />, error: f.error })}</li>)}
                   {failed.length > FAILURES_SHOWN && <li>{t("archive.manage.failedMore", { n: failed.length - FAILURES_SHOWN })}</li>}
                 </ul>
                 <p className="mt-0.5 text-subtle">{t("archive.manage.failedKeep")}</p>
@@ -267,11 +284,14 @@ function ManagedRow({ facts, color, checked, disabled, canDelete, support, onTog
   const session = facts.session;
   const archivedProject = archivedProjectOf(session, projects);
   const date = (ms: number | null) => (ms === null ? null : new Date(ms).toLocaleDateString(locale));
-  const detail = [
-    facts.project ? (archivedProject ? t("archive.row.projectArchived", { project: archivedProject.name }) : facts.project.name) : null,
+  // The project with its icon (docs/ui/identity.md); the agent's own avatar leads the row already.
+  const project = facts.project && <EntityMention plain entity={projectEntityIn(projects, hostId, facts.project.id, facts.project.name)}>{archivedProject?.name ?? facts.project.name}</EntityMention>;
+  const detail = <DetailParts parts={[
+    archiveWord(session) === "permanent" ? t("agentLifecycle.permanentlyRetired") : null,
+    project && archivedProject ? tNodes(t, "archive.row.projectArchived", { project }) : project,
     facts.archivedAt !== null ? t("archive.row.archivedAt", { when: date(facts.archivedAt)! }) : null,
     facts.lastActiveAt !== null ? t("archive.manage.row.lastActive", { when: date(facts.lastActiveAt)! }) : null,
-  ].filter(Boolean).join(" · ");
+  ]} />;
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -287,17 +307,17 @@ function ManagedRow({ facts, color, checked, disabled, canDelete, support, onTog
     <SettingsGroup agents="now" source="host"><ListRow
       leading={<span className="flex items-center gap-2.5" data-archived-row={facts.id}><RowCheck checked={checked} disabled={disabled} label={t("archive.manage.select", { name: facts.name })} onClick={onToggle} /><Avatar name={facts.name} color={color} avatar={session.avatar} seed={session.cutexSessionId} size={20} /></span>}
       title={facts.name}
-      detail={detail || undefined}
+      detail={detail}
       actions={
         <>
           <Figures figures={facts.figures} support={support} />
           <Button disabled={busy || disabled} onClick={() => void select(facts.id)}>{t("archive.row.view")}</Button>
-          <Button disabled={busy || disabled} onClick={() => void act(() => restoreWithDirector(session, t, hostId))} title={archivedProject ? t("archive.banner.projectArchived", { project: archivedProject.name }) : undefined}>
+          <Button disabled={busy || disabled} reason={archiveWord(session) === "permanent" ? t("agentLifecycle.permanentlyRetiredHint") : null} onClick={() => void act(() => restoreWithDirector(session, t, hostId))} title={archivedProject ? t("archive.banner.projectArchived", { project: archivedProject.name }) : undefined}>
             {t("archive.row.restore")}
           </Button>
           {canDelete && !lacks(agentFeaturesOf(session), "threadDelete") && (
             <IconButton label={t("archive.row.delete")} danger disabled={busy || disabled} onClick={() => void act(() => deleteAgent(session, t, hostId))}>
-              <Trash2 size={14} />
+              <Icon name="delete" />
             </IconButton>
           )}
         </>

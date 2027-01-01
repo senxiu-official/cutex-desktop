@@ -5,6 +5,7 @@
 // 3 card where-tags only on 混合设置 pages, then on every card; 4 agents: 不影响智能体 on the page
 // when no card affects agents, else the cards that do say how; 5 MCP工具 / 第三方模块 on cards;
 // 6 tags read-only, hosts switch only in the header; 7 card tags under the card hint.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { Blocks, Bot, Check, ChevronDown, KeyRound, Layers, Monitor, Server, Wrench } from "lucide-react";
 import { SettingRow, Toggle } from "../components/settings/Form";
@@ -12,7 +13,7 @@ import { SettingRow, Toggle } from "../components/settings/Form";
 const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-caption/[inherit] whitespace-nowrap";
 const T = {
   local: <span className={`${CHIP} bg-surface-2 text-muted`}><Monitor size={11} />本地桌面应用</span>,
-  host: (h: string) => <span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />cutex 后端 · {h}</span>,
+  host: (h: string) => <span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME} · {h}</span>,
   codex: (h: string) => <span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />Codex 运行时 · {h}</span>,
   mixed: <span className={`${CHIP} bg-surface-2 text-muted`}><Layers size={11} />混合设置</span>,
   none: <span className={`${CHIP} bg-surface-2 text-subtle`}><Bot size={11} />不影响智能体</span>,
@@ -50,7 +51,7 @@ interface Case { id: string; name: string; rule: string; hint: string; tags: Rea
 
 const cases = (h: string): Case[] => [
   { id: "1", name: "① 全在本地 · 不影响智能体（如：通用、外观）", rule: "页头：本地桌面应用 + 不影响智能体；卡片不标。", hint: "语言、术语和窗口行为。", tags: [T.local, T.none], picker: false, cards: [{ title: "语言", tags: [], row: "界面语言" }, { title: "窗口", tags: [], row: "关闭窗口时最小化到托盘" }] },
-  { id: "2", name: "② 全在主机 · 只连一台主机", rule: "页头：cutex 后端 · 主机；没有选择器行。", hint: "每个智能体用启动时的运行时；升级把空闲的换到新版本。", tags: [T.host("HOST-A")], picker: false, cards: [{ title: "升级智能体", tags: [T.next], row: "升级空闲的" }] },
+  { id: "2", name: "② 全在主机 · 只连一台主机", rule: `页头：${CORE_NAME} · 主机；没有选择器行。`, hint: "每个智能体用启动时的运行时；升级把空闲的换到新版本。", tags: [T.host("HOST-A")], picker: false, cards: [{ title: "升级智能体", tags: [T.next], row: "升级空闲的" }] },
   { id: "3", name: "③ 全在主机 · 连了多台主机（如：运行时、用户）", rule: "页头第三行出现主机选择器；卡片不标位置。", hint: "每个智能体用启动时的运行时；升级把空闲的换到新版本。", tags: [T.host(h)], picker: true, cards: [{ title: "升级智能体", tags: [T.next], row: "升级空闲的" }, { title: "已安装的运行时", tags: [], row: "清理旧版本" }] },
   { id: "4", name: "④ 全在 Codex 运行时 · 多台主机（如：插件、MCP 服务器）", rule: "页头：Codex 运行时 · 主机 + 选择器。", hint: "Codex 智能体启动时加载已启用的插件；Claude 智能体不加载。", tags: [T.codex(h)], picker: true, cards: [{ title: "同步", tags: [T.next], row: "智能体跟随共享配置" }] },
   { id: "5", name: "⑤ 混合 · 多台主机（如：通知）", rule: "页头：混合设置 + 选择器；每张卡片都标位置，影响智能体的卡片再标何时生效。", hint: "自定义各类事件的通知等级，以及不同等级的通知方式。", tags: [T.mixed], picker: true, cards: [{ title: "提醒开关", hint: "主机决定什么时候提醒；这里可以按方式关掉。", tags: [T.local], row: "桌面通知" }, { title: "通知方式", hint: "调整不同通知等级的通知方式；带锁的格子固定。", tags: [T.host(h)], row: "（表格）" }, { title: "主人通知", hint: "智能体给你发消息时怎么提醒你。", tags: [T.host(h), T.next, T.mcp], row: "哪些智能体能用这个工具" }] },
@@ -95,7 +96,7 @@ export function LabelRulesTopic() {
     <div className="my-4 space-y-5">
       <ol className="list-decimal space-y-0.5 rounded-xl border border-border bg-surface px-8 py-3 text-xs text-muted">
         <li>页头固定三行：说明 → 标签 → 主机选择器（本页有主机设置、且连了不止一台主机时才有）。</li>
-        <li>每页一个位置标签：本地桌面应用 / cutex 后端 · 主机 / Codex 运行时 · 主机 / 混合设置。有一张卡片在别处，就是混合设置。</li>
+        <li>每页一个位置标签：本地桌面应用 / {CORE_NAME} · 主机 / Codex 运行时 · 主机 / 混合设置。有一张卡片在别处，就是混合设置。</li>
         <li>卡片的位置标签只在混合设置页出现，而且每张卡片都标。</li>
         <li>整页不影响智能体时页头标「不影响智能体」；否则由影响的卡片标何时生效 / 访问权限。</li>
         <li>MCP工具、第三方模块只在卡片上。</li>

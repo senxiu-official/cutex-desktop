@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const app = { hosts: { active: "h1" }, selectedHost: "h1", selectedId: null as string | null, byHost: {} };
-const caps = { pause: true, hold: true, session: null as null | { cutexSessionId: string; runtime: string; unsupported?: string[] } };
+const caps = { lock: false, pause: true, hold: true, session: null as null | { cutexSessionId: string; runtime: string; unsupported?: string[] } };
 const overlay = { dialog: false };
 const binding = { sessionId: "s1" as string | null };
 
@@ -19,7 +19,7 @@ vi.mock("../src/renderer/src/store", () => {
   const useApp = Object.assign((sel: (s: typeof app) => unknown) => sel(app), { getState: () => app });
   return {
     useApp,
-    featuresOf: () => new Set(caps.hold ? ["stop-holds-ridealongs"] : []),
+    featuresOf: () => new Set([...(caps.hold ? ["stop-holds-ridealongs"] : []), ...(caps.lock ? ["runtime-owner-start-lock"] : [])]),
     sidebarOf: () => ({ active: caps.session ? [caps.session] : [], retired: [] }),
   };
 });
@@ -74,7 +74,7 @@ let root: Root;
 beforeEach(() => {
   localStorage.clear();
   reloadGuideState();
-  Object.assign(caps, { pause: true, hold: true, session: null });
+  Object.assign(caps, { lock: false, pause: true, hold: true, session: null });
   overlay.dialog = false;
   binding.sessionId = "s1";
   Element.prototype.getClientRects = function () {
@@ -177,7 +177,15 @@ describe("state", () => {
     caps.session = { cutexSessionId: "s1", runtime: "claude", unsupported: ["turnSteer"] };
     Object.assign(caps, { pause: false, hold: false });
     const ctx = guideContext({ panel: "conversation", hostId: "h1", sessionId: "s1" });
-    expect(ctx).toEqual({ steer: false, stopHold: false, agentPause: false, runtime: "claude", mod: "Ctrl" });
+    expect(ctx).toEqual({ ownerStartLock: false, steer: false, stopHold: false, agentPause: false, runtime: "claude", mod: "Ctrl" });
+    const runtime = PANEL_GUIDES.sidebar.steps.find((s) => s.id === "runtime")!;
+    for (const lock of [false, true]) {
+      caps.lock = lock;
+      const text = stepText(runtime, guideContext({ panel: "sidebar", hostId: "h1" }));
+      for (const part of ["body", "note", "detail"] as const) {
+        expect(text[part]).toBe("onboarding.panel.sidebar.runtime." + part + (lock ? "Lock" : ""));
+      }
+    }
     const steer = PANEL_GUIDES.conversation.steps.find((s) => s.id === "steer")!;
     expect(stepText(steer, ctx).body).toBe("onboarding.panel.conversation.steer.bodyNoSteer");
     const rules = PANEL_GUIDES.conversation.steps.find((s) => s.id === "rules")!;

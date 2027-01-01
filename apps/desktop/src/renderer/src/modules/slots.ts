@@ -12,7 +12,9 @@
 // the tray of shortcuts, canvas principles §7; contract 1.21: a `main.page` opens as its own pane in the focused
 // conversation's Shelf — services.ui.openPage / panes.open("page:<id>") — or, 页面打开位置 = 占用会话, over the
 // conversation column with its own page header, §24.4); contract 1.32: composer.action, §31; contract 1.35:
-// project.page / project.overviewCard, §32.
+// project.page / project.overviewCard, §32; contract 1.36: timeline.bubbleSkin / assistant.settingsCard
+// (renderer-internal), §33; contract 1.38: timeline.workingIndicator (renderer-internal), §35; contract 1.39: its
+// WorkingIndicatorProps.detail / step; contract 1.41: agent.layout (renderer-internal), §18.15.
 // Item component types live here; types.ts / host.ts stay React-free.
 import type { ComponentType, ReactNode } from "react";
 import type { MessageKey } from "../i18n";
@@ -136,6 +138,18 @@ export interface SettingsSectionItem extends SlotItemBase {
    * anchor). Searched in place of the item itself while it shows; a notice item stays one result.
    */
   sections?: readonly SettingsSearchSection[];
+  /**
+   * The section's settings are on the Settings target host (e.g. 我的聊天气泡 on 外观): it renders in that host's part
+   * (components/SettingsHostFrame SettingsHostPart), and its page header shows the one host picker while it is shown
+   * (settings-rules §1: a section never carries a picker of its own). App-internal; not in the public module-api.
+   */
+  hostPart?: boolean;
+  /**
+   * In the settings shell the item is not one entry of the page's nav row: the cards it shows are, by their own
+   * titles. For a section whose cards change with the host (host-maintenance: 维护升级, or only 智能体的维护权限 on
+   * a host with 升级主机), so the nav row never names a card that is not there. App-internal; not in module-api.
+   */
+  navByCards?: boolean;
   Section: ComponentType;
 }
 
@@ -312,6 +326,8 @@ export interface PageCrumb {
 }
 
 export interface PageItem extends SlotItemBase {
+  /** Empty-parameter page without a direct top-level navigation target. */
+  shelf?: { titleKey: MessageKey; icon: Icon; order: number };
   // default unavailable "hide": an open page whose module stops shows 「模块已关闭」
   Page: ComponentType<{ params: PageParams }>;
   useTitle(params: PageParams): readonly PageCrumb[];
@@ -546,6 +562,11 @@ export interface SideComponentItem<S extends Json = any, P extends Json = any> e
   Body: ComponentType<SideBodyProps<S>>;
   /** Extra buttons in the card header while this tab is active (＋ new terminal, 源码 / 渲染, reload …). */
   Actions?: ComponentType<SideBodyProps<S>>;
+  /** Controls at the START of the card header, right after its icon and before the tab row or the title (both header
+   *  forms), while this tab is shown: a page's own navigation (a site page's back / reload, owner 2026-12-05: one header
+   *  row instead of a second chrome row). Drawn like Actions (the shown tab's body props); `Actions` stays the trailing
+   *  slot before the window controls. The page decides itself whether its body still needs a row of its own. */
+  HeadLead?: ComponentType<SideBodyProps<S>>;
   /** Browser-style card header (§18.4, multi only): the tab row shows even with one tab, and a ＋ after
    *  the last tab opens `launcher.newParams ?? launcher.params` as a new tab of this card (same binding).
    *  Omitted: the tab row appears only with ≥ 2 tabs (a single instance shows its title). */
@@ -557,8 +578,17 @@ export interface SideComponentItem<S extends Json = any, P extends Json = any> e
   NewTabMenu?: ComponentType<SideTabRowProps<S>>;
   /** Extra items in a tab's context menu (after the shell's own), e.g. 「用其他身份打开…」. Called on open, not a hook. */
   tabMenu?(instance: SideInstanceInfo<S>, ctx: { hostId: string | null; newTab(params: Json): void }): import("../lib/contextMenu").MenuEntry[];
-  /** Called on close (tab ×, card ×, page close). Terminal: kills the PTY here. false = keep open. */
-  onClose?(instance: SideInstanceInfo<S>): boolean | Promise<boolean>;
+  /**
+   * The clean-up after a close (tab ×, card ×, page close), e.g. the terminal kills its PTY here. The tab has already
+   * left the Shelf when it runs (2026-12-21, Shelf close audit): clean-ups run side by side, each with a time limit, and
+   * false / a throw / the time running out says it failed — a notice with 重试 (which runs it again). It never keeps the tab.
+   */
+  onClose?(instance: SideInstanceInfo<S>): boolean | void | Promise<boolean | void>;
+  /**
+   * × hides it instead (2026-12-21, in place of onClose's former false = keep): true when it hid itself (it stays in the
+   * Shelf, out of view, and no onClose runs). Asked first, on every close of the shell's (tab ×, card ×, page close).
+   */
+  hideOnClose?(instance: SideInstanceInfo<S>): boolean;
   /** Bulk closes only (card ×, 关闭页, 关闭其他): a one-line warning shown by their in-place click-twice confirm, or null. */
   closeConfirm?(instance: SideInstanceInfo<S>): string | null;
   /** ＋ menus / launcher page / title-bar launcher bar (§18.3). null params = not offered now. */
@@ -571,6 +601,8 @@ export interface SideComponentItem<S extends Json = any, P extends Json = any> e
  * omitted = not pinned until the owner pins it. `newParams` (multi only): params of a new instance (⌥ / middle click, 「新…」); omitted = `params()`.
  */
 export interface SideLauncher {
+  /** List alongside navigation pages, only when the caller includes pages. */
+  page?: boolean;
   /** Empty Shelf section; absent means tool. Status launchers are derived separately. */
   category?: "content" | "tool";
   order: number;
@@ -681,7 +713,8 @@ export interface PaneKindItem<S extends Json = any, P extends Json = any> extend
   /** May pop out into a window of its own (step 6; default false). */
   popOut?: boolean;
   keepAlive?: "unmount" | "hidden";
-  onClose?(instance: SideInstanceInfo<S>): boolean | Promise<boolean>;
+  onClose?(instance: SideInstanceInfo<S>): boolean | void | Promise<boolean | void>;
+  hideOnClose?(instance: SideInstanceInfo<S>): boolean;
   closeConfirm?(instance: SideInstanceInfo<S>): string | null;
   toRef?(state: S): { key: string; title: string; params: RefParams; snippet?: string } | null;
   fromRef?(params: RefParams): P | null;
@@ -811,6 +844,19 @@ export interface GutterItem extends SessionItemBase {
   Body?: ComponentType<GutterBodyProps>;
   /** Docking allowed when the gutter is at least this wide (px). Omitted = popover only. */
   dockMinWidth?: number;
+  /**
+   * 2026-12-14 (app-internal; the experimental slot's shape is loose, MODULE_API_VERSION unchanged): this agent's count, shown as an entry in 智能体动态 (「书签 3」; a click opens this item's popover in the
+   * conversation; 0 joins the card's 「暂无」 line). A hook, called once per render of that card. null = not known yet.
+   * Omitted = no entry there.
+   */
+  useCount?(hostId: string, sessionId: string): number | null;
+  /**
+   * 2026-12-17 (app-internal like useCount, MODULE_API_VERSION unchanged): a short mark beside the item's icon where the
+   * quick bar shows icons only (the folded strip, the composer's row; owner 2026-12-17: 变量 in effect at a glance), and
+   * that button's tooltip then (`tip`, may hold lines). A hook, called once per render of such a button. null = no mark
+   * (the button looks as it does without one). Omitted = none.
+   */
+  useBadge?(hostId: string, sessionId: string): { text: string; tip?: string } | null;
 }
 export interface GutterTriggerProps {
   hostId: string;
@@ -1021,6 +1067,8 @@ export interface ProjectTabItem extends SlotItemBase {
   tab: string;
   order: number;
   titleKey: MessageKey;
+  /** The tab's icon in the project page's title bar (its icon row, the folded menu); without one the tab shows its name only. */
+  icon?: Icon;
   Body: ComponentType<ProjectTabProps>;
   /**
    * v1.34 (owner 2026-12-02, one project page): the segment the item lives in. Absent: 管理, a tab of its row (as
@@ -1081,6 +1129,65 @@ export interface ProjectOverviewCardItem extends SlotItemBase {
   /** The heading's link to a page of this project; default text 「打开」. */
   link?: { page: string; titleKey?: MessageKey };
   Body: ComponentType<ProjectSlotProps>;
+  /**
+   * v1.37 (§34): whether the card shows for this project (default: shown) — false hides it, title included (e.g. a
+   * per-project feature turned off). A hook called once per render of 概览; keep it cheap and never throw.
+   */
+  useShown?(props: ProjectSlotProps): boolean;
+}
+
+/**
+ * v1.37 `delegation.context` (§34, app layer): one line in a delegation's opened card and its detail, beside the
+ * result (the agenda it is filed under); in a list row (place "row") a small inline mark. The host draws each item's Body in its own boundary; nothing when it returns
+ * null. Built-in modules only: the Body may call the delegation's host.
+ */
+export interface DelegationContextItem extends SlotItemBase {
+  // default unavailable "hide"
+  order: number;
+  Body: ComponentType<DelegationContextProps>;
+}
+export interface DelegationContextProps {
+  hostId: string;
+  askId: string;
+  /** The delegation's project (null: none or not known). */
+  projectId: string | null;
+  /**
+   * The opened card in a conversation, or the delegation's own detail; "row" (2026-12-11): a delegation's row in a list
+   * (概览's 委托 card, 项目 › 委托), inline in its small second line: a short mark or nothing.
+   */
+  place: "card" | "detail" | "row";
+}
+
+/**
+ * v1.37 `approval.routingField` (§34, app layer): a field of a member's routing approval card, between the request and
+ * 拒绝 / 批准. The field keeps its own draft; it may register a commit that the card runs once after 批准 succeeded
+ * (an error there is shown; the approval stands). Rejecting runs nothing.
+ */
+export interface RoutingFieldItem extends SlotItemBase {
+  // default unavailable "hide"
+  order: number;
+  Body: ComponentType<RoutingFieldProps>;
+}
+export interface RoutingFieldProps {
+  hostId: string;
+  projectId: string;
+  /** The delegation waiting for routing. */
+  askId: string;
+  /** The requesting member's own delegation (the parent), when known. */
+  parentAskId: string | null;
+  /** Still pending (a decided approval shows the field read-only or not at all). */
+  pending: boolean;
+  /**
+   * Registers (or clears) a choice sent IN the 批准 request (never a second call): the host's decision body takes
+   * `agenda` (+ `expectedBindingRevision`). `settle` gets the host's `agendaSelection` (or `{ code }` when the
+   * request failed) once the decision is answered. 拒绝 sends nothing.
+   */
+  setSelection(selection: RoutingSelection | null): void;
+}
+export interface RoutingSelection {
+  agenda: string;
+  expectedBindingRevision?: number;
+  settle(outcome: unknown): void;
 }
 
 /** v1.4 `ref.target` (§19.9; dispatch lib/refServices.ts): the one provider of a module-defined ref kind. */
@@ -1116,9 +1223,150 @@ export interface RefImage {
   truncated: boolean;
 }
 
+/**
+ * v1.36 (§33, renderer-internal, owner 2026-12-07): whose chat bubble the timeline is drawing. `owner` = a message the
+ * owner or another user sent (right side); `assistant` = a personal assistant's text bubble in its own chat (left).
+ */
+export interface BubbleSkinTarget {
+  readonly hostId: string;
+  readonly sessionId: string;
+  readonly role: "owner" | "assistant";
+  /** `owner`: the sending user's id; null = this desktop's own user on that host. */
+  readonly userId: string | null;
+  /** `assistant`: the assistant's id. */
+  readonly assistantId: string | null;
+  /** The conversation column is narrow (< 360 px): art past 12 px outside the bubble is cut off. */
+  readonly narrow: boolean;
+}
+
+/** React-style inline styles (camelCase keys, custom properties as `--name`). */
+export type BubbleStyle = Readonly<Record<string, string | number>>;
+
+/**
+ * v1.36 (§33): how to draw one bubble. The same shape as `bubbleSkin()` of `@cutex-desktop/cutex-client/bubble`: the
+ * element keeps its content; `box` replaces its padding, colours and margins; `body` is a layer under the text and
+ * `over` one above it (both pointer-events none). The shell draws the failure ring above both.
+ */
+export interface BubbleSkinView {
+  readonly key: string;
+  readonly box: BubbleStyle;
+  readonly body: BubbleStyle | null;
+  readonly over: BubbleStyle | null;
+  /** The overlay's frame URLs in order (empty = static). */
+  readonly frames: readonly string[];
+  readonly anim: { readonly frameMs: number; readonly loops: number; readonly cover: number; readonly count: number } | null;
+  /** Corner radius of the failure ring. */
+  readonly outlineRadius: number;
+  /** Play the frames while the pointer is over the bubble (never under reduced motion). */
+  readonly playOnHover: boolean;
+  /**
+   * Canvas layers (preferred where a 2D canvas is available): the nine slices painted at the layer's device-pixel
+   * size, so translucent bodies show no seams at fractional scales; `body` / `over` stay as the border-image fallback.
+   */
+  readonly paint?: BubblePaint;
+}
+
+/** v1.36 (§33): what the canvas layers need (cutex-client `bubbleSkin().canvas`, `nine`, `density`, `mirror`). */
+export interface BubblePaint {
+  readonly nine: { readonly top: number; readonly right: number; readonly bottom: number; readonly left: number };
+  readonly density: number;
+  /** Draw the pictures flipped left-to-right (the other side of the pack's). */
+  readonly mirror: boolean;
+  /** Where each layer sits (no border, no transform) and its picture; `over` is at its cover frame. */
+  readonly body: { readonly style: BubbleStyle; readonly url: string } | null;
+  readonly over: { readonly style: BubbleStyle; readonly url: string } | null;
+}
+
+/** v1.36 `timeline.bubbleSkin` (§33): the first enabled item draws every skinned bubble. */
+export interface BubbleSkinItem extends SlotItemBase {
+  // default unavailable "hide"
+  /** A hook, called in the bubble's own component (keyed by the item id); keep it cheap. null = the built-in look. */
+  useSkin(target: BubbleSkinTarget): BubbleSkinView | null;
+}
+
+/** v1.38 (§35): what a `timeline.workingIndicator` gets while a turn runs (never while it waits for the owner). */
+export interface WorkingIndicatorProps {
+  /** The core's words for what the turn is doing now (工作中, 运行命令, 推理中…), localized. */
+  readonly phrase: string;
+  /**
+   * v1.39: the specific status (运行命令, 推理中, a cutex tool's own phrase …), localized; null while it is only 工作中. Given on
+   * the input-ledger path too, where the core line itself says only 工作中.
+   */
+  readonly detail?: string | null;
+  /** v1.39: changes when the turn starts a new step (a new running tool, or the status changing); compare, don't parse. */
+  readonly step?: string;
+  readonly hostId: string;
+  readonly sessionId: string | null;
+}
+
+/**
+ * v1.38 `timeline.workingIndicator` (§35, renderer-internal): the first enabled item replaces the busy dots and the
+ * activity words of the timeline's working line. The elapsed time, the delegation it handles, a wait for the owner
+ * (approval, question), a long quiet spell, a held agent and a retry stay the core's.
+ */
+export interface WorkingIndicatorItem extends SlotItemBase {
+  // default unavailable "hide"
+  Indicator: ComponentType<WorkingIndicatorProps>;
+}
+
+/** v1.36 (§33): what an `assistant.settingsCard` gets. */
+export interface AssistantCardProps {
+  readonly hostId: string;
+  readonly assistantId: string;
+  readonly sessionId: string | null;
+  readonly name: string;
+  /** An archived assistant / a connection without owner rights: show, don't change. */
+  readonly readOnly: boolean;
+}
+
+/** v1.36 `assistant.settingsCard` (§33, renderer-internal): a card on a personal assistant's 设置 tab, after the core cards. */
+export interface AssistantSettingsCardItem extends SlotItemBase {
+  // default unavailable "hide"
+  order: number;
+  titleKey: MessageKey;
+  infoKey?: MessageKey;
+  Body: ComponentType<AssistantCardProps>;
+}
+
 /** v1.27 (§29): a module's button at the far end of the tray. The component decides when it shows (null = nothing). */
 export interface TrayEntryItem extends SlotItemBase {
   Button: ComponentType;
+  /**
+   * v1.40 (§29.1): while 托盘显示 is 关闭, the button is at the bottom of one Shelf Rail of the window instead (the
+   * tray keeps it when no rail is on screen). Never in both places.
+   */
+  shelfRail?: boolean;
+}
+
+/**
+ * Renderer-internal (§28.1, onboarding 2026-12-09): a block at the top of the sidebar, above the roster (开始使用's
+ * bubble). Not in the SDK. Left out while the sidebar search has text; the block itself decides whether it shows (null).
+ */
+export interface SidebarBannerItem extends SlotItemBase {
+  // default unavailable "hide"
+  Banner: ComponentType;
+}
+
+/**
+ * v1.41, renderer-internal (owner 2026-12-17, docs/desktop-modules.md §18.15): the 「{{agent}}」 Shelf page's layout for an agent
+ * a module owns (a personal assistant). Not in the SDK. The page (modules/conversation/AgentView) asks each item in
+ * order with `useMatch`; the first that matches draws the whole page with `Body`, the page's 进展 (`progress`) given
+ * as one of its tabs. None matches: the ordinary layout.
+ */
+export interface AgentLayoutProps {
+  hostId: string;
+  sessionId: string;
+  /** The page's 进展 (the agent's status panels), for the layout's own 进展 tab. */
+  progress: ReactNode;
+  visible?: boolean;
+}
+export interface AgentLayoutItem extends SlotItemBase {
+  // default unavailable "hide"
+  /** Hook: whether this layout is the agent's (called on every render; keep it cheap). */
+  useMatch(hostId: string, sessionId: string): boolean;
+  /** The page's title while this layout shows. */
+  titleKey: MessageKey;
+  Body: ComponentType<AgentLayoutProps>;
 }
 
 /** v1.27 (§29): a module's rows in the identity menu (bottom left), read each time the menu opens. */
@@ -1131,6 +1379,15 @@ export interface SlotMap {
   "settings.section": SettingsSectionItem;
   // Renderer-internal: 在主界面调整 panels (lead 2026-10-18).
   "customize.region": CustomizeRegionItem;
+  // Renderer-internal (§28.1): blocks at the top of the sidebar (开始使用's bubble).
+  "sidebar.banner": SidebarBannerItem;
+  // Renderer-internal (§18.15): the 「{{agent}}」 page's layout for an agent a module owns.
+  "agent.layout": AgentLayoutItem;
+  // Contract 1.36, renderer-internal: chat bubble skins and a personal assistant's module cards (§33).
+  "timeline.bubbleSkin": BubbleSkinItem;
+  "assistant.settingsCard": AssistantSettingsCardItem;
+  // Contract 1.38, renderer-internal: the timeline working line's look (§35).
+  "timeline.workingIndicator": WorkingIndicatorItem;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each item has its own data type
   "conversation.status": StatusItem<any>;
   // v1.2: status surfaces + the overlay that hosts the capsule.
@@ -1163,6 +1420,9 @@ export interface SlotMap {
   // Contract 1.35: a project's extra pages and 概览 cards (§32), public.
   "project.page": ProjectPageItem;
   "project.overviewCard": ProjectOverviewCardItem;
+  // Contract 1.37: a delegation's context line and a routing approval's field (§34), app layer.
+  "delegation.context": DelegationContextItem;
+  "approval.routingField": RoutingFieldItem;
   // Contract 1.17: pane kinds (§24); side.component / main.page items derive theirs.
   "pane.kind": PaneKindItem;
   // Contract 1.18: the desktop layer behind the panes (§25).
@@ -1182,6 +1442,11 @@ export const SLOT_SPECS: { readonly [S in SlotId]: SlotSpec } = {
   "settings.page": { unavailable: "hide" },
   "settings.section": { unavailable: "hide" },
   "customize.region": { unavailable: "hide" },
+  "sidebar.banner": { unavailable: "hide" },
+  "agent.layout": { unavailable: "hide" },
+  "timeline.bubbleSkin": { unavailable: "hide" },
+  "assistant.settingsCard": { unavailable: "hide" },
+  "timeline.workingIndicator": { unavailable: "hide" },
   "conversation.status": { unavailable: "hide", placement: { values: STATUS_PLACES, default: (item) => (item as StatusItem).defaultPlace } },
   "conversation.statusSurface": { unavailable: "hide" },
   "conversation.overlay": { unavailable: "hide" },
@@ -1202,6 +1467,8 @@ export const SLOT_SPECS: { readonly [S in SlotId]: SlotSpec } = {
   "project.tab": { unavailable: "hide" },
   "project.page": { unavailable: "hide" },
   "project.overviewCard": { unavailable: "hide" },
+  "delegation.context": { unavailable: "hide" },
+  "approval.routingField": { unavailable: "hide" },
   "pane.kind": { unavailable: "hide" },
   "pane.desktop": { unavailable: "hide" },
   "window.search": { unavailable: "hide" },

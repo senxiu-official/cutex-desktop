@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { feedCacheKey } from "../src/main/feedCache";
 import { FontPackStore, handleFontPackRequest, type FontPackArchive } from "../src/main/fontPack";
 import { ProxyAuthError, type Transport, type TransportResponse } from "../src/main/updateTransport";
 import { downloadUrlAllowed } from "../src/shared/binaryUpdate";
@@ -54,6 +55,7 @@ const GOOD = tar([
   ["other/fonts/fam-b-400.ttf", Buffer.from("not this one")],
 ]);
 const URL_ = "https://github.com/senxiu-official/cutex-desktop/releases/download/fonts-test/pack.tar";
+const part = `pack.tar.${feedCacheKey(URL_)}.part`;
 const archiveOf = (data: Buffer): FontPackArchive => ({ name: "pack.tar", url: URL_, sha256: sha(data), bytes: data.length, root: "pack" });
 
 type Served = { data: Buffer; ranges?: boolean; failAfter?: number; status?: number; redirect?: string; throws?: Error };
@@ -100,9 +102,12 @@ afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, f
 
 describe("the pinned release asset", () => {
   it("is one tar on the public desktop repo's fonts-zh-1 release, a GitHub download host, with size and SHA-256", () => {
-    expect(FONT_PACK_ARCHIVE.url).toBe(`https://github.com/senxiu-official/cutex-desktop/releases/download/fonts-zh-1/${FONT_PACK_ARCHIVE.name}`);
+    expect(FONT_PACK_ARCHIVE.url).toBe(`https://github.com/senxiu-official/tethys-une/releases/download/fonts-zh-1/${FONT_PACK_ARCHIVE.name}`);
     expect(downloadUrlAllowed(FONT_PACK_ARCHIVE.url)).toBe(true);
-    expect(FONT_PACK_ARCHIVE.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(FONT_PACK_ARCHIVE).toMatchObject({
+      name: "cutex-fonts-zh-1.tar", root: "cutex-fonts-zh-1", bytes: 87_826_432,
+      sha256: "82a82dbd3bf406d7701b6475ea766ec8414d9650e3b4c3e4fd495341a57c1596",
+    });
     // The fonts plus headers and licenses: at least the catalog's bytes.
     expect(FONT_PACK_ARCHIVE.bytes).toBeGreaterThan(PACK_FONTS.flatMap((e) => e.faces).reduce((n, f) => n + f.bytes, 0));
     expect(FONT_PACK_ARCHIVE.bytes % 512).toBe(0);
@@ -131,7 +136,7 @@ describe("下载并安装", () => {
     expect(state.download).toBeUndefined();
     expect(readFileSync(join(root, "fam-b-400.ttf"))).toEqual(B400);
     expect(existsSync(join(root, "README.txt"))).toBe(false);
-    expect(existsSync(join(root, ".download", "pack.tar.part"))).toBe(false);
+    expect(existsSync(join(root, ".download", part))).toBe(false);
     const phases = pushes.map((p) => p.download?.phase ?? "done");
     expect(phases[0]).toBe("downloading");
     expect(phases.slice(-3)).toEqual(["verifying", "installing", "done"]);
@@ -146,7 +151,7 @@ describe("下载并安装", () => {
     const state = await store.downloadAndInstall({ transport, archive: archiveOf(GOOD) });
     expect(state.download).toMatchObject({ phase: "failed", error: "mismatch" });
     expect(state.families.every((f) => f.installed === 0)).toBe(true);
-    expect(existsSync(join(root, ".download", "pack.tar.part"))).toBe(false);
+    expect(existsSync(join(root, ".download", part))).toBe(false);
   });
 
   it("checks every file even when the archive hash is the pinned one (a file that does not match is not installed)", async () => {
@@ -174,13 +179,23 @@ describe("下载并安装", () => {
     const { transport, requests } = server([{ data: GOOD, ranges: true, failAfter: 4000 }, { data: GOOD, ranges: true }]);
     const first = await store.downloadAndInstall({ transport, archive: archiveOf(GOOD) });
     expect(first.download).toMatchObject({ phase: "failed", error: "network" });
-    const kept = statSync(join(root, ".download", "pack.tar.part")).size;
+    const kept = statSync(join(root, ".download", part)).size;
     expect(kept).toBeGreaterThanOrEqual(4000);
     expect(kept).toBeLessThan(GOOD.length);
     const second = await store.downloadAndInstall({ transport, archive: archiveOf(GOOD) });
     expect(requests[1]!.range).toBe(`bytes=${kept}-`);
     expect(second.download).toBeUndefined();
     expect(second.families.every((f) => f.installed === f.total)).toBe(true);
+  });
+
+  it("does not resume an identically named download from a different repository", async () => {
+    const store = new FontPackStore(temp(), CATALOG);
+    const { transport, requests } = server([{ data: GOOD, failAfter: 4000 }, { data: GOOD, ranges: true }]);
+    const url = URL_.replace("/cutex-desktop/", "/tethys-une/");
+    await store.downloadAndInstall({ transport, archive: archiveOf(GOOD) });
+    const second = await store.downloadAndInstall({ transport, archive: { ...archiveOf(GOOD), url } });
+    expect(requests[1]).toEqual({ url, range: null });
+    expect(second.download).toBeUndefined();
   });
 
   it("starts over when the server answers a Range request with the whole file", async () => {
@@ -202,7 +217,7 @@ describe("下载并安装", () => {
     const state = await running;
     expect(state.download).toBeUndefined();
     expect(state.families.every((f) => f.installed === 0)).toBe(true);
-    expect(existsSync(join(root, ".download", "pack.tar.part"))).toBe(true);
+    expect(existsSync(join(root, ".download", part))).toBe(true);
   });
 
   it("names a proxy that wants a login, and refuses a redirect off GitHub's download hosts", async () => {
@@ -230,7 +245,10 @@ describe("main wiring", () => {
   it("downloads through the updater's own network session with the user's update proxy, never another session", () => {
     const main = readFileSync(join(__dirname, "../src/main/index.ts"), "utf8");
     const line = main.split("\n").find((l) => l.startsWith("const fontPackNetwork"))!;
-    expect(line).toContain("createUpdateNet({ contained: () => pluginNetwork?.engaged() ?? false, proxy: () => desktopShell.updateProxyConfig() })");
+    expect(line).toContain("downloadNet.transport");
+    expect(main).toContain("const updateNetworking = { contained: () => pluginNetwork?.engaged() ?? false, proxy: () => desktopShell.updateProxyConfig() }");
+    expect(main).toContain("const downloadNet = createUpdateNet(updateNetworking)");
+    expect(main).toContain("desktopShell.onUpdateProxyChanged = downloadNet.reconfigure");
     expect(main).toContain('join(app.getPath("userData"), FONT_PACK_DIR), fontPackNetwork);');
   });
 });

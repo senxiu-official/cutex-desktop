@@ -13,7 +13,8 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { BROWSER_ZOOM_BOUNDS, type BrowserZoomAction } from "../../shared/browser";
-import { isTraditionalLocale } from "../../shared/locales";
+import { isAppLocale } from "../../shared/locales";
+import { browserImageMenuLabels, browserNavMenuLabels, editMenuLabels } from "../../shared/shell";
 import { parseBrowserServiceUrl } from "./services";
 
 /** Chrome's own page zoom steps, 33 % … 300 %. */
@@ -120,18 +121,31 @@ export interface BrowserMenuParams {
   isEditable: boolean;
   selectionText: string;
   editFlags: { canUndo: boolean; canRedo: boolean; canCut: boolean; canCopy: boolean; canPaste: boolean; canSelectAll: boolean };
+  /** The tab's history now (the menu greys 后退 / 前进 when there is nowhere to go). */
+  canGoBack: boolean;
+  canGoForward: boolean;
+  /** The tab's host is connected (the tab bar's own check): otherwise 后退 / 前进 / 重新加载 are greyed. */
+  hostConnected: boolean;
 }
-export type BrowserMenuAction = "openImage" | "copyImage" | "saveImage" | "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
+export type BrowserMenuAction = "back" | "forward" | "reload" | "openImage" | "copyImage" | "saveImage" | "undo" | "redo" | "cut" | "copy" | "paste" | "selectAll";
 export type BrowserMenuItem = { action: BrowserMenuAction; label: string; enabled: boolean } | { separator: true };
 
-type Lang = "zh" | "hant" | "tw" | "en";
-const lang = (locale: string | undefined): Lang => locale === "zh-Hant-CN" ? "hant" : isTraditionalLocale(locale) ? "tw" : locale?.startsWith("zh") ? "zh" : "en";
-const LABELS: Record<Lang, Record<BrowserMenuAction, string>> = {
-  zh: { openImage: "在新标签页中打开图片", copyImage: "复制图片", saveImage: "图片另存为…", undo: "撤销", redo: "重做", cut: "剪切", copy: "复制", paste: "粘贴", selectAll: "全选" },
-  hant: { openImage: "在新標籤頁中打開圖片", copyImage: "複製圖片", saveImage: "圖片另存爲…", undo: "撤銷", redo: "重做", cut: "剪切", copy: "複製", paste: "粘貼", selectAll: "全選" },
-  tw: { openImage: "在新分頁中開啟圖片", copyImage: "複製圖片", saveImage: "另存圖片…", undo: "復原", redo: "重做", cut: "剪下", copy: "複製", paste: "貼上", selectAll: "全選" },
-  en: { openImage: "Open image in new tab", copyImage: "Copy image", saveImage: "Save image as…", undo: "Undo", redo: "Redo", cut: "Cut", copy: "Copy", paste: "Paste", selectAll: "Select all" },
+// Words: main's own locale tables (shared/shell.ts), the same as the text-field menu and the tray, in every app locale.
+const labels = (locale: string | undefined): Record<BrowserMenuAction, string> => {
+  const shell = isAppLocale(locale) ? locale : "en";
+  return { ...editMenuLabels(shell), ...browserImageMenuLabels(shell), ...browserNavMenuLabels(shell) };
 };
+
+/**
+ * The mouse's back / forward side buttons in a guest's before-mouse-event (Electron 44 reports `button: "back"` /
+ * `"forward"`, beyond its typings). A <webview> guest does not navigate on them by itself (checked in Electron 44.5);
+ * a top-level page does, so the caller prevents both press and release and steps once, on release (as Chrome does).
+ */
+export function browserSideButton(value: { type: string; button?: string }): { step: "back" | "forward"; release: boolean } | null {
+  if (value.type !== "mouseDown" && value.type !== "mouseUp") return null;
+  if (value.button !== "back" && value.button !== "forward") return null;
+  return { step: value.button, release: value.type === "mouseUp" };
+}
 
 /** An image address a new app tab can open (the tab's own admission decides whether it may). */
 export function browserOpenableImage(src: string): boolean {
@@ -144,14 +158,17 @@ function savableImage(src: string): boolean {
 }
 
 /**
- * The menu for one right-click in a guest page: image actions on an image, edit actions in a text field, copy on
- * a selection. Empty: no menu (nothing useful there — like Chrome's page menu without back / reload, which the
- * tab's own bar has).
+ * The menu for one right-click in a guest page (owner 2026-12-26): 后退 / 前进 / 重新加载 always on top (greyed where
+ * the history has nowhere to go, all three while the tab's host is not connected), then image actions on an image, edit actions in a text field, copy on a selection.
  */
 export function browserGuestMenu(params: BrowserMenuParams, locale: string | undefined): BrowserMenuItem[] {
-  const l = LABELS[lang(locale)], items: BrowserMenuItem[] = [];
+  const l = labels(locale), items: BrowserMenuItem[] = [];
   const item = (action: BrowserMenuAction, enabled = true) => items.push({ action, label: l[action], enabled });
+  item("back", params.hostConnected && params.canGoBack);
+  item("forward", params.hostConnected && params.canGoForward);
+  item("reload", params.hostConnected);
   if (params.mediaType === "image") {
+    items.push({ separator: true });
     if (browserOpenableImage(params.srcURL)) item("openImage");
     item("copyImage", params.hasImageContents !== false);
     if (savableImage(params.srcURL)) item("saveImage");
@@ -165,6 +182,6 @@ export function browserGuestMenu(params: BrowserMenuParams, locale: string | und
   } else if (params.selectionText.trim()) {
     edit.push({ action: "copy", label: l.copy, enabled: true });
   }
-  if (items.length && edit.length) items.push({ separator: true });
+  if (edit.length) items.push({ separator: true });
   return [...items, ...edit];
 }

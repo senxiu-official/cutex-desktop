@@ -4,58 +4,42 @@
 // sidebar model (lib/projectMembers: cutex's add_member / Director rules); the mutations are the
 // page's (`onAdd` / `onPickDirector`).
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Crown, Search, X } from "lucide-react";
 import type { ProjectSummary } from "@cutex-desktop/protocol";
 import { useI18n } from "../../i18n";
+import { btn } from "../../components/Button";
+import { addMembers, checkMembers, memberResultText, type BatchControl, type CheckMembers, type MemberResult } from "./memberAddBatch";
+import { directorPickerError } from "./rotationView";
+import { ReasonButton } from "../../components/ReasonButton";
 import { useOverlayState } from "../../lib/contextMenu";
+import { isImeComposing } from "../../lib/ime";
 import { useTrackOverlay } from "../../lib/openOverlays";
 import { modelOf, profileOf, runtimeOf, type RuntimeFilter } from "../../lib/agentList";
 import { rawIdTitle, useModelName } from "../../lib/modelDisplay";
 import { cachedProfileList, loadProfileList } from "../../lib/profileSnapshot";
 import { lastSeen } from "../../lib/offlineAgents";
 import { relativeTime, STATUS_DOT, useSidebarModel } from "../../lib/sidebarView";
-import { addCandidates, DEFAULT_PICKER_QUERY, directorChoices, filterCandidates, hiddenQuickChats, type MemberCandidate, type MemberPickerQuery } from "../../lib/projectMembers";
+import { addCandidates, choosePickable, DEFAULT_PICKER_QUERY, directorChoices, filterCandidates, hiddenQuickChats, pickerBlock, type MemberCandidate, type MemberPickerQuery } from "../../lib/projectMembers";
 import { useTargetHostId, useTargetIsFocus, useTargetSidebar } from "../../lib/targetHost";
 import { useApp } from "../../store";
 import { Avatar } from "../../components/Avatar";
-import type { AgentRow } from "../../lib/sidebar";
+import { rowStatusWords, type AgentRow } from "../../lib/sidebar";
 import { Tag } from "../../components/Tag";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
+import { Segmented, Select, Toggle } from "../../components/settings/Form";
 
 export type PickerMode = "add" | "director";
 
 const GRID = "grid grid-cols-[1rem_1.75rem_minmax(0,1fr)_minmax(0,8rem)_minmax(0,7rem)_3rem] items-center gap-x-3";
-const SELECT = "rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent";
-
-function errorText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
-function Seg<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange(v: T): void }) {
-  return (
-    <div className="flex shrink-0 rounded-lg bg-surface-2 p-0.5" role="radiogroup">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          role="radio"
-          aria-checked={value === o.value}
-          onClick={() => onChange(o.value)}
-          className={`rounded-md px-2.5 py-0.5 text-xs whitespace-nowrap ${value === o.value ? "bg-background text-foreground shadow-sm" : "text-muted hover:text-foreground"}`}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 function PickRow({
   c,
   mode,
   checked,
+  adding,
   last,
   profileModels,
   onToggle,
@@ -65,6 +49,7 @@ function PickRow({
   c: MemberCandidate;
   mode: PickerMode;
   checked: boolean;
+  adding: string | null;
   last: number;
   profileModels: ReadonlyMap<string, string | null>;
   onToggle(): void;
@@ -80,9 +65,12 @@ function PickRow({
   const profile = profileOf(s) ?? (runtime === "claude" ? "Claude" : null);
   const model = modelOf(s, profileModels);
   const modelShown = modelName(model, null, profile);
+  const operatorHint = c.operator ? t("projects.roles.operatorFirst") : undefined;
   const note = s.note?.trim();
-  const blocked = !c.pickable;
-  const why = blocked ? (mode === "add" ? t("projects.picker.inProjectHint", { project: c.projectName ?? c.projectId ?? "" }) : t("projects.picker.currentDirector")) : undefined;
+  const blocked = !c.pickable || adding !== null;
+  const why = adding ?? (c.pickable ? undefined : mode === "add"
+    ? t("projects.picker.inProjectHint", { project: c.projectName ?? c.projectId ?? "" })
+    : t("projects.picker.currentDirector"));
   return (
     <div
       role="option"
@@ -90,7 +78,7 @@ function PickRow({
       aria-disabled={blocked}
       tabIndex={0}
       data-pick-row
-      title={why}
+      title={operatorHint ?? why}
       onClick={() => !blocked && onToggle()}
       onDoubleClick={() => {
         if (blocked) return;
@@ -104,7 +92,8 @@ function PickRow({
           if (!blocked) onToggle();
         } else if (e.key === "Enter") {
           e.preventDefault();
-          if (mode === "director" && !blocked) {
+          if (mode === "director") {
+            if (blocked) return;
             if (!checked) onToggle();
             onConfirm(c.row.id);
           } else onConfirm();
@@ -127,17 +116,18 @@ function PickRow({
       <Avatar name={c.row.name} initial={c.row.initial} color={c.row.color} avatar={s.avatar} seed={s.cutexSessionId} size={28} />
       <div className="min-w-0 leading-snug">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[c.row.status]}`} title={t(`status.${c.row.status}` as const)} />
+          <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT[c.row.status]}`} title={rowStatusWords(t, c.row)} />
           <span className="truncate text-ui/[inherit] font-medium" title={c.row.name}>
             {c.row.name}
           </span>
           {c.row.isDirector && (
             <Tag>
-              <Crown size={9} />
+              <Icon name="director" size="xs" />
               {t("sidebar.director")}
             </Tag>
           )}
         </div>
+        {operatorHint && <div className="text-xs text-warn-text">{operatorHint}</div>}
         {note && (
           <div className="truncate text-xs text-muted" title={note}>
             {note}
@@ -156,7 +146,7 @@ function PickRow({
       </div>
       <div className="min-w-0 truncate text-xs">
         {mode === "director" ? (
-          blocked ? <span className="text-accent">{t("projects.picker.currentDirector")}</span> : null
+          blocked && !operatorHint ? <span className="text-accent">{t("projects.picker.currentDirector")}</span> : null
         ) : c.projectId ? (
           <span className="text-warn" title={why}>
             {tNodes(t, "projects.picker.inProject", { project: <EntityMention entity={{ kind: "project", id: c.projectId, hostId }}>{c.projectName ?? c.projectId}</EntityMention> })}
@@ -173,23 +163,35 @@ function PickRow({
 export function MemberPicker({
   mode,
   project,
+  initial = null,
+  operators,
   onClose,
   onAddFirst,
   onRotate,
+  handoff = false,
   onAdd,
+  onCheck,
   onPickDirector,
 }: {
   mode: PickerMode;
   project: ProjectSummary;
+  /** Director mode: the member already chosen (its menu's 设为主管…). */
+  initial?: string | null;
+  operators?: ReadonlySet<string>;
   onClose(): void;
   /** Director mode without members: switch to 添加成员. */
   onAddFirst(): void;
-  /** Director mode with a Director: open 轮换 (handoff + a new successor) instead; null = not offered. */
+  /**
+   * Director mode with a Director: 更换主管's other way, 新建继任者 (the old Director writes a handoff note, a new agent
+   * takes the seat; owner 2026-12-26 merged 轮换 into 更换主管); null = not offered.
+   */
   onRotate: (() => void) | null;
-  /** Adds the agents one after another; resolves to the ones that failed (id → message). */
-  onAdd(ids: string[]): Promise<Record<string, string>>;
-  /** Assigns / switches the Director (confirms itself); resolves false when the owner cancelled. */
-  onPickDirector(row: AgentRow): Promise<boolean>;
+  /** Director mode with a Director: offer 「先让 X 写交接」 (cutex owner-rotation-existing-v1). */
+  handoff?: boolean;
+  onAdd(id: string): Promise<unknown>;
+  onCheck: CheckMembers;
+  /** Assigns / switches the Director; `handoff`: after the old Director's handoff note. Resolves false when nothing was done. */
+  onPickDirector(row: AgentRow, handoff?: boolean): Promise<boolean>;
 }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
@@ -197,15 +199,41 @@ export function MemberPicker({
   const hostId = useTargetHostId();
   const own = useTargetIsFocus();
   const sidebar = useTargetSidebar();
-  const focusActivity = useApp((s) => s.activity);
+  const activity = useApp((s) => own ? s.activity : null);
   const overlay = useOverlayState();
   const overlayOpen = useRef(false);
   overlayOpen.current = !!(overlay.menu || overlay.dialog);
   useTrackOverlay(true);
   const [q, setQ] = useState<MemberPickerQuery>(DEFAULT_PICKER_QUERY);
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(mode === "director" && initial ? [initial] : []));
+  const [writeHandoff, setWriteHandoff] = useState(false);
+  const [pending, setPending] = useState<"director" | { current: number; total: number } | null>(null);
+  const busy = pending !== null;
+  // The sidebar changes after each add. Keep the batch size independent of the remaining candidates.
+  const batch = pending === "director" ? null : pending;
+  const active = useRef<BatchControl | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [results, setResults] = useState(new Map<string, MemberResult>());
+  const names = useRef(new Map<string, string>());
+  const [checking, setChecking] = useState(false);
+  const adding = !batch ? null : stopping ? t("projects.picker.stopping", batch) : t("projects.picker.adding", batch);
+  useEffect(() => () => {
+    if (active.current) {
+      active.current.detached = true;
+      active.current.wait.abort();
+      active.current = null;
+    }
+  }, []);
+  const stop = () => {
+    const control = active.current;
+    if (!control) return;
+    if (control.stop) control.wait.abort(); // End the local wait only. The host may still finish.
+    else {
+      control.stop = true;
+      setStopping(true);
+    }
+  };
+  const [error, setError] = useState<string | null>(null);
   const [profiles, setProfiles] = useState(() => cachedProfileList(hostId));
   useEffect(() => void loadProfileList(hostId).then(setProfiles, () => {}), [hostId]);
   const profileModels = useMemo(() => new Map((profiles?.profiles ?? []).flatMap((p) => [[p.id, p.model] as const, [p.name, p.model] as const])), [profiles]);
@@ -216,28 +244,46 @@ export function MemberPicker({
     const list = sidebar?.projects?.available_agents;
     return list ? new Set(list.map((a) => a.cutex_session_id)) : null;
   }, [sidebar]);
-  const all = useMemo(() => (mode === "add" ? addCandidates(model.groups, projectId, managed) : directorChoices(model.groups, projectId, directorId)), [mode, model.groups, projectId, managed, directorId]);
-  const activity = own ? focusActivity : {};
-  const lastOf = (row: AgentRow) => lastSeen(row, activity[row.id]?.at);
+  const all = useMemo(() => {
+    if (mode === "director") return directorChoices(model.groups, projectId, directorId, operators);
+    return addCandidates(model.groups, projectId, managed).map((c) => {
+      const outcome = results.get(c.row.id);
+      if (!outcome || outcome.state === "failed" || outcome.state === "skipped") return c;
+      return { ...c, pickable: false };
+    });
+  }, [mode, model.groups, projectId, managed, directorId, operators, results]);
+  const lastOf = (row: AgentRow) => lastSeen(row, activity?.[row.id]?.at);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const rows = useMemo(() => filterCandidates(all, q, lastOf), [all, q, activity]);
   const hiddenChats = hiddenQuickChats(all, q);
-  const chosen = [...selected].filter((id) => all.some((c) => c.row.id === id && c.pickable));
+  const choose = useMemo(() => choosePickable(all), [all]);
+  const chosen = choose(selected);
+  // A grant may arrive while the picker is open. Revoking it later must not reselect the old successor.
+  useEffect(() => {
+    if (mode === "director" && all.some((c) => c.operator && selected.has(c.row.id))) setSelected(new Set());
+  }, [mode, all, selected]);
+  // Why the step cannot act, by what blocks it (review P1-7: it asked to tick with nothing tickable).
+  const block = pickerBlock(mode, all, rows, chosen.length);
+  const blockText = adding ?? (checking ? t("projects.picker.checking") : !block ? null : t(block === "pickFirst" ? (mode === "add" ? "projects.picker.pickMembersFirst" : "projects.picker.pickDirectorFirst")
+    : block === "nonePickable" ? (mode === "add" ? "projects.picker.blocked.nonePickableAdd" : "projects.picker.blocked.nonePickableDirector")
+    : block === "noneVisible" ? (mode === "add" ? "projects.picker.blocked.noneAddable" : "projects.picker.blocked.noOtherMembers")
+    : block === "noMembers" ? "projects.picker.blocked.noMembers" : block === "noCandidates" ? "projects.picker.blocked.noCandidates" : "projects.picker.blocked.filtered"));
   const set = (patch: Partial<MemberPickerQuery>) => setQ((prev) => ({ ...prev, ...patch }));
 
   // Esc closes — unless a menu / confirmation above the dialog takes it (capture phase).
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || overlayOpen.current) return;
+      if (e.key !== "Escape" || overlayOpen.current || isImeComposing(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      onClose();
+      if (!batch) onClose();
     };
     win.addEventListener("keydown", onKey, true);
     return () => win.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+  }, [onClose, batch, win]);
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    if (mode === "director") setError(null);
     setSelected((prev) => {
       if (mode === "director") return new Set(prev.has(id) ? [] : [id]);
       const next = new Set(prev);
@@ -245,27 +291,52 @@ export function MemberPicker({
       else next.add(id);
       return next;
     });
+  };
 
   const confirm = async (pick?: string) => {
     const ids = mode === "director" && pick ? [pick] : chosen;
-    if (busy || ids.length === 0) return;
-    setBusy(true);
-    setErrors({});
+    if (busy || active.current || checking || ids.length === 0) return;
+    setError(null);
     try {
       if (mode === "add") {
-        const failed = await onAdd(ids);
-        if (Object.keys(failed).length === 0) return onClose();
-        setErrors(failed);
-        setSelected(new Set(Object.keys(failed)));
+        const control = { stop: false, wait: new AbortController(), detached: false };
+        active.current = control;
+        setStopping(false);
+        for (const c of all) names.current.set(c.row.id, c.row.name);
+        const batchResults = await addMembers(ids, onAdd, onCheck, control, (current) => setPending({ current, total: ids.length }));
+        if (control.detached) return;
+        const next = new Map([...results, ...batchResults]);
+        if ([...next.values()].every((item) => item.state === "added")) return onClose();
+        setResults(next);
+        const refused = [...next].filter(([, item]) => item.state === "failed");
+        // Unsent entries stay in the summary. Never mix them into a retry of refused entries.
+        const retry = refused.length ? refused : [...next].filter(([, item]) => item.state === "skipped");
+        setSelected(new Set(retry.map(([id]) => id)));
       } else {
+        setPending("director");
         const c = all.find((x) => x.row.id === ids[0] && x.pickable);
-        if (c && (await onPickDirector(c.row))) onClose();
+        if (c && (await onPickDirector(c.row, handoff && writeHandoff))) onClose();
       }
     } catch (e) {
-      setErrors({ "": errorText(e) });
+      setError(mode === "add" ? t("projects.picker.unknown") : directorPickerError(e, t));
     } finally {
-      setBusy(false);
+      active.current = null;
+      setPending(null);
     }
+  };
+
+  const recheck = async () => {
+    if (checking || busy) return;
+    setChecking(true);
+    const present = await checkMembers(onCheck);
+    if (present) setResults((previous) => {
+      const next = new Map(previous);
+      for (const [id, item] of previous) {
+        if (item.state === "unknown" && present.has(id)) next.set(id, { state: "verified" });
+      }
+      return next;
+    });
+    setChecking(false);
   };
 
   const move = (el: HTMLElement, delta: 1 | -1) => {
@@ -277,6 +348,7 @@ export function MemberPicker({
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (isImeComposing(e)) return;
     if (e.key === "ArrowDown") {
       e.preventDefault();
       listRef.current?.querySelector<HTMLElement>("[data-pick-row]")?.focus();
@@ -288,21 +360,42 @@ export function MemberPicker({
 
   const name = project.presentation.display_name;
   const title = mode === "add" ? t("projects.picker.addTitle", { project: name }) : t(directorId ? "projects.picker.changeTitle" : "projects.picker.directorTitle", { project: name });
-  const failedLines = Object.entries(errors).map(([id, error]) => (id ? t("projects.picker.failed", { name: all.find((c) => c.row.id === id)?.row.name ?? id, error }) : error));
+  const unknown = [...results.values()].some((item) => item.state === "unknown");
+  const rowHint = (id: string) => {
+    const item = results.get(id);
+    return adding ?? (item && item.state !== "skipped" && item.state !== "failed" ? memberResultText(t, item) : null);
+  };
   const noMembers = mode === "director" && all.length === 0;
+  // 更换: what happens to the old Director, said before the button (no second confirmation).
+  const oldDirector = mode === "director" && directorId ? (all.find((c) => c.row.id === directorId)?.row.name ?? sidebar?.active.find((s) => s.cutexSessionId === directorId)?.displayName ?? directorId) : null;
+  const successor = mode === "director" && chosen.length === 1 ? all.find((c) => c.row.id === chosen[0])?.row ?? null : null;
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[7vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal aria-label={title} className="flex h-[min(80vh,42rem)] w-[50rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+    <div {...dialogScrim({ onDismiss: () => void (!busy && onClose()) })}>
+      <div role="dialog" aria-modal aria-label={title} className={dialogPanel({ width: null, scroll: false, className: "flex h-[min(80vh,42rem)] w-[50rem] flex-col overflow-hidden" })}>
         <header className="flex items-center gap-3 border-b border-border px-4 py-2.5">
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
-          <button title={t("projects.picker.close")} aria-label={t("projects.picker.close")} onClick={onClose} className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground">
-            <X size={16} />
-          </button>
+          {mode === "director" && directorId && onRotate && (
+            <Segmented<"member" | "new"> value="member" onChange={(v) => v === "new" && onRotate()} label={t("projects.changeDirectorHow")}
+              options={[{ value: "member", label: t("projects.changeDirectorFromMembers") }, { value: "new", label: t("projects.changeDirectorNew") }]} />
+          )}
+          <ReasonButton reason={adding} title={t("projects.picker.close")} aria-label={t("projects.picker.close")} onClick={onClose} className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground aria-disabled:opacity-40">
+            <Icon name="close" size="md" />
+          </ReasonButton>
         </header>
+        {/* 新建成员 first (owner 2026-12-09: a new user thought members had to exist as agents before they could be added). */}
+        {mode === "add" && (
+          <div className="flex items-center gap-3 border-b border-border px-4 py-2">
+            <ReasonButton reason={adding} data-member-picker-new="" onClick={() => { onClose(); useApp.getState().openPage("agent-config.newAgent", { project: project.project_id, host: hostId }); }}
+              className={btn({ size: "sm" })}>
+              <Icon name="add" />{t("projects.newMember")}
+            </ReasonButton>
+            <span className="min-w-0 truncate text-xs text-subtle">{t("projects.newMemberHint")}</span>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
           <label className="flex min-w-40 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 focus-within:border-accent">
-            <Search size={13} className="shrink-0 text-subtle" />
+            <Icon name="search" className="shrink-0 text-subtle" />
             <input
               ref={searchRef}
               autoFocus
@@ -314,30 +407,15 @@ export function MemberPicker({
               className="min-w-0 flex-1 bg-transparent text-ui/[inherit] outline-none placeholder:text-subtle"
             />
           </label>
-          <select value={q.status} onChange={(e) => set({ status: e.target.value as MemberPickerQuery["status"] })} className={SELECT} aria-label={t("projects.picker.status.all")}>
-            {(["all", "online", "offline"] as const).map((v) => (
-              <option key={v} value={v}>
-                {t(`projects.picker.status.${v}`)}
-              </option>
-            ))}
-          </select>
+          <Select width="w-auto" value={q.status} onChange={(status) => set({ status })} label={t("projects.picker.status.all")}
+            options={(["all", "online", "offline"] as const).map((v) => ({ value: v, label: t(`projects.picker.status.${v}`) }))} />
           {mode === "add" && (
-            <select value={q.membership} onChange={(e) => set({ membership: e.target.value as MemberPickerQuery["membership"] })} className={SELECT} aria-label={t("projects.picker.membership.all")}>
-              {(["all", "independent", "elsewhere"] as const).map((v) => (
-                <option key={v} value={v}>
-                  {t(`projects.picker.membership.${v}`)}
-                </option>
-              ))}
-            </select>
+            <Select width="w-auto" value={q.membership} onChange={(membership) => set({ membership })} label={t("projects.picker.membership.all")}
+            options={(["all", "independent", "elsewhere"] as const).map((v) => ({ value: v, label: t(`projects.picker.membership.${v}`) }))} />
           )}
-          <select value={q.sort} onChange={(e) => set({ sort: e.target.value as MemberPickerQuery["sort"] })} className={SELECT} aria-label={t("projects.picker.sort.recent")}>
-            {(["recent", "name", "project"] as const).map((v) => (
-              <option key={v} value={v}>
-                {t(`projects.picker.sort.${v}`)}
-              </option>
-            ))}
-          </select>
-          <Seg<RuntimeFilter> value={q.runtime} onChange={(runtime) => set({ runtime })} options={(["all", "codex", "claude"] as const).map((r) => ({ value: r, label: t(`agents.runtime.${r}`) }))} />
+          <Select width="w-auto" value={q.sort} onChange={(sort) => set({ sort })} label={t("projects.picker.sort.recent")}
+            options={(["recent", "name", "project"] as const).map((v) => ({ value: v, label: t(`projects.picker.sort.${v}`) }))} />
+          <Segmented<RuntimeFilter> value={q.runtime} onChange={(runtime) => set({ runtime })} label={t("projects.picker.runtime")} options={(["all", "codex", "claude"] as const).map((r) => ({ value: r, label: t(`agents.runtime.${r}`) }))} />
         </div>
         <div ref={listRef} role="listbox" aria-multiselectable={mode === "add"} aria-label={title} className="min-h-0 flex-1 overflow-y-auto">
           {noMembers ? (
@@ -350,7 +428,7 @@ export function MemberPicker({
           ) : rows.length === 0 && !hiddenChats ? (
             <p className="px-4 py-10 text-center text-sm text-subtle">{t(all.length === 0 ? "projects.picker.empty" : "projects.picker.noMatch")}</p>
           ) : (
-            rows.map((c) => <PickRow key={c.row.id} c={c} mode={mode} checked={selected.has(c.row.id)} last={lastOf(c.row)} profileModels={profileModels} onToggle={() => toggle(c.row.id)} onConfirm={(pick) => void confirm(pick)} onMove={move} />)
+            rows.map((c) => <PickRow key={c.row.id} c={c} mode={mode} checked={selected.has(c.row.id)} adding={rowHint(c.row.id)} last={lastOf(c.row)} profileModels={profileModels} onToggle={() => toggle(c.row.id)} onConfirm={(pick) => void confirm(pick)} onMove={move} />)
           )}
           {!noMembers && hiddenChats > 0 && (
             <p role="note" data-picker-hidden="" className="px-4 py-2 text-xs text-subtle">
@@ -358,31 +436,55 @@ export function MemberPicker({
             </p>
           )}
         </div>
-        {failedLines.length > 0 && (
-          <div className="max-h-24 overflow-y-auto border-t border-border bg-danger/10 px-4 py-2 text-xs text-danger">
-            {failedLines.map((line, i) => (
-              <div key={i}>{line}</div>
+        {!batch && results.size > 0 && (
+          <div className="max-h-32 shrink-0 overflow-y-auto border-t border-border px-4 py-2 text-xs" tabIndex={0} role="alert">
+            {[...results].map(([id, item]) => (
+              <div key={id} data-member-result={item.state} className={item.state === "failed" ? "text-danger-text" : item.state === "unknown" ? "text-warn-text" : "text-muted"}>
+                {t("projects.picker.failed", { name: names.current.get(id) ?? id, error: memberResultText(t, item) })}
+              </div>
             ))}
+            {unknown && <button type="button" className={btn({ size: "sm" })} disabled={checking} onClick={() => void recheck()}>
+              {checking ? t("projects.picker.checking") : t("projects.picker.recheck")}
+            </button>}
           </div>
         )}
-        <footer className="flex items-center gap-2 border-t border-border px-4 py-2">
-          <span className="min-w-0 flex-1 truncate text-xs text-muted">
-            {chosen.length > 0 && mode === "add" ? t("projects.picker.selected", { count: chosen.length }) : t(mode === "add" ? "projects.picker.addHint" : "projects.picker.directorHint")}
-            {mode === "director" && directorId && onRotate && (
-              <>
-                {" · "}
-                <button onClick={onRotate} className="text-accent hover:underline">
-                  {t("projects.picker.rotateInstead")}
-                </button>
-              </>
+        {error && (
+          <div role="alert" className="max-h-24 overflow-y-auto border-t border-border bg-danger/10 px-4 py-2 text-xs text-danger">
+            {error}
+          </div>
+        )}
+        {oldDirector && successor && (
+          <div className="space-y-1 border-t border-border px-4 py-2 text-xs text-muted" data-director-change-effects="">
+            <div className="font-medium text-foreground">{t("projects.changeDirectorEffects", { from: oldDirector, to: successor.name })}</div>
+            <ul className="list-disc space-y-0.5 pl-4">
+              <li>{t("projects.changeDirectorStays", { from: oldDirector })}</li>
+              {!handoff && <li>{t("projects.changeDirectorNoHandoff", { from: oldDirector })}</li>}
+              <li>{t("projects.changeDirectorDelegations", { from: oldDirector })}</li>
+            </ul>
+            {handoff && (
+              <label className="flex w-fit cursor-pointer items-center gap-2 pt-0.5 text-ui text-foreground">
+                <Toggle size="sm" checked={writeHandoff} label={t("projects.changeDirectorHandoff", { from: oldDirector })} onChange={setWriteHandoff} data-director-handoff="" />
+                {t("projects.changeDirectorHandoff", { from: oldDirector })}
+              </label>
             )}
+          </div>
+        )}
+        <footer className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-2">
+          <span role={mode === "add" ? "status" : undefined} className={`min-w-0 flex-1 text-xs text-muted ${batch ? "min-w-40 text-balance" : "truncate"}`}>
+            {adding ?? (chosen.length > 0 && mode === "add" ? t("projects.picker.selected", { count: chosen.length }) : t(mode === "add" ? "projects.picker.addHint" : "projects.picker.directorHint"))}
           </span>
-          <button onClick={onClose} className="rounded-md px-3 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground">
+          {batch && (
+            <button type="button" className={btn({ size: "sm" })} onClick={stop} data-member-picker-stop="">
+              {stopping ? t("projects.picker.endWait") : t("projects.picker.stop")}
+            </button>
+          )}
+          <ReasonButton reason={adding} onClick={onClose} className={btn({ variant: "ghost", size: "sm" })}>
             {t("projects.picker.cancel")}
-          </button>
-          <button disabled={chosen.length === 0 || busy} onClick={() => void confirm()} className="rounded-md bg-accent px-3 py-1 text-xs font-medium text-on-accent hover:bg-accent/90 disabled:opacity-40">
-            {mode === "add" ? t("projects.picker.add", { count: chosen.length }) : t("projects.picker.confirmDirector")}
-          </button>
+          </ReasonButton>
+          <ReasonButton disabled={pending === "director"} reason={blockText} onBlocked={block === "noMembers" || (block === "noneVisible" && mode === "director") ? onAddFirst : undefined}
+            onClick={() => void confirm()} className={btn({ variant: "primary", size: "sm" })} data-member-picker-confirm="">
+            {mode === "add" ? t("projects.picker.add", { count: batch?.total ?? chosen.length }) : directorId ? t(handoff && writeHandoff ? "projects.changeDirectorStart" : "projects.switchDirectorOk") : t("projects.picker.confirmDirector")}
+          </ReasonButton>
         </footer>
       </div>
     </div>

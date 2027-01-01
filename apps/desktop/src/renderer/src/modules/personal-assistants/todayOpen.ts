@@ -6,7 +6,7 @@ import { useApp } from "../../store";
 import type { PaAssistant } from "../../../../shared/personalAssistants";
 import { services } from "../app";
 import { defaultRow, getDefaultAssistant } from "./defaultAssistant";
-import { allAssistants, BAND_QUERY, TODAY_KIND } from "./todayModel";
+import { AGENT_PAGE_KIND, allAssistants, BAND_QUERY, rightKindNow, TODAY_KIND } from "./todayModel";
 
 export function hostLabel(hostId: string): string {
   return useApp.getState().hosts?.hosts.find((h) => h.id === hostId)?.label ?? hostId;
@@ -23,7 +23,8 @@ export async function openAssistant(hostId: string, assistant: PaAssistant): Pro
   await openHostAgent(hostId, assistant.sessionId);
   if (bandWindowNow()) return;
   // A context-following project view already turns into 今日 for an assistant (ProjectView); else open one.
-  if (!services.side.list("project-view.view").length && !services.side.list(TODAY_KIND).length) services.panes.open(TODAY_KIND, {}, { focus: false });
+  // The 「{{agent}}」 page is this surface beside the assistant's conversation (owner 2026-12-17).
+  if (!services.side.list("project-view.view").length && !services.side.list(TODAY_KIND).length && !services.side.list(AGENT_PAGE_KIND).length) services.panes.open(rightKindNow(), {}, { focus: false });
 }
 
 /** The title-bar button: the default assistant's conversation; with none yet, the 个人助理 page to create one. */

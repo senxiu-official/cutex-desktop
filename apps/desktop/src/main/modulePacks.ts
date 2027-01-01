@@ -13,10 +13,13 @@
 //           every read.
 // The renderer never names a path, URL or key: it asks for state / check / install / remove (by id).
 import { createHash, randomBytes } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { lstat, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { parseReleaseInfo } from "../shared/update";
+import { DESKTOP_CHOICES } from "../shared/desktopInstall";
+import { desktopEnv } from "../shared/productEnv";
 import { download } from "./binaryUpdate";
 import { writeFileAtomic } from "./fileWrites";
 import { parsePublicKey, releaseKeyring, verifyData, type MinisignPublicKey } from "./minisign";
@@ -27,6 +30,7 @@ import {
   comparePackVersions,
   DEFAULT_MODULES_REPO,
   isPackModuleId,
+  isRetiredModuleId,
   LIMITS,
   MODULE_PACK_SCHEME,
   MODULE_PACK_TEST_PUBLIC_KEY,
@@ -65,7 +69,7 @@ export interface ModulePackSource {
 /**
  * Where the index comes from and which keys sign it. The repo is the one the install's release page
  * names (as for binary updates), else the public desktop repo. The test key and a loopback index
- * (CUTEX_DESKTOP_MODULES_INDEX=http://127.0.0.1:<port>/…/modules.json) only in an unpackaged app.
+ * (TETHYS_UNE_DESKTOP_MODULES_INDEX or CUTEX_DESKTOP_MODULES_INDEX) are allowed only in an unpackaged app.
  */
 export function modulePackSource(opts: { releasePage: string | null; packaged: boolean; env?: NodeJS.ProcessEnv }): ModulePackSource {
   const repo = githubRepoOf(opts.releasePage) ?? DEFAULT_MODULES_REPO;
@@ -74,7 +78,7 @@ export function modulePackSource(opts: { releasePage: string | null; packaged: b
   if (!opts.packaged) {
     source.keys.push(parsePublicKey(MODULE_PACK_TEST_PUBLIC_KEY));
     source.testKey = true;
-    const local = opts.env?.CUTEX_DESKTOP_MODULES_INDEX;
+    const local = desktopEnv(opts.env ?? {}, "MODULES_INDEX");
     if (local && /^http:\/\/127\.0\.0\.1:\d{1,5}\/(?:[A-Za-z0-9._-]+\/)*modules\.json$/.test(local)) {
       Object.assign(source, { indexUrl: local, signatureUrl: `${local}.minisig`, extraOrigins: [new URL(local).origin] });
     }
@@ -183,6 +187,7 @@ interface PackState {
   v: 1;
   serial: number;
   active: Record<string, string>;
+  installs?: Record<string, string>;
 }
 
 interface Verified {
@@ -245,7 +250,7 @@ export interface LocalPacksOptions {
    */
   data?: {
     has(id: string): boolean;
-    bytes(id: string): number;
+    bytes(id: string): number | Promise<number>;
     delete(id: string): Promise<void>;
     confirmRemove(id: string, dataBytes: number | null): Promise<"keep" | "delete" | null>;
   };
@@ -272,6 +277,8 @@ interface CheckedIndex {
   bytes: Buffer;
   signature: string;
   checkedAt: number;
+  offlineDir?: string;
+  signedIds?: ReadonlySet<string>;
 }
 
 export interface ModulePackServiceOptions {
@@ -281,6 +288,7 @@ export interface ModulePackServiceOptions {
   transport: Transport;
   appModuleApi: string;
   upgradePayload?: string;
+  pickOffline?: () => Promise<string | null>;
   /** Absent: this service never installs or loads a local module. */
   local?: LocalPacksOptions;
   onChange?: (view: ModulePacksView) => void;
@@ -292,10 +300,22 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const SCAN_RETRY_MS = 3_000;
+const SAFE_IO_CODES = new Set(["EACCES", "EPERM", "EBUSY", "EIO", "EMFILE", "ENFILE", "EAGAIN", "ETIMEDOUT", "ESTALE"]);
+type DeferredPack = { retryAt: number; code?: string; immediate?: boolean };
+
 export class ModulePackService {
+  private deferred = new Map<string, DeferredPack>();
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private disposed = false;
+  private scanFailure?: { error: unknown; retryAt: number };
   private loaded = false;
+  private loading: Promise<void> | null = null;
+  private markLoaded!: () => void;
+  /** A window's healthy-start clock must start after a successful scan, even on retry. */
+  readonly whenLoaded = new Promise<void>(resolve => { this.markLoaded = resolve; });
   private state: PackState = { v: 1, serial: 0, active: {} };
-  private readonly verified = new Map<string, Verified>();
+  private verified = new Map<string, Verified>();
   private broken: { id: string; version: string; error: string }[] = [];
   private checked: CheckedIndex | null = null;
   private readonly migrations: Partial<Record<UpgradePackId, PackMigration>> = {};
@@ -313,63 +333,246 @@ export class ModulePackService {
 
   // ---- start-up verification ----
 
-  private load(): void {
-    if (this.loaded) return;
-    this.loaded = true;
-    const root = this.opts.root;
-    let names: string[] = [];
-    try {
-      names = readdirSync(root);
-    } catch {
-      return;
+  dispose(): void {
+    this.disposed = true;
+    this.deferred.clear();
+    this.cancelRetry();
+  }
+
+  private cancelRetry(): void {
+    if (this.retryTimer !== undefined) clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
+  }
+
+  /** A busy owner rearms on release, even if a local dialog was cancelled. */
+  private scheduleRetry(): void {
+    this.cancelRetry();
+    if (this.disposed || !this.deferred.size || this.loading || this.operation || this.localBusy || this.checking) return;
+    let earliest = Infinity;
+    for (const pack of this.deferred.values()) earliest = Math.min(earliest, pack.retryAt);
+    const delay = Math.max(0, Math.min(SCAN_RETRY_MS, earliest - (this.opts.now ?? Date.now)()));
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      if (this.disposed) return;
+      void this.retryDue(false).catch(() => this.opts.log?.("module pack retry failed"));
+    }, delay);
+    this.retryTimer.unref?.();
+  }
+
+  private retryDue(requested: boolean): Promise<void> {
+    if (this.loading) return this.loading;
+    if (!this.deferred.size || this.operation || this.localBusy || this.checking) return Promise.resolve();
+    const now = (this.opts.now ?? Date.now)();
+    const due = [...this.deferred].filter(([, pack]) => pack.retryAt <= now || (requested && pack.immediate)).map(([id]) => id);
+    if (!due.length) {
+      if (this.retryTimer === undefined) this.scheduleRetry();
+      return Promise.resolve();
     }
-    for (const name of names) if (/^\.(download|staging|trash)-/.test(name)) rmSync(join(root, name), { recursive: true, force: true });
-    this.state = this.readState();
-    this.localState = this.readLocal();
+    this.cancelRetry();
+    return this.loading = this.retryDeferred(due).finally(() => {
+      this.loading = null;
+      this.scheduleRetry();
+    });
+  }
+
+  /** Share reads with concurrent callers. A request may retry once before the first timer. */
+  ready(resourceId?: string): Promise<void> {
+    if (this.disposed) return Promise.reject(new Error("module packs disposed"));
+    // A verified pack remains usable while another ID is waiting on the filesystem.
+    if (this.loaded && resourceId && !this.deferred.has(resourceId)) return Promise.resolve();
+    if (this.loading) return this.loading;
+    if (this.loaded) return this.retryDue(true);
+    const now = (this.opts.now ?? Date.now)();
+    if (this.scanFailure && now < this.scanFailure.retryAt) return Promise.reject(this.scanFailure.error);
+    return this.loading = this.scan().then(() => {
+      if (this.disposed) throw new Error("module packs disposed");
+      const recovered = !!this.scanFailure;
+      this.loaded = true;
+      this.scanFailure = undefined;
+      this.markLoaded();
+      if (recovered || this.deferred.size) this.emit();
+    }, error => {
+      this.scanFailure = { error, retryAt: this.scanFailure ? (this.opts.now ?? Date.now)() + SCAN_RETRY_MS : 0 };
+      throw error;
+    }).finally(() => {
+      this.loading = null;
+      this.scheduleRetry();
+    });
+  }
+
+  private async retryDeferred(ids: string[]): Promise<void> {
+    let changed = false;
+    for (const id of ids) {
+      const result = await this.scanPack(id);
+      if (this.disposed) return;
+      if ("deferred" in result) {
+        if (result.deferred.code !== this.deferred.get(id)?.code) changed = true;
+        this.deferred.set(id, result.deferred);
+        continue;
+      }
+      this.deferred.delete(id);
+      if (result.current) this.verified.set(id, result.current);
+      this.held.push(...result.held);
+      this.broken.push(...result.broken);
+      changed = true;
+    }
+    if (changed) this.emit();
+  }
+
+  private async cleanup(path: string): Promise<void> {
+    try {
+      await rm(path, { recursive: true, force: true });
+    } catch (error) {
+      this.opts.log?.(`module pack cleanup deferred: ${errorText(error)}`);
+    }
+  }
+
+  private async saveStartupState(name: typeof STATE_FILE | typeof LOCAL_FILE, state: PackState | LocalState): Promise<void> {
+    const tmp = join(this.opts.root, `.${name}-${process.pid}-${randomBytes(8).toString("hex")}.tmp`);
+    try {
+      await writeFile(tmp, JSON.stringify(state, null, 2), { flag: "wx", flush: true });
+      await rename(tmp, join(this.opts.root, name));
+    } catch (error) {
+      await rm(tmp, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+
+  private async scan(): Promise<void> {
+    const root = this.opts.root;
+    const names = await readdir(root).catch(error => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    });
+    const verified = new Map<string, Verified>();
+    const deferred = new Map<string, DeferredPack>();
+    const broken: typeof this.broken = [];
+    const held: typeof this.held = [];
+    this.state = await this.readState();
+    this.localState = await this.readLocal();
+    this.safeStart = null;
+    const countStart = !this.opts.local?.skip && this.localAllowed() && Object.keys(this.localState.trust).length > 0;
     if (this.opts.local?.skip) {
       this.safeStart = { reason: "argument" };
-    } else if (this.localAllowed() && Object.keys(this.localState.trust).length) {
+    } else if (countStart) {
       if (this.localState.failedStarts >= LOCAL_FAILED_STARTS) {
         this.safeStart = { reason: "crashes" };
         this.localState.failedStarts = 0;
       } else {
         this.localState.failedStarts += 1;
       }
-      this.writeLocal();
     }
+    for (const name of names) if (/^\.(download|staging|trash)-/.test(name)) await this.cleanup(join(root, name));
     for (const id of names) {
       if (!isPackModuleId(id)) continue;
       const idDir = join(root, id);
-      if (!isPlainDir(idDir)) continue;
-      const good: Verified[] = [];
-      const bad: { id: string; version: string; error: string }[] = [];
-      for (const version of safeList(idDir)) {
-        const dir = join(idDir, version);
-        if (!parsePackVersion(version)) {
-          rmSync(dir, { recursive: true, force: true });
-          continue;
+      if (isRetiredModuleId(id)) {
+        await this.cleanup(idDir);
+        await this.cleanup(join(root, `.${id}-seeded`));
+        if (this.state.active[id]) {
+          delete this.state.active[id];
+          delete this.state.installs?.[id];
+          await this.saveStartupState(STATE_FILE, this.state);
         }
-        const hold = this.isLocalDir(dir, id, version) ? this.localHold(id, version) : null;
+        continue;
+      }
+      const result = await this.scanPack(id);
+      if ("deferred" in result) {
+        deferred.set(id, { ...result.deferred, immediate: true });
+        continue;
+      }
+      if (result.current) verified.set(id, result.current);
+      held.push(...result.held);
+      broken.push(...result.broken);
+    }
+    // Count one launch only after verification succeeds, before publishing any trusted local code.
+    if (countStart) await this.saveStartupState(LOCAL_FILE, this.localState);
+    if (this.disposed) return;
+    this.deferred = deferred;
+    this.verified = verified;
+    this.held = held;
+    this.broken = broken;
+  }
+
+  private async scanPack(id: string): Promise<
+    { current: Verified | undefined; held: LocalPacksView["held"]; broken: ModulePacksView["broken"] } | { deferred: DeferredPack }
+  > {
+    const idDir = join(this.opts.root, id);
+    const absent = { current: undefined, held: [], broken: [] };
+    try {
+      const held: typeof this.held = [];
+      let versions: string[];
+      try {
+        if (!(await lstat(idDir)).isDirectory()) return absent;
+        versions = await readdir(idDir);
+      } catch (error) {
+        if (isMissing(error)) return absent;
+        throw error;
+      }
+      const good: Verified[] = [];
+      const bad: typeof this.broken = [];
+      for (const version of versions) {
+        const dir = join(idDir, version);
+        if (!parsePackVersion(version)) continue;
+        const local = !!this.opts.local && this.localState.trust[id]?.version === version &&
+          !(await lstat(join(dir, SIGNED_DIR)).catch(error => {
+            if (isMissing(error)) return null;
+            throw error;
+          }));
+        const hold = local ? this.localHold(id, version) : null;
         if (hold) {
-          this.held.push(hold);
+          held.push(hold);
           continue;
         }
         try {
-          good.push({ pack: this.verifyInstalled(dir, id, version), dir, ...(this.isLocalDir(dir, id, version) ? { local: true as const } : {}) });
+          const pack = await this.verifyAtStartup(dir, id, version, local);
+          good.push({ pack, dir, ...(local ? { local: true as const } : {}) });
         } catch (error) {
-          bad.push({ id, version, error: errorText(error) });
-          this.opts.log?.(`module pack ${id} ${version} failed verification: ${errorText(error)}`);
+          // A temporary disk failure is not evidence of a bad pack. Do not prune it as an old version.
+          if (isIoFailure(error)) throw error;
+          if (isMissing(error)) {
+            // The whole ID can vanish during traversal. A missing file inside
+            // a remaining pack, however, is a broken version.
+            const parent = await lstat(idDir).catch(cause => {
+              if (isMissing(cause)) return null;
+              throw cause;
+            });
+            if (!parent?.isDirectory()) return absent;
+          }
+          bad.push({ id, version, error: isMissing(error) ? "missing module file" : errorText(error) });
         }
       }
       const wanted = this.state.active[id];
+      for (const item of bad) this.opts.log?.(`module pack ${id} ${item.version} failed verification: ${item.error}`);
       const current = good.find((g) => g.pack.version === wanted) ?? good.sort((a, b) => comparePackVersions(b.pack.version, a.pack.version))[0];
-      if (current) {
-        this.verified.set(id, current);
-        for (const v of safeList(idDir)) if (v !== current.pack.version) rmSync(join(idDir, v), { recursive: true, force: true });
-      } else {
-        this.broken.push(...bad);
+      // Never repeat cleanup (or its diagnostics) while a pack is deferred.
+      for (const v of versions) {
+        if (!parsePackVersion(v) || (current && v !== current.pack.version)) await this.cleanup(join(idDir, v));
       }
+      return { current, held, broken: current ? [] : bad };
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      // Defer the whole ID. An unreadable version could be the active one, so neither
+      // publish a fallback nor prune any sibling version on this pass.
+      const safe = code && SAFE_IO_CODES.has(code) ? code : undefined;
+      const prior = this.deferred.get(id);
+      if (!prior || prior.code !== safe) this.opts.log?.(`module pack ${id} startup check deferred${safe ? ": " + safe : ""}`);
+      return { deferred: { retryAt: (this.opts.now ?? Date.now)() + SCAN_RETRY_MS, ...(safe ? { code: safe } : {}) } };
     }
+  }
+
+  /** The startup path yields during traversal and between file hashes. A swap still verifies synchronously. */
+  private async verifyAtStartup(dir: string, id: string, version: string, local: boolean): Promise<ModuleIndexPack> {
+    if (!(await lstat(dir)).isDirectory()) throw new Error("not a directory");
+    const signed = join(dir, SIGNED_DIR);
+    const pack = local ? this.localState.trust[id]!.pack : this.checkedEntry(id, version,
+      await readCappedAsync(join(signed, MODULES_INDEX_FILE), LIMITS.indexBytes),
+      (await readCappedAsync(join(signed, `${MODULES_INDEX_FILE}.minisig`), LIMITS.signatureBytes)).toString("utf8"));
+    checkPaths(pack, await listFilesAsync(dir));
+    for (const file of pack.files) {
+      checkHash(file, await readCappedAsync(join(dir, ...file.path.split("/")), LIMITS.fileBytes), local);
+    }
+    return pack;
   }
 
   /** Verifies one installed version dir; returns its index entry or throws with the reason. */
@@ -377,13 +580,8 @@ export class ModulePackService {
     if (!isPlainDir(dir)) throw new Error("not a directory");
     const local = this.isLocalDir(dir, id, version);
     const pack = local ? this.localState.trust[id]!.pack : this.signedEntry(dir, id, version);
-    const present = listFiles(dir).filter((p) => p !== SIGNED_DIR && !p.startsWith(`${SIGNED_DIR}/`));
-    const listed = new Map(pack.files.map((f) => [f.path, f]));
-    for (const p of present) if (!listed.has(p)) throw new Error(`unexpected file ${p}`);
-    for (const f of pack.files) {
-      const data = readCapped(join(dir, ...f.path.split("/")), LIMITS.fileBytes);
-      if (data.length !== f.size || sha256(data) !== f.sha256) throw new Error(`${f.path} does not match its ${local ? "recorded" : "signed"} hash`);
-    }
+    checkPaths(pack, listFiles(dir));
+    for (const file of pack.files) checkHash(file, readCapped(join(dir, ...file.path.split("/")), LIMITS.fileBytes), local);
     return pack;
   }
 
@@ -391,6 +589,10 @@ export class ModulePackService {
     const signed = join(dir, SIGNED_DIR);
     const bytes = readCapped(join(signed, MODULES_INDEX_FILE), LIMITS.indexBytes);
     const signature = readCapped(join(signed, `${MODULES_INDEX_FILE}.minisig`), LIMITS.signatureBytes).toString("utf8");
+    return this.checkedEntry(id, version, bytes, signature);
+  }
+
+  private checkedEntry(id: string, version: string, bytes: Buffer, signature: string): ModuleIndexPack {
     verifyData(bytes, signature, this.opts.source.keys, MODULES_INDEX_FILE);
     const index = parseModuleIndex(JSON.parse(bytes.toString("utf8")), () => true);
     const pack = index.packs.find((p) => p.id === id && p.version === version);
@@ -416,11 +618,11 @@ export class ModulePackService {
     return this.safeStart ? { id, version, reason: "safeStart" } : null;
   }
 
-  private readLocal(): LocalState {
+  private async readLocal(): Promise<LocalState> {
     const out: LocalState = { v: 1, failedStarts: 0, trust: {} };
     if (!this.opts.local) return out;
     try {
-      const raw = JSON.parse(readFileSync(join(this.opts.root, LOCAL_FILE), "utf8")) as Partial<LocalState>;
+      const raw = JSON.parse(await readFile(join(this.opts.root, LOCAL_FILE), "utf8")) as Partial<LocalState>;
       if (typeof raw.allowed === "boolean") out.allowed = raw.allowed;
       if (typeof raw.failedStarts === "number" && Number.isSafeInteger(raw.failedStarts) && raw.failedStarts > 0) out.failedStarts = raw.failedStarts;
       for (const [id, t] of Object.entries(raw.trust ?? {})) {
@@ -432,8 +634,9 @@ export class ModulePackService {
           this.opts.log?.(`local module record ${id} refused: ${errorText(error)}`);
         }
       }
-    } catch {
-      // no file yet, or unreadable: nothing is trusted
+    } catch (error) {
+      if (isIoFailure(error)) throw error;
+      // Missing or invalid file: nothing is trusted
     }
     return out;
   }
@@ -445,13 +648,16 @@ export class ModulePackService {
     renameSync(tmp, join(this.opts.root, LOCAL_FILE));
   }
 
-  private readState(): PackState {
+  private async readState(): Promise<PackState> {
     try {
-      const raw = JSON.parse(readFileSync(join(this.opts.root, STATE_FILE), "utf8")) as Partial<PackState>;
+      const raw = JSON.parse(await readFile(join(this.opts.root, STATE_FILE), "utf8")) as Partial<PackState>;
       const active: Record<string, string> = {};
       if (raw && typeof raw.active === "object" && raw.active) for (const [k, v] of Object.entries(raw.active)) if (isPackModuleId(k) && parsePackVersion(v)) active[k] = v as string;
-      return { v: 1, serial: typeof raw.serial === "number" && Number.isSafeInteger(raw.serial) && raw.serial > 0 ? raw.serial : 0, active };
-    } catch {
+      const installs = Object.fromEntries(Object.entries(raw.installs ?? {}).filter(([id, token]) =>
+        Object.hasOwn(active, id) && typeof token === "string" && /^[a-f0-9]{32}$/.test(token)));
+      return { v: 1, serial: typeof raw.serial === "number" && Number.isSafeInteger(raw.serial) && raw.serial > 0 ? raw.serial : 0, active, installs };
+    } catch (error) {
+      if (isIoFailure(error)) throw error;
       return { v: 1, serial: 0, active: {} };
     }
   }
@@ -459,19 +665,30 @@ export class ModulePackService {
   private writeState(): void {
     mkdirSync(this.opts.root, { recursive: true });
     const tmp = join(this.opts.root, `.state-${process.pid}-${randomBytes(4).toString("hex")}.tmp`);
-    writeFileSync(tmp, JSON.stringify(this.state, null, 2));
-    renameSync(tmp, join(this.opts.root, STATE_FILE));
+    try {
+      writeFileSync(tmp, JSON.stringify(this.state, null, 2), { flush: true });
+      renameSync(tmp, join(this.opts.root, STATE_FILE));
+    } finally {
+      rmSync(tmp, { force: true });
+    }
   }
 
   // ---- view ----
 
-  view(): ModulePacksView {
-    this.load();
+  async view(): Promise<ModulePacksView> {
+    await this.ready();
+    return this.snapshot();
+  }
+
+  private snapshot(): ModulePacksView {
     const api = this.opts.appModuleApi;
     const installed: InstalledPackView[] = [...this.verified.values()]
       .map(({ pack, local }) => ({
         id: pack.id,
         version: pack.version,
+        unpackedBytes: pack.files.reduce((sum, file) => sum + file.size, 0),
+        ...(!local && this.state.active[pack.id] === pack.version && this.state.installs?.[pack.id]
+          ? { installId: this.state.installs[pack.id] } : {}),
         moduleApi: pack.moduleApi,
         compat: packCompat(pack.moduleApi, api),
         entry: packFileUrl(pack.id, pack.version, pack.entry),
@@ -488,13 +705,16 @@ export class ModulePackService {
       testKey: this.opts.source.testKey,
       ...(Object.keys(this.migrations).length ? { migrations: { ...this.migrations } } : {}),
       installed,
+      ...(this.deferred.size ? { deferred: [...this.deferred].map(([id, { retryAt, code }]) =>
+        ({ id, retryAt, ...(code ? { code } : {}) })) } : {}),
       broken: [...this.broken],
       index: c
         ? {
             serial: c.index.serial,
             generatedAt: c.index.generatedAt,
             checkedAt: c.checkedAt,
-            packs: c.index.packs.map((p) => ({ id: p.id, version: p.version, moduleApi: p.moduleApi, compat: packCompat(p.moduleApi, api), size: p.archive.size, ...(p.title ? { title: p.title } : {}), ...(p.description ? { description: p.description } : {}) })),
+            ...(c.offlineDir ? { offline: true } : {}),
+            packs: c.index.packs.filter((p) => !isRetiredModuleId(p.id)).map((p) => ({ id: p.id, version: p.version, moduleApi: p.moduleApi, compat: packCompat(p.moduleApi, api), size: p.archive.size, unpackedBytes: p.files.reduce((sum, file) => sum + file.size, 0), ...(p.title ? { title: p.title } : {}), ...(p.description ? { description: p.description } : {}) })),
           }
         : null,
       checking: !!this.checking,
@@ -506,26 +726,44 @@ export class ModulePackService {
   }
 
   private emit(): void {
-    this.opts.onChange?.(this.view());
+    if (!this.disposed) this.opts.onChange?.(this.snapshot());
   }
 
   // ---- check ----
 
   check(): Promise<ModulePacksView> {
-    this.load();
+    if (!this.loaded || this.loading) return this.ready().then(() => this.check());
     this.checking ??= this.runCheck().finally(() => {
       this.checking = null;
+      this.scheduleRetry();
       this.emit();
     });
     this.emit();
-    return this.checking;
+    return this.checking.then(() => this.snapshot());
   }
 
-  private async runCheck(): Promise<ModulePacksView> {
+  checkOffline(): Promise<ModulePacksView> {
+    if (!this.loaded || this.loading) return this.ready().then(() => this.checkOffline());
+    if (this.operation || this.checking || this.localBusy) throw new PackError("busy", "another module operation is in progress");
+    this.checking = this.runCheck(true).finally(() => {
+      this.checking = null;
+      this.scheduleRetry();
+      this.emit();
+    });
+    this.emit();
+    return this.checking.then(() => this.snapshot());
+  }
+
+  private async runCheck(offline = false): Promise<ModulePacksView> {
     const { source } = this.opts;
     try {
-      const bytes = await fetchCapped(this.opts.transport, source.indexUrl, LIMITS.indexBytes, source.extraOrigins);
-      const signature = (await fetchCapped(this.opts.transport, source.signatureUrl, LIMITS.signatureBytes, source.extraOrigins)).toString("utf8");
+      const dir = offline ? await this.opts.pickOffline?.() : null;
+      if (offline && !dir) return this.snapshot();
+      if (dir && !isPlainDir(dir)) throw Error("invalid offline directory");
+      const bytes = dir ? readCapped(join(dir, MODULES_INDEX_FILE), LIMITS.indexBytes)
+        : await fetchCapped(this.opts.transport, source.indexUrl, LIMITS.indexBytes, source.extraOrigins);
+      const signature = (dir ? readCapped(join(dir, `${MODULES_INDEX_FILE}.minisig`), LIMITS.signatureBytes)
+        : await fetchCapped(this.opts.transport, source.signatureUrl, LIMITS.signatureBytes, source.extraOrigins)).toString("utf8");
       try {
         verifyData(bytes, signature, source.keys, MODULES_INDEX_FILE);
       } catch (error) {
@@ -537,25 +775,42 @@ export class ModulePackService {
       } catch (error) {
         throw new FetchError("invalid", `the module index is not valid: ${errorText(error)}`);
       }
-      if (index.serial < this.state.serial) throw new FetchError("invalid", `the module index is older (serial ${index.serial}) than one already seen (${this.state.serial})`);
+      if (index.serial < this.state.serial) {
+        const error = `the module index is older (serial ${index.serial}) than one already seen (${this.state.serial})`;
+        this.checkError = { kind: "invalid", error, olderIndex: { offered: index.serial, minimum: this.state.serial } };
+        this.opts.log?.(`module index check failed: ${error}`);
+        return this.snapshot();
+      }
+      const signedIds = new Set(index.packs.map(pack => pack.id));
+      if (dir) {
+        index = { ...index, packs: index.packs.filter(pack => {
+          if (isRetiredModuleId(pack.id)) return false;
+          try {
+            const info = lstatSync(join(dir, pack.archive.name));
+            return info.isFile() && !info.isSymbolicLink() && info.size === pack.archive.size;
+          } catch { return false; }
+        }) };
+        if (!index.packs.length) throw Error("no offline archives");
+      }
       if (index.serial > this.state.serial) {
         this.state.serial = index.serial;
         this.writeState();
       }
-      this.checked = { index, bytes, signature, checkedAt: (this.opts.now ?? Date.now)() };
+      this.checked = { index, signedIds, bytes, signature, checkedAt: (this.opts.now ?? Date.now)(), ...(dir ? { offlineDir: dir } : {}) };
       this.checkError = null;
     } catch (error) {
-      this.checkError = error instanceof FetchError ? { kind: error.kind, error: error.message } : { kind: "unreachable", error: errorText(error) };
+      this.checkError = offline ? { kind: "invalid", error: "offline_index_invalid" }
+        : error instanceof FetchError ? { kind: error.kind, error: error.message } : { kind: "unreachable", error: errorText(error) };
       this.opts.log?.(`module index check failed: ${this.checkError.error}`);
     }
-    return this.view();
+    return this.snapshot();
   }
 
   // ---- install / remove ----
 
   /** First-party upgrade payload; IPC admits only the fixed upgrade module ids. */
-  seedBundled(id: UpgradePackId): ModulePacksView {
-    this.load();
+  async seedBundled(id: UpgradePackId): Promise<ModulePacksView> {
+    while (!this.loaded || this.loading) await this.ready();
     const dir = this.opts.upgradePayload;
     const root = this.opts.root;
     const baseline = UPGRADE_PACK_BASELINES[id];
@@ -563,9 +818,9 @@ export class ModulePackService {
     const answer = (state: PackMigration) => {
       this.migrations[id] = state;
       this.emit();
-      return this.view();
+      return this.snapshot();
     };
-    if (this.operation || this.localBusy) return answer("busy");
+    if (this.operation || this.localBusy || this.deferred.has(id)) return answer("busy");
     if (this.localState.trust[id]) return answer("kept");
     if (exists(marker)) return answer("complete");
     const current = this.verified.get(id);
@@ -604,10 +859,33 @@ export class ModulePackService {
     }
   }
 
+  installMissing(req: { id: string; version: string; serial: number; offline: boolean }): Promise<ModulePacksView> {
+    if (!this.loaded || this.loading) return this.ready().then(() => this.installMissing(req));
+    const idDir = join(this.opts.root, req.id);
+    if (!DESKTOP_CHOICES.includes(req.id) || this.checking || this.localBusy || !this.checked ||
+        this.checked.index.serial !== req.serial || !!this.checked.offlineDir !== req.offline ||
+        this.deferred.has(req.id) || this.verified.has(req.id) || this.localState.trust[req.id] ||
+        (exists(idDir) && (!isPlainDir(idDir) || readdirSync(idDir).length))) {
+      throw new PackError("selection_changed", "module selection changed");
+    }
+    return this.install({ id: req.id, version: req.version });
+  }
+
+  undoInstall(req: { id: string; installId: string }): Promise<ModulePacksView> {
+    if (!this.loaded || this.loading) return this.ready().then(() => this.undoInstall(req));
+    const current = this.verified.get(req.id);
+    if (!DESKTOP_CHOICES.includes(req.id) || !current || current.local || this.localState.trust[req.id] ||
+        this.state.active[req.id] !== current.pack.version || this.state.installs?.[req.id] !== req.installId) {
+      throw new PackError("selection_changed", "module selection changed");
+    }
+    return this.remove({ id: req.id });
+  }
+
   async install(req: { id: string; version?: string; allowOlder?: boolean }): Promise<ModulePacksView> {
-    this.load();
+    while (!this.loaded || this.loading) await this.ready();
     if (this.operation) throw new PackError("busy", `busy with ${this.operation.id}`);
     const id = req.id;
+    if (this.deferred.has(id)) throw new PackError("busy", `busy verifying ${id}`);
     this.operation = { id, action: "install", version: req.version ?? null, step: null };
     this.lastError = null;
     this.emit();
@@ -621,7 +899,7 @@ export class ModulePackService {
       else if (this.checking) await this.checking;
       const checked = this.checked;
       if (!checked) throw new PackError("no_index", this.checkError?.error ?? "the module index is not available");
-      const candidates = checked.index.packs.filter((p) => p.id === id);
+      const candidates = isRetiredModuleId(id) ? [] : checked.index.packs.filter((p) => p.id === id);
       if (!candidates.length) throw new PackError("not_in_index", `${id} is not in the module index`);
       const pack = req.version
         ? candidates.find((p) => p.version === req.version)
@@ -633,20 +911,33 @@ export class ModulePackService {
       if (current && comparePackVersions(pack.version, current.pack.version) < 0 && !req.allowOlder) {
         throw new PackError("downgrade_refused", `${id} ${pack.version} is older than the installed ${current.pack.version}`);
       }
-      this.step({ id, action: "install", version: pack.version, step: "download" });
       mkdirSync(root, { recursive: true });
+      const needed = pack.files.reduce((sum, file) => sum + file.size, checked.bytes.length + (checked.offlineDir ? 0 : pack.archive.size));
+      let freeBytes: number | undefined;
       try {
-        await download(this.opts.transport, pack.archive.url, downloadPath, { max: LIMITS.archiveBytes, size: pack.archive.size, extraOrigins: this.opts.source.extraOrigins });
+        const space = statfsSync(root);
+        freeBytes = space.bavail * space.bsize;
       } catch (error) {
-        throw new PackError("download_failed", errorText(error));
+        this.opts.log?.(`module pack ${id}: free space check skipped: ${errorText(error)}`);
+      }
+      if (freeBytes !== undefined && freeBytes < needed) throw new PackError("disk_full", "not enough free disk space");
+      if (!checked.offlineDir) {
+        this.step({ id, action: "install", version: pack.version, step: "download" });
+        try {
+          await download(this.opts.transport, pack.archive.url, downloadPath, { max: LIMITS.archiveBytes, size: pack.archive.size, extraOrigins: this.opts.source.extraOrigins });
+        } catch (error) {
+          throw new PackError("download_failed", errorText(error));
+        }
       }
 
       this.step({ id, action: "install", version: pack.version, step: "verify" });
       let files: Map<string, Buffer>;
       try {
-        files = verifiedPackFiles(readFileSync(downloadPath), pack);
+        const dir = checked.offlineDir;
+        if (dir && !isPlainDir(dir)) throw Error("offline directory unavailable");
+        files = verifiedPackFiles(dir ? readCapped(join(dir, pack.archive.name), LIMITS.archiveBytes) : readFileSync(downloadPath), pack);
       } catch (error) {
-        throw new PackError("verify_failed", errorText(error));
+        throw new PackError("verify_failed", checked.offlineDir ? "offline_archive_invalid" : errorText(error));
       } finally {
         rmSync(downloadPath, { force: true });
       }
@@ -668,9 +959,10 @@ export class ModulePackService {
       rmSync(staging, { recursive: true, force: true });
       rmSync(trash, { recursive: true, force: true });
       this.operation = null;
+      this.scheduleRetry();
       this.emit();
     }
-    return this.view();
+    return this.snapshot();
   }
 
   /** Stages the files and swaps them in; whatever was there before comes back if the new copy fails its check. */
@@ -678,6 +970,8 @@ export class ModulePackService {
     const idDir = join(this.opts.root, id);
     const target = join(idDir, version);
     const hadTrust = this.localState.trust[id];
+    const previous = this.state.active[id];
+    const previousInstall = this.state.installs?.[id];
     let movedOld = false;
     let placed = false;
     try {
@@ -704,20 +998,30 @@ export class ModulePackService {
       placed = true;
       const verified = this.verifyInstalled(target, id, version);
       if (hadTrust || "trust" in proof) this.writeLocal();
-      rmSync(trash, { recursive: true, force: true });
+      this.state.active[id] = version;
+      (this.state.installs ??= {})[id] = randomBytes(16).toString("hex");
+      this.writeState();
       this.verified.set(id, { pack: verified, dir: target, ...("trust" in proof ? { local: true as const } : {}) });
       this.broken = this.broken.filter((b) => b.id !== id);
       this.held = this.held.filter((h) => h.id !== id);
-      this.state.active[id] = version;
-      this.writeState();
-      for (const v of safeList(idDir)) if (v !== version) rmSync(join(idDir, v), { recursive: true, force: true });
     } catch (error) {
       // Put back whatever was there before (a reinstall of the same version).
+      if (previous) this.state.active[id] = previous;
+      else delete this.state.active[id];
+      if (previousInstall) (this.state.installs ??= {})[id] = previousInstall;
+      else delete this.state.installs?.[id];
       if (placed) rmSync(target, { recursive: true, force: true });
       if (movedOld && !exists(target)) renameSync(trash, target);
       if (hadTrust) this.localState.trust[id] = hadTrust;
       else delete this.localState.trust[id];
+      if (hadTrust || "trust" in proof) this.writeLocal();
       throw new PackError("unpack_failed", errorText(error));
+    }
+    try {
+      rmSync(trash, { recursive: true, force: true });
+      for (const old of safeList(idDir)) if (old !== version) rmSync(join(idDir, old), { recursive: true, force: true });
+    } catch (error) {
+      this.opts.log?.(`module pack ${id} cleanup failed: ${errorText(error)}`);
     }
   }
 
@@ -728,14 +1032,14 @@ export class ModulePackService {
    * the same tar reader, limits, entry parser and moduleApi check; only the proof differs (the owner's yes).
    */
   async installLocal(): Promise<ModulePacksView> {
-    this.load();
+    while (!this.loaded || this.loading) await this.ready();
     const local = this.opts.local;
     if (!local || !this.localAllowed()) {
       this.localError = "local modules are off";
       this.emit();
-      return this.view();
+      return this.snapshot();
     }
-    if (this.localBusy || this.operation) return this.view();
+    if (this.localBusy || this.operation) return this.snapshot();
     this.localBusy = true;
     this.localError = null;
     this.emit();
@@ -744,14 +1048,15 @@ export class ModulePackService {
     const trash = join(this.opts.root, `.trash-${tag}`);
     try {
       const path = await local.prompts.pickFile();
-      if (!path) return this.view();
+      if (!path) return this.snapshot();
       const { pack, files, sha256: digest, author } = this.readLocalArchive(path);
+      if (this.deferred.has(pack.id)) throw new PackError("busy", `busy verifying ${pack.id}`);
       await this.refuseTakenId(pack.id, local);
       const current = this.verified.get(pack.id) ?? null;
       const held = this.held.find((h) => h.id === pack.id) ?? null;
       const confirmed = await local.prompts.confirmInstall({ id: pack.id, ...(pack.title ? { title: pack.title } : {}), version: pack.version, author, path, sha256: digest, replaces: current?.pack.version ?? held?.version ?? null, ...(local.internal && readsAppInternals(pack.host) ? { internal: true } : {}) });
-      if (!confirmed) return this.view();
-      if (this.view().operation) throw new PackError("busy", "busy with another module");
+      if (!confirmed) return this.snapshot();
+      if (this.snapshot().operation) throw new PackError("busy", "busy with another module");
       this.operation = { id: pack.id, action: "install", version: pack.version, step: "unpack" };
       this.emit();
       mkdirSync(this.opts.root, { recursive: true });
@@ -765,9 +1070,10 @@ export class ModulePackService {
       rmSync(trash, { recursive: true, force: true });
       this.operation = null;
       this.localBusy = false;
+      this.scheduleRetry();
       this.emit();
     }
-    return this.view();
+    return this.snapshot();
   }
 
   private readLocalArchive(path: string): { pack: ModuleIndexPack; files: Map<string, Buffer>; sha256: string; author: string | null } {
@@ -799,20 +1105,21 @@ export class ModulePackService {
     const idDir = join(this.opts.root, id);
     if (safeList(idDir).some((v) => exists(join(idDir, v, SIGNED_DIR)))) throw new Error(`${id} is installed as a signed module, so a local module cannot use its id`);
     if (!this.checked) await (this.checking ?? this.check());
-    if (this.checked?.index.packs.some((p) => p.id === id)) throw new Error(`${id} is published as a signed module, so a local module cannot use its id`);
+    if (this.checked?.signedIds?.has(id)) throw new Error(`${id} is published as a signed module, so a local module cannot use its id`);
   }
 
   /** On: only after the owner's yes in main's own dialog. Off: no dialog, nothing is lost. */
   async allowLocal(allow: boolean): Promise<ModulePacksView> {
-    this.load();
+    while (!this.loaded || this.loading) await this.ready();
     const local = this.opts.local;
-    if (!local || allow === this.localAllowed() || this.localBusy) return this.view();
+    if (!local || allow === this.localAllowed() || this.localBusy) return this.snapshot();
     if (allow) {
       this.localBusy = true;
       try {
-        if (!(await local.prompts.confirmAllow())) return this.view();
+        if (!(await local.prompts.confirmAllow())) return this.snapshot();
       } finally {
         this.localBusy = false;
+        this.scheduleRetry();
       }
     }
     this.localState.allowed = allow;
@@ -820,6 +1127,7 @@ export class ModulePackService {
     this.writeLocal();
     this.held = [];
     for (const [id, t] of Object.entries(this.localState.trust)) {
+      if (this.deferred.has(id)) continue;
       const dir = join(this.opts.root, id, t.version);
       if (!exists(dir)) continue;
       const hold = this.localHold(id, t.version);
@@ -836,26 +1144,25 @@ export class ModulePackService {
       }
     }
     this.emit();
-    return this.view();
+    return this.snapshot();
   }
 
   /** A local module failed to activate: off until its file is installed again, and the reason stays on show. */
   localFailed(req: { id: string; version: string; reason: string }): ModulePacksView {
-    this.load();
+    if (!this.loaded || this.loading || this.deferred.has(req.id)) throw new PackError("busy", "module packs are starting");
     const trust = this.localState.trust[req.id];
-    if (!trust || trust.version !== req.version || trust.failed) return this.view();
+    if (!trust || trust.version !== req.version || trust.failed) return this.snapshot();
     trust.failed = req.reason;
     this.writeLocal();
     this.verified.delete(req.id);
     this.held.push({ id: req.id, version: req.version, reason: "failed", detail: req.reason });
     this.emit();
-    return this.view();
+    return this.snapshot();
   }
 
   /** The app ran long enough with local modules loaded: the count of failed starts begins again. */
   localStartHealthy(): void {
-    this.load();
-    if (!this.localState.failedStarts) return;
+    if (!this.loaded || !this.localState.failedStarts) return;
     this.localState.failedStarts = 0;
     this.writeLocal();
   }
@@ -866,7 +1173,7 @@ export class ModulePackService {
   }
 
   async remove(req: { id: string }): Promise<ModulePacksView> {
-    this.load();
+    while (!this.loaded || this.loading) await this.ready();
     if (this.operation) throw new PackError("busy", `busy with ${this.operation.id}`);
     const id = req.id;
     // A local module: main's own dialog, which also asks about its data folder. A signed pack falls back to the bundled
@@ -874,26 +1181,32 @@ export class ModulePackService {
     const data = this.opts.local?.data;
     let deleteData = false;
     if (this.localState.trust[id] && data) {
-      if (this.localBusy) return this.view();
+      if (this.localBusy) return this.snapshot();
       this.localBusy = true;
       try {
-        const choice = await data.confirmRemove(id, data.has(id) ? data.bytes(id) : null);
-        if (!choice) return this.view();
+        const choice = await data.confirmRemove(id, data.has(id) ? await data.bytes(id) : null);
+        if (!choice) return this.snapshot();
         deleteData = choice === "delete";
       } finally {
         this.localBusy = false;
+        this.scheduleRetry();
       }
       // An install may have started while the dialog was open.
       const started = this.operation as ModulePacksView["operation"];
       if (started) throw new PackError("busy", `busy with ${started.id}`);
     }
     try {
-      if (deleteData) await data!.delete(id);
+      if (deleteData) {
+        this.localBusy = true;
+        try { await data!.delete(id); } finally { this.localBusy = false; this.scheduleRetry(); }
+      }
       rmSync(join(this.opts.root, id), { recursive: true, force: true });
+      if (this.deferred.delete(id)) this.scheduleRetry();
       this.verified.delete(id);
       this.broken = this.broken.filter((b) => b.id !== id);
       this.held = this.held.filter((h) => h.id !== id);
       delete this.state.active[id];
+      delete this.state.installs?.[id];
       this.writeState();
       if (this.localState.trust[id]) {
         delete this.localState.trust[id];
@@ -904,12 +1217,11 @@ export class ModulePackService {
       this.lastError = { id, action: "remove", message: errorText(error), code: null };
     }
     this.emit();
-    return this.view();
+    return this.snapshot();
   }
 
   /** Ids of installed packs that load now, signed or local (module data, §30.6). */
   installedIds(): string[] {
-    this.load();
     return [...this.verified.keys()];
   }
 
@@ -917,13 +1229,11 @@ export class ModulePackService {
 
   /** A verified pack's file paths under `prefix` (the desk pet's art, §29). */
   dataPaths(id: string, prefix: string): string[] {
-    this.load();
     return this.verified.get(id)?.pack.files.map((f) => f.path).filter((p) => p.startsWith(prefix)) ?? [];
   }
 
   /** A verified pack's file, hashed again on this read; a mismatch marks the pack broken. */
   dataFile(id: string, path: string): Buffer | null {
-    this.load();
     const entry = this.verified.get(id);
     const file = entry?.pack.files.find((f) => f.path === path);
     return entry && file ? this.readVerified(entry, file) : null;
@@ -948,7 +1258,6 @@ export class ModulePackService {
 
   /** The cutex-module:// handler: a verified pack's file, hashed again; 404 for anything else. */
   respond(request: Request): Response {
-    this.load();
     const notFound = () => new Response("not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
     if (request.method !== "GET") return notFound();
     let url: URL;
@@ -986,6 +1295,46 @@ export class ModulePackService {
 }
 
 // ---- small fs / network helpers ----
+
+function isMissing(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
+function isIoFailure(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return !!code && /^E[A-Z]+$/.test(code) && code !== "ENOENT" && code !== "ENOTDIR";
+}
+
+function checkPaths(pack: ModuleIndexPack, files: string[]): void {
+  const listed = new Set(pack.files.map(f => f.path));
+  for (const path of files) {
+    if (path !== SIGNED_DIR && !path.startsWith(`${SIGNED_DIR}/`) && !listed.has(path)) throw new Error(`unexpected file ${path}`);
+  }
+}
+
+function checkHash(file: ModuleIndexPack["files"][number], data: Buffer, local: boolean): void {
+  if (data.length !== file.size || sha256(data) !== file.sha256) throw new Error(`${file.path} does not match its ${local ? "recorded" : "signed"} hash`);
+}
+
+async function listFilesAsync(dir: string, prefix = ""): Promise<string[]> {
+  const out: string[] = [];
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isSymbolicLink()) throw new Error(`${rel} is a symbolic link`);
+    if (entry.isDirectory()) out.push(...await listFilesAsync(join(dir, entry.name), rel));
+    else if (entry.isFile()) out.push(rel);
+    else throw new Error(`${rel} is not a regular file`);
+  }
+  return out;
+}
+
+async function readCappedAsync(path: string, max: number): Promise<Buffer> {
+  const s = await lstat(path);
+  if (!s.isFile() || s.isSymbolicLink()) throw new Error(`${path} is not a regular file`);
+  if (s.size > max) throw new Error(`${path} is larger than ${max} bytes`);
+  return readFile(path);
+}
 
 function exists(path: string): boolean {
   try {

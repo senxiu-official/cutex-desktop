@@ -23,7 +23,7 @@ describe("parseFileLink", () => {
 describe("resolveFileHref", () => {
   const root = "/mnt/data/Projects/Cutex/cutex";
   const home = "/home/jy";
-  it("keeps absolute paths outside the root as host paths (not previewable)", () => {
+  it("keeps absolute paths outside the root as host paths", () => {
     expect(resolveFileHref("/home/jy/.cutex/reports/issue.md", root)).toEqual({ path: "/home/jy/.cutex/reports/issue.md", abs: "/home/jy/.cutex/reports/issue.md", rel: null, line: null });
     expect(resolveFileHref("C:\\Users\\sam\\notes.md:7", "D:\\Apps\\cutex-desktop")).toEqual({ path: "C:\\Users\\sam\\notes.md", abs: "C:\\Users\\sam\\notes.md", rel: null, line: 7 });
   });
@@ -44,7 +44,9 @@ describe("resolveFileHref", () => {
   it("relative paths: workspace-relative with a root, still a file ref without one", () => {
     expect(resolveFileHref("docs/issue.md#L4", root)).toEqual({ path: "docs/issue.md", abs: "/mnt/data/Projects/Cutex/cutex/docs/issue.md", rel: "docs/issue.md", line: 4 });
     expect(resolveFileHref("docs/issue.md", null)).toEqual({ path: "docs/issue.md", abs: null, rel: "docs/issue.md", line: null });
-    expect(resolveFileHref("../up.md", root)).toEqual({ path: "../up.md", abs: null, rel: null, line: null });
+    expect(resolveFileHref("../up.md", root)).toEqual({ path: "../up.md", abs: "/mnt/data/Projects/Cutex/up.md", rel: null, line: null });
+    expect(resolveFileHref("../up.md", "D:/work/repo")).toMatchObject({ abs: "D:\\work\\up.md", rel: null });
+    expect(resolveFileHref("../up.md", null)?.abs).toBeNull();
   });
   it("a bare file name with a line suffix is a file, not a scheme", () => {
     expect(resolveFileHref("README.md:12", root)).toMatchObject({ rel: "README.md", line: 12 });

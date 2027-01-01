@@ -12,13 +12,37 @@
 //   running   kks starts with a rotation waiting for its note (banner, 查看 opens the progress)
 import type { DesktopApi, DirectorRotation, DirectorRotationResult, DirectorRotationStart, DirectorRotationState, MemoryCheck, ProjectMemoryMutation, ProjectMemoryView } from "../../../../shared/ipc";
 import { isTerminalRotation, nextSuccessorName, ROTATION_UPDATED_METHOD, rotationCancellable, rotationWaiting } from "../../../../shared/directorRotation";
-import type { MockCore, ModuleMock } from "../../dev/mockTypes";
+import { BOUNDED_BUS_FEATURE } from "../../../../shared/boundedBus";
+import type { MockCore, MockMemoryRevert, ModuleMock } from "../../dev/mockTypes";
 import { indexLineReferences, MEMORY_INDEX_FILE, memoryDraftProblems, memoryFileProblem, nextMemoryIndex, parseMemory } from "../../../../shared/projectMemory";
 import { MEMBER_SETTINGS_CHANGED, MEMBER_SETTINGS_FEATURE, MEMBER_SETTINGS_UNKNOWN } from "../../../../shared/memberSettings";
+import { MEMORY_CREATED_VERSION_FEATURE, MEMORY_REVERT_FEATURE, MEMORY_REWIND_RELEASE_FEATURE, type MemoryAuthor, type MemoryItem, type MemoryPreview, type MemoryReceipt, type MemoryVersion, type MemoryVersionResult, type PendingRewind } from "../../../../shared/memoryRevert";
 import { OPERATOR_ACTION_SCHEMA, type OperatorActionReceipt, type OperatorActionRequest, type OperatorGrant, type OperatorProjectMember, type OperatorProjectWorkspace } from "@cutex-desktop/cutex-client";
 
 // project-member-settings-v1 scenes (see the end of this file).
 const MEMBER_PARAMS = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
+// ?operator&operatorTab=communications&projectComms: current and older sent history.
+const previewComms = MEMBER_PARAMS.has("projectComms");
+// memory-revert-v1 (the end of this file): `?noMemoryRevert` / `?legacy` = a host without it; `?noRewindRelease`: without
+// memory-rewind-release-v1 (no 解除保护).
+const MEMORY_REVERT_ON = !MEMBER_PARAMS.has("noMemoryRevert") && !MEMBER_PARAMS.has("legacy");
+/** memory-created-version-v1: owner changes report the version they recorded (`?noCreatedVersion`: an older host). */
+const MEMORY_CREATED_ON = MEMORY_REVERT_ON && !MEMBER_PARAMS.has("noCreatedVersion");
+const notes: [number, string, string, string, string][] = [
+  [4 * 86400, "lead", "eva", "note", "之前的回归数据已经归档。"],
+  [86400, "eva", "lead", "wake", "请把队列的复现步骤整理一下。"],
+  [1860, "lead", "helper", "note", "并发测试记得覆盖两次提交。原来的单次用例可以保留。"],
+  [735, "eva", "sora", "note", "文档里补一下新入口的截图。"],
+  [265, "sora", "eva", "note", "已补齐窄栏截图。深色版也放在同一目录下。"],
+  [130, "eva", "lead", "wake", "先核对队列的版本号，再跑一次并发测试。"],
+  [50, "lead", "eva", "note", "Helper 已经开始跑测试了。结果出来后我会再检查一次。"],
+  [32, "eva", "helper", "note", "保留复现日志，方便复审。"],
+  // Delegation lines cutex writes first on a bus note (a revision, a continuation, a line this app does not know): the
+  // page reads them as rows of that delegation, never the raw line (lib/delegationHeaders).
+  [40, "lead", "helper", "note", "[delegation ask-run · revision v2 (supersedes v1)] from agent lead\n改成只校验 CAS 版本号，不再比较整条记录；其余步骤不变。\n(Confirm you applied it: delegation_progress(delegation=\"ask-run\", ack=\"v2\", text=\"…\").)"],
+  [36, "lead", "helper", "wake", "[delegation ask-queue2 · attempt 2 · continue] from agent lead\n接着上次停下的地方，把两次提交的并发用例补完。"],
+  [34, "lead", "helper", "note", "[delegation ask-run · handoff-check] from agent lead\n交接前确认分支已推到镜像。"],
+];
 const MEMBER_SETTINGS_OLD = MEMBER_PARAMS.has("memberSettingsOld");
 const MEMBER_REVERT = MEMBER_PARAMS.get("memberRevert");
 
@@ -245,6 +269,8 @@ async function start(core: MockCore, request: DirectorRotationStart): Promise<Di
   }
   const director = [...sidebar.active, ...sidebar.retired].find((s) => s.cutexSessionId === request.expectedDirectorCutexSessionId);
   const name = director?.formalAgentName || director?.displayName || request.expectedDirectorCutexSessionId;
+  // owner-rotation-existing-v1: an existing member takes the seat after the note (its name; nothing created).
+  const member = request.successorCutexSessionId ? sidebar.active.find((s) => s.cutexSessionId === request.successorCutexSessionId) : undefined;
   const cwd = request.successor.cwd ?? director?.cwd ?? project.workspace_root ?? "D:\\Programs";
   const base = project.workspace_root ?? director?.cwd ?? cwd;
   const now = Date.now();
@@ -260,7 +286,7 @@ async function start(core: MockCore, request: DirectorRotationStart): Promise<Di
     expectedAuthorityEpoch: request.expectedAuthorityEpoch,
     disposition: request.predecessor,
     successorSpec: {
-      name: request.successor.name ?? nextSuccessorName(name),
+      name: member?.displayName ?? request.successor.name ?? nextSuccessorName(name),
       profile: request.successor.profile ?? director?.profile ?? null,
       model: request.successor.model ?? null,
       reasoningEffort: request.successor.reasoningEffort ?? null,
@@ -297,11 +323,20 @@ export const mock: ModuleMock = {
   // project-memory: the 记忆 tab's 新建 / 编辑 / 删除 (memoryApi below; `?legacy` keeps the list read-only).
   // project-memory-index-v2: groups, areas, 需要处理 and a generated (read-only) MEMORY.md (`?legacy`: the old list).
   // project-member-settings-v1: Eva (Director of cutex-desktop) changed Lead's settings (timeline rows, 撤销); `?memberSettingsOld` = a host without it.
-  features: { new: ["project-optional-director", "owner-rotation", "project-create-workspace-root", "project-icon", "project-memory", "project-memory-index-v2", ...(MEMBER_SETTINGS_OLD ? [] : [MEMBER_SETTINGS_FEATURE])] },
+  features: { new: [...(previewComms ? [BOUNDED_BUS_FEATURE] : []), "project-archive-members", "project-optional-director", "owner-rotation", "owner-rotation-existing-v1", "project-create-workspace-root", "project-icon", "project-icon-pictures", "project-memory", "project-memory-index-v2", ...(MEMORY_REVERT_ON ? [MEMORY_REVERT_FEATURE, ...(MEMBER_PARAMS.has("noRewindRelease") ? [] : [MEMORY_REWIND_RELEASE_FEATURE]), ...(MEMORY_CREATED_ON ? [MEMORY_CREATED_VERSION_FEATURE] : [])] : []), ...(MEMBER_SETTINGS_OLD ? [] : [MEMBER_SETTINGS_FEATURE])] },
   api(core) {
     seedOperator(core);
     return {
       ...memoryApi({ v2: !core.legacy }),
+      ...(previewComms ? { async busMessages(id, request) {
+        const messages = notes.filter(([, from]) => request.direction === "sent" && from === id)
+          .map(([ago, from, to, kind, body]) => ({
+            messageId: "preview-" + ago, fromCutexSessionId: from, toCutexSessionId: to, deliveryKind: kind,
+            sentAt: new Date(Date.now() - ago * 1000).toISOString(), body, state: "delivered",
+          }));
+        return { contractVersion: 1, cutexSessionId: id, direction: request.direction, messages,
+          page: { limit: 100, nextCursor: null, hasMore: false } };
+      } } : {}),
       async projectRead(projectId) { return readOperatorProject(core, projectId); },
       async revertMemberSettings(sessionId, eventId) { return revertMemberSettings(core, sessionId, eventId); },
       async operatorAction(request) { return actOperator(core, request); },
@@ -455,9 +490,10 @@ function generatedIndex(s: Store): string {
 }
 
 /** The memory part of the projects module's mock api (one store per project, kept for the page's lifetime). */
-export function memoryApi({ v2 = false }: { v2?: boolean } = {}): Pick<DesktopApi, "projectMemory" | "projectMemoryFile" | "projectMemoryWrite" | "projectMemoryDelete"> {
+export function memoryApi({ v2 = false }: { v2?: boolean } = {}): Pick<DesktopApi, "projectMemory" | "projectMemoryFile" | "projectMemoryWrite" | "projectMemoryDelete"> & Partial<Pick<DesktopApi, "projectMemoryVersions" | "projectMemoryVersion" | "projectMemoryVersionAction" | "projectMemoryRewindRelease">> {
   const stores = new Map<string, Store>();
   const store = (projectId: string) => stores.get(projectId) ?? (stores.set(projectId, seed(projectId, v2)), stores.get(projectId)!);
+  const history = memoryHistory(store, v2 && MEMORY_REVERT_ON);
   let conflictOnce = new URLSearchParams(location.search).has("memoryconflict");
   const indexOf = (s: Store) => (v2 ? (s.files.size > (s.files.has(MEMORY_INDEX_FILE) ? 1 : 0) ? generatedIndex(s) : null) : s.files.get(MEMORY_INDEX_FILE)?.content ?? null);
   const view = (projectId: string): ProjectMemoryView => {
@@ -488,9 +524,11 @@ export function memoryApi({ v2 = false }: { v2?: boolean } = {}): Pick<DesktopAp
   const refuse = (code: "invalid_memory_file" | "invalid_memory_content" | "memory_not_found" | "memory_index_read_only" | "other", message: string): ProjectMemoryMutation => ({ ok: false, code, message });
   return {
     async projectMemory(projectId) {
+      history.ensure(projectId);
       return view(projectId);
     },
     async projectMemoryFile(projectId, file) {
+      history.ensure(projectId);
       const s = store(projectId);
       const generated = v2 && file === MEMORY_INDEX_FILE ? indexOf(s) : null;
       const d = generated !== null ? { content: generated, updatedAt: new Date().toISOString() } : s.files.get(file);
@@ -516,6 +554,7 @@ export function memoryApi({ v2 = false }: { v2?: boolean } = {}): Pick<DesktopAp
       const current = existing ? revisionOf(existing.content) : null;
       if (expectedRevision !== current) return { ok: false, code: "revision_conflict", currentRevision: current, message: "revision_conflict: memory file revision does not match expectedRevision" };
       s.files.set(file, { content, updatedAt: new Date().toISOString() });
+      if (file !== MEMORY_INDEX_FILE) history.record(projectId, file, existing?.content ?? null, content, "management", null);
       let indexUpdated = false;
       if (updateIndex && file !== MEMORY_INDEX_FILE) {
         const fm = parseMemory(content);
@@ -533,14 +572,233 @@ export function memoryApi({ v2 = false }: { v2?: boolean } = {}): Pick<DesktopAp
       const current = revisionOf(existing.content);
       if (expectedRevision !== current) return { ok: false, code: "revision_conflict", currentRevision: current, message: "revision_conflict" };
       s.files.delete(file);
+      const created = history.record(projectId, file, existing.content, null, "management", null);
       const index = s.files.get(MEMORY_INDEX_FILE);
       let indexUpdated = false;
       if (index) {
         const kept = index.content.split("\n").filter((l) => !indexLineReferences(l, file));
         if (kept.length !== index.content.split("\n").length) (s.files.set(MEMORY_INDEX_FILE, { content: kept.join("\n"), updatedAt: new Date().toISOString() }), (indexUpdated = true));
       }
-      return { ok: true, file, revision: null, indexUpdated };
+      return { ok: true, file, revision: null, indexUpdated, ...(created ? { createdVersionId: created } : {}) };
     },
+    ...history.api,
+  };
+}
+
+// ---------- memory-revert-v1 (owner 2026-12-16) ----------
+// Recorded versions of each topic (`?noMemoryRevert` / `?legacy`: a host without them). The desktop project starts with
+// a baseline of every topic and, in the `?revertInbox` scene, the writes of agent A (review-a) in turns 59–61: an update
+// and a new topic (both restorable), a topic Mika changed afterwards (a conflict), a deleted topic, and an edit cutex
+// could not verify (a candidate). The revert preview of conversation/mock reads them through
+// `globalThis.__cutexMockMemoryRevert` (module mocks import no other module's mock).
+type Recorded = Omit<MemoryVersion, "current" | "canUndo" | "canForget"> & { before: string | null; after: string | null; projectId: string };
+const author = (sessionId: string, turnId: string, n: number): MemoryAuthor => ({ sessionId, threadId: `thread-${sessionId}`, turnId, callId: `call-${n}`, runtime: "native" });
+
+function memoryHistory(store: (projectId: string) => Store, on: boolean) {
+  const versions: Recorded[] = [];
+  let seq = 0;
+  const seeded = new Set<string>();
+  const push = (v: Omit<Recorded, "versionId" | "redacted" | "reason"> & { reason?: string | null }) => {
+    versions.push({ versionId: `mv-${++seq}`, redacted: false, reason: null, ...v });
+  };
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const seedOf = (projectId: string) => {
+    if (seeded.has(projectId)) return;
+    seeded.add(projectId);
+    const s = store(projectId);
+    if (projectId !== "desktop") {
+      for (const [file, d] of s.files) if (file !== MEMORY_INDEX_FILE) push({ projectId, file, createdAt: ago(60 * 24 * 3), operation: "baseline", source: "baseline", author: null, before: null, after: d.content });
+      return;
+    }
+    // Agent A's writes exist only in its scene (`?revertInbox`, read now: tests set the URL before the first read).
+    if (!new URLSearchParams(location.search).has("revertInbox")) {
+      for (const [file, d] of s.files) if (file !== MEMORY_INDEX_FILE) push({ projectId, file, createdAt: ago(60 * 24 * 5), operation: "baseline", source: "baseline", author: null, before: null, after: d.content });
+      return;
+    }
+    const put = (file: string, content: string | null) => { if (content === null) s.files.delete(file); else s.files.set(file, { content, updatedAt: new Date().toISOString() }); if (content !== null && !s.created.has(file)) s.created.set(file, day(0)); };
+    const slot = s.files.get("feedback-test-slot.md")?.content ?? null;
+    const relay = s.files.get("project-relay-sandbox.md")?.content ?? null;
+    const decisions = s.files.get("decisions.md")?.content ?? null;
+    const oldSlot = slot && slot.replace("最多同时 2 个", "最多同时 4 个").replace("共享测试槽", "共享测试槽（旧说法）");
+    const relayByA = relay && relay.replace("研究中。", "研究中。默认先关闭读取隔离。");
+    const tips = entry("project-old-tips", "旧的发布小贴士：发布前手动清缓存", "project", "发布前手动清一次 Vite 缓存。", "  areas: release\n");
+    const testEnv = entry("project-test-env", "测试用甲环境（A 在第 60 回合新增）", "project", "集成测试使用甲环境。", "  areas: testing\n");
+    // Baseline: every topic as it was when recording began (the ones A changed, as they were before A).
+    for (const [file, d] of s.files) {
+      if (file === MEMORY_INDEX_FILE) continue;
+      const before = file === "feedback-test-slot.md" ? oldSlot : file === "project-relay-sandbox.md" ? relay : d.content;
+      push({ projectId, file, createdAt: ago(60 * 24 * 5), operation: "baseline", source: "baseline", author: null, before: null, after: before });
+    }
+    push({ projectId, file: "project-old-tips.md", createdAt: ago(60 * 24 * 5), operation: "baseline", source: "baseline", author: null, before: null, after: tips });
+    // The owner edited one through the management API; an outside editor changed another.
+    push({ projectId, file: "user-owner-preferences.md", createdAt: ago(60 * 24 * 2), operation: "update", source: "management", author: null, before: s.files.get("user-owner-preferences.md")?.content ?? null, after: s.files.get("user-owner-preferences.md")?.content ?? null });
+    push({ projectId, file: "reference-h-archive.md", createdAt: ago(60 * 26), operation: "update", source: "external", author: null, before: s.files.get("reference-h-archive.md")?.content ?? null, after: s.files.get("reference-h-archive.md")?.content ?? null });
+    // A's turns 59–61 (review-a; the conversation mock's turn ids).
+    push({ projectId, file: "feedback-test-slot.md", createdAt: ago(28), operation: "update", source: "verified", author: author("review-a", "turn-59", 1), before: oldSlot, after: slot });
+    push({ projectId, file: "project-test-env.md", createdAt: ago(27), operation: "create", source: "verified", author: author("review-a", "turn-60", 2), before: null, after: testEnv });
+    put("project-test-env.md", testEnv);
+    push({ projectId, file: "project-relay-sandbox.md", createdAt: ago(27), operation: "update", source: "verified", author: author("review-a", "turn-60", 3), before: relay, after: relayByA });
+    push({ projectId, file: "project-old-tips.md", createdAt: ago(26), operation: "delete", source: "verified", author: author("review-a", "turn-61", 4), before: tips, after: null });
+    push({ projectId, file: "decisions.md", createdAt: ago(26), operation: "update", source: "candidate", author: author("review-a", "turn-61", 5), before: decisions, after: decisions, reason: "missing_evidence" });
+    // Mika changed the relay memory after A: a conflict for A's revert.
+    const relayByMika = relayByA && relayByA.replace("默认先关闭读取隔离。", "默认先关闭读取隔离；Mika 补充：等研究报告。");
+    push({ projectId, file: "project-relay-sandbox.md", createdAt: ago(12), operation: "update", source: "verified", author: author("mika", "turn-3", 6), before: relayByA, after: relayByMika });
+    put("project-relay-sandbox.md", relayByMika);
+    // Contract v4: an earlier Claude file rewind whose memory snapshot still waits for the owner (one file existed, one did not).
+    const snapOf = (file: string) => versions.find((v) => v.projectId === projectId && v.file === file && v.operation === "baseline")?.versionId;
+    const slotSnap = snapOf("feedback-test-slot.md");
+    push({ projectId, file: "project-scratch.md", createdAt: ago(40), operation: "delete", source: "external", author: null, before: null, after: null });
+    const absentSnap = versions.at(-1)!.versionId;
+    // memory-rewind-release-v1: held rewinds (result null) — A's can be released (cutex saw its process exit), Mika's
+    // can't (still running), one with no agent and a reason this build doesn't know (process not verified); and one
+    // already released that waits for the owner's check.
+    const relaySnap = snapOf("project-relay-sandbox.md");
+    const decisionsSnap = snapOf("decisions.md");
+    if (slotSnap) pendingRewinds.push({ actionId: "rewind-a-58", files: [{ file: "feedback-test-slot.md", snapshotVersionId: slotSnap }, { file: "project-scratch.md", snapshotVersionId: absentSnap }], result: null, sessionId: "review-a", startedAt: ago(125), writerStopped: true });
+    if (relaySnap) pendingRewinds.push({ actionId: "rewind-mika-3", files: [{ file: "project-relay-sandbox.md", snapshotVersionId: relaySnap }], result: null, sessionId: "mika", startedAt: ago(18), reason: "memory_rewind_busy", writerStopped: false });
+    pendingRewinds.push({ actionId: "rewind-old-12", files: [], result: null, startedAt: ago(60 * 26), reason: "memory_rewind_sdk_lost", writerStopped: null });
+    // An older window with no executor record: releasable only with the owner's acknowledgement (writerVerified false).
+    pendingRewinds.push({ actionId: "rewind-legacy-7", files: [], result: null, sessionId: "review-a", startedAt: ago(60 * 50), reason: "memory_rewind_missing_executor", writerStopped: null });
+    if (decisionsSnap) pendingRewinds.push({ actionId: "rewind-a-41", files: [{ file: "decisions.md", snapshotVersionId: decisionsSnap }], result: { status: "pending", actionId: "rewind-a-41", ownerConfirmedStopped: true, externalWritesGuaranteed: false } });
+  };
+  const pendingRewinds: PendingRewind[] = [];
+  const of = (projectId: string, file?: string) => { seedOf(projectId); return versions.filter((v) => v.projectId === projectId && (file === undefined || v.file === file)); };
+  const headOf = (projectId: string, file: string) => of(projectId, file).at(-1) ?? null;
+  const view = (v: Recorded): MemoryVersion => {
+    const head = headOf(v.projectId, v.file);
+    const current = head?.versionId === v.versionId;
+    const { before: _b, after: _a, projectId: _p, ...rest } = v;
+    void _b; void _a; void _p;
+    return { ...rest, current, canUndo: current && !v.redacted && v.operation !== "baseline" && v.operation !== "forget", canForget: current && v.operation !== "forget" };
+  };
+  const write = (projectId: string, file: string, content: string | null) => {
+    const s = store(projectId);
+    if (content === null) s.files.delete(file);
+    else s.files.set(file, { content, updatedAt: new Date().toISOString() });
+  };
+  const receipt = (items: MemoryReceipt["items"]): MemoryReceipt => {
+    const applied = items.filter((i) => i.status === "applied").length;
+    return { status: applied === items.length ? "applied" : applied ? "partial" : "failed", items, indexUpdated: true, notificationsQueued: applied ? 5 : 0 };
+  };
+  const restoreTo = (projectId: string, file: string, content: string | null) => {
+    const now = headOf(projectId, file);
+    write(projectId, file, content);
+    push({ projectId, file, createdAt: new Date().toISOString(), operation: "restore", source: "restore", author: null, before: now?.after ?? null, after: content });
+  };
+  /** A's writes in the reverted turns, per topic, with what came after them. */
+  const items = (projectId: string, sessionId: string, removed: readonly string[]): MemoryItem[] => {
+    const mine = (v: Recorded) => v.author?.sessionId === sessionId && removed.includes(v.author.turnId);
+    const files = [...new Set(of(projectId).filter(mine).map((v) => v.file))];
+    return files.map((file) => {
+      const all = of(projectId, file);
+      const ownIdx = all.map((v, i) => (mine(v) ? i : -1)).filter((i) => i >= 0);
+      const first = all[ownIdx[0]!]!;
+      const head = all.at(-1)!;
+      const later = all.slice(ownIdx.at(-1)! + 1).find((v) => !mine(v)) ?? null;
+      const candidate = ownIdx.some((i) => all[i]!.source !== "verified");
+      const op = first.before === null && head.after !== null ? "create" : first.before !== null && head.after === null ? "delete" : first.before === head.after ? "unchanged" : "update";
+      const reason = candidate ? first.reason ?? "unverified" : later ? "later_write" : op === "unchanged" ? "no_change" : null;
+      return {
+        id: `mi-${file}`, file, operation: op, turnIds: ownIdx.map((i) => all[i]!.author!.turnId), source: candidate ? "candidate" : "verified",
+        selectable: !candidate && !later && op !== "unchanged", reason, laterAuthor: later?.author ?? null,
+        currentVersionId: head.versionId, firstVersionId: first.versionId,
+      };
+    });
+  };
+  const digestOf = (list: MemoryItem[]) => "plan-" + list.map((i) => `${i.id}@${i.currentVersionId}`).join(",").length.toString(16) + "-" + list.map((i) => i.currentVersionId).join(".");
+  const bridge: MockMemoryRevert = {
+    preview(projectId, sessionId, removed) {
+      const list = items(projectId, sessionId, removed);
+      // Contract v4: cutex protects memory with a snapshot, so files and memory go together; `?memoryOverlap` shows a
+      // host that can't (a reason with or without memory items).
+      return { projectId, memberCount: 6, planDigest: digestOf(list), coverage: "partial", items: list, nextCursor: null, rewindFilesBlockedReason: new URLSearchParams(location.search).has("memoryOverlap") ? "memory_rewind_overlap" : null };
+    },
+    restore(projectId, sessionId, removed, ids, digest) {
+      const list = items(projectId, sessionId, removed);
+      if (digestOf(list) !== digest) throw new Error("memory_plan_changed");
+      const out = ids.map((id) => {
+        const item = list.find((i) => i.id === id);
+        if (!item || !item.selectable) return { id, file: item?.file ?? id, status: "conflict" as const, reason: item?.reason ?? "unsupported" };
+        const first = versions.find((v) => v.versionId === item.firstVersionId)!;
+        restoreTo(projectId, item.file, first.before);
+        return { id, file: item.file, status: "applied" as const, reason: null };
+      });
+      return receipt(out);
+    },
+  };
+  if (on) (globalThis as { __cutexMockMemoryRevert?: MockMemoryRevert }).__cutexMockMemoryRevert = bridge;
+  const fail = (code: string) => Object.assign(new Error(`${code}: ${code}`), { code });
+  const api: Pick<DesktopApi, "projectMemoryVersions" | "projectMemoryVersion" | "projectMemoryVersionAction" | "projectMemoryRewindRelease"> = {
+    async projectMemoryRewindRelease(projectId, actionId, acknowledgeUnverifiedWriter = false) {
+      seedOf(projectId);
+      const r = pendingRewinds.find((x) => x.actionId === actionId);
+      if (!r) return { ok: false, code: "memory_version_not_found", message: "no such rewind" };
+      if (r.result) return { ok: true, result: r.result as never };
+      // cutex needs its own evidence that the recorded process exited; with no executor record, the owner's acknowledgement.
+      const legacy = r.reason === "memory_rewind_missing_executor" && r.writerStopped === null;
+      if (legacy ? !acknowledgeUnverifiedWriter : r.writerStopped !== true) return { ok: false, code: "memory_rewind_busy", message: "writer liveness unknown" };
+      const result = { status: "pending", actionId, ownerConfirmedStopped: true, externalWritesGuaranteed: false as const, writerVerified: !legacy };
+      r.result = result;
+      r.reason = "memory_rewind_pending";
+      // A legacy call has no snapshot files: it leaves the list once closed.
+      if (!r.files.length) pendingRewinds.splice(pendingRewinds.indexOf(r), 1);
+      return { ok: true, result };
+    },
+    async projectMemoryVersions(projectId, query = {}) {
+      const list = of(projectId, query.file).slice().reverse();
+      const start = query.cursor ? Number(query.cursor.slice(1)) : 0;
+      const limit = query.limit ?? 50;
+      const page = list.slice(start, start + limit);
+      return { items: page.map(view), nextCursor: start + limit < list.length ? `c${start + limit}` : null, ...(!query.cursor && pendingRewinds.length ? { pendingRewinds } : {}) };
+    },
+    async projectMemoryVersion(projectId, versionId) {
+      const v = of(projectId).find((x) => x.versionId === versionId);
+      if (!v) throw fail("memory_version_not_found");
+      if (v.redacted) throw fail("memory_redacted");
+      return { version: view(v), before: v.before, after: v.after };
+    },
+    async projectMemoryVersionAction(projectId, versionId, action): Promise<MemoryVersionResult> {
+      const v = of(projectId).find((x) => x.versionId === versionId);
+      if (!v) return { ok: false, code: "memory_version_not_found", message: "no such version" };
+      const shown = view(v);
+      if (action === "undo") {
+        if (!shown.canUndo) return { ok: false, code: "memory_conflict", message: "not the head version" };
+        restoreTo(projectId, v.file, v.before);
+        return { ok: true, receipt: receipt([{ id: v.versionId, file: v.file, status: "applied", reason: null, ...(MEMORY_CREATED_ON ? { createdVersionId: versions.at(-1)!.versionId } : {}) }]) };
+      }
+      if (!shown.canForget) return { ok: false, code: "memory_conflict", message: "already forgotten" };
+      write(projectId, v.file, null);
+      for (const x of of(projectId, v.file)) Object.assign(x, { redacted: true, before: null, after: null });
+      push({ projectId, file: v.file, createdAt: new Date().toISOString(), operation: "forget", source: "forget", author: null, before: null, after: null });
+      versions.at(-1)!.redacted = true;
+      return { ok: true, receipt: receipt([{ id: v.versionId, file: v.file, status: "applied", reason: null, ...(MEMORY_CREATED_ON ? { createdVersionId: versions.at(-1)!.versionId } : {}) }]) };
+    },
+  };
+  // cutex stores what an undo / forget did under its actionId and answers the same request with it again (never runs it
+  // twice); the same actionId with another request is refused.
+  const replays = new Map<string, { req: string; r: MemoryVersionResult }>();
+  const runAction = api.projectMemoryVersionAction;
+  api.projectMemoryVersionAction = async (projectId, versionId, action, actionId) => {
+    const key = `${projectId}
+${actionId}`;
+    const req = `${versionId}:${action}`;
+    const seen = replays.get(key);
+    if (seen) return seen.req === req ? seen.r : { ok: false, code: "memory_action_conflict", message: "actionId used for another request" };
+    const r = await runAction(projectId, versionId, action, actionId);
+    if (r.ok) replays.set(key, { req, r });
+    return r;
+  };
+  return {
+    /** Records an owner write; returns the version's id when this host reports it (memory-created-version-v1). */
+    record(projectId: string, file: string, before: string | null, after: string | null, source: "management", who: MemoryAuthor | null): string | undefined {
+      if (!on) return undefined;
+      seedOf(projectId);
+      push({ projectId, file, createdAt: new Date().toISOString(), operation: before === null ? "create" : after === null ? "delete" : "update", source, author: who, before, after });
+      return MEMORY_CREATED_ON ? versions.at(-1)!.versionId : undefined;
+    },
+    /** The desktop project's history (and the topics A's turns left) exist from the first read. */
+    ensure(projectId: string) { if (on) seedOf(projectId); },
+    api: on ? api : {},
   };
 }
 

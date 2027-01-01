@@ -1,48 +1,34 @@
 ---
 name: cutex-docs
-description: 当用户询问 cutex / cutex desktop 的概念、操作、报错或安装升级时，查阅使用手册并结合当前版本帮助解答和排错。Use when the user asks how to use cutex or the Cutex desktop app, what an error means, or how to install / update it.
+description: 当用户询问 TethysUNE 桌面应用和 TethysUNE Core（原 Cutex）的基本概念、安装、首次使用、升级或已知问题时，查阅这份简明手册。Use when the user asks what TethysUNE is, how to install, start using or update the TethysUNE desktop app and its TethysUNE Core host backend (formerly Cutex), or whether something is a known issue.
 ---
 
 <!--
-Distribution: this folder (skills/cutex-docs in the cutex-desktop repository; every desktop package
-carries a copy at <desktop base>/current/skills/cutex-docs) is an optional skill for the user's own
-coding agent. Copy the whole folder into that agent's skills directory, e.g.
+Distribution: this folder (skills/cutex-docs in the desktop repository; every desktop package
+carries it at <desktop base>/current/skills/cutex-docs and, with the same content, as
+`skills/tethysune-docs`) is an optional skill for the user's own coding agent. Copy the whole folder into that agent's skills directory, e.g.
 ~/.claude/skills/cutex-docs (Claude Code) or ~/.agents/skills/cutex-docs (Codex CLI / cute-codex).
-docs/install/AGENT-INSTALL.md ("Optional: this manual for your own coding agent") has the steps.
+Rewritten for desktop 0.3.1 "Everflow" (the first public 0.3 release; 0.3.0 was never released); topics that could not be kept accurate were removed.
 -->
 
-# cutex 使用手册（供 agent 查阅）
+# TethysUNE 简明手册（供 agent 查阅）
 
-帮助用户使用 cutex daemon 和 cutex desktop。按问题读取下面对应的 reference；不必一次加载全部文档。
+这份手册只覆盖四件事：基本概念、安装与首次使用、升级、已知问题。按问题读取对应的 reference，不必一次全部加载。先分清用户说的是桌面应用 TethysUNE、主机上的 TethysUNE Core，还是智能体程序。
 
-## 最小概念模型
+0.3.1 桌面包在 `<安装目录>/current/skills/` 下提供内容相同的 `tethysune-docs` 和 `cutex-docs`。任选一份完整复制，保留目录名和 `references/`：新安装可复制到 `~/.claude/skills/tethysune-docs`（Claude Code）或 `~/.agents/skills/tethysune-docs`（Codex CLI / cute-codex）；已经在用 `cutex-docs` 的助手可沿用原入口。详见[安装指南](https://github.com/senxiu-official/tethys-une/blob/release/docs/install/AGENT-INSTALL.md)。
 
-- cutex daemon 保存会话、runtime、队列、Profile 和协作状态；桌面是客户端。关闭桌面不等于停止 agent。
-- 一个 agent = 一个 cutex 会话 = 一个 native thread。重新开始应新建 agent；fork 创建新 agent，revert 留在原 agent。不要把 `/clear` 或 `/new` 当作清空当前 agent 的办法。
-- Profile 是连接、凭据与模型默认设置；模型配置可以有单独的显示名称和实际请求模型。Profile 名不是模型 ID。
-- 用户消息、agent 间委托（delegation / asks）、工具审批和目标（goal）是不同对象。先辨认用户所指的对象，再解释暂停、停止、重试或归档的效果。
-- 桌面可以连多台主机；每页作用在哪台主机上要先看清。功能是否可用取决于**那台主机的 cutex** 报告的能力，旧 cutex 上显示「需要升级」。
-
-## 问题索引
-
-| 用户问题 / 检索词 | 读取 |
+| 用户问题 | 读取 |
 |---|---|
-| daemon 与桌面、agent / thread / turn、项目 / Director、快速启动 / 快速对话、委托 / asks、队列、审批、闹钟、笔记、侧聊、工作流、浏览器、产物 | [concepts.md](references/concepts.md) |
-| 新建 Profile、预设、API key、ChatGPT 登录、Claude 账号、模型配置、Profile 排序、服务商图标、套餐标签、额度、内置网页搜索与网页搜索工具、严格工具定义 | [profiles.md](references/profiles.md) |
-| 新建 agent、沙箱、权限、快速模式（Fast mode）、fork / revert、goal、暂停 / 停止 / 结束、归档 | [agents.md](references/agents.md) |
-| 多台主机、主机选择器、SSH 主机、需要升级、你 / 身份密钥 / 你在各主机上、用户、授权、可见用户、设备 / 你的设备、配对、对端主机 / 互联 | [hosts-users.md](references/hosts-users.md) |
-| 全新安装的默认值（自动权限、通知预设、默认开关的模块）、模块开关、用量（额外目录、按另一个模型计价）、服务的打开方式、开场 / 立绘 | [settings-defaults.md](references/settings-defaults.md) |
-| 连不上 daemon、unsupported selected profile fields or types、include_server_side_tool_invocations、rate_limit、503、不支持自动更新、功能不见了、组件安装卡片 / needsUser、webhook 没发出 | [troubleshooting.md](references/troubleshooting.md) |
-| 查版本、查询会话、诊断、常用 human 命令、服务状态、`cutex component`、runtime 生命周期 | [cli.md](references/cli.md) |
-| 首次安装（签名发布包 / 源码）、验签、macOS、可选组件（Claude 运行时、Job Service、`cutex component`）、升级桌面（一键更新）/ cutex（后端更新）、更新通道、回滚、卸载、日志位置 | [install-upgrade.md](references/install-upgrade.md) |
+| TethysUNE 是什么、主机、智能体、项目、主管、账号、委托、审批、回合、暂停 / 中断 / 停止 | [concepts.md](references/concepts.md) |
+| 下载与验签、首次启动的系统提示、开始使用（登录 ChatGPT / Claude / API key / 国产模型）、精简 / 标准 / 自定、更新桌面、更新主机后端（含维护升级）、签名引导安装器、智能体程序、卸载、日志 | [install-upgrade.md](references/install-upgrade.md) |
+| 某个功能不可用、是不是已知问题（Linux 服务模式、Linux 沙盒、第三方运行时的遥测、Claude Code 受影响的功能） | [known-issues.md](references/known-issues.md) |
 
 ## 使用这份手册
 
-1. **用用户的语言回答。**手册是中文写的，但用户可能说英文或其他语言；回答时用用户的语言。引用界面文字时，按用户界面的语言给出：reference 里写作「中文」（English），英文用户就引用括号里的英文。不确定用户界面是哪种语言时两者都给。
-2. 根据用户给出的界面、错误和操作目的选 reference。涉及版本或灰掉的按钮时，区分桌面版本、daemon 版本与 native runtime；远端主机的能力可能不同于本机。用户只需操作步骤时，给最短可执行路径；解释机制时再展开。
-3. 本手册按 2026-10-18 的源码核对（公开发布：cutex 0.1.4、桌面 0.1.4、cute-codex 0.160.0-r52.3）。功能是否存在以主机的 cutex 能力（capability）为准，不要按版本号推断，也不要从旧版 CLI 的存在推断新能力已部署。「设置」（Settings）→「主机」（Hosts）→「诊断」（Diagnostics）可以列出能力。手册写明“尚未决定 / 没有正式说明”的地方，如实告诉用户，不要自己补步骤。
-4. 每份 reference 末尾列出源码依据：桌面路径相对桌面仓库，`cutex` 前缀的路径相对 daemon 仓库。源码不存在时不要假称已读；按手册已确认的范围作答，缺失处说明限制。实现与旧设计草案冲突时以当前实现和能力为准；界面文字与用户眼前的不一致时，以用户的界面为准。
-5. 需要诊断时先使用 [CLI 查询](references/cli.md) 和界面状态。不要为解释错误而重启 daemon、停止工作 agent、重放请求或重置状态。用户明确要求修复时在已授权范围内执行，不重复索取已给出的授权。
-6. **凭据与密钥：**不向用户索要 API key、token 或身份密钥（`cutex-id-…`），不把它们写入聊天、命令参数或示例，也不要读用户的剪贴板。Profile 凭据由用户本人在桌面 UI 或主机终端里输入（[profiles.md](references/profiles.md)）；身份密钥由用户自己复制粘贴（[hosts-users.md](references/hosts-users.md#你名字头像和身份密钥)）。报告只保留版本、错误码和脱敏后的必要证据。
+1. **用用户的语言回答。** 引用界面文字时按用户界面的语言给出：手册写作「中文」（English），英文界面就引用括号里的英文；不确定时两者都给。界面里的「智能体」「主管」等用语可以在「设置 › 通用 › 术语」（Settings › General › Terminology）里改，用户看到的词可能不同。
+2. **本手册按桌面 0.3.1 的源码写成。** 0.3.1 的桌面包和启动程序仍沿用旧名称（`cutex-desktop-<版本>-*`、`cutex` / `cutex.exe`），0.3.2 起改用新名称。功能是否可用取决于那台主机的 TethysUNE Core 报告的能力，而不是版本号；旧主机上相关入口会隐藏或说明原因。用户眼前的界面与手册不一致时，以用户的界面为准。
+3. **手册没有覆盖的问题**（具体设置项、账号细节、命令行、报错排查等）：不要凭记忆或旧版资料补步骤。请用户描述界面上看到的文字，或查看界面里的说明（许多设置项旁有 ⓘ 提示，「设置」顶部的搜索可以按名称找到设置项）；命令行用 `cutex --help` 和 `cutex <命令> --help` 查看当前主机实际支持的命令（0.3.1 的命令名仍是 `cutex`；签名引导安装器另外建了同一程序的 `tethys-une-core` 入口）。
+4. **不要为解释问题而重启后端、停止正在工作的智能体或重置状态。** 用户明确要求时，在授权范围内执行。
+5. **凭据：** 不向用户索要 API key、token 或身份密钥，不把它们写进聊天、命令参数或示例，也不读取剪贴板。账号凭据由用户本人在桌面界面或主机终端里输入。
 
-本技能不提供安装脚本，不替代项目开发规范，也不授予部署或向其他 agent 发送消息的权限。
+本技能不提供安装脚本，不授予部署或向其他 agent 发送消息的权限。

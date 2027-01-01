@@ -2,8 +2,8 @@
 // (「设为{{director}}」 ticked) sees 「{{director}}头像」 (lib/directorAvatars) above the emoji; anyone else below them.
 // 「拟人」 (lib/portraitPacks, the profile's family first) comes first once Settings → 外观 → 拟人头像 enables themes, else last.
 import type { SessionAvatar } from "@cutex-desktop/protocol";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useRef, useState } from "react";
-import { ChevronDown, Upload } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { AVATAR_VALUE_MAX, avatarWithColor, cleanAvatar, hashColor } from "../lib/avatar";
 import { ColorChoices } from "./ColorChoices";
@@ -17,6 +17,7 @@ import type { PortraitFamily } from "../lib/portraitPacks";
 import { avatarPickerSections } from "../lib/directorAvatars";
 import { avatarSourceProblem, newPictureAvatar } from "../lib/agentPicture";
 import { Popover } from "./Menu";
+import { AvatarIcons } from "./MyIcons";
 import { ProfilePictureCrop } from "./settings/ProfilePictureCrop";
 
 export function AgentAvatarPicker({ name, color, value, picture, director = false, family = null, hint = null, combine = false, follow = null, onChange, onOpen }: {
@@ -68,7 +69,7 @@ export function AgentAvatarPicker({ name, color, value, picture, director = fals
     {cropFile && <ProfilePictureCrop file={cropFile} onCancel={() => setCropFile(null)}
       onConfirm={(next) => { onChange(newPictureAvatar(), next); setCropFile(null); }} />}
     <Popover align="right" width="w-72" onOpen={onOpen} triggerTitle={label}
-      trigger={<><Avatar name={name} color={color} avatar={value} picture={picture} agent={hint ?? {}} size={20} /><span>{label}</span><ChevronDown size={11} /></>}>
+      trigger={<><Avatar name={name} color={color} avatar={value} picture={picture} agent={hint ?? {}} size={20} /><span>{label}</span><Icon name="expand" size="xs" /></>}>
       {(close) => (
         <div className="space-y-3 p-2">
           <div className="flex items-center justify-between">
@@ -84,10 +85,11 @@ export function AgentAvatarPicker({ name, color, value, picture, director = fals
             <Avatar name={name} color={color} avatar={value} picture={picture} agent={hint ?? {}} size={40} />
             <button type="button" onClick={() => { close(); setFileError(null); fileInput.current?.click(); }}
               className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1.5 text-xs hover:bg-surface-2">
-              <Upload size={13} />{t(picture ? "info.avatar.replacePicture" : "info.avatar.upload")}
+              <Icon name="upload" />{t(picture ? "info.avatar.replacePicture" : "info.avatar.upload")}
             </button>
           </div>
           <p className="text-caption/[inherit] text-subtle">{t("info.avatar.pictureHint")}</p>
+          <AvatarIcons onPick={url => { onChange(newPictureAvatar(), url); close(); }} />
           {packsFirst && packs}
           {avatarPickerSections(director).map((section) => section === "director" ? (
             <div key={section} className="space-y-1">

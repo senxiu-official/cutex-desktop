@@ -10,7 +10,7 @@ import type { AskSummary, ContinuationWait } from "../src/shared/ipc";
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => vars ? `${key}(${Object.values(vars).join(",")})` : key }) }));
 vi.mock("../src/renderer/src/lib/delegationsView", () => ({ useStatusWord: () => (s: { key: string }) => `status:${s.key}` }));
 
-const { agentDelegations, applyAskEvent, awaitingDelegation, continuationWaitOf, delegationBucket, delegationStatus, isDelegationRunning, isUnfinished, openContinuationWait, summaryFromRecord } = await import("../src/renderer/src/lib/delegations");
+const { agentDelegations, applyAskEvent, awaitingDelegation, continuationWaitOf, delegationCanResume, delegationBucket, delegationStatus, isDelegationRunning, isUnfinished, openContinuationWait, pendingForAgent, summaryFromRecord } = await import("../src/renderer/src/lib/delegations");
 const { continuationTrailing } = await import("../src/renderer/src/lib/continuationWait");
 const { DelegationStatusMark } = await import("../src/renderer/src/components/DelegationParts");
 const { DelegationAwaitLine } = await import("../src/renderer/src/components/DelegationComposer");
@@ -270,5 +270,50 @@ describe("REVIEW: legacy job-await facts and stop precedence", () => {
     expect(awaitingDelegation({ [abandoning.askId]: abandoning }, abandoning.target)).toBeNull();
     // A plain job await (no stop) is still found.
     expect(awaitingDelegation({ [jobAwait().askId]: jobAwait() }, "cutex.helper")?.askId).toBe("ask-675f7c");
+  });
+});
+
+describe("provider usage limits on yielded continuations", () => {
+  const paused = wait({ state: "paused", pauseReason: "quota", canResume: true });
+  it("keeps the reason and boolean across details and state changes without using handlerFailure", () => {
+    const record = summaryFromRecord({ ...row(), continuationWait: paused, attempts: [], handlerFailure: { resumesAt: "2040-01-01T00:00:00Z" } })!;
+    expect(record.continuationWait).toEqual(paused);
+    expect(delegationCanResume(record)).toBe(true);
+    const changed = applyAskEvent({ byId: { [record.askId]: record }, progress: {}, questions: {} }, "cutex/ask/stateChanged",
+      { askId: record.askId, execution: "running", hold: null, revision: 13, continuationWait: { ...paused, nextWakeAt: null, canResume: false } })!.byId![record.askId]!;
+    expect(changed.continuationWait).toMatchObject({ pauseReason: "quota", canResume: false, nextWakeAt: null });
+    expect(delegationCanResume(changed)).toBe(false);
+    expect(delegationStatus(changed).key).toBe("providerLimit");
+    const failure = summaryFromRecord({ askId: "ask-failure", execution: "running", handlerFailure: { resumesAt: "2040-01-01T00:00:00Z" } })!;
+    expect(openContinuationWait(failure)).toBeNull();
+    expect(delegationCanResume(failure)).toBe(false);
+    expect(continuationTrailing(changed.continuationWait!, NOW)?.key).toBe("delegation.cont.quotaUnknown");
+    expect(continuationWaitOf({ ...paused, canResume: "true" })).not.toHaveProperty("canResume");
+  });
+
+  it("uses only the host's retry permission for an open local provider pause", () => {
+    const d = row({ continuationWait: paused });
+    expect(delegationCanResume(d)).toBe(true);
+    expect(pendingForAgent({ [d.askId]: d }, d.target)).toEqual([d]);
+    expect(pendingForAgent({ [d.askId]: row({ continuationWait: { ...paused, canResume: undefined } }) }, d.target)).toEqual([]);
+    expect(pendingForAgent({ [d.askId]: { ...d, closed: "completed" } }, d.target)).toEqual([]);
+    for (const over of [{ closed: "completed" }, { execution: "answered" }, { remote: { host: "peer" } }, { followUpEnded: true },
+      { attempt: { ...d.attempt!, stopRequested: true } }, { hold: { reason: "waitingForInput" } },
+      { continuationWait: { ...paused, pauseReason: "stall" } }, { continuationWait: { ...paused, canResume: undefined } }])
+      expect(delegationCanResume({ ...d, ...over } as AskSummary)).toBe(false);
+    expect(delegationStatus(row({ continuationWait: { ...paused, canResume: undefined } })).key).toBe("continuationPausedQuota");
+  });
+
+  it.each([paused.nextWakeAt, null, "bad timestamp"])("shows the provider hint and matching time on card and composer (%s)", nextWakeAt => {
+    const d = row({ continuationWait: { ...paused, nextWakeAt } });
+    const status = delegationStatus(d);
+    expect(status.key).toBe("providerLimit");
+    const key = nextWakeAt === paused.nextWakeAt ? "delegation.cont.quotaAt" : "delegation.cont.quotaUnknown";
+    for (const component of [h(DelegationStatusMark, { status, name: "Helper" }), ...[true, false].map(draft => h(DelegationAwaitLine, { d, draft }))]) {
+      const html = renderToStaticMarkup(component);
+      expect(html).toContain("providerLimit");
+      expect(html).toContain(key);
+      expect(html).not.toContain("delegation.cont.hintPaused");
+    }
   });
 });

@@ -2,7 +2,7 @@
 // offline (disconnected) the last rows read can't be confirmed: `unconfirmed`, each with a local 结束跟进 that hides
 // it here (state surfaces S12, lib/localFollowUp).
 import type { BackgroundTerminal } from "../../../../shared/ipc";
-import { SquareTerminal } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { StatusMore } from "../../components/StatusChip";
 import { useAgentOnline, useAgentRuntimeGeneration, useBackgroundTerminals } from "../../lib/background";
 import { useConvViewHost } from "../../lib/conversationScope";
@@ -49,7 +49,7 @@ export function useTerminalsStatus(sessionId: string): { data: TerminalsData; li
   return {
     data,
     line: {
-      icon: <SquareTerminal size={14} className="shrink-0 text-subtle" />,
+      icon: <Icon name="toolCommand" className="shrink-0 text-subtle" />,
       text: <span className="font-mono text-xs">{first.command}</span>,
       title: data.terminals.map((x) => x.command).join("\n"),
       trailing: <StatusMore n={data.terminals.length} />,

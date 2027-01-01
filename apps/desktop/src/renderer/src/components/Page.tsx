@@ -1,6 +1,11 @@
 // Shared page chrome so every non-conversation page has the same gutters and width. The page
 // title lives in the title bar (breadcrumb), never repeated inside the page.
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { PageToolbarSlotContext } from "../lib/pageToolbarSlot";
+import { PageHeadSlotContext, SettingsShellContext } from "../lib/settingsShellContext";
+import { useShellNav } from "../lib/useShellNav";
+import { ShellNav } from "./settings/SettingsShell";
 import { useSizeFlags, widthAtLeast } from "../lib/sizeFlags";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { ReturnStack, controlSpot, findControl, type ControlSpot } from "../lib/pageReturn";
@@ -36,6 +41,9 @@ const WIDTH_CLASS: Record<PageWidth, { alone: string; withAside: string }> = {
   wide: { alone: "max-w-[96rem]", withAside: "max-w-[96rem]" },
 };
 
+/** No scroller: a column outside the settings shell has no section nav. */
+const NO_SCROLLER = { current: null };
+
 /** The column is wide enough for the page (48rem) and an aside (20rem) side by side, with gaps and padding. */
 const BODY_FLAGS = { wide: widthAtLeast(73) };
 
@@ -44,8 +52,14 @@ const BODY_FLAGS = { wide: widthAtLeast(73) };
  * wide enough, sticky as the page scrolls; after the page otherwise (owner 2026-10-18). Width measured with
  * lib/sizeFlags (no CSS size containers, see there).
  */
-export function PageBody({ children, scrollKey, nested = false, aside, width = "reading" }: {
+export function PageBody({ children, scrollKey, nested = false, aside, width = "reading", shell = false }: {
   children: ReactNode;
+  /**
+   * The settings shell (owner 2026-12-16: 「顶栏变成始终固定，顶栏下面给导航」): the page header (components/settings/Form
+   * SettingsPage) stays put above the column, the row of the page's sections under it (components/settings/SettingsShell),
+   * then the scroller.
+   */
+  shell?: boolean;
   /** "reading" (default): 48rem; "wide": lists / tables / boards up to WIDE_PAGE_REM. */
   width?: PageWidth;
   scrollKey?: string;
@@ -101,6 +115,8 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
     return () => win.cancelAnimationFrame(frame);
   }, [scrollKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const wide = !!aside && flags.wide;
+  const nav = useShellNav(shell ? scroller : NO_SCROLLER);
+  const [head, setHead] = useState<HTMLDivElement | null>(null);
   const veil = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const take = (from: Element | null) => {
@@ -113,6 +129,9 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
       copy.style.transform = `translateY(${-box.scrollTop}px)`;
       cover.replaceChildren(copy);
       cover.hidden = false;
+      // The new page builds up hidden under the copy. The copy has no base of its own (owner 2026-12-04: with 亚克力 an
+      // opaque --bg veil showed solid black, then the card's see-through material): the column's card shows through.
+      box.style.visibility = "hidden";
       const started = performance.now();
       let calm = 0;
       const check = () => {
@@ -122,6 +141,8 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
         const el = anchor && win.document.getElementById(anchor.id);
         const now = scroller.current;
         if (el && now) now.scrollTop += el.getBoundingClientRect().top - anchor.top;
+        box.style.visibility = "";
+        if (now) now.style.visibility = "";
         cover.hidden = true;
         cover.replaceChildren();
       };
@@ -133,8 +154,10 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
       if (holdBody === take) holdBody = null;
     };
   }, []);
-  return (
-    <div className="relative flex min-w-0 flex-1">
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  const columnClass = `mx-auto px-6 ${wide ? `grid ${WIDTH_CLASS[width].withAside} grid-cols-[minmax(0,1fr)_20rem] items-start gap-x-6` : WIDTH_CLASS[width].alone}`;
+  const body = (
+    <div className="relative flex min-h-0 min-w-0 flex-1">
     <div
       ref={(el) => {
         scroller.current = el;
@@ -153,21 +176,95 @@ export function PageBody({ children, scrollKey, nested = false, aside, width = "
         opener.current = spot ? { spot, at: performance.now() } : null;
       }}
     >
-      <div data-page-width={width} className={`mx-auto px-6 py-5 ${wide ? `grid ${WIDTH_CLASS[width].withAside} grid-cols-[minmax(0,1fr)_20rem] items-start gap-x-6` : WIDTH_CLASS[width].alone}`}>
+      {/* With a fixed toolbar above (PageToolbar fixed), the column starts right under it: the row's own 16 px is the gap. */}
+      <div data-page-width={width} className={`${columnClass} py-5`}>
         <div className="min-w-0">{children}</div>
         {aside && <aside className={wide ? "sticky top-2" : "mt-2"}>{aside}</aside>}
       </div>
     </div>
       {/* The held still copy (holdPageBody): over the column, not interactive, gone once the new page is ready. */}
-      <div ref={veil} hidden aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden bg-background" />
+      <div ref={veil} hidden aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" data-page-hold="" />
     </div>
+  );
+  if (!shell) return (
+    <PageToolbarSlotContext value={bar}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col [&:has(>[data-page-toolbar-slot]:not(:empty))>div>div>[data-page-width]]:pt-0" data-page-column="">
+        {/* The fixed toolbar row (filters, status, search): out of the scroller, so it stays while the list scrolls and
+            the scrollbar belongs to the list alone. Empty (no fixed toolbar): no box at all. */}
+        <div ref={setBar} className={`mx-auto w-full shrink-0 px-6 pt-5 empty:hidden ${wide ? WIDTH_CLASS[width].withAside : WIDTH_CLASS[width].alone}`} data-page-toolbar-slot="" />
+        {body}
+      </div>
+    </PageToolbarSlotContext>
+  );
+  return (
+    <SettingsShellContext value={nav.api}>
+      <PageHeadSlotContext value={head}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-settings-shell="">
+          {/* Nothing to show (a page with no header and fewer than two sections): no head, no rule. */}
+          <div className={`${columnClass} w-full shrink-0 pt-2 [&:has([data-settings-header])]:pt-5 [&:not(:has([data-settings-header],[data-settings-shell-nav]))]:hidden`} data-page-head="">
+            <div className="min-w-0 border-b border-border/60">
+              <div ref={setHead} />
+              <ShellNav nav={nav} className="-mt-1 -mx-2" rowClassName="pb-2" />
+            </div>
+          </div>
+          {body}
+        </div>
+      </PageHeadSlotContext>
+    </SettingsShellContext>
   );
 }
 
 /** The row under the title bar for filters / search / page actions (right-aligned). */
-export function PageToolbar({ children }: { children?: ReactNode }) {
-  return <div className="mb-4 flex min-h-7 flex-wrap items-center justify-end gap-2">{children}</div>;
+/**
+ * A whole page with nothing to show (owner-approved audit rule 2026-12-17, docs/ui/states.md): one centred sentence, a
+ * quieter second line when it helps, a small button when there is a next step; no decorative icon.
+ */
+export function PageEmpty({ children, hint, action, className = "", ...data }: { children: ReactNode; hint?: ReactNode; action?: ReactNode; className?: string } & { [key: `data-${string}`]: string | undefined }) {
+  return (
+    <div {...data} data-page-empty="" className={`flex flex-col items-center gap-1 px-4 py-12 text-center ${className}`}>
+      <p className="text-ui text-muted">{children}</p>
+      {hint && <p className="text-meta text-subtle">{hint}</p>}
+      {action && <div className="mt-2">{action}</div>}
+    </div>
+  );
 }
+
+/**
+ * A page's toolbar row above its content: 16 px under it, at least 28 px high. `align="start"` for a row of filters
+ * read from the left (the project page's tabs, docs/ui/page-layout.md); the default packs it to the right.
+ */
+export function PageToolbar({ children, align = "end", className = "", fixed = false, ...data }: { children?: ReactNode; align?: "start" | "end"; className?: string; /** In the page column's fixed row above the scroller (PageBody), not scrolled away with the list. */ fixed?: boolean } & DataAttrs) {
+  const row = <div {...data} className={`mb-4 flex min-h-7 min-w-0 flex-wrap items-center gap-2 ${align === "end" ? "justify-end" : ""} ${className}`}>{children}</div>;
+  return fixed ? <PageFixed>{row}</PageFixed> : row;
+}
+
+/**
+ * Anything that belongs in the page column's fixed row (PageBody): a page's filter / search bar, in the order rendered.
+ * Outside a PageBody (a part shown inside another layout) it stays where it is.
+ */
+export function PageFixed({ children }: { children?: ReactNode }) {
+  const slot = useContext(PageToolbarSlotContext);
+  return slot === undefined ? <>{children}</> : slot ? createPortal(children, slot) : null;
+}
+
+/** A page's sections, top to bottom: 24 px apart, nothing else in between (docs/ui/page-layout.md). */
+export function PageSections({ children, className = "", ...data }: { children?: ReactNode; className?: string } & DataAttrs) {
+  return <div {...data} className={`flex min-w-0 flex-col gap-6 ${className}`}>{children}</div>;
+}
+
+/**
+ * The column of a page that scrolls inside itself (a timeline keeping its place, a list beside its detail): PageBody's
+ * gutters, width and top edge, filling the height instead of scrolling (docs/ui/page-layout.md 「铺满」).
+ */
+export function PageFill({ children, width = "wide", ...data }: { children?: ReactNode; width?: PageWidth } & DataAttrs) {
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div {...data} data-page-width={width} className={`mx-auto flex min-h-0 w-full flex-1 flex-col px-6 pt-5 ${WIDTH_CLASS[width].alone}`}>{children}</div>
+    </div>
+  );
+}
+
+type DataAttrs = { [key: `data-${string}`]: string | undefined };
 
 /** Secondary list on the left of a page (Settings tabs, project list). */
 export function SubNav({ children }: { children: ReactNode }) {

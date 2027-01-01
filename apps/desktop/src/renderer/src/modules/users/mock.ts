@@ -23,7 +23,7 @@
 // ack refused (device_scope_denied). `?noownerlocal`: an older cutex (no fields, no features, no route).
 import type { IdentityKeyErrorCode, PersonIdentityView } from "../../../../shared/personIdentity";
 import type { PersonKeyRecord, SelfProfile, UserGrant, UserPeerRecord, UserRecord, UsersList, UserTokenRecord } from "../../../../shared/users";
-import type { ModuleMock } from "../../dev/mockTypes";
+import type { MockLongLists, ModuleMock } from "../../dev/mockTypes";
 
 const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
 
@@ -47,12 +47,25 @@ const OWNER_DEVICE_DEMO = typeof location !== "undefined" ? new URLSearchParams(
 const owned = (scope: "full" | "chat" | "read", issuedVia: "hostCli" | "pairing") => (NO_OWNER_LOCAL ? {} : { scope, issuedVia });
 const personKey = (publicKey: string, daysAgo: number, label?: string): PersonKeyRecord => ({ publicKey, fingerprint: FINGERPRINTS[publicKey] ?? "0000000000000000", addedAt: iso(daysAgo * 86400), ...(label ? { label } : {}) });
 
+// `?longLists=N` (docs/ui/long-list.md §6): each list N rows in all (its usual rows plus generated ones); a bare flag is
+// 30, the cap 5000. Mocks import only types from dev/, so this reads the parameter itself (as dev/longListsBatch1 does).
+function extraRows<T>(existing: number, make: (i: number) => T): T[] {
+  if (typeof location === "undefined") return [];
+  const q = new URLSearchParams(location.search);
+  if (!q.has("longLists")) return [];
+  const raw = q.get("longLists") ?? "";
+  const n = Number(raw);
+  const total = raw.trim() === "" || !Number.isFinite(n) || n < 1 ? 30 : Math.min(Math.floor(n), 5000);
+  return Array.from({ length: Math.max(0, total - existing) }, (_, k) => make(k + 1));
+}
+
 const state: UsersList = {
   revision: 7,
   users: [
     { id: "owner", name: "Sam", color: "cyan", builtin: true, isOwner: true, grant: null, createdAt: iso(9 * 86400), updatedAt: iso(9 * 86400), displayName: null, avatarEtag: null },
     { id: "u-5f1c2a9e0b7d", name: "Mia", color: "magenta", builtin: false, isOwner: false, grant: { projects: ["desktop"], standaloneAgents: [], send: false }, createdAt: iso(4 * 86400), updatedAt: iso(2 * 86400), displayName: "Mia Chen", avatarEtag: "5f1c2a9e0b7d0001" },
     { id: "u-a83d4e61c0f2", name: "Kai", color: "green", builtin: false, isOwner: false, grant: { projects: "all", standaloneAgents: [], send: true }, createdAt: iso(3 * 86400), updatedAt: iso(3 * 86400), displayName: "Kai Nakamura", avatarEtag: "a83d4e61c0f20001" },
+    ...extraRows(3, (i) => ({ id: `u-list-${i}`, name: `lab-user-${String(i).padStart(3, "0")}`, color: null, builtin: false, isOwner: false, grant: { projects: i % 3 ? ["desktop"] : [], standaloneAgents: [], send: false }, createdAt: iso(86400), updatedAt: iso(86400), displayName: null, avatarEtag: null })),
   ],
   tokens: [
     { tokenId: "mct-1a2b3c4d5e6f7a8b", label: "Pixel 9", kind: "device", deviceName: "Pixel 9", platform: "android", createdAt: iso(3 * 86400), lastUsedAt: iso(720), lastAddress: "100.64.0.7", userId: "owner", pending: false, ...owned("full", "pairing") },
@@ -68,6 +81,7 @@ const state: UsersList = {
     { peerId: "ci-7a3f01c2b4d5e6f708192a3b4c5d6e7f", label: "workstation-lab", hostId: "WORKSTATION", status: "online", userId: "owner" },
     { peerId: "ci-6b0c1d2e3f405162738495a6b7c8d9e0", label: "gpu-box", hostId: "GPU-BOX", status: "unreachable", userId: "u-a83d4e61c0f2" },
     { peerId: "ci-ae3e47b1c2d3e4f5a6b7c8d9e0f1a2b3", label: "alpha-home", hostId: "ALPHA", status: "removedByPeer", userId: "owner" },
+    ...extraRows(3, (i) => ({ peerId: `ci-list${String(i).padStart(30, "0")}`, label: `lab-peer-${String(i).padStart(3, "0")}`, hostId: `LAB-${i}`, status: i % 7 === 0 ? "unreachable" : "online", userId: "owner" })),
   ],
   settings: { ownerRequiresApproval: true },
 };
@@ -93,11 +107,32 @@ const PAIRED_SELF_ID = "mct-2b3c4d5e6f708192";
 if (typeof location !== "undefined" && !NO_OWNER_LOCAL && new URLSearchParams(location.search).has("ownerdevice") && (new URLSearchParams(location.search).get("ownerdevice") || "local") === "local") {
   state.tokens.push({ tokenId: PAIRED_SELF_ID, label: "desktop-sam-laptop-Cutex-5a2c11", kind: "device", deviceName: "sam-laptop", platform: "linux", createdAt: iso(5 * 86400), lastUsedAt: iso(5), lastAddress: "127.0.0.1", userId: "owner", pending: false, ...owned("full", "pairing") });
 }
+/**
+ * `?longLists=N` (MockCore.longLists): Settings → 你 → 我的设备 lists N of the owner's devices on this host (phones,
+ * tablets and other desktops, paired over the past two months; some never used). Once, at install.
+ */
+let grown = false;
+function growOwnerDevices(long: MockLongLists | undefined): void {
+  if (grown || !long) return;
+  grown = true;
+  const models: [string, "android" | "ios"][] = [["Pixel 8", "android"], ["iPhone 15 Pro", "ios"], ["iPad mini", "ios"], ["Galaxy S24", "android"], ["OnePlus 12", "android"], ["iPad Air", "ios"], ["Xiaomi 14", "android"]];
+  const desks = ["lab-pc", "home-mac", "office-nuc", "thinkpad", "studio", "travel-laptop"];
+  const extra = long.extra(state.tokens.filter((t) => t.userId === "owner").length);
+  for (let i = 0; i < extra; i++) {
+    const ago = Math.round(long.agoMs(i) / 1000);
+    const desk = i % 4 === 3;
+    const unused = i % 6 === 5;
+    const [model, platform] = models[i % models.length]!;
+    const label = desk ? `desktop-${desks[i % desks.length]}-${i + 1}-Cutex-${long.hex(3, i, 6)}` : `${model} (${i + 1})`;
+    state.tokens.push({ tokenId: `mct-${long.hex(5, i)}`, label, kind: desk ? "client" : "device", deviceName: desk ? null : model, platform: desk ? null : platform, createdAt: iso(ago + 86400), lastUsedAt: unused ? null : iso(ago), lastAddress: unused ? null : `100.64.${1 + (i % 9)}.${10 + (i % 200)}`, userId: "owner", pending: false, ...owned(i % 5 === 1 ? "chat" : i % 7 === 2 ? "read" : "full", desk ? "hostCli" : "pairing") });
+  }
+}
 /** This connection's scope on HOST-A (`?scope=chat|read`). */
 const connectionScope = (): "full" | "chat" | "read" => (NO_OWNER_LOCAL ? "full" : ((["chat", "read"] as const).find((v) => v === q().get("scope")) ?? "full"));
 
 /** client-token-rename / device-scope / revoke: this list's tokens follow the token methods (no api method of their own). */
 function registerTokens(core: Parameters<NonNullable<ModuleMock["api"]>>[0]): Record<string, never> {
+  growOwnerDevices(core.longLists);
   core.clientTokenNames.register({
     rename(tokenId, ownerName) {
       const token = state.tokens.find((t) => t.tokenId === tokenId);
@@ -354,10 +389,16 @@ function pairingApi(): Partial<import("../../../../shared/ipc").DesktopApi> {
         if (liveInvites().length >= 20) throw new Refusal("bootstrap_rate_limited", "too many live invites");
         const inviteId = `rpi-${Math.random().toString(16).slice(2).padEnd(32, "0").slice(0, 32)}`;
         const invite: MockInvite = { inviteId, status: "invited", expiresAt: new Date(Date.now() + 300_000).toISOString(), userId: options.userId ?? "owner", scope: options.scope ?? "full", label: options.label ?? null, deviceId: options.deviceId ?? null, request: null };
-        invites.push(invite);
-        const directUrls = ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
+        // r327: the host's Tailscale addresses only when asked (`includeTailnet`); a LAN address otherwise.
+        // `?tailnetonly`: the host listens on Tailscale only (no LAN address); with `?norelay` too, an invite
+        // without `includeTailnet` has no route at all and cutex refuses it (409 no_pairing_route).
+        const tailnet = ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
+        const lan = q().has("tailnetonly") ? [] : ["http://10.0.0.20:24270"];
+        const directUrls = options.includeTailnet ? [...lan, ...tailnet] : lan;
         const bootstrapOrigin = NO_RELAY ? null : "https://eva-pair.example.love";
+        if (directUrls.length === 0 && !bootstrapOrigin) throw new Refusal("no_pairing_route", "no direct enrollment address and no relay bootstrap");
         const relayFields = bootstrapOrigin ? { bootstrapOrigin, workOrigin: "https://eva.example.love", caDer: "MIIBszCCAVmgAwIBAgIUQmock".padEnd(640, "A"), serverCaSha256: hex64("ca") } : {};
+        invites.push(invite);
         const payload = { v: 2, hostId: "ci-0f1e2d3c4b5a69788796a5b4c3d2e1f0", hostName: "HOST-A", directUrls, ...relayFields, inviteId, secret: "mock-secret-not-real-0000000000000000000000", expiresAt: invite.expiresAt, userId: invite.userId, scope: invite.scope };
         const demo = q().get("pairdemo");
         if (demo !== null) setTimeout(() => applyTo(invite, "Pixel 9 Pro", "android", NO_RELAY ? "direct" : "relay"), (Number(demo) || 6) * 1000);
@@ -426,7 +467,7 @@ export const mock: ModuleMock = {
       : {},
   // users-p2-access (r236): `?nop2` = an older host (a non-owner gets no files / images / delegation commands).
   // cutex C1 / C2 (user-own-token, user-own-devices): `?noown` = a host without them.
-  features: { new: [...(NO_IDENTITY ? ["users", "users-self-profile"] : ["users", "users-self-profile", "person-identity", "person-identity-ack"]), ...(NO_P2 ? [] : ["users-p2-access"]), ...(NO_OWN ? [] : ["user-own-token", "user-own-devices"]), ...(NO_OWNER_LOCAL ? [] : ["owner-local-only", "owner-device-notice", "device-scope"]), ...(NO_PAIR_V2 ? [] : ["relay-pairing-v2"]), ...(NO_RELAY_SWITCH ? [] : ["relay-pairing-switch-v1"]), ...(NO_RELAY_ENROLL ? [] : ["relay-enrollment-admin-v1"])] },
+  features: { new: [...(NO_IDENTITY ? ["users", "users-self-profile"] : ["users", "users-self-profile", "person-identity", "person-identity-ack"]), ...(NO_P2 ? [] : ["users-p2-access"]), ...(NO_OWN ? [] : ["user-own-token", "user-own-devices"]), ...(NO_OWNER_LOCAL ? [] : ["owner-local-only", "owner-device-notice", "device-scope"]), ...(NO_PAIR_V2 ? [] : ["relay-pairing-v2"]), ...(NO_RELAY_SWITCH ? [] : ["relay-pairing-switch-v1"]), ...(NO_RELAY_ENROLL ? [] : ["relay-enrollment-admin-v1"]), ...(NO_PAIR_V2 || q().has("notailnetopt") ? [] : ["pairing-include-tailnet-v1"])] },
   start(core) {
     const enrollDemo = q().get("relayenrolldemo");
     if (!NO_RELAY_ENROLL && enrollDemo !== null) setTimeout(() => relayEnrollments.push({ enrollmentId: "Qm9ja0VucjAy", deviceId: "mct-8091a2b3c4d5e6f7", csrSha256: "77aa0c9e15d3b2f4a6c8e0b1d3f5a7c9e1b3d5f7a9c0e2b4d6f8a0c2e4b6d8f0", keySha256: "0d1c2b3a49586776a5b4c3d2e1f0ffeeddccbbaa99887766554433221100aabb", expiresAt: mins(10), status: "pending", deviceLabel: "Galaxy S25", deviceName: "Galaxy S25", userId: "owner", userName: "Sam", deviceScope: "full", requestedAt: mins(0) }), (Number(enrollDemo) || 10) * 1000);

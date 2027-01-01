@@ -3,6 +3,7 @@ import type { SidebarSection } from "./sidebarSections";
 import { readFolderLookChoice, type FolderLookChoice } from "./folderLook";
 import { hostKey, parseHostKey } from "./hostKeys";
 import type { TurnBar, TurnBarPins } from "./turnBarPins";
+import { readView, type SidebarView } from "./sidebarViews";
 
 export interface LayoutHost { id: string; instanceId?: string; label: string; online: boolean; supported: boolean; eligible: boolean; known?: boolean }
 /** Main's host connection is authoritative. During a focus switch the renderer's top-level
@@ -17,10 +18,12 @@ export function describeLayoutHost(id: string, label: string, connection: { kind
 export interface LayoutRef { host?: string; id: string; hostLabel?: string; localId?: string }
 /** `look`: the owner's icon / colour (lib/folderLook). Builds before it keep it untouched (unknown keys survive their edits). */
 export interface PortableSection { id: string; name: string; collapsed: boolean; members: LayoutRef[]; look?: FolderLookChoice; [key: string]: unknown }
+/** 侧栏视图 (lib/sidebarViews) in the document: projects as portable refs; unknown keys survive. */
+export interface PortableView { id: string; name: string; projects: LayoutRef[]; sections: boolean; assistants: boolean; independent: boolean; chats: boolean; [key: string]: unknown }
 export const LAYOUT_LISTS = ["starredProjects", "projectOrder", "foldedProjects", "pinned"] as const;
 export type LayoutList = typeof LAYOUT_LISTS[number];
 /** `turnBarPins` (owner 2026-11-28): the 操作栏 pins per bar (lib/turnBarPins); absent = this device has none of its own. */
-export interface SidebarLocal { sidebarSections: SidebarSection[]; starredProjects: string[]; projectOrder: string[]; foldedProjects: string[]; pinned: string[]; navPins: string[] | null; turnBarPins?: TurnBarPins }
+export interface SidebarLocal { sidebarSections: SidebarSection[]; starredProjects: string[]; projectOrder: string[]; foldedProjects: string[]; pinned: string[]; navPins: string[] | null; turnBarPins?: TurnBarPins; /** 侧栏视图 (owner 2026-12-26); absent = none. */ sidebarViews?: SidebarView[] }
 export const TURN_BARS: readonly TurnBar[] = ["reply", "user"];
 /** The 操作栏 pins in the document: per bar, null = the bar's defaults (like `navPins`). */
 export type TurnBarDoc = Record<TurnBar, string[] | null>;
@@ -30,9 +33,11 @@ export interface SidebarDoc extends Record<string, unknown> {
   navPins: string[] | null;
   /** Desktops before it keep it untouched: unknown keys survive their reads, edits and merges (readSidebar spreads the raw document). */
   turnBarPins: TurnBarDoc;
+  /** 侧栏视图: desktops before it keep the key untouched (as `turnBarPins`). */
+  views: PortableView[];
   tombstones: { id: string; del: true; t: number }[];
 }
-export const emptySidebar = (): SidebarDoc => ({ sections: [], starredProjects: [], projectOrder: [], foldedProjects: [], pinned: [], navPins: null, turnBarPins: { reply: null, user: null }, tombstones: [] });
+export const emptySidebar = (): SidebarDoc => ({ sections: [], starredProjects: [], projectOrder: [], foldedProjects: [], pinned: [], navPins: null, turnBarPins: { reply: null, user: null }, views: [], tombstones: [] });
 const pinList = (v: unknown): string[] | null => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : null);
 function readTurnBars(v: unknown): TurnBarDoc {
   const raw = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
@@ -58,12 +63,16 @@ export function localRef(r: LayoutRef, hosts: readonly LayoutHost[]): string | n
 export function encodeSidebar(local: SidebarLocal, hosts: readonly LayoutHost[], focus: string): SidebarDoc {
   const ref = (k: string) => portableRef(k, hosts, focus);
   return { ...emptySidebar(), sections: local.sidebarSections.map(s => ({ ...s, members: s.members.map(ref) })),
-    ...Object.fromEntries(LAYOUT_LISTS.map(k => [k, local[k].map(ref)])), navPins: local.navPins, turnBarPins: encodeTurnBars(local.turnBarPins) };
+    ...Object.fromEntries(LAYOUT_LISTS.map(k => [k, local[k].map(ref)])), navPins: local.navPins, turnBarPins: encodeTurnBars(local.turnBarPins),
+    views: (local.sidebarViews ?? []).map(v => ({ ...v, projects: v.projects.map(ref) })) };
 }
-export function decodeSidebar(doc: SidebarDoc, hosts: readonly LayoutHost[]): SidebarLocal {
+export function decodeSidebar(input: SidebarDoc, hosts: readonly LayoutHost[]): SidebarLocal {
+  // Tolerates a document stored by an older build (missing `views` and the like).
+  const doc = readSidebar(input as unknown as Record<string, unknown>);
   const refs = (rs: LayoutRef[]) => rs.map(r => localRef(r, hosts)).filter((r): r is string => r !== null);
   return { sidebarSections: doc.sections.map(s => { const look = readFolderLookChoice(s.look); return { id: s.id, name: s.name, collapsed: s.collapsed, members: refs(s.members), ...(look && { look }) }; }),
-    starredProjects: refs(doc.starredProjects), projectOrder: refs(doc.projectOrder), foldedProjects: refs(doc.foldedProjects), pinned: refs(doc.pinned), navPins: doc.navPins, turnBarPins: decodeTurnBars(doc.turnBarPins) };
+    starredProjects: refs(doc.starredProjects), projectOrder: refs(doc.projectOrder), foldedProjects: refs(doc.foldedProjects), pinned: refs(doc.pinned), navPins: doc.navPins, turnBarPins: decodeTurnBars(doc.turnBarPins),
+    sidebarViews: doc.views.map(v => readView({ ...v, projects: refs(v.projects) })).filter((v): v is SidebarView => v !== null) };
 }
 export function readSidebar(raw: Record<string, unknown> | null | undefined): SidebarDoc {
   const d = { ...emptySidebar(), ...raw };
@@ -72,6 +81,8 @@ export function readSidebar(raw: Record<string, unknown> | null | undefined): Si
   d.sections = Array.isArray(d.sections) ? d.sections.filter(s => s && typeof s.id === "string" && typeof s.name === "string").map(s => ({ ...s, collapsed: s.collapsed === true, members: refs(s.members) })) : [];
   d.navPins = Array.isArray(d.navPins) ? d.navPins.filter((v): v is string => typeof v === "string") : null;
   d.turnBarPins = readTurnBars(d.turnBarPins);
+  d.views = Array.isArray(d.views) ? d.views.filter(v => v && typeof v === "object" && typeof v.id === "string" && typeof v.name === "string")
+    .map(v => ({ ...v, projects: refs(v.projects), sections: v.sections !== false, assistants: v.assistants !== false, independent: v.independent !== false, chats: v.chats !== false })) : [];
   d.tombstones = Array.isArray(d.tombstones) ? d.tombstones.filter(t => t && typeof t.id === "string" && typeof t.t === "number" && t.del === true) : [];
   return d;
 }
@@ -87,7 +98,10 @@ export type LayoutOp =
   | { kind: "navDefault"; t: number }
   /** 操作栏 pins (owner 2026-11-28): the same ordered insert / remove and back-to-default as `nav`, per bar. */
   | { kind: "turnBar"; bar: TurnBar; id: string; present: boolean; before: string | null; t: number }
-  | { kind: "turnBarDefault"; bar: TurnBar; t: number };
+  | { kind: "turnBarDefault"; bar: TurnBar; t: number }
+  /** 侧栏视图: the whole view (last write wins), null = deleted. `known`: the refs this device could see — the view's other
+   * projects (on hosts this device does not reach) stay in it. */
+  | { kind: "view"; id: string; value: PortableView | null; known?: string[]; t: number };
 
 function insert<T>(items: T[], value: T, id: (v: T) => string, before: string | null): T[] {
   const rest = items.filter(x => id(x) !== id(value));
@@ -107,7 +121,7 @@ export function applyLayoutOp(base: SidebarDoc, op: LayoutOp): SidebarDoc {
   const recent = (d: SidebarDoc) => ({ ...d, tombstones: d.tombstones.filter(t => t.t >= op.t - 30 * 24 * 60 * 60 * 1000) });
   if (op.kind === "import") return recent(mergeSidebar(base, op.data));
   const d = readSidebar(base);
-  const tombId = op.kind === "section" ? `section:${op.id}` : op.kind === "list" ? `${op.list}:${refId(op.ref)}` : op.kind === "member" ? `member:${refId(op.ref)}` : op.kind === "nav" ? `nav:${op.id}` : op.kind === "turnBar" ? `turnBar:${op.bar}:${op.id}` : "";
+  const tombId = op.kind === "section" ? `section:${op.id}` : op.kind === "list" ? `${op.list}:${refId(op.ref)}` : op.kind === "member" ? `member:${refId(op.ref)}` : op.kind === "nav" ? `nav:${op.id}` : op.kind === "turnBar" ? `turnBar:${op.bar}:${op.id}` : op.kind === "view" ? `view:${op.id}` : "";
   if (tombId && d.tombstones.some(t => t.id === tombId && t.t >= op.t)) return base;
   const remove = () => { d.tombstones = [...d.tombstones.filter(t => t.id !== tombId), { id: tombId, del: true, t: op.t }]; };
   switch (op.kind) {
@@ -148,6 +162,16 @@ export function applyLayoutOp(base: SidebarDoc, op: LayoutOp): SidebarDoc {
       break;
     }
     case "turnBarDefault": d.turnBarPins = { ...d.turnBarPins, [op.bar]: null }; break;
+    case "view": {
+      if (!op.value) { d.views = d.views.filter(v => v.id !== op.id); remove(); break; }
+      const old = d.views.find(v => v.id === op.id);
+      const known = new Set(op.known ?? []);
+      const mine = new Set(op.value.projects.map(refId));
+      const hidden = old?.projects.filter(r => !known.has(refId(r)) && !mine.has(refId(r))) ?? [];
+      const next = { ...old, ...op.value, id: op.id, projects: [...op.value.projects, ...hidden] };
+      d.views = old ? d.views.map(v => v.id === op.id ? next : v) : [...d.views, next];
+      break;
+    }
   }
   return recent(d);
 }
@@ -198,6 +222,19 @@ export function sidebarEdits(before: SidebarDoc, after: SidebarDoc, t = Date.now
     }
   }
   out.push(...turnBarEdits(before.turnBarPins, after.turnBarPins, t));
+  out.push(...viewEdits(before.views, after.views, t));
+  return out;
+}
+/** 侧栏视图 edits: each added / changed view whole, each removed one deleted. */
+export function viewEdits(before: readonly PortableView[] | undefined, after: readonly PortableView[] | undefined, t: number): LayoutOp[] {
+  const out: LayoutOp[] = [];
+  const was = before ?? [], now = after ?? [];
+  for (const v of was) if (!now.some(n => n.id === v.id)) out.push({ kind: "view", id: v.id, value: null, t });
+  for (const v of now) {
+    const old = was.find(n => n.id === v.id);
+    if (old && JSON.stringify(old) === JSON.stringify(v)) continue;
+    out.push({ kind: "view", id: v.id, value: v, known: [...new Set([...(old?.projects ?? []), ...v.projects].map(refId))], t });
+  }
   return out;
 }
 /** The 操作栏 pins' edits, like `navPins`': back to default, or the removals then every pin right to left with its next neighbour. */
@@ -226,6 +263,9 @@ export function mergeSidebar(remote: SidebarDoc, local: SidebarDoc): SidebarDoc 
   if (local.navPins) d.navPins = [...new Set([...(d.navPins ?? []), ...local.navPins])];
   // 操作栏 pins: an order the owner set elsewhere wins; this device's own list only fills a bar still at its defaults.
   const remoteBars = readTurnBars(remote.turnBarPins), localBars = readTurnBars(local.turnBarPins);
+  // 侧栏视图: the synced ones win by id; this device's own views are added after them.
+  const remoteViews = readSidebar(remote).views;
+  d.views = [...remoteViews, ...readSidebar(local).views.filter(v => !remoteViews.some(r => r.id === v.id))];
   d.turnBarPins = { ...remoteBars, ...Object.fromEntries(TURN_BARS.map(bar => [bar, remoteBars[bar] ?? localBars[bar]])) } as TurnBarDoc;
   return d;
 }

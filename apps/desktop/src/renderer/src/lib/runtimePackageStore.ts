@@ -13,7 +13,8 @@ import type { CutexRefusal, HostsState, RuntimePackageRun, RuntimePackagesView, 
 import { apiFor, bridge } from "../bridge";
 import { createClaudeRuntimeBatch, outdatedClaudeRuntimeAgents, runClaudeRuntimeBatch, type ClaudeRuntimeBatch } from "./claudeRuntimeBatch";
 import { putClaudeRuntime } from "./claudeRepin";
-import { applyRunEvent, applyRunUpdate, asRunEvent, RUN_UPDATED_METHOD, RUNTIME_PACKAGES_FEATURE } from "./runtimePackages";
+import { applyRunEvent, applyRunUpdate, asRunEvent, revertTarget, RUN_UPDATED_METHOD, RUNTIME_PACKAGES_FEATURE } from "./runtimePackages";
+import { RUNTIME_UPGRADE_ARCHIVED_FEATURE } from "../../../shared/runtimes";
 
 export interface HostRuntimePackages {
   view: RuntimePackagesView | null;
@@ -26,13 +27,29 @@ export interface HostRuntimePackages {
   starting: boolean;
   /** Claude repins started by the latest click, paired with its native run when there was one. */
   claudeBatch: ClaudeRuntimeBatch | null;
+  /** What the latest announced upgrade click of this window settled to (its toast). */
+  outcome: RuntimeUpgradeOutcome | null;
+}
+
+/**
+ * One settled result of an upgrade click this window started (audit3 P1-01): the click's own native run,
+ * matched by run id and host connection, or the click's own Claude batch. A run another window or
+ * device started on the same host is never one of these.
+ */
+export interface RuntimeUpgradeOutcome {
+  /** Increases with every outcome of the host (the page toasts each one once). */
+  seq: number;
+  /** The click's native run, finished; `revertable`: cutex still offers this run for revert (revertTarget). */
+  native?: { run: RuntimePackageRun; revertable: boolean };
+  /** The click's Claude batch, finished (Claude repins have no batch revert). */
+  claude?: ClaudeRuntimeBatch;
 }
 
 export interface RuntimePackagesState {
   byHost: Record<string, HostRuntimePackages>;
 }
 
-const EMPTY_HOST: HostRuntimePackages = { view: null, error: null, loading: false, actionError: null, starting: false, claudeBatch: null };
+const EMPTY_HOST: HostRuntimePackages = { view: null, error: null, loading: false, actionError: null, starting: false, claudeBatch: null, outcome: null };
 
 export const useRuntimePackages = create<RuntimePackagesState>(() => ({ byHost: {} }));
 
@@ -58,6 +75,38 @@ const REFRESH_MS = 10 * 60_000;
 /** `host runId` whose full run is being fetched. */
 const runFetches = new Set<string>();
 const runKey = (hostId: string, runId: string) => `${hostId} ${runId}`;
+/** Native runs announced clicks of this window started, per host: run id → the connection it was accepted on. */
+const ownRuns = new Map<string, Map<string, { epoch: string; startedAt: string }>>();
+/** The host's routing epoch ("" when the hosts list does not carry one, as in mocks). */
+const epochOf = (hostId: string): string => app?.getState().hosts?.hosts.find((h) => h.id === hostId)?.conn?.epoch ?? "";
+
+function publishOutcome(hostId: string, outcome: Omit<RuntimeUpgradeOutcome, "seq">): void {
+  patchHost(hostId, (h) => ({ outcome: { ...outcome, seq: (h.outcome?.seq ?? 0) + 1 } }));
+}
+
+/**
+ * After a full list read: an own native run the list shows finished becomes an outcome, with cutex's
+ * revertable set read in the same response. A run accepted on an earlier connection, or overtaken by a
+ * newer finished run before this window saw its end, is dropped without an outcome (its result is no
+ * longer this click's to report).
+ */
+function settleOwnRuns(hostId: string, view: RuntimePackagesView): void {
+  const own = ownRuns.get(hostId);
+  if (!own?.size) return;
+  const epoch = epochOf(hostId);
+  for (const [runId, entry] of own) {
+    if (entry.epoch !== epoch) { own.delete(runId); continue; }
+    if (view.activeRun?.runId === runId) continue;
+    const last = view.lastRun;
+    if (last?.runId === runId && last.state !== "running") {
+      own.delete(runId);
+      publishOutcome(hostId, { native: { run: last, revertable: revertTarget(view)?.runId === runId } });
+    } else if (last && last.startedAt > entry.startedAt) {
+      own.delete(runId);
+    }
+  }
+  if (!own.size) ownRuns.delete(hostId);
+}
 
 /** The desktop host id the renderer is connected to ("" before the hosts list arrives). */
 export function activeHostId(): string {
@@ -76,6 +125,8 @@ const supported = (hostId = activeHostId()) => {
 };
 // Never retain the focus-host proxy across asynchronous batch work.
 const daemonOf = (hostId: string) => apiFor(hostId);
+/** cutex runtime-upgrade-archived-v1: list and move archived agents too (the counts and the red dot leave them out). */
+const archivedToo = (hostId: string) => !!connOf(hostId)?.features.has(RUNTIME_UPGRADE_ARCHIVED_FEATURE);
 
 function patchHost(hostId: string, patch: Partial<HostRuntimePackages> | ((h: HostRuntimePackages) => Partial<HostRuntimePackages>)): void {
   useRuntimePackages.setState((s) => {
@@ -96,8 +147,9 @@ export async function refreshRuntimePackages(hostId = activeHostId()): Promise<v
   inFlight.add(hostId);
   patchHost(hostId, { loading: true });
   try {
-    const view = await daemonOf(hostId).runtimePackages();
+    const view = await daemonOf(hostId).runtimePackages(archivedToo(hostId));
     patchHost(hostId, { view, error: null, loading: false });
+    if (view) settleOwnRuns(hostId, view);
   } catch (error) {
     patchHost(hostId, { error: error instanceof Error ? error.message : String(error), loading: false });
   } finally {
@@ -172,6 +224,8 @@ export interface RuntimePackageUpgradeSelection {
 export async function startRuntimePackageUpgrade(
   hostId = activeHostId(),
   confirmed?: RuntimePackageUpgradeSelection,
+  /** `announce`: the page toasts this click's own outcome (Settings → 运行时 升级这些…). */
+  options: { announce?: boolean } = {},
 ): Promise<void> {
   if (!supported(hostId) || !app) return;
   let claudeForRetry = confirmed?.claude ?? [];
@@ -190,15 +244,20 @@ export async function startRuntimePackageUpgrade(
     // skip those agents, never add an agent the owner did not confirm.
     const claudeAgents = confirmed ? [...confirmed.claude] : currentClaude;
     claudeForRetry = claudeAgents;
-    const runNative = confirmed?.native ?? ((useRuntimePackages.getState().byHost[hostId]?.view?.agents.length ?? 0) > 0);
+    const runNative = confirmed?.native ?? (useRuntimePackages.getState().byHost[hostId]?.view?.agents ?? []).some((agent) => !agent.historyArchived);
     let nativeRun: RuntimePackageRun | null = null;
 
     if (runNative) {
       try {
-        const result = await daemonOf(hostId).startRuntimePackageRun(confirmed?.nativeAgentIds ? [...confirmed.nativeAgentIds] : undefined);
+        const result = await daemonOf(hostId).startRuntimePackageRun(confirmed?.nativeAgentIds ? [...confirmed.nativeAgentIds] : undefined, archivedToo(hostId));
         if (result.ok) {
           nativeRun = result.run;
           receipt.native(result.run);
+          if (options.announce) {
+            const own = ownRuns.get(hostId) ?? new Map();
+            own.set(result.run.runId, { epoch: epochOf(hostId), startedAt: result.run.startedAt });
+            ownRuns.set(hostId, own);
+          }
           patchHost(hostId, (h) => ({ view: h.view ? applyRunUpdate(h.view, result.run).view : h.view }));
         } else {
           receipt.failure(result.error.message);
@@ -214,7 +273,7 @@ export async function startRuntimePackageUpgrade(
       const initial = createClaudeRuntimeBatch(claudeAgents, nativeRun?.runId ?? null);
       receipt.claude(initial.run);
       patchHost(hostId, { claudeBatch: initial });
-      await runClaudeRuntimeBatch(
+      const finished = await runClaudeRuntimeBatch(
         initial,
         {
           claudeRuntime: (id) => daemonOf(hostId).claudeRuntime(id),
@@ -231,6 +290,7 @@ export async function startRuntimePackageUpgrade(
           return latest ? outdatedClaudeRuntimeAgents(latest.features, latest.sidebar).find((agent) => agent.cutexSessionId === sessionId) ?? null : null;
         },
       );
+      if (options.announce) publishOutcome(hostId, { claude: finished });
     } else if (!runNative) {
       patchHost(hostId, { actionError: { code: "nothing_to_upgrade", message: "no requested agent is outdated" } });
     }

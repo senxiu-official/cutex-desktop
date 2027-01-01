@@ -4,8 +4,8 @@
 // is per conversation anyway). Placement: the page in view (it lands where the owner is looking). State = the
 // projected agent (≤ 200 B); restored after a restart. Not in the launchers (opened by a drag, the tray, the
 // agent menu).
-import { MessagesSquare } from "lucide-react";
 import { PROJECTION_COMPONENT, type ProjectionParams } from "../../lib/sideKinds";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import type { Json } from "../types";
 import type { SideComponentItem, SideTabInfo, SideTabProps } from "../slots";
 import { ProjectionActions, ProjectionBody } from "./Projection";
@@ -35,7 +35,7 @@ function useProjectionTab({ instance }: SideTabProps<ProjectionParams>): SideTab
 export const projectionComponent: SideComponentItem<ProjectionParams, ProjectionParams> = {
   id: PROJECTION_COMPONENT,
   titleKey: "conversation.projection.title",
-  icon: MessagesSquare,
+  icon: ICONS.projection,
   instances: "multi",
   defaultBinding: "agent",
   placement: { home: "projection", prefer: [{ containing: PROJECTION_COMPONENT }, "active"], otherwise: "active-page", order: 120 },

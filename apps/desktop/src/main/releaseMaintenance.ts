@@ -2,23 +2,27 @@
 // move all releases but current's target + the previous one to <base>/old-releases, delete archived
 // ones 30 days after the move (or all of them from Settings → 更新与诊断), measure what is left, and on
 // macOS keep the launcher clone ~/Applications/Cutex.app on current's bundle.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
-import { lstat, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { desktopEnv } from "../shared/productEnv";
+import { isSideInstance } from "../shared/loginItem";
 import type { InstallLayout } from "../shared/update";
 import {
   archiveOldReleases,
   DELETING_SUFFIX,
   isDirectChild,
+  MAC_BUNDLES,
   MOVED_AT_FILE,
   nodeReleaseOps,
   OLD_RELEASES_DIR,
   oldReleasesToDelete,
   parseMovedAt,
-  staleLauncherTemps,
   syncMacLauncher,
+  syncMacLauncherAsync,
   type ArchiveResult,
   type LauncherAction,
   type LauncherOps,
@@ -32,10 +36,40 @@ const STYLE: PathStyle = WIN ? { sep: "\\", win: true } : { sep: "/", win: false
 export interface OldReleasesSummary {
   count: number;
   bytes: number;
+  partialCode?: "EPERM" | "EACCES";
+}
+
+export async function legacyAppRoots(installed: string | null, ...parts: string[]) {
+  const roots: { dir: string; label: string }[] = [];
+  if (!installed) return roots;
+  const parent = dirname(installed);
+  const archived = join(dirname(parent), OLD_RELEASES_DIR);
+  const resourcePaths = MAC
+    ? MAC_BUNDLES.flatMap(bundle => [[bundle, "Contents", "Resources"], [bundle + ".old", "Contents", "Resources"]])
+    : [["resources"]];
+  for (const base of [parent, archived]) {
+    const entries = await readdir(base, { withFileTypes: true }).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return [];
+    });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || join(base, entry.name) === installed) continue;
+      if (base === archived && entry.name.endsWith(DELETING_SUFFIX)) continue;
+      for (const resources of resourcePaths) {
+        const path = join(base, entry.name, ...resources, "app", ...parts);
+        const info = await lstat(path).catch(error => { if (error.code !== "ENOENT") throw error; return null; });
+        if (info) roots.push({ dir: path, label: [base === parent ? "releases" : OLD_RELEASES_DIR, entry.name, ...resources].join("/") });
+      }
+    }
+  }
+  return roots;
 }
 
 export class ReleaseMaintenance {
   private readonly ops: LauncherOps;
+  private launcherTask: Promise<void> | null = null;
+  private copying: ChildProcess | null = null;
+  private quitting = false;
 
   constructor(
     private readonly layout: InstallLayout,
@@ -106,26 +140,39 @@ export class ReleaseMaintenance {
     let names: fs.Dirent[];
     try {
       names = await readdir(oldDir, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       return { count: 0, bytes: 0 };
     }
     let bytes = 0;
+    let partialCode: OldReleasesSummary["partialCode"];
+    const skippedChild = (error: unknown) => {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return;
+      if (code !== "EPERM" && code !== "EACCES") throw error;
+      if (!partialCode) this.log(`old releases: incomplete size, inaccessible entries skipped (${code})`);
+      partialCode ??= code;
+    };
     const walk = async (dir: string): Promise<void> => {
       let entries: fs.Dirent[];
       try {
         entries = await readdir(dir, { withFileTypes: true });
-      } catch {
+      } catch (error) {
+        skippedChild(error);
         return;
       }
       for (const e of entries) {
         const path = join(dir, e.name);
         if (e.isDirectory()) await walk(path);
-        else if (e.isFile()) bytes += (await lstat(path).catch(() => null))?.size ?? 0;
+        else if (e.isFile()) bytes += (await lstat(path).catch(error => {
+          skippedChild(error);
+          return null;
+        }))?.size ?? 0;
       }
     };
     const dirs = names.filter((e) => e.isDirectory() && !e.name.startsWith("."));
     for (const d of dirs) await walk(join(oldDir, d.name));
-    return { count: dirs.length, bytes };
+    return { count: dirs.length, bytes, ...(partialCode ? { partialCode } : {}) };
   }
 
   /**
@@ -134,23 +181,109 @@ export class ReleaseMaintenance {
    */
   launcherDir(): string | null {
     if (!MAC) return null;
-    if (process.env.CUTEX_DESKTOP_SHORTCUT_ROOT) return process.env.CUTEX_DESKTOP_SHORTCUT_ROOT;
-    return process.env.CUTEX_DESKTOP_USER_DATA ? null : join(homedir(), "Applications");
+    const scratch = desktopEnv(process.env, "SHORTCUT_ROOT");
+    if (scratch) return scratch;
+    return isSideInstance(process.env) ? null : join(homedir(), "Applications");
+  }
+
+  syncLauncherAtStartup(): Promise<void> {
+    if (this.launcherTask) return this.launcherTask;
+    const dir = this.launcherDir();
+    if (this.quitting || !dir) return Promise.resolve();
+    this.launcherTask = this.refreshLauncher(dir).finally(() => { this.launcherTask = null; });
+    return this.launcherTask;
+  }
+
+  /** Kill only our own cp. Its close callback precedes the staged bundle's removal in
+   * syncMacLauncherAsync. Let quit proceed after a bounded wait if the filesystem hangs. */
+  stopLauncherAtQuit(): Promise<void> | null {
+    if (this.quitting) return null;
+    this.quitting = true;
+    const pending = this.launcherTask;
+    if (!pending) return null;
+    try { this.copying?.kill("SIGKILL"); } catch { /* Already gone. */ }
+    return new Promise<void>(resolve => {
+      const timer = setTimeout(() => resolve(), 2500);
+      const done = () => { clearTimeout(timer); resolve(); };
+      void pending.then(done, done);
+    });
+  }
+
+  // A shared Applications directory may contain other installations' temporary
+  // bundles. Only reclaim a private copy directory recorded by this install.
+  private async reclaimCopy(dir: string, record: string): Promise<void> {
+    try {
+      const { name, identity } = JSON.parse(await readFile(record, "utf8"));
+      if (typeof name !== "string" || !/^\.launcher-copy-[0-9a-f]{32}$/.test(name)) return;
+      const stage = join(dir, name);
+      const info = await lstat(stage, { bigint: true });
+      if (info.isDirectory() && identity === `${info.dev}:${info.ino}:${info.birthtimeNs}`) {
+        await rm(stage, { recursive: true, force: true });
+      }
+    } catch { /* Missing or unverified leftovers are left alone. */ }
+  }
+
+  private async refreshLauncher(dir: string): Promise<void> {
+    const remove = (path: string) => rm(path, { recursive: true, force: true });
+    const layout = this.layout;
+    const bundle = layout.launcher[0];
+    // A different install may own a similarly named temporary bundle.
+    if (this.quitting || !MAC_BUNDLES.some(name => name === bundle)
+      || layout.launcher.join("/") !== bundle + "/Contents/MacOS/" + bundle!.slice(0, -4)
+      || this.ops.realpath(layout.currentLink) !== this.ops.realpath(layout.releaseDir)) return;
+    const record = join(layout.baseDir, ".launcher-copy.json");
+    await this.reclaimCopy(dir, record);
+    if (this.quitting) return;
+    const result = await syncMacLauncherAsync(this.ops, {
+      launcherDir: dir, baseDir: this.layout.baseDir, bundle, tag: `${process.pid}-${randomBytes(16).toString("hex")}`,
+    }, async (from, to) => {
+      const name = ".launcher-copy-" + randomBytes(16).toString("hex");
+      const stage = join(dir, name);
+      const copy = join(stage, "bundle");
+      await mkdir(stage, { mode: 0o700 });
+      try {
+        const info = await lstat(stage, { bigint: true });
+        const identity = `${info.dev}:${info.ino}:${info.birthtimeNs}`;
+        const draft = join(layout.baseDir, name);
+        await writeFile(draft, JSON.stringify({ name, identity }), { flag: "wx", mode: 0o600 });
+        await rename(draft, record);
+        if (this.quitting) throw Error("launcher copy cancelled");
+        await new Promise<void>((resolve, reject) => {
+          this.copying = execFile("/bin/cp", ["-cR", from, copy], { timeout: 60_000 }, error => {
+            this.copying = null;
+            if (error) reject(error);
+            else resolve();
+          });
+        });
+        if (this.quitting) throw Error("launcher copy cancelled");
+        await rename(copy, to);
+      } finally {
+        await remove(stage).catch(() => {});
+        await rm(record, { force: true }).catch(() => {});
+      }
+      if (this.quitting) throw Error("launcher copy cancelled");
+    }, remove);
+    this.logLauncher(result);
   }
 
   /** macOS: make `<launcherDir>/Cutex.app` a clone of current's bundle; the launcher path when it is current. */
-  syncLauncher(): { action: LauncherAction; launcher: string } | null {
+  syncLauncher(layout: InstallLayout = this.layout): { action: LauncherAction; launcher: string } | null {
     const dir = this.launcherDir();
     if (!dir) return null;
-    try {
-      for (const name of staleLauncherTemps(fs.existsSync(dir) ? fs.readdirSync(dir) : [])) this.ops.removeTree(join(dir, name));
-    } catch {
-      // retried next time
-    }
-    const result = syncMacLauncher(this.ops, { launcherDir: dir, baseDir: this.layout.baseDir, tag: String(process.pid) });
+    const bundle = layout.launcher[0];
+    if (layout.baseDir !== this.layout.baseDir || !MAC_BUNDLES.some(name => name === bundle)
+      || layout.launcher.join("/") !== bundle + "/Contents/MacOS/" + bundle!.slice(0, -4)
+      || this.ops.realpath(layout.currentLink) !== this.ops.realpath(layout.releaseDir)) return null;
+    // Another installation can share ~/Applications. A temporary name alone
+    // is insufficient proof of ownership, including after a crash or PID reuse.
+    const result = syncMacLauncher(this.ops, { launcherDir: dir, baseDir: layout.baseDir, bundle, tag: process.pid + "-" + Date.now() });
+    this.logLauncher(result);
+    return result;
+  }
+
+  private logLauncher(result: ReturnType<typeof syncMacLauncher>): void {
     if (result.action === "created" || result.action === "refreshed") this.log(`launcher ${result.launcher} ${result.action} from current`);
     else if (result.action === "foreign") this.log(`launcher ${result.launcher} belongs to another install; left alone`);
     else if (result.action === "failed") this.log(`launcher ${result.launcher} not updated: ${result.error ?? "unknown"}`);
-    return result;
   }
 }

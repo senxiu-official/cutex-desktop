@@ -15,19 +15,32 @@ interface RuntimeReceipt {
   retryOnline(id: string): Promise<unknown>;
 }
 const receipts = new Map<string, RuntimeReceipt>();
+/** cutex's refusal of a saved model / reasoning effort the runtime no longer offers (profiles/pinned_selection Unavailable),
+ *  as it ends a review refusal of an active agent: 「current runtime home is invalid: Model X is unavailable …」. */
+const SELECTION_GONE = /\bmodel \S+ is unavailable\b|\breasoning effort \S+ is not offered by model\b/i;
 function detailOf(item: RuntimePackageRunItem): string | undefined {
+  // cutex's own words for this skip are English diagnostics; the owner reads ours.
+  if (item.code === "historyArchived") return translate("runtimePackages.skip.historyArchived");
+  if (item.code === "archived") return translate("runtimePackages.skip.archived");
+  // An archived agent whose saved model or reasoning effort is gone (cutex skips it); an active one fails review.
+  if (item.code === "modelUnavailable") return translate("runtimePackages.skip.modelUnavailable");
+  if (item.code === "reviewRefused" && item.reason && SELECTION_GONE.test(item.reason)) return translate("runtimePackages.fail.modelUnavailable");
   if (item.reason) return item.reason;
   if (item.code === "hostBusy") return translate("hostAction.exhausted");
   if (["busy","alreadyCurrent","notFound","contractChanged","notEligible"].includes(item.code ?? "")) return translate(`runtimePackages.skip.${item.code}` as MessageKey);
   if (["offlineFailed","staleClaim","reviewRefused","targetMismatch","selectedChanged","applyFailed","revertFailed","interrupted"].includes(item.code ?? "")) return translate(`runtimePackages.fail.${item.code}` as MessageKey);
   return undefined;
 }
+/** Skips that only say an archived agent cannot move now: one grey line each (「跳过 4 个已归档（模型已不可用）」). */
+const FOLDS: Partial<Record<string, MessageKey>> = { modelUnavailable: "runtimePackages.fold.modelUnavailable", historyArchived: "runtimePackages.fold.historyArchived" };
 function itemsOf(run: RuntimePackageRun | null, retry: RuntimeReceipt["retryNative"], online: RuntimeReceipt["retryOnline"]): OperationItem[] {
   return (run?.items ?? []).map((item: RuntimePackageRunItem) => {
     const offlineFailure = item.state === "moved" && item.wasOnline === true && item.backOnline === false;
     const state = offlineFailure ? "failed" : item.state === "moved" ? "done" : item.state === "pending" ? "queued" : item.state;
-    return { key: item.cutexSessionId, name: item.name, state,
-      detail: detailOf(item),
+    const detail = detailOf(item);
+    return { key: item.cutexSessionId, name: item.name, state, agentId: item.cutexSessionId,
+      detail, detailTip: item.reason && item.reason !== detail ? item.reason : undefined,
+      fold: state === "skipped" ? FOLDS[item.code ?? ""] : undefined,
       retry: state === "failed" ? () => (offlineFailure ? online : retry)(item.cutexSessionId) : undefined };
   });
 }

@@ -61,7 +61,7 @@ describe("idle avatar frame", () => {
     expect(el.classList.contains("rounded-full")).toBe(true);
     expect(el.dataset.avatarFrame).toBe("claude");
     expect(el.querySelectorAll("[data-avatar-edge]")).toHaveLength(1);
-    expect(edgeOf(el)).toMatch(/^inset 0 0 0 1px color-mix\(in oklab, var\(--prov-claude\) \d+%, transparent\)$/);
+    expect(edgeOf(el)).toMatch(/^inset 0 0 0 1(\.5)?px var\(--prov-claude\)$/);
     expect(host.querySelector(".agent-ring")).toBeNull();
   });
 
@@ -82,13 +82,11 @@ describe("idle avatar frame", () => {
     expect(edgeOf(face())).toContain("var(--fg)");
   });
 
-  it("is softer under 24 px (a hairline in 16–20 px rows)", () => {
+  it("is thinner under 24 px (1 px in 16–20 px rows, 1.5 px from 24 px up), in the full model colour (owner 2026-12-10)", () => {
     draw({ size: 20 });
-    const small = edgeOf(face())!;
+    expect(edgeOf(face())).toBe("inset 0 0 0 1px var(--prov-claude)");
     draw({ size: 28 });
-    const large = edgeOf(face())!;
-    const pct = (s: string) => Number(/(\d+)%/.exec(s)![1]);
-    expect(pct(small)).toBeLessThan(pct(large));
+    expect(edgeOf(face())).toBe("inset 0 0 0 1.5px var(--prov-claude)");
   });
 
   it.each(SIZES)("idle and busy share the same face box and frame at %ipx", (size) => {
@@ -132,7 +130,7 @@ describe("idle avatar frame", () => {
     const tile = host.querySelector<HTMLElement>("[data-minor-tile]")!;
     expect(tile.classList.contains("rounded-full")).toBe(false);
     expect(tile.dataset.avatarFrame).toBe("claude");
-    expect(tile.style.boxShadow).toBe("inset 0 0 0 1px color-mix(in oklab, var(--prov-claude) 85%, transparent)");
+    expect(tile.style.boxShadow).toBe("inset 0 0 0 1.5px var(--prov-claude)");
     draw({ size: 28, seed: null });
     expect(face().classList.contains("rounded-full")).toBe(true);
     expect(face().querySelectorAll("[data-avatar-edge]")).toHaveLength(1);

@@ -8,8 +8,8 @@
 //   separate `whatsapp` module (default off), which also registers how its notification opens (lib/serviceOpeners).
 // - A clicked desktop notification (main raises and resolves it; `serviceNotificationOpen`) opens the service.
 // main holds every credential; the renderer reads settings / history through main and never logs message text.
-import { BellRing } from "lucide-react";
 import { SERVICE_NOTIFICATIONS_FEATURE } from "../../../../shared/serviceNotifications";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { bridge } from "../../bridge";
 import { lazyPage } from "../../lib/lazyPage";
 import { defineModule } from "../slots";
@@ -46,7 +46,7 @@ export default defineModule({
         group: "app",
         order: 610,
         navParent: "notifications",
-        icon: BellRing,
+        icon: ICONS.notificationUrgent,
         titleKey: "service-notify.page",
         hintKey: "service-notify.pageHint",
         source: null,

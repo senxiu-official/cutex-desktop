@@ -1,6 +1,7 @@
 // Connecting with a token someone issued (owner-approved 2026-11-10): the desktop opens only the SSH
 // tunnel to the host's management port and presents the token; it runs no command over SSH. Pure helpers
 // for components/settings/HostTokenImport.tsx (test/hostTokenImport.test.ts).
+import { coreCommand } from "../../../shared/brand";
 import type { HostView, SshErrorView } from "../../../shared/hosts";
 import type { HostUserAccess } from "../../../shared/users";
 
@@ -33,7 +34,7 @@ export function cleanToken(raw: string): string {
 
 /** The owner-side command that issues a token for one user (no HTTP route yet: CLI on the host only). */
 export function issueTokenCommand(userId: string): string {
-  return `cutex management client-token issue --user ${userId} --scope full`;
+  return `${coreCommand()} management client-token issue --user ${userId} --scope full`;
 }
 
 /** Who the imported token is on the host, for the words after a successful import. */

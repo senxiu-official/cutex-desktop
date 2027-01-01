@@ -18,7 +18,7 @@
 // replaced the remote leftover (no such row), a closed desktop leaves with `stateChanged` exited, a cancelled
 // one shows as online again; `?peerexit[=s]`: host-a quits normally s seconds (default 8) after start
 // (`closing exited` → its row leaves at once).
-import type { MockCore, ModuleMock } from "../../dev/mockTypes";
+import type { MockCore, MockLongLists, ModuleMock } from "../../dev/mockTypes";
 import type { OnlineClient } from "@cutex-desktop/cutex-client";
 
 // listen-settings / device-pairing: what cutex derives from the stored list + the token store.
@@ -83,6 +83,25 @@ mockDesktops.push(
   ...(LIFECYCLE ? [] : [{ instanceId: "c81e44d0-9a2b-4f6c-8e1d-3b7a5c0d2e91", installId: "mock-install-remote", appName: "cutex-desktop", appVersion: "0.2.0", deviceName: "remote", platform: "linux", userId: "owner", tokenId: "mct-7e6d5c4b3a291807", local: false, connectedSince: at(REMOTE_STARTED - 5 * 3_600_000), lastSeen: at(REMOTE_STARTED - 80_000), allowRemoteClose: true, state: "online", current: false } satisfies OnlineClient]),
   { instanceId: "e2d7f051-6b3a-4c9e-b8f2-71a0c4d5e6f7", installId: "mock-install-remote-dev", appName: "cutex-desktop", appVersion: "0.2.1", deviceName: "remote", platform: "linux", userId: "owner", tokenId: "mct-7e6d5c4b3a291807", local: false, connectedSince: ago(40 * 60_000), lastSeen: ago(30_000), allowRemoteClose: true, state: "online", current: false },
 );
+/**
+ * `?longLists=N` (MockCore.longLists): 远程访问 → 在线的桌面 lists N desktops — each its own install, the owner's, Mia's
+ * and Kai's, some with remote close off. Once, at install.
+ */
+let grown = false;
+function growDesktops(long: MockLongLists | undefined): void {
+  if (grown || !long) return;
+  grown = true;
+  const users = ["owner", "owner", "u-5f1c2a9e0b7d", "owner", "u-a83d4e61c0f2"];
+  const platforms = ["linux", "win32", "darwin"];
+  const versions = ["0.2.1", "0.2.0", "0.1.6", "0.1.5"];
+  const extra = long.extra(mockDesktops.length);
+  for (let i = 0; i < extra; i++) {
+    const hex = long.hex(11, i, 32);
+    const instanceId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    const since = Math.min(long.agoMs(i), 20 * 86_400_000);
+    mockDesktops.push({ instanceId, installId: `mock-install-ll-${i}`, appName: "cutex-desktop", appVersion: versions[i % versions.length]!, deviceName: `${long.slug(i).replace(/-\d+$/, "")}-${i + 1}`, platform: platforms[i % platforms.length]!, userId: users[i % users.length]!, tokenId: `mct-${long.hex(5, i)}`, local: false, connectedSince: ago(since), lastSeen: ago(45_000), allowRemoteClose: i % 6 !== 4, state: "online", current: false });
+  }
+}
 /** Rows whose `lastSeen` stays as stored (the leftover stopped beating). */
 const STOPPED = new Set(["c81e44d0-9a2b-4f6c-8e1d-3b7a5c0d2e91"]);
 /** The remote dev run: its owner cancels the countdown. */
@@ -143,6 +162,7 @@ export const mock: ModuleMock = {
     setTimeout(() => exited(core, "9d2c41e8-7a55-4c3b-9e0f-2b8e5d7c1a40"), (Number(peerExit) > 0 ? Number(peerExit) : 8) * 1000);
   },
   api: (core) => {
+    growDesktops(core.longLists);
     core.clientTokenNames.register({
       rename(tokenId, ownerName) {
         const token = mockClientTokens.find((t) => t.tokenId === tokenId);
@@ -165,7 +185,7 @@ export const mock: ModuleMock = {
     });
     return {
       ...onlineClientsApi(core),
-      async createPairingCode(label, userId, scope) {
+      async createPairingCode(label, userId, scope, includeTailnet) {
         if (connectionScope() !== "full") throw scopeDenied("full");
         if (pairedHere()) throw new Error("owner_local_only: creating a pairing code is only allowed on the host itself or over SSH");
         if (scope !== undefined && !["full", "chat", "read"].includes(scope)) throw new Error("invalid_scope: scope must be full, chat or read");
@@ -173,7 +193,10 @@ export const mock: ModuleMock = {
         const ttlSeconds = NO_OWNER_LOCAL || !ownerDevice ? 600 : 300;
         const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
         const raw = Array.from({ length: 8 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join("");
-        const urls = ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
+        // r327 (`pairing-include-tailnet-v1`): Tailscale addresses only on request; `?tailnetonly` hosts have no other,
+        // so the code comes back with no address at all (cutex still issues it).
+        const tailnetOpt = new URLSearchParams(location.search);
+        const urls = tailnetOpt.has("tailnetonly") && !includeTailnet ? [] : ["http://100.101.102.103:24270", "http://host-a.tail1234.ts.net:24270"];
         const qr = `cutex-pair:v1?h=HOST-A&` + urls.map((u) => `u=${encodeURIComponent(u)}`).join("&") + `&c=${raw}`;
         // ?pairdemo: a phone pairs 8 s after the code is shown.
         if (new URLSearchParams(location.search).has("pairdemo")) {

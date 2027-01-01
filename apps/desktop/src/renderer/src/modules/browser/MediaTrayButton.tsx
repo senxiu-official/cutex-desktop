@@ -2,7 +2,8 @@
 // mutes / unmutes, stops (main pauses the page; the tab's background hold ends) or goes to each tab. Nothing plays:
 // nothing shows.
 import { useMemo, useSyncExternalStore } from "react";
-import { Pause, Volume2, VolumeX, X } from "lucide-react";
+import { Icon, type IconName } from "@cutex-desktop/ui-icons";
+import { PANE_ICON_GHOST } from "../../components/Button";
 import { Popover } from "../../components/Menu";
 import { useI18n } from "../../i18n";
 import { bridge } from "../../bridge";
@@ -37,7 +38,7 @@ export function MediaTrayButton() {
       triggerClassName="tray-item"
       triggerTitle={label}
       triggerLabel={label}
-      trigger={<span data-tray-item="" data-browser-media-tray={allMuted ? "muted" : "playing"} className="flex">{allMuted ? <VolumeX size={16} aria-hidden /> : <Volume2 size={16} aria-hidden />}</span>}
+      trigger={<span data-tray-item="" data-browser-media-tray={allMuted ? "muted" : "playing"} className="flex">{allMuted ? <Icon name="soundOff" size="md" /> : <Icon name="sound" size="md" />}</span>}
     >
       {(close) => (
         <div className="flex flex-col gap-1 p-1" data-browser-media-list="">
@@ -56,9 +57,7 @@ function agentOf(tab: PlayingTab, names: (id: string) => string): string | null 
   return at ? names(at.sessionId) : null;
 }
 
-const ROW_BUTTON = "shrink-0 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-hover hover:text-foreground";
-
-function MediaRow({ tab, agentName, close }: { tab: PlayingTab & { ticked: boolean }; agentName: string | null; close(): void }) {
+export function MediaRow({ tab, agentName, close }: { tab: PlayingTab & { ticked: boolean }; agentName: string | null; close(): void }) {
   const { t } = useI18n();
   const api = () => bridge.browser?.forHost(tab.hostId);
   // 浏览器身份: the row has its tab's tint and names the identity (the default one only once it has a colour).
@@ -68,31 +67,33 @@ function MediaRow({ tab, agentName, close }: { tab: PlayingTab & { ticked: boole
   const owner = bgplayApplies(browserCache.get(tab.hostId, tab.tabKey), tab.url);
   return (
     <div className={`flex min-w-0 items-center gap-1.5 rounded-md px-2 py-1 ${tint ? "identity-tab" : "hover:bg-hover/50"}`} data-browser-media-row={tab.tabKey} style={tint ? ({ "--tab-tint": tint } as CSSProperties) : undefined}>
-      {!sounding ? <Pause size={13} className="shrink-0 text-subtle" aria-label={t("browser.bgplay.paused")} /> : tab.media.muted ? <VolumeX size={13} className="shrink-0 text-subtle" aria-label={t("browser.media.muted")} /> : <Volume2 size={13} className="shrink-0 text-accent" aria-hidden />}
+      {!sounding ? <Icon name="pause" className="shrink-0 text-subtle" label={t("browser.bgplay.paused")} /> : tab.media.muted ? <Icon name="soundOff" className="shrink-0 text-subtle" label={t("browser.media.muted")} /> : <Icon name="sound" className="shrink-0 text-accent" />}
       <div className="min-w-0 flex-1 leading-tight">
         <div className="truncate text-xs text-foreground" title={tab.url}>{tab.title || tab.url}</div>
         {(agentName || tint) && <div className="truncate text-caption text-subtle">{[agentName, tint ? identity!.name : null].filter(Boolean).join(" · ")}</div>}
       </div>
-      {/* 后台播放 (D2): owner tabs only; agent-pool / service tabs keep playing as before. */}
-      {owner && <label className="flex shrink-0 cursor-pointer items-center gap-1 text-xs text-muted" data-browser-bgplay={tab.ticked ? "on" : "off"} title={t("browser.bgplay.tip")}>
-        <input type="checkbox" className="accent-[var(--accent)]" checked={tab.ticked} onChange={(e) => setBgplay(tab.hostId, tab.tabKey, e.target.checked)} />
-        {t("browser.bgplay.label")}
-      </label>}
-      {sounding && <button type="button" className={ROW_BUTTON} data-browser-media-mute="" onClick={() => void api()?.setMuted(tab.tabKey, !tab.media.muted).catch(() => {})}>
-        {t(tab.media.muted ? "browser.media.unmute" : "browser.media.mute")}
-      </button>}
-      {sounding && <button type="button" className={ROW_BUTTON} data-browser-media-stop="" onClick={() => { requestMediaStop(tab.hostId, tab.tabKey); void api()?.pauseMedia(tab.tabKey).catch(() => {}); }}>
-        {t("browser.media.stop")}
-      </button>}
-      <button type="button" className={ROW_BUTTON} data-browser-media-go="" onClick={() => { close(); void goToMediaTab(tab); }}>
-        {t("browser.media.go")}
-      </button>
-      {/* D3: a paused ticked tab stays here until ✕ (unticks it; the tab lets its hold go). */}
-      {tab.ticked && !sounding && <button type="button" className={`${ROW_BUTTON} px-1`} data-browser-bgplay-remove="" aria-label={t("browser.bgplay.remove")} title={t("browser.bgplay.remove")} onClick={() => setBgplay(tab.hostId, tab.tabKey, false)}>
-        <X size={12} aria-hidden />
-      </button>}
+      {/* Icon buttons with their words as the tip and accessible name (owner 2026-12-16: the words squeezed the title
+          away in English). Same row in the tray and on the Shelf Rail (one component). */}
+      <div className="flex shrink-0 items-center gap-0.5">
+        {/* 后台播放 (D2): owner tabs only; agent-pool / service tabs keep playing as before. A toggle: aria-pressed. */}
+        {owner && <button type="button" className={`${PANE_ICON_GHOST} aria-pressed:bg-accent/10 aria-pressed:text-accent aria-pressed:hover:text-accent`} aria-pressed={tab.ticked} data-browser-bgplay={tab.ticked ? "on" : "off"}
+          aria-label={t("browser.bgplay.label")} data-tip={`${t("browser.bgplay.label")}
+${t("browser.bgplay.tip")}`} onClick={() => setBgplay(tab.hostId, tab.tabKey, !tab.ticked)}>
+          <Icon name="backgroundPlay" size="sm" />
+        </button>}
+        {sounding && <RowIcon icon={tab.media.muted ? "sound" : "soundOff"} label={t(tab.media.muted ? "browser.media.unmute" : "browser.media.mute")} data="data-browser-media-mute" onClick={() => void api()?.setMuted(tab.tabKey, !tab.media.muted).catch(() => {})} />}
+        {sounding && <RowIcon icon="stop" solid label={t("browser.media.stop")} data="data-browser-media-stop" onClick={() => { requestMediaStop(tab.hostId, tab.tabKey); void api()?.pauseMedia(tab.tabKey).catch(() => {}); }} />}
+        <RowIcon icon="locate" label={t("browser.media.go")} data="data-browser-media-go" onClick={() => { close(); void goToMediaTab(tab); }} />
+        {/* D3: a paused tab with 后台播放 on stays here until removed (turns it off; the tab lets its hold go). */}
+        {tab.ticked && !sounding && <RowIcon icon="close" label={t("browser.bgplay.remove")} data="data-browser-bgplay-remove" onClick={() => setBgplay(tab.hostId, tab.tabKey, false)} />}
+      </div>
     </div>
   );
+}
+
+/** A pane-sized ghost icon button (components/Button): the tip (also on keyboard focus) and the accessible name are its words. */
+function RowIcon({ icon, label, data, onClick, solid = false }: { icon: IconName; label: string; data: string; onClick(): void; /** Filled glyph (停止's square, so it does not read as a checkbox). */ solid?: boolean }) {
+  return <button type="button" className={PANE_ICON_GHOST} aria-label={label} data-tip={label} {...{ [data]: "" }} onClick={onClick}><Icon name={icon} size="sm" className={solid ? "fill-current" : undefined} /></button>;
 }
 
 /** 前往: the agent whose Shelf holds the tab comes up (when it is not on screen), then the tab is shown where it is. */

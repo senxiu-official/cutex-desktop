@@ -3,6 +3,8 @@
 // agents opened recently, owner approvals, delegations in the 需要你 bucket), the done / failed turn
 // marks (lib/turnUnread), and one display signal per agent. Pure, so it is unit-tested.
 import type { OwnerNotification } from "@cutex-desktop/protocol";
+import { workShownRunning } from "./workState";
+import { pausedAtTool } from "../../../shared/agentPause";
 import type { ApprovalRecord, AskSummary } from "../../../shared/ipc";
 import { isPending } from "../../../shared/ownerNotify";
 import { delegationBucket } from "./delegations";
@@ -10,6 +12,7 @@ import { ownerNeedReason } from "./ownerNotify";
 import { rowKey, type AgentRow } from "./sidebar";
 import type { TurnMark, TurnMarks } from "./turnUnread";
 import { compareNames } from "./rosterOrder";
+import { directorHandlesReview } from "./approvalTier";
 import type { AgentSignal } from "./agentSignal";
 
 /**
@@ -43,6 +46,8 @@ export interface NeedsYouInput {
   delegations?: readonly AskSummary[] | null;
   /** owner-notify records (any state; only pending ones count). */
   ownerNotes?: readonly OwnerNotification[] | null;
+  /** Projects with a Director seated (lib/approvalTier): their routing reviews are the Director's, not the owner's. */
+  directorProjects?: ReadonlySet<string>;
 }
 
 const QUESTION_METHODS = new Set(["item/tool/requestUserInput", "mcpServer/elicitation/request"]);
@@ -80,7 +85,8 @@ export function needsYouByAgent(input: NeedsYouInput): Map<string, NeedsYou> {
     if (a.kind === "ask_delivery" && typeof a.details?.askId === "string" && reviewed.has(a.details.askId)) continue;
     add(a.requesterCutexSessionId, "approval");
   }
-  for (const d of asks) add(d.target, delegationReason(d), d.askId);
+  // A routing review the project's Director decides is not the owner's to do (owner 2026-12-05: 「主管会处理」).
+  for (const d of asks) if (!directorHandlesReview(d, input.directorProjects)) add(d.target, delegationReason(d), d.askId);
   const notes = [...(input.ownerNotes ?? [])].filter(isPending).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   for (const r of notes) add(r.agentId, ownerNeedReason(r), undefined, r.notificationId);
   return out;
@@ -98,8 +104,10 @@ export function agentSignal(row: Pick<AgentRow, "status">, needs: NeedsYou | und
 }
 
 /** The running ring: a running signal, or a turn in the snapshot of a row confirmed online (never a stale / offline one). */
-export function showsRunningRing(signal: AgentSignal, session: Pick<AgentRow["session"], "runtime">): boolean {
-  return signal === "running" || (signal !== "offline" && signal !== "unknown" && !!session.runtime.activeTurnId);
+export function showsRunningRing(signal: AgentSignal, session: Pick<AgentRow["session"], "runtime" | "workState">): boolean {
+  // Not for a turn held at a tool call by the agent's pause (cutex runtime.pausedAtTool).
+  return signal !== "offline" && signal !== "unknown"
+    && workShownRunning(session, !pausedAtTool(session) && (signal === "running" || !!session.runtime.activeTurnId));
 }
 
 /** Signals that keep a sidebar row in full and put a chip in the 需要你 strip. */

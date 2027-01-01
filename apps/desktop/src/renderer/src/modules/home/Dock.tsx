@@ -1,4 +1,5 @@
 import { BackgroundOperations } from "../../components/BackgroundOperations";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { AgentBadgeEditor } from "../../components/AgentBadgeEditor";
 import { BADGE_TINT_HEX_FEATURE } from "../../lib/sessionBadge";
 import { featuresOf as hostFeatures } from "../../store";
@@ -22,7 +23,7 @@ import { isOwnerFeatures } from "../../../../shared/users";
 import { useShelfOnlyPanes } from "../../lib/shelfOnly";
 import { trayLeaveForetell } from "../../lib/menuForetells";
 import { useEffect, useMemo, type ReactNode } from "react";
-import { ArrowLeft, Check, FileBox, Server, LayoutDashboard, Link2, X } from "lucide-react";
+import { FileBox, Server, LayoutDashboard, Link2, X } from "lucide-react";
 import { TrayNeedsYou } from "../../components/NeedsYou";
 import { parsePagePinKey, type HomeDoc, type HomePin } from "../../../../shared/home";
 import { usePagePinKind, type PagePinKind } from "../../lib/pagePins";
@@ -60,8 +61,9 @@ import { allEntries, groupPin, trayEntries, withGroupPin, type TrayEntry } from 
 import { nextAfterClose } from "./trayNext";
 import { AGENT_NOTE_MAX, APP_NOTE_MAX, noteLine, noteText, openNoteEdit, pinNote, withPinNote } from "./trayNotes";
 import { TrayNoteEditor } from "./TrayNoteEditor";
-import { setAgentNote } from "../../lib/menus";
-import { operatorMenuItem } from "../../lib/operatorMenu";
+import { agentMenu, setAgentNote } from "../../lib/menus";
+import { trayShownNow } from "../../lib/trayMode";
+import { openInZoneEntry } from "../../lib/publicZone";
 
 const ICON = 32;
 
@@ -90,7 +92,6 @@ function useScreenTick(): void {
   usePanes((s) => s.layout);
   useSide((s) => s.layout);
 }
-
 import { AgentBadge } from "../../components/AgentBadge";
 import { isWorkerOn } from "../../lib/serviceWorker";
 import { avatarCarriesMark } from "../../lib/projectMark";
@@ -326,7 +327,7 @@ function noteFailed(error: unknown): false {
   return false;
 }
 
-const mark = (on: boolean) => (on ? <Check size={14} /> : <span className="inline-block w-[14px]" />);
+const mark = (on: boolean) => (on ? <Icon name="checked" /> : <span className="inline-block w-[14px]" />);
 
 function openWithEntries(t: (k: MessageKey) => string, pin: HomePin, mode: OpenMode): MenuEntry[] {
   // A page opens through its owner (one way): no 打开方式.
@@ -423,17 +424,14 @@ function EntryItem({ view, onUsed, pinnedOrder = [] }: { view: EntryView; onUsed
   const session = solo?.row?.session ?? null;
   const note = session ? noteText(session.note) : null;
   const menu = (item: HTMLElement): MenuEntry[] => {
-    const out: MenuEntry[] = view.members.flatMap((m) => {
+    const out: MenuEntry[] = solo ? [] : view.members.flatMap((m) => {
       const features = hostFeatures(useApp.getState(), m.agent.hostId);
       if (!m.row || !features.has("session-badge") || !isOwnerFeatures(features)) return [];
       return [{ label: capsule ? t("info.badgeFor", { name: m.name }) : t("info.badgeMenu"), flyout: <AgentBadgeEditor session={m.row.session} hostId={m.agent.hostId} tintHex={features.has(BADGE_TINT_HEX_FEATURE)} />, onSelect: () => {} }];
     });
-    // 设为副主管 / 取消副主管 for one agent (lib/operatorMenu; a capsule of several has none).
-    const operator = solo ? operatorMenuItem(solo.agent.hostId, solo.agent.sessionId, t) : null;
-    if (operator) out.push(operator);
     if (out.length) out.push("separator");
     const noteItem: MenuEntry[] =
-      session && solo
+      session && solo && isOwnerFeatures(hostFeatures(useApp.getState(), solo.agent.hostId))
         ? [
             // Drawn at once (lib/menus setAgentNote): the editor closes now; a failure puts the old note back and says why.
             noteEntry(t, item, view.name, note, AGENT_NOTE_MAX, (text) => {
@@ -447,26 +445,27 @@ function EntryItem({ view, onUsed, pinnedOrder = [] }: { view: EntryView; onUsed
       const left = stepTarget(pinnedOrder, entry.id, -1);
       const right = stepTarget(pinnedOrder, entry.id, 1);
       out.push(
-        { label: t("tray.moveLeft"), hint: "Alt+←", disabled: left === undefined, onSelect: () => void (left !== undefined && actions.move(pin, view.name, left)) },
-        { label: t("tray.moveRight"), hint: "Alt+→", disabled: right === undefined, onSelect: () => void (right !== undefined && actions.move(pin, view.name, right)) },
-        "separator",
+        { label: t("tray.moveLeft"), hint: "Alt+←", disabled: left === undefined, title: left === undefined ? t("tray.firstPin") : undefined, onSelect: () => void (left !== undefined && actions.move(pin, view.name, left)) },
+        { label: t("tray.moveRight"), hint: "Alt+→", disabled: right === undefined, title: right === undefined ? t("tray.lastPin") : undefined, onSelect: () => void (right !== undefined && actions.move(pin, view.name, right)) },
       );
       out.push(...noteItem, { label: t(capsule ? "tray.unpinGroup" : "home.unpin"), onSelect: () => actions.unpinKeep(pin, view.members.map((m) => m.agent), view.name) });
     } else {
       out.push(...noteItem);
     }
-    if (!pin && trayPinSupported("agent")) {
+    if (!pin && trayShownNow() && trayPinSupported("agent")) {
       out.push({ label: t(capsule ? "tray.pinGroup" : "tray.pinToTray"), onSelect: () => actions.pinEntry(view.members.map((m) => m.agent), capsule ? names.join(" + ") : (names[0] ?? "")) });
     }
+    if (out.length) out.push("separator");
     if (homeDoc) {
       const on = isOnDesk(homeDoc, deskPin());
-      out.push({ label: t(on ? "home.desk.onDesk" : "home.desk.drop"), disabled: on, onSelect: () => actions.toDesk(deskPin(), deskName) });
+      if (!on) out.push({ label: t("home.desk.drop"), onSelect: () => actions.toDesk(deskPin(), deskName) });
     }
     if (capsule && entry.setId) {
       out.push(...(out.length ? (["separator"] as MenuEntry[]) : []));
       for (const m of view.members) out.push({ label: t("tray.splitOut", { name: m.name }), onSelect: () => splitAgentOut(m.agent) });
     }
-    out.push(...(out.length ? (["separator"] as MenuEntry[]) : []), { label: t("tray.close"), foretell: () => close.foretell, onSelect: () => close.run() });
+    out.push({ label: t("tray.close"), foretell: () => close.foretell, onSelect: () => close.run() });
+    if (session && solo) out.push("separator", ...agentMenu(session, t, solo.agent.hostId, { inTray: true }));
     return out;
   };
   const badge = mergeBadges(view.members.map((m) => agentBadge(m.signal, m.needs)));
@@ -578,6 +577,8 @@ function AppItem({ pin, name, icon, badge, onUsed }: AppProps) {
       click={(beside) => (effect ? effect(beside).run() : void openPinAs(pin, mode, explain))}
       drag={ref ? (e) => startWorkspaceDrag({ ...ref, title: name }, e) : undefined}
       menu={(item) => [
+        // 公共区 (owner 2026-12-05): the service / 成果 / page in the current Shelf's 公共区.
+        ...(effect ? [openInZoneEntry(() => effect(false).run())] : []),
         ...openWithEntries(t, pin, mode),
         ...(pin.kind === "page" ? [] : (["separator"] as MenuEntry[])),
         noteEntry(t, item, name, note, APP_NOTE_MAX, saveNote),
@@ -602,7 +603,7 @@ function ServiceItem({ pin, onUsed }: { pin: HomePin; onUsed(): void }) {
       name={view?.displayName || pin.title || pin.key}
       icon={
         <Glyph>
-          <Server size={17} strokeWidth={1.8} />
+          <Server size={16} strokeWidth={1.8} />
         </Glyph>
       }
       badge={serviceBadge(state)}
@@ -625,7 +626,7 @@ function PlainItem({ pin, onUsed }: { pin: HomePin; onUsed(): void }) {
     <AppItem
       pin={pin}
       name={name}
-      icon={<Glyph>{artifact ? <FileBox size={17} strokeWidth={1.8} /> : <Link2 size={17} strokeWidth={1.8} />}</Glyph>}
+      icon={<Glyph>{artifact ? <FileBox size={16} strokeWidth={1.8} /> : <Link2 size={16} strokeWidth={1.8} />}</Glyph>}
       badge={{ dot: null, count: null, dim: false }}
       onUsed={onUsed}
     />
@@ -643,7 +644,7 @@ function PageItem({ pin, onUsed }: { pin: HomePin; onUsed(): void }) {
       name={pin.title ?? pin.key}
       icon={
         <Glyph>
-          <LayoutDashboard size={17} strokeWidth={1.8} />
+          <LayoutDashboard size={16} strokeWidth={1.8} />
         </Glyph>
       }
       badge={{ dot: null, count: null, dim: true }}
@@ -671,7 +672,7 @@ function BackButton() {
   if (!back) return null;
   return (
     <button type="button" data-tray-item="" data-tray-back="" className="tray-item tray-back" data-tip={t("tray.backTitle")} aria-label={t("tray.backTitle")} onClick={() => void goBackOne()}>
-      <ArrowLeft size={16} aria-hidden />
+      <Icon name="back" size="md" />
     </button>
   );
 }

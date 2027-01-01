@@ -1,8 +1,8 @@
 // 浏览器身份 confirmations (design browser-profiles v3 §3): 清除浏览数据 (which host, what, which sites, history range),
 // the whole-identity 退出所有登录 / 删除 confirm and the one-host 退出登录 / removed host's 清除 confirm. Portals into the owner window's document, like the module's other popovers.
 import { useEffect, useState, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useOwnerDocument } from "../../lib/ownerContext";
 import { btn } from "../../components/Button";
@@ -10,18 +10,19 @@ import { Checkbox, SettingsGroup } from "../../components/settings/Form";
 import { BROWSER_HISTORY_RANGES, type BrowserClearDataType, type BrowserHistoryRange, type BrowserIdentityView } from "../../../../shared/browserIdentity";
 import { identityRequest } from "./identities";
 import { identityDisplayName } from "./identityLabel";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 function Modal({ title, label, busy, onClose, children, footer }: { title: ReactNode; label: string; busy: boolean; onClose(): void; children: ReactNode; footer: ReactNode }) {
   const { t } = useI18n();
   const doc = useOwnerDocument();
   return createPortal(
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div role="dialog" aria-modal="true" aria-label={label} className="flex max-h-[76vh] w-[28rem] max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-border bg-surface p-4 shadow-2xl"
+    <div {...dialogScrim({ onDismiss: () => void (!busy && onClose()) })}>
+      <div role="dialog" aria-modal="true" aria-label={label} className={dialogPanel({ width: null, className: "flex w-[28rem] flex-col p-4" })}
         onKeyDown={(e) => { if (e.key === "Escape" && !busy) onClose(); }}>
         <div className="flex items-center gap-2">
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           <button type="button" title={t("browser.identity.page.cancel")} aria-label={t("browser.identity.page.cancel")} disabled={busy} onClick={onClose}
-            className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50"><X size={15} /></button>
+            className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50"><Icon name="close" size="md" /></button>
         </div>
         <div className="mt-3 min-h-0 flex-1 overflow-y-auto text-sm">{children}</div>
         <div className="mt-4 flex justify-end gap-2">{footer}</div>
@@ -138,7 +139,7 @@ const CONFIRM: Record<ConfirmKind, { title: MessageKey; text: MessageKey }> = {
 
 /** 退出所有登录 / 删除这个身份, and one host's 退出登录 / a removed host's 清除 (`host`: which; its name is in the title and
  *  the sentence): the sentence says what goes; the red button repeats the action. */
-export function IdentityConfirmDialog({ identity, kind, passwords, host, onClose, onDone }: { identity: BrowserIdentityView; kind: ConfirmKind; passwords: number; host?: { id: string; name: string }; onClose(): void; onDone(): void }) {
+export function IdentityConfirmDialog({ identity, kind, passwords, host, onClose, onDone }: { identity: BrowserIdentityView; kind: ConfirmKind; passwords: number | null; host?: { id: string; name: string }; onClose(): void; onDone(): void }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   useEffect(() => setError(null), [kind]);
@@ -153,7 +154,9 @@ export function IdentityConfirmDialog({ identity, kind, passwords, host, onClose
     } catch (e) { setError(errorCode(e)); } finally { setBusy(false); }
   }
   const title = t(CONFIRM[kind].title);
-  const text = t(CONFIRM[kind].text, { name: identityDisplayName(identity, t), n: identity.openTabs, passwords, host: host?.name ?? "" });
+  // An unknown password count (still loading, or unreadable) is said as unknown — every saved password still goes.
+  const textKey = kind === "remove" && passwords === null ? "browser.identity.page.removeConfirmUnknown" : CONFIRM[kind].text;
+  const text = t(textKey, { name: identityDisplayName(identity, t), n: identity.openTabs, passwords: passwords ?? "", host: host?.name ?? "" });
   return (
     <Modal title={host ? `${title} · ${identityDisplayName(identity, t)} · ${host.name}` : `${title} · ${identityDisplayName(identity, t)}`} label={title} busy={busy} onClose={onClose}
       footer={<>

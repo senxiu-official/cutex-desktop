@@ -74,9 +74,9 @@ describe("labels", () => {
     expect(stopHeld(gate)).toBe(false);
     const keys = asksPausedKeys(gate);
     expect(keys.resume).toBe("asks");
-    expect(zhCN[keys.title]).toBe("已暂停：上一回合被中断，工具效果不确定");
+    expect(zhCN[keys.title]).toBe("输入已暂停：上一回合的工具操作结果未确认");
     expect(zhCN[keys.button]).toBe("恢复");
-    expect(en[keys.title]).toBe("Paused: the last turn was interrupted, tool effects uncertain");
+    expect(en[keys.title]).toBe("Input paused · effects of the previous turn’s tools are unconfirmed");
     expect(en[keys.button]).toBe("Resume");
   });
 });

@@ -13,7 +13,7 @@ export const zhCN = {
   "desk-pet.clickThrough": "鼠标穿透",
   "desk-pet.clickThroughHint": "点击会穿过桌宠，落到下面的窗口。可在此处、托盘按钮或左下角菜单的「桌宠」中关闭。",
   "desk-pet.translucent": "半透明",
-  "desk-pet.onlyInFront": "只在 cutex 在前面时显示",
+  "desk-pet.onlyInFront": "只在{{app}}在前面时显示",
   "desk-pet.onlyInFrontHint": "切换到其他应用时隐藏桌宠，计数不受影响。",
   "desk-pet.idleBlink": "空闲时眨眼",
   "desk-pet.size": "大小",
@@ -28,7 +28,7 @@ export const zhCN = {
   "desk-pet.count.tools": "工具调用",
   "desk-pet.count.total": "合计",
   "desk-pet.reset": "清零",
-  "desk-pet.resetConfirm": "确定清零",
+  "desk-pet.resetConfirm": "清零使用计数",
   "desk-pet.cancel": "取消",
   "desk-pet.artHint": "把角色放进此文件夹，每个角色一个子文件夹，格式见模块说明。文件由你自行提供并负责。",
   "desk-pet.artFolder": "文件夹",
@@ -40,7 +40,7 @@ export const zhCN = {
   "desk-pet.summary": "今天 {tokens} token · 消息 {messages} · 命令 {commands} · 工具 {tools}",
   "desk-pet.menu.clickThrough": "鼠标穿透（从托盘或左下角菜单关闭）",
   "desk-pet.menu.translucent": "半透明",
-  "desk-pet.menu.onlyInFront": "只在 cutex 在前面时显示",
+  "desk-pet.menu.onlyInFront": "只在{{app}}在前面时显示",
   "desk-pet.menu.showCount": "显示今天的 token 数",
   "desk-pet.menu.size": "大小",
   "desk-pet.menu.character": "角色",
@@ -83,7 +83,7 @@ export const zhCN = {
   "desk-pet.tokenIcons": "来 token 时头上冒小图标",
   "desk-pet.tokenIconsHint": "使用角色自带的对应模型系列图标，没有则显示金币。最多每 0.4 秒一个。",
   "desk-pet.section.tokens": "今天的 token",
-  "desk-pet.tokensHint": "桌宠下方的数字：今天（按本机日期）已连接主机上{{agent}}使用的 token，即未命中缓存的输入加输出。每小时、重连时和零点后按各主机的用量记录校准，其间累加实时收到的用量。不计入：未连接的主机、cutex 从其他工具导入的用量。服务商不报告缓存命中时，全部输入都计入。",
+  "desk-pet.tokensHint": "桌宠下方的数字：今天（按本机日期）已连接主机上{{agent}}使用的 token，即未命中缓存的输入加输出。每小时、重连时和零点后按各主机的用量记录校准，其间累加实时收到的用量。不计入：未连接的主机、{{core}}从其他工具导入的用量。服务商不报告缓存命中时，全部输入都计入。",
   "desk-pet.count.tokensToday": "今天的 token",
   "desk-pet.problem.badIconDimensions": "图标须为正方形，每边 32–256 像素",
   "desk-pet.problem.badSceneDimensions": "尺寸超出范围（格式 2 每边 1–2048 像素）",
@@ -99,7 +99,3 @@ declare module "../i18nCatalog" {
   interface ModuleMessages extends Messages {}
 }
 type Messages = typeof zhCN;
-
-declare module "../i18nCatalog" {
-  interface ModuleZhHantMessages extends Record<keyof typeof zhCN, string> {}
-}

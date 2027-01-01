@@ -21,6 +21,12 @@ describe("directorRotationBody", () => {
     expect(directorRotationBody({ ...base, predecessor: "archive" }).successor).toEqual({});
   });
 
+  it("hands the seat to an existing member (owner-rotation-existing-v1): its id, no successor fields", () => {
+    expect(directorRotationBody({ ...base, successorCutexSessionId: " cutex.ann ", successor: { name: "ignored" } })).toEqual({ ...base, successor: {}, successorCutexSessionId: "cutex.ann" });
+    expect(() => directorRotationBody({ ...base, successorCutexSessionId: "" })).toThrow("bad successor");
+    expect(() => directorRotationBody({ ...base, successorCutexSessionId: "cutex.eva" })).toThrow("bad successor");
+  });
+
   it("refuses malformed input", () => {
     expect(() => directorRotationBody({ ...base, requestId: "" })).toThrow("bad rotation request");
     expect(() => directorRotationBody({ ...base, expectedAuthorityEpoch: 0 })).toThrow("bad authority epoch");

@@ -106,9 +106,13 @@ describe("asStuckView", () => {
 
 describe("asStuckDiscarded / cleanMinAge", () => {
   it("reads changed and a live withdrawal error", () => {
-    expect(asStuckDiscarded({ messageId: "m", discarded: true, changed: true, durable: { changed: true }, liveWithdrawn: [] }, "m")).toEqual({ messageId: "m", changed: true, liveWithdrawError: null });
-    expect(asStuckDiscarded({ messageId: "m", discarded: true, changed: false, liveWithdrawError: "bus down" }, "m")).toEqual({ messageId: "m", changed: false, liveWithdrawError: "bus down" });
-    expect(asStuckDiscarded(undefined, "fallback")).toEqual({ messageId: "fallback", changed: false, liveWithdrawError: null });
+    expect(asStuckDiscarded({ messageId: "m", discarded: true, changed: true, durable: { changed: true }, liveWithdrawn: [] }, "m")).toEqual({ messageId: "m", changed: true, liveWithdrawError: null, durableRecord: true, withdrawUnconfirmed: null });
+    expect(asStuckDiscarded({ messageId: "m", discarded: true, changed: false, liveWithdrawError: "bus down" }, "m")).toEqual({ messageId: "m", changed: false, liveWithdrawError: "bus down", durableRecord: null, withdrawUnconfirmed: null });
+    expect(asStuckDiscarded(undefined, "fallback")).toEqual({ messageId: "fallback", changed: false, liveWithdrawError: null, durableRecord: null, withdrawUnconfirmed: null });
+    // In memory only (durable.liveOnly / null), and r323's explicit withdrawUnconfirmed.
+    expect(asStuckDiscarded({ messageId: "m", discarded: true, changed: true, durable: { state: "discarded", liveOnly: true, changed: true } }, "m").durableRecord).toBe(false);
+    expect(asStuckDiscarded({ messageId: "m", discarded: true, changed: true, durable: null }, "m").durableRecord).toBe(false);
+    expect(asStuckDiscarded({ messageId: "m", discarded: false, changed: false, withdrawUnconfirmed: true, liveWithdrawError: "rpc", durable: { liveOnly: true } }, "m").withdrawUnconfirmed).toBe(true);
   });
 
   it("clamps the age filter to whole seconds in 0..31 days", () => {
@@ -211,8 +215,8 @@ describe("discard requests and outcomes", () => {
 
   it("not found / not discardable only mean the message is gone; other refusals fail", () => {
     const refusal = (code: string): StuckBusDiscardResult => ({ ok: false, error: { code, message: `${code} text` } });
-    expect(discardOutcome({ ok: true, discarded: { messageId: "m", changed: true, liveWithdrawError: null } })).toEqual({ kind: "discarded", liveWithdrawError: null });
-    expect(discardOutcome({ ok: true, discarded: { messageId: "m", changed: false, liveWithdrawError: "down" } })).toEqual({ kind: "discarded", liveWithdrawError: "down" });
+    expect(discardOutcome({ ok: true, discarded: { messageId: "m", changed: true, liveWithdrawError: null, durableRecord: true, withdrawUnconfirmed: null } })).toEqual({ kind: "discarded", liveWithdrawError: null, unconfirmed: false });
+    expect(discardOutcome({ ok: true, discarded: { messageId: "m", changed: false, liveWithdrawError: "down", durableRecord: true, withdrawUnconfirmed: null } })).toEqual({ kind: "discarded", liveWithdrawError: "down", unconfirmed: false });
     expect(discardOutcome(refusal("message_not_found"))).toEqual({ kind: "gone" });
     expect(discardOutcome(refusal("message_not_discardable"))).toEqual({ kind: "gone" });
     expect(discardOutcome(refusal("message_digest_mismatch"))).toEqual({ kind: "failed", code: "message_digest_mismatch", message: "message_digest_mismatch text" });
@@ -226,7 +230,7 @@ describe("discard requests and outcomes", () => {
 });
 
 describe("discardAll", () => {
-  const ok: StuckBusDiscardResult = { ok: true, discarded: { messageId: "x", changed: true, liveWithdrawError: null } };
+  const ok: StuckBusDiscardResult = { ok: true, discarded: { messageId: "x", changed: true, liveWithdrawError: null, durableRecord: true, withdrawUnconfirmed: null } };
   const rows = ["a", "b", "c", "d"].map((messageId) => msg({ messageId }));
 
   it("discards one by one, in order, and reports progress", async () => {
@@ -242,7 +246,7 @@ describe("discardAll", () => {
     );
     expect(seen).toEqual(["a", "b", "c", "d"]);
     expect(progress).toEqual([[1, 4], [2, 4], [3, 4], [4, 4]]);
-    expect(summary).toEqual({ discarded: 4, gone: 0, liveWarnings: 0, failed: [], notAttempted: 0 });
+    expect(summary).toEqual({ discarded: 4, gone: 0, liveWarnings: 0, unconfirmed: 0, failed: [], notAttempted: 0 });
   });
 
   it("counts gone messages, live warnings and refusals, and carries on after a refusal", async () => {
@@ -250,10 +254,10 @@ describe("discardAll", () => {
       a: ok,
       b: { ok: false, error: { code: "message_not_found", message: "gone" } },
       c: { ok: false, error: { code: "message_digest_mismatch", message: "changed" } },
-      d: { ok: true, discarded: { messageId: "d", changed: true, liveWithdrawError: "bus down" } },
+      d: { ok: true, discarded: { messageId: "d", changed: true, liveWithdrawError: "bus down", durableRecord: true, withdrawUnconfirmed: null } },
     };
     const summary = await discardAll(rows, async (request) => answers[request.messageId]!);
-    expect(summary).toEqual({ discarded: 2, gone: 1, liveWarnings: 1, failed: [{ messageId: "c", code: "message_digest_mismatch", message: "changed" }], notAttempted: 0 });
+    expect(summary).toEqual({ discarded: 2, gone: 1, liveWarnings: 1, unconfirmed: 0, failed: [{ messageId: "c", code: "message_digest_mismatch", message: "changed" }], notAttempted: 0 });
   });
 
   it("a lost connection stops the run and says how many were left", async () => {
@@ -264,7 +268,7 @@ describe("discardAll", () => {
       return ok;
     });
     expect(calls).toBe(2);
-    expect(summary).toEqual({ discarded: 1, gone: 0, liveWarnings: 0, failed: [{ messageId: "b", code: "error", message: "fetch failed" }], notAttempted: 2 });
+    expect(summary).toEqual({ discarded: 1, gone: 0, liveWarnings: 0, unconfirmed: 0, failed: [{ messageId: "b", code: "error", message: "fetch failed" }], notAttempted: 2 });
   });
 
   it("sends each message's digest and allows only a protected one", async () => {
@@ -277,6 +281,33 @@ describe("discardAll", () => {
   });
 
   it("nothing to discard is an empty summary", async () => {
-    expect(await discardAll([], async () => ok)).toEqual({ discarded: 0, gone: 0, liveWarnings: 0, failed: [], notAttempted: 0 });
+    expect(await discardAll([], async () => ok)).toEqual({ discarded: 0, gone: 0, liveWarnings: 0, unconfirmed: 0, failed: [], notAttempted: 0 });
+  });
+});
+
+// Copy audit §11 (owner 2026-12-07): a message only in memory whose live withdrawal failed has nothing that stops its
+// delivery — it is not counted as discarded but as unconfirmed; a durable terminal record with the same error stays a
+// discard with a warning (the runtime drops it on its next poll).
+describe("unconfirmed in-memory withdrawals", () => {
+  const live = (extra: Partial<import("../src/shared/ipc").StuckBusDiscarded>): StuckBusDiscardResult => ({ ok: true, discarded: { messageId: "m", changed: true, liveWithdrawError: "rpc down", durableRecord: false, withdrawUnconfirmed: null, ...extra } });
+  it("memory-only + withdraw error → unconfirmed; durable + error → discarded with a warning", () => {
+    expect(discardOutcome(live({}))).toEqual({ kind: "discarded", liveWithdrawError: "rpc down", unconfirmed: true });
+    expect(discardOutcome(live({ durableRecord: true }))).toEqual({ kind: "discarded", liveWithdrawError: "rpc down", unconfirmed: false });
+    expect(discardOutcome(live({ liveWithdrawError: null }))).toEqual({ kind: "discarded", liveWithdrawError: null, unconfirmed: false });
+  });
+  it("r323 withdrawUnconfirmed decides; an older reply falls back to the row's durable", () => {
+    expect(discardOutcome(live({ durableRecord: true, withdrawUnconfirmed: true }))).toMatchObject({ unconfirmed: true });
+    expect(discardOutcome(live({ durableRecord: false, withdrawUnconfirmed: false }))).toMatchObject({ unconfirmed: false });
+    expect(discardOutcome(live({ durableRecord: null }), false)).toMatchObject({ unconfirmed: true });
+    expect(discardOutcome(live({ durableRecord: null }), true)).toMatchObject({ unconfirmed: false });
+  });
+  it("discardAll counts them apart: never in discarded", async () => {
+    const rows = [msg({ messageId: "a", durable: false }), msg({ messageId: "b" }), msg({ messageId: "c" })];
+    const answers: Record<string, StuckBusDiscardResult> = {
+      a: live({ durableRecord: null }),
+      b: live({ durableRecord: true }),
+      c: { ok: true, discarded: { messageId: "c", changed: true, liveWithdrawError: null, durableRecord: true, withdrawUnconfirmed: false } },
+    };
+    expect(await discardAll(rows, async (r) => answers[r.messageId]!)).toEqual({ discarded: 2, gone: 0, liveWarnings: 1, unconfirmed: 1, failed: [], notAttempted: 0 });
   });
 });

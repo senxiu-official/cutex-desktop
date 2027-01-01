@@ -8,6 +8,10 @@ if [ "$#" -ne 7 ]; then
 fi
 out="$1" url="$2" sequence="$3" version="$4" key="$5" pub="$6" previous="$7"
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# minisign_path FILE: the path to give `minisign -S`. minisign writes that path's base name into the
+# trusted comment (`file:<name>`), which the desktop requires to be the asset name; the Windows
+# minisign.exe splits at backslashes only, so under Git Bash (cygpath present) the path goes in Windows form.
+minisign_path() { if command -v cygpath > /dev/null 2>&1; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 verify_index() {
   local info
   info="$(minisign -V -p "$pub" -m "$1")"
@@ -32,5 +36,5 @@ for (const entry of old.collections) {
 }
 JS
 fi
-minisign -S -s "$key" -m "$out/portraits.json"
+minisign -S -s "$key" -m "$(minisign_path "$out/portraits.json")"
 verify_index "$out/portraits.json"

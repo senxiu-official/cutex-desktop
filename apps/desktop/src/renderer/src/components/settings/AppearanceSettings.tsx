@@ -1,6 +1,7 @@
 // Appearance: colors, fonts, layout and default avatar display live on this desktop.
 // Portrait themes are local; the explicitly scoped bulk action writes avatars to their hosts.
-import { setUiPref, useUiPrefs } from "../../lib/prefs";
+import { APP_NAME } from "../../../../shared/brand";
+import { PAGE_HEAD_TABS, setUiPref, uiPrefDefault, useUiPrefs, type PageHeadTabs } from "../../lib/prefs";
 import { useState, useSyncExternalStore } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { setAppearance, useAppearance, useFontStatus, type Density } from "../../lib/appearance";
@@ -13,12 +14,13 @@ import { ColorPreview } from "./ColorPreview";
 import { AppearanceNumberRow, FontRow } from "./AppearanceRows";
 import { ResetButton, Section, Segmented, Select, SettingRow, SwatchPicker } from "./Form";
 import { PreviewBand } from "./PreviewBand";
-import { LaunchArtSection } from "./LaunchArtSettings";
 import { FontPackRow } from "./FontPackSettings";
+import { IconPackSection } from "./IconPackSection";
 import { AppIconSection } from "./AppIconPicker";
 import { BUNDLED_LATIN_FONTS, PACK_FONTS } from "../../../../shared/fontCatalog";
 import { WorkSurfaceSection } from "../WorkSurfaceSettings";
 import { AvatarEntrySection } from "./AvatarSettings";
+import { SettingsSections } from "../../modules/Outlet";
 import { NAME_GROUPINGS, NAME_READINGS, nameComparer } from "@cutex-desktop/cutex-client/nameOrder";
 import { nameOrderOf } from "../../lib/rosterOrder";
 
@@ -33,7 +35,7 @@ const MONO = ["JetBrains Mono", "Cascadia Code", "Cascadia Mono", "IBM Plex Mono
 // with a break after 欢迎：); the dialogue — curly quotes in Latin and CJK context, nested ‘…’, and a
 // last quotation left open — for the conversation. Each preview also starts with a line in the UI
 // language saying where these fonts are used (appearance.fontPreview.*Line), shown in the same font.
-const SAMPLE_UI = "Le Café de Cutex 的留言板上，写着各种欢迎：\n欢迎 · 歡迎 · Hello · G’day · Привет · Bonjour · Hola · Olá · Ciao · Hallo · こんにちは · 안녕하세요。";
+const SAMPLE_UI = `Le Café de ${APP_NAME} 的留言板上，写着各种欢迎：\n欢迎 · 歡迎 · Hello · G’day · Привет · Bonjour · Hola · Olá · Ciao · Hallo · こんにちは · 안녕하세요。`;
 const SAMPLE_CHAT = [
   "“To be, or not to be: that is the question.” Someone had scribbled it in a corner.",
   "“仰观宇宙之大，俯察品类之盛。” 有人用另一种笔迹在下面答道。",
@@ -44,6 +46,8 @@ const SAMPLE_CODE = "const xs = arr.map((v) => v * 2); // 0O 1lI {} [] != ===";
 
 
 export function AppearancePage() {
+  const ui = useUiPrefs();
+  const defaultIconStyle = uiPrefDefault("projectIconStyle");
   const { t } = useI18n();
   const a = useAppearance();
   const fonts = useFontStatus();
@@ -122,8 +126,6 @@ export function AppearancePage() {
         {fonts.phase === "loading" && <p role="status" className="text-xs text-subtle">{t("appearance.fontsLoading")}</p>}
         {fonts.phase === "unsupported" && <p role="status" className="text-xs text-warn">{t("appearance.fontsUnsupported")}</p>}
         {fonts.phase === "ready" && fonts.failedFamilies.length > 0 && <p role="status" className="text-xs text-warn">{t("appearance.fontsFallback", { fonts: fonts.failedFamilies.join(", ") })}</p>}
-        {/* 中文字体包 (owner 2026-11-28): one row here, not a card: it only serves the font choice below. */}
-        <FontPackRow />
         {/* 界面 / 对话 / 代码, each CJK first, each followed by its own live preview (owner 2026-10-18, F6). */}
         <FontRow field="cjkFont" label={t("appearance.cjkFont")} info={t("appearance.cjkFontHint")} value={a.cjkFont} fonts={CJK} cjkFonts={CJK} onChange={(v) => setAppearance({ cjkFont: v })} />
         <FontRow field="uiFont" label={t("appearance.uiFont")} info={t("appearance.uiFontHint")} value={a.uiFont} fonts={[...LATIN, ...CJK]} cjkFonts={CJK} onChange={(v) => setAppearance({ uiFont: v })} />
@@ -139,12 +141,21 @@ export function AppearancePage() {
         <FontRow field="monoCjkFont" label={t("appearance.monoCjkFont")} info={t("appearance.monoCjkFontHint")} value={a.monoCjkFont} fonts={CJK} cjkFonts={CJK} defaultLabel={t("appearance.followUi")} onChange={(v) => setAppearance({ monoCjkFont: v })} />
         <FontRow field="monoFont" label={t("appearance.monoFont")} value={a.monoFont} fonts={MONO} mono onChange={(v) => setAppearance({ monoFont: v })} />
         <AppearanceNumberRow field="monoFontSize" label="appearance.monoFontSize" unit="px" />
-        <PreviewBand label={t("appearance.fontPreview.code")}>
+        <PreviewBand inline label={t("appearance.fontPreview.code")}>
           <p className="break-all whitespace-pre-line font-mono" style={{ fontSize: "var(--mono-font-size, 13px)" }}>{`// ${t("appearance.fontPreview.codeLine")}\n${SAMPLE_CODE}`}</p>
         </PreviewBand>
+        {/* 中文字体包 last, as one quiet management line (owner 2026-12-17: it only serves the font choice above; not the
+            card's first row). */}
+        <FontPackRow />
       </Section>
 
       <Section id={settingsAnchorId("layout")} title={t("appearance.layout")}  >
+        <SettingRow agents="none" source="local" label={t("appearance.projectIconStyle")} hint={t("appearance.projectIconStyleHint")}
+          reset={<ResetButton disabled={ui.projectIconStyle === defaultIconStyle} onClick={() => setUiPref("projectIconStyle", defaultIconStyle)} />}>
+          <Segmented label={t("appearance.projectIconStyle")} value={ui.projectIconStyle}
+            options={(["tint", "line"] as const).map((v) => ({ value: v, label: t(v === "tint" ? "appearance.projectIconStyle.tint" : "appearance.projectIconStyle.line") }))}
+            onChange={(v) => setUiPref("projectIconStyle", v)} />
+        </SettingRow>
         <AppearanceNumberRow field="zoom" label="appearance.zoom" hint="appearance.zoomHint" unit="%" step={5} commitOnRelease />
         {/* 对话区宽度 moved to 会话 → 宽度 (design 006 v1). */}
         <SettingRow agents="none" source="local" label={t("appearance.density")} info={t("appearance.densityHint")}>
@@ -154,19 +165,40 @@ export function AppearancePage() {
             onChange={(v) => setAppearance({ density: v })}
           />
         </SettingRow>
+        <PageHeadTabsRow />
         <NameOrderRows />
       </Section>
 
       {/* 头像 (owner 2026-11-27): one row with a summary; every avatar setting is on its sub-page. */}
       <AvatarEntrySection />
+      <IconPackSection />
+
+      {/* Module cards (e.g. 聊天气泡, chat-bubbles, owner 2026-12-07). */}
+      <SettingsSections page="appearance" />
 
       <WorkSurfaceSection />
 
-      <LaunchArtSection />
 
       {/* 应用图标 last (owner 2026-11-28: rarely changed). */}
       <AppIconSection />
     </>
+  );
+}
+
+const PAGE_HEAD_TABS_KEY = { auto: "appearance.pageHeadTabs.auto", icons: "appearance.pageHeadTabs.icons", text: "appearance.pageHeadTabs.text", both: "appearance.pageHeadTabs.both" } as const satisfies Record<PageHeadTabs, MessageKey>;
+
+/** 页面标签 (owner 2026-12-11): how the 项目 / 个人助理 pages' title-bar tabs show (components/PageHeadRow). */
+function PageHeadTabsRow() {
+  const { t } = useI18n();
+  const look = useUiPrefs().pageHeadTabs;
+  return (
+    <SettingRow agents="none" source="local" label={t("appearance.pageHeadTabs")} info={t("appearance.pageHeadTabsHint")}>
+      <Segmented
+        value={look}
+        options={PAGE_HEAD_TABS.map((v) => ({ value: v, label: t(PAGE_HEAD_TABS_KEY[v]) }))}
+        onChange={(v) => setUiPref("pageHeadTabs", v)}
+      />
+    </SettingRow>
   );
 }
 

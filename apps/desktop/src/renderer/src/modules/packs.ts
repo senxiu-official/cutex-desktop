@@ -251,6 +251,10 @@ export function applyPackView(view: ModulePacksView): void {
   void loader?.apply(view);
 }
 
+export async function settlePackView(view: ModulePacksView): Promise<void> {
+  await loader?.apply(view);
+}
+
 /** main.tsx: start following installed packs (after startAppModules; does not hold up the first render). */
 export function startModulePacks(host: AppModuleHost, bundled: readonly AppModule[], bundledVersions: Readonly<Record<string, string>>, bridge: ModulePacksBridge | undefined): void {
   if (loader || !bridge) return;

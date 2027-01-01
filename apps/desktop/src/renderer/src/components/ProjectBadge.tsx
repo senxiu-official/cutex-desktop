@@ -16,8 +16,9 @@ import { projectColor } from "../lib/sidebar";
 import type { ProjectIconChoice } from "../lib/projectIcons";
 import { ProjectBadgeView } from "./ProjectBadgeView";
 
-/** `look` overrides the 项目图标样式 pref (e.g. a preview of the other style). */
-export function ProjectBadge({ icon, badge, color, size = "md", className = "", look }: { icon?: ProjectIconChoice | null; badge: string; color: string; size?: keyof typeof SIZES; className?: string; look?: ProjectIconStyle }) {
+/** `look` overrides the 项目图标样式 pref (e.g. a preview of the other style). `fit`: an inline mark in a line of text
+ * keeps the earlier content-sized box instead of the uniform slot (ProjectBadgeView). */
+export function ProjectBadge({ icon, badge, color, size = "md", className = "", look, fit }: { icon?: ProjectIconChoice | null; badge: string; color: string; size?: keyof typeof SIZES; className?: string; look?: ProjectIconStyle; fit?: boolean }) {
   const pref = useUiPrefs().projectIconStyle;
-  return <ProjectBadgeView icon={icon} badge={badge} hex={projectColor(color)} size={size} className={className} line={(look ?? pref) === "line"} />;
+  return <ProjectBadgeView icon={icon} badge={badge} hex={projectColor(color)} size={size} className={className} line={(look ?? pref) === "line"} fit={fit} />;
 }

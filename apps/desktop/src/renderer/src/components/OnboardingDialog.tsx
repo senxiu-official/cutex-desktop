@@ -1,10 +1,8 @@
-// The onboarding host (owner 2026-10-19; onboarding v3 2026-11-26; state in lib/onboarding). At start, once: a first run
-// on this device asks 「要看引导和提示吗？」 with the language (components/GuidesAsk); the three steps themselves are not a
-// dialog but the 开始使用 card in the main area (modules/start). After an update: that version's notes (the same as
-// Settings → 新功能, lib/releaseNotes), the first few with 查看全部.
+// The first reply gets a single sidebar suggestion. Explicit Help requests and release notes
+// continue to use the normal onboarding state.
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { X } from "lucide-react";
-import { changelogText, type ChangelogRelease } from "../../../shared/changelog";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { changelogText, releaseVersion, type ChangelogRelease } from "../../../shared/changelog";
 import { useI18n } from "../i18n";
 import { automaticView, loadBundledReleases, useBundledReleases, closeOnboarding, getOnboarding, openOnboarding, testView, useOnboardingView, type OnboardingView } from "../lib/onboarding";
 import { useTrackOverlay } from "../lib/openOverlays";
@@ -13,10 +11,11 @@ import { useApp } from "../store";
 import { Button } from "./settings/Form";
 import { GuideActionButton } from "./GuideActionButton";
 import { GUIDE_ACTIONS } from "../lib/guideActions";
-import { GuidesAsk } from "./GuidesAsk";
-import { useGuideState, useGuidesHostPending } from "../lib/guides";
+import { useGuideState } from "../lib/guides";
+import { useStartState } from "../lib/startState";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { releaseItems } from "../lib/releaseNotes";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
 
 /** Items the update dialog lists before 查看全部. */
 export const DIALOG_ITEMS = 5;
@@ -37,11 +36,11 @@ function Frame({ label, onClose, children, footer }: { label: string; onClose():
     return () => win.removeEventListener("keydown", onKey, true);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/35">
-      <div role="dialog" aria-modal aria-label={label} data-onboarding="" className="flex h-[26rem] max-h-[86vh] w-[36rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+    <div {...dialogScrim()}>
+      <div role="dialog" aria-modal aria-label={label} data-onboarding="" className={dialogPanel({ width: "lg", scroll: false, className: "flex h-[26rem] flex-col overflow-hidden" })}>
         <div className="flex justify-end px-3 pt-3">
           <button title={t("onboarding.close")} onClick={onClose} className="rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground">
-            <X size={16} />
+            <Icon name="close" size="md" />
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-2">{children}</div>
@@ -100,12 +99,18 @@ function WhatsNewRelease({ version }: { version: string }) {
 export function OnboardingHost() {
   const view = useOnboardingView();
   const guides = useGuideState();
-  const hostPending = useGuidesHostPending();
   const status = useUpdateStatus();
   const installed = status?.current?.version ?? null;
   // The build identity for the testing switch: a source build changes commit without a new version.
   const build = status?.current ? `${status.current.version ?? ""}@${status.current.commit}` : null;
   const daemonKind = useApp((s) => s.daemon.kind);
+  const start = useStartState();
+  // Existing conversations need no first-chat setup. A just-created assistant is
+  // already in the sidebar before its first reply, so don't count it as a return.
+  const returning = useApp((s) => s.daemon.kind === "connected" && !!s.sidebar?.active.some(
+    row => start.agent?.hostId !== (s.hosts?.active ?? "local") || start.agent.sessionId !== row.cutexSessionId,
+  ));
+  const introReady = guides.asked || start.replied || returning;
   const decided = useRef(false);
   useEffect(() => {
     // Once per start, after the first host state is known. The question does not need the version
@@ -114,8 +119,10 @@ export function OnboardingHost() {
     if (decided.current || daemonKind === "connecting") return;
     const state = getOnboarding();
     if (state.testEveryBuild && !build) return;
-    const candidates = installed ? [installed] : [];
+    const candidates = installed ? [releaseVersion(installed)] : [];
     const possible = automaticView(state, installed, candidates);
+    // Finishing setup allows the first tip to ask. It does not answer for the owner.
+    if (possible?.kind === "intro" && !introReady && !state.testEveryBuild) return;
     if (possible?.kind !== "intro" && !installed && !testView(state, build, [])) return;
     const needsNotes = (s: typeof state) => !!testView(s, build, []) || automaticView(s, installed, candidates)?.kind === "whatsNew";
     const warming = needsNotes(state) ? loadBundledReleases().catch(() => []) : null;
@@ -133,17 +140,14 @@ export function OnboardingHost() {
       if (auto) openOnboarding({ ...auto, auto: true });
     }, 1200);
     return () => { live = false; clearTimeout(timer); };
-  }, [daemonKind, installed, build, view]);
-  // The introduction is the question only: once answered (or a replay), it is done — 开始使用 is the main area's card.
-  const introDone = view?.kind === "intro" && (!view.auto || guides.asked);
+  }, [daemonKind, installed, build, view, introReady]);
+  const introDone = view?.kind === "intro" && (!view.auto || introReady || !!view.test);
   useEffect(() => {
     if (!introDone) return;
     closeOnboarding(installed);
     if (view && !view.auto) useApp.getState().openPage("start.page");
   }, [introDone, installed, view]);
   if (!view) return null;
-  // The first guide on this device asks first whether to see guides at all (lib/guides).
-  if (view.auto && !guides.asked) return hostPending ? null : <GuidesAsk version={installed} />;
   if (view.kind === "intro") return null;
   return <WhatsNewRelease version={view.version} />;
 }

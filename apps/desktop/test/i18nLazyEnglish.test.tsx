@@ -90,14 +90,14 @@ describe("en on demand (i18n)", () => {
     const texts: string[] = [];
     function Title() {
       const { t } = fresh.useI18n();
-      texts.push(t("app.name") + "|" + t("modules.retry"));
+      texts.push([t("app.name"), t("modules.retry"), t("memoryRevert.source.external")].join("|"));
       return null;
     }
     await act(async () => root.render(h(fresh.I18nProvider, null, h(Title))));
     await act(async () => fresh.startLocaleReady);
     await act(async () => void (await new Promise((r) => setTimeout(r, 0))));
     expect(texts.length).toBeGreaterThan(0);
-    for (const s of texts) expect(s).toBe("Cutex|Retry");
+    for (const s of texts) expect(s).toBe("TethysUNE|Retry|Outside TethysUNE Core or unknown");
     localStorage.setItem("cutex-desktop.locale", "zh-CN");
   });
 });

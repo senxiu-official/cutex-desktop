@@ -1,6 +1,8 @@
-import { runtimePruneBody, type RuntimePrunePlan, type RuntimePruneResult } from "./runtimePrune";
+import { runtimePruneBody, type RuntimePruneOptions, type RuntimePrunePlan, type RuntimePruneResult } from "./runtimePrune";
 import type { MobileProfile, ProfileQuota, MobileUsageReport, UsageDimension, MobileService, HumanSessionCreate, HumanAgentCreate } from "./mobileManagement";
 import { userAccessOf } from "./users";
+import { readMemberRequestPage, readMemberRequestSettingsReply, type MemberRequestPage, type MemberRequestSettings } from "./memberRequests";
+import { PROJECT_PICTURE_PATH, projectPictureBody, validProjectPicture, type ProjectPictureWrite } from "./projectPictures";
 import { NOT_MODIFIED, PICTURE_VERSION, SESSION_AVATAR_PICTURES_HEADER, SESSION_AVATAR_MAX_BYTES, sessionAvatarBody, sessionAvatarResult, type SessionAvatarUpload, type SessionAvatarUploadResult } from "./sessionAvatar";
 import type { SessionPageQuery, SessionCatalogPage, SessionChangePage, SessionResync } from "./sessionDeltas";
 import { pageQuery, pageResponse, type PageQuery, type OwnerNotificationsPageQuery, type SafetyChecksPageQuery } from "./pagination";
@@ -9,11 +11,15 @@ export type { PageQuery, OwnerNotificationsPageQuery, SafetyChecksPageQuery } fr
 export type { ApprovalsPage, OwnerNotificationList, SafetyChecksPage } from "@cutex-desktop/protocol";
 import { delegationControlRoute, delegationId, requireDelegationCapability } from "./delegation";
 import { DELEGATION_CAPABILITIES, type DelegationTreeQuery, type DelegationTreePage, type DelegationAttempts, type DelegationPolicy, type DelegationGrants, type DelegationApproval, type DelegationContinuationApproval, type ProjectRunControl, type DelegationControlRequest, type DelegationOperationResult, type DelegationOperationLookup, type PermanentRetirementReviewRequest, type PermanentRetirementReview, type PermanentRetirementRequest, type AgentArchiveReceipt } from "@cutex-desktop/protocol";
-import { INPUT_HOLD, INPUT_DISMISS, INPUT_DISPOSE, INPUT_GET, INPUT_GET_MAX_IDS, INPUT_LEASE_RELEASE, INPUT_LIST, INPUT_RETRY, INPUT_INTERRUPT_SEND } from "@cutex-desktop/protocol";
+import { isInputInterruptReceipt, supportsIngressSubmit, isOwnerIngressReceipt, INPUT_SKIP_WAIT, INPUT_HOLD, INPUT_DISMISS, INPUT_DISPOSE, INPUT_GET, INPUT_GET_MAX_IDS, INPUT_LEASE_RELEASE, INPUT_LIST, INPUT_RETRY, INPUT_INTERRUPT_SEND } from "@cutex-desktop/protocol";
 import type {
   InputHoldParams,
   InputHoldResult,
+  InputSkipWaitParams,
+  InputSkipWaitResult,
   InputInterruptSendParams,
+  InputInterruptReceipt,
+  InputInterruptStatus,
   InputInterruptSendResult,
   InputDismissParams,
   InputDisposeParams,
@@ -140,6 +146,10 @@ const RUN_ID = /^rpu-[A-Za-z0-9-]{1,80}$/;
 const ROTATION_ID = /^rot-[A-Za-z0-9-]{1,80}$/;
 const CLAUDE_ACCOUNT_ID = /^(default|ca-[a-z0-9]{1,32})$/;
 const SESSION_ID = /^(?!\.+$)[A-Za-z0-9._:-]{1,200}$/;
+/** A project id as the host names them (no path characters; as the desktop main memberRequestsApi isProjectId). */
+const MEMBER_REQUEST_PROJECT = /^[^/?#\s]{1,200}$/;
+/** The layered auto-continue switch values (quota-auto-continue-layers-v1). */
+const QUOTA_SETTINGS: ReadonlySet<string> = new Set(["inherit", "on", "off"]);
 /** An alarm's unique id (its delivery message id). */
 const ALARM_ID = /^alarm-[A-Za-z0-9-]{1,94}$/;
 const WORKFLOW_RUN_ID = /^wr-[A-Za-z0-9-]{1,61}$/;
@@ -172,12 +182,13 @@ export interface CutexClientOptions {
   /** Identifies this desktop instance in `origin.clientId` of submitted input. */
   clientId?: string;
   /**
-   * Waits before each retry of a `503 idempotency_capacity_exceeded` user-input submit (one retry per
+   * Waits before retrying a pre-write capacity or owner-ingress ordering refusal (one retry per
    * entry, same ids). Default `CAPACITY_RETRY_DELAYS_MS`; `[]` = no retry.
    */
   capacityRetryDelaysMs?: readonly number[];
   /** Replaces waits for HTTP overload and input-capacity retries (tests). */
   sleep?: (ms: number) => Promise<void>;
+  desktopBuild?: string;
   /** Replaces HTTP retry jitter (tests). */
   retryRandom?: () => number;
 }
@@ -207,6 +218,11 @@ export interface SubmitHttpTraceEvent {
 }
 
 export type SubmitHttpTraceObserver = (event: SubmitHttpTraceEvent) => void | Promise<void>;
+function checkIngressEnvelope(response: CutexRequestResult, requestId: string, sessionId: string, method: string): void {
+  if (response?.requestId !== requestId || response.cutexSessionId !== sessionId || response.cutex?.method !== method)
+    throw new Error("request_outcome_unknown: mismatched ingress response");
+}
+
 type SubmitHttpTrace = { requestId: string; attempt: number; observer: SubmitHttpTraceObserver };
 
 /** Diagnostics must never change HTTP, error, or retry behavior. No observer result is awaited. */
@@ -297,6 +313,7 @@ export class CutexClient {
   private readonly httpRetry: HttpRetryOptions;
   private readonly capacityRetryDelaysMs: readonly number[];
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly desktopBuild?: string;
 
   constructor(readonly endpoint: DaemonEndpoint, options: CutexClientOptions = {}) {
     this.readLoad = options.backgroundReads ? new ReadLoad(options.retryRandom) : undefined;
@@ -308,6 +325,7 @@ export class CutexClient {
     this.clientId = options.clientId ?? `cutex-desktop-${randomUUID()}`;
     this.capacityRetryDelaysMs = options.capacityRetryDelaysMs ?? CAPACITY_RETRY_DELAYS_MS;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+    this.desktopBuild = options.desktopBuild;
   }
 
   // ---------- low level ----------
@@ -319,14 +337,18 @@ export class CutexClient {
     const load = this.readLoad;
     // Mutations keep their existing outcome policy; only background requests belong to this queue.
     const read = finiteRead(url, init);
+    const backgroundRead = read && options.background;
     // Scheduling is additive and independent of the optional local limiter.
     // Do not forward a stale caller-supplied marker on foreground/mutations.
     const headers = new Headers(init.headers);
-    if (read && options.background) {
-      headers.set("X-Cutex-Read-Priority", "background");
-      init = { ...init, headers };
-    } else if (headers.has("X-Cutex-Read-Priority")) {
-      headers.delete("X-Cutex-Read-Priority");
+    if (this.desktopBuild) {
+      headers.set("X-Cutex-Client", "desktop");
+      headers.set("X-Cutex-Build", this.desktopBuild);
+      headers.set("X-Cutex-Client-State", backgroundRead ? "background" : "foreground");
+    }
+    if (this.desktopBuild || backgroundRead || headers.has("X-Cutex-Read-Priority")) {
+      if (backgroundRead) headers.set("X-Cutex-Read-Priority", "background");
+      else headers.delete("X-Cutex-Read-Priority");
       init = { ...init, headers };
     }
     if (read && load) init = { ...init, signal: init.signal ? AbortSignal.any([init.signal, load.signal]) : load.signal };
@@ -383,7 +405,7 @@ export class CutexClient {
     return this.performRequest<T>(method, path, options);
   }
 
-  private async performRequest<T>(method: Method, path: string, options: RequestOptions, trace?: SubmitHttpTrace): Promise<T> {
+  private async performRequest<T>(method: Method, path: string, options: RequestOptions, trace?: SubmitHttpTrace, requireReceipt200 = false): Promise<T> {
     const init: RequestInit = {
       method,
       headers: this.headers(options.body === undefined ? options.headers : { "Content-Type": "application/json", ...options.headers }),
@@ -424,7 +446,12 @@ export class CutexClient {
       parsed = false;
     }
     if (trace) emitSubmitHttpTrace(trace, { stage: "response-parse", elapsedMs: performance.now() - parseStarted, outcome: "completed", status: response.status, parsed });
-    if (!response.ok) throw CutexApiError.fromBody(response.status, body, viaProxy(response));
+    // Management also returns an error envelope with HTTP 202 for an unresolved operation.
+    // A 202 carrying a normal asynchronous result must still pass through.
+    if (!response.ok || (response.status === 202 && (body as { error?: unknown } | null)?.error != null))
+      throw CutexApiError.fromBody(response.status, body, viaProxy(response));
+    if (requireReceipt200 && response.status !== 200 && (body as { cutex?: { result?: { disposition?: unknown } } })?.cutex?.result?.disposition === "received")
+      throw new Error("request_outcome_unknown: unexpected ingress receipt status");
     return body as T;
   }
 
@@ -639,8 +666,8 @@ export class CutexClient {
    * turn (cutex before queue-idle-start leaves it queued on an idle agent); "interrupt" stops the
    * turn and sends this instead.
    *
-   * `503 idempotency_capacity_exceeded` (nothing recorded or forwarded) is retried a few times with a
-   * short backoff under the same `requestId` and `clientUserMessageId`; only then does it throw.
+   * Retry capacity and explicit owner-ingress ordering refusals under the same request and
+   * message ids. A C-010 in-progress delivery does not allow another submit.
    */
   submitInput(
     sessionId: string,
@@ -653,10 +680,16 @@ export class CutexClient {
       onHttpTrace?: SubmitHttpTraceObserver;
       /** Caller has checked owner-admission-held-v1 (or ownerAdmissionHeldV1). */
       allowHeld?: boolean;
+      /** The host advertises owner-ingress-v1 for ordinary owner text. */
+      ingress?: boolean;
+      /** The caller also checked owner-ingress-all-v1. Never sent as a wire field. */
+      ingressAll?: boolean;
       /** interrupt-send-many-v1 (strategy "interrupt" only): the unread owner inputs that go along before this one. */
       interruptSend?: UserInputSubmitParams["interruptSend"];
       /** mention-grants-v1 (the caller checked the feature and the items). */
       mentionGrants?: UserInputSubmitParams["mentionGrants"];
+      /** session-file-attachments-v1 (the caller checked the feature): committed plain attachments, in order. */
+      fileAttachments?: UserInputSubmitParams["fileAttachments"];
     } = {},
   ): Promise<UserInputSubmitResult> {
     const params: UserInputSubmitParams = {
@@ -671,28 +704,44 @@ export class CutexClient {
     if (extra.startIfOffline) params.startIfOffline = true;
     if (extra.joinDelegation) params.joinDelegation = extra.joinDelegation;
     if (extra.allowHeld) params.allowHeld = true;
+    if (extra.ingress && supportsIngressSubmit(strategy, input, extra, extra.ingressAll)) params.ingress = true;
     if (extra.interruptSend && strategy === "interrupt") params.interruptSend = extra.interruptSend;
     if (extra.mentionGrants) params.mentionGrants = extra.mentionGrants;
+    if (extra.fileAttachments?.length) params.fileAttachments = extra.fileAttachments.map((f) => ({ fileId: f.fileId }));
     // The same requestId on every attempt (the idempotency key); clientUserMessageId is fixed in params.
     const requestId = randomUUID();
-    return this.retryWhenFull(async (attempt) => {
+    const submit = async (attempt: number) => {
       const response = await this.performRequest<CutexRequestResult<UserInputSubmitResult>>(
         "POST", `/v2/sessions/${encodeURIComponent(sessionId)}/cutex/requests`,
-        { body: { requestId, method: "cutex/userInput/submit", params } },
-        extra.onHttpTrace ? { requestId, attempt, observer: extra.onHttpTrace } : undefined,
+        // Ingress errors (including a 503 after a write) can have an unknown outcome.
+        // Only retryWhenFull may repeat a definite pre-write refusal.
+        { body: { requestId, method: "cutex/userInput/submit", params }, ...(params.ingress ? { retryable: false } : {}) },
+        extra.onHttpTrace ? { requestId, attempt, observer: extra.onHttpTrace } : undefined, !!params.ingress && extra.ingressAll,
       );
-      return response.cutex.result;
-    });
+      if (params.ingress && extra.ingressAll) checkIngressEnvelope(response, requestId, sessionId, "cutex/userInput/submit");
+      const result = response.cutex.result;
+      if (result?.disposition === "received" || result?.durable !== undefined || result?.sequence !== undefined) {
+        if (!params.ingress || !isOwnerIngressReceipt(result, params.clientUserMessageId, sessionId, extra.ingressAll))
+          throw new Error("request_outcome_unknown: invalid owner ingress receipt");
+      } else if (params.ingress && (!["held", "started", "steered", "queued", "deduplicated"].includes(result?.disposition)
+        || (result.clientUserMessageId !== undefined && result.clientUserMessageId !== params.clientUserMessageId)
+        || (result.input && (result.input.inputId !== params.clientUserMessageId || result.input.cutexSessionId !== sessionId)))) {
+        throw new Error("request_outcome_unknown: unrecognized submit response");
+      }
+      return result;
+    };
+    return params.ingress && extra.ingressAll ? submit(1) : this.retryWhenFull(submit, { ownerSubmit: true });
   }
 
-  /** Run `attempt` again after `503 idempotency_capacity_exceeded`, waiting `capacityRetryDelaysMs` in turn. */
-  private async retryWhenFull<T>(attempt: (attempt: number) => Promise<T>): Promise<T> {
+  /** Share a single bounded budget between capacity and definite owner-submit ordering refusals. */
+  private async retryWhenFull<T>(attempt: (attempt: number) => Promise<T>, options?: { ownerSubmit: boolean }): Promise<T> {
     for (let retry = 0; ; retry++) {
       try {
         return await attempt(retry + 1);
       } catch (error) {
         const delay = this.capacityRetryDelaysMs[retry];
-        if (delay === undefined || !(error instanceof CutexApiError) || !error.capacityExceeded) throw error;
+        if (delay === undefined || !(error instanceof CutexApiError)
+          || !(error.capacityExceeded || (options?.ownerSubmit && error.ownerIngressBlocked))) throw error;
         await this.sleep(Math.max(delay, Math.min(error.retryAfterMs ?? 0, CAPACITY_RETRY_MAX_HINT_MS)));
       }
     }
@@ -819,9 +868,35 @@ export class CutexClient {
     return this.cutex(sessionId, INPUT_INTERRUPT_SEND, params);
   }
 
+  /** Only the envelope carries the id. A lost acknowledgement must never replay the interrupt. */
+  async inputInterruptIngress(sessionId: string, params: InputInterruptSendParams, requestId: string): Promise<InputInterruptReceipt> {
+    const response = await this.performRequest<CutexRequestResult<InputInterruptReceipt>>(
+      "POST", `/v2/sessions/${encodeURIComponent(sessionId)}/cutex/requests`,
+      { body: { requestId, method: INPUT_INTERRUPT_SEND, params }, headers: { "X-Cutex-Interrupt-Receipt": "1" }, retryable: false }, undefined, true);
+    checkIngressEnvelope(response, requestId, sessionId, INPUT_INTERRUPT_SEND);
+    if (!isInputInterruptReceipt(response.cutex.result, requestId))
+      throw new Error("request_outcome_unknown: invalid interrupt receipt");
+    return response.cutex.result;
+  }
+
+  async inputInterruptStatus(sessionId: string, interruptRequestId: string): Promise<InputInterruptStatus> {
+    const requestId = randomUUID();
+    const response = await this.request<CutexRequestResult<InputInterruptStatus>>(
+      "POST", `/v2/sessions/${encodeURIComponent(sessionId)}/cutex/requests`,
+      { body: { requestId, method: INPUT_GET, params: { interruptRequestId } } });
+    checkIngressEnvelope(response, requestId, sessionId, INPUT_GET);
+    if (response.cutex.result?.requestId !== interruptRequestId) throw new Error("invalid interrupt status");
+    return response.cutex.result;
+  }
+
   /** owner-carries-v1: daemon-owned per-notice hold under record CAS. */
   inputHold(sessionId: string, params: InputHoldParams): Promise<InputHoldResult> {
     return this.cutex(sessionId, INPUT_HOLD, params);
+  }
+
+  /** input-skip-wait-v1: the owner ends a waiting wake's busy wait now (read at the recipient's next tool call). */
+  inputSkipWait(sessionId: string, params: InputSkipWaitParams): Promise<InputSkipWaitResult> {
+    return this.cutex(sessionId, INPUT_SKIP_WAIT, params);
   }
 
   inputRetry(sessionId: string, inputId: string, expectedRev: number): Promise<unknown> {
@@ -914,9 +989,9 @@ export class CutexClient {
    * `POST /v2/pairing-codes` (capability `device-pairing`; root or client token on the loopback
    * listener — 403 `loopback_only` elsewhere). The reply's `code` is a one-time secret: never log it.
    */
-  async createPairingCode(label?: string, options: { userId?: string; scope?: DeviceScope } = {}): Promise<PairingCode> {
+  async createPairingCode(label?: string, options: { userId?: string; scope?: DeviceScope; includeTailnet?: boolean } = {}): Promise<PairingCode> {
     const text = label?.trim();
-    const body: Record<string, string> = text ? { label: text.slice(0, 60) } : {};
+    const body: Record<string, string | boolean> = text ? { label: text.slice(0, 60) } : {};
     // users: the user the paired device is bound to (cutex default: owner). Only sent when given.
     if (options.userId !== undefined) {
       if (!USER_ID.test(options.userId)) throw new Error("bad user id");
@@ -927,6 +1002,8 @@ export class CutexClient {
       if (!DEVICE_SCOPES.includes(options.scope)) throw new Error("bad scope");
       body.scope = options.scope;
     }
+    // r327: the host's Tailscale addresses in the QR only on request (default: none). Only sent when true.
+    if (options.includeTailnet === true) body.includeTailnet = true;
     return this.request("POST", "/v2/pairing-codes", { body });
   }
 
@@ -937,7 +1014,7 @@ export class CutexClient {
 
   /** Pairing v2: a 5-minute invite (owner-local). The reply's `qr` is a one-time secret: never log it. */
   async createPairingInvite(options: PairingInviteCreate = {}): Promise<CreatedPairingInvite> {
-    return readCreatedPairingInvite(await this.request<unknown>("POST", pairingInvitePaths.create, { body: pairingInviteBody(options) }));
+    return readCreatedPairingInvite(await this.request<unknown>("POST", pairingInvitePaths.create, { body: { ...pairingInviteBody(options), ...(options.includeTailnet === true ? { includeTailnet: true } : {}) } }));
   }
 
   /** 公网扫码配对 (`relay-pairing-switch-v1`, owner-local): the switch and whether the entry listens. */
@@ -1138,10 +1215,11 @@ export class CutexClient {
 
   // ---------- runtime package upgrade (runtime-package-upgrade, root) ----------
 
-  /** `GET /v2/runtime-packages` (selected bundle, outdated agents, active / last run). Null when the daemon has no such route (404 / 405). */
-  async runtimePackages<T = JsonObject>(): Promise<T | null> {
+  /** `GET /v2/runtime-packages` (selected bundle, outdated agents, active / last run). Null when the daemon has no such route (404 / 405).
+   *  `includeArchived` (runtime-upgrade-archived-v1): archived agents are listed too. */
+  async runtimePackages<T = JsonObject>(options: { includeArchived?: boolean } = {}): Promise<T | null> {
     try {
-      return await this.request<T>("GET", "/v2/runtime-packages");
+      return await this.request<T>("GET", "/v2/runtime-packages", options.includeArchived ? { query: { includeArchived: "true" } } : {});
     } catch (error) {
       if (isMissingRoute(error)) return null;
       throw error;
@@ -1173,11 +1251,12 @@ export class CutexClient {
   }
 
   /**
-   * `POST /v2/runtime-packages/runs` with `{all: true}` or `{agentIds}`. Returns the started `run`;
+   * `POST /v2/runtime-packages/runs` with `{all: true}` (`includeArchived`: archived agents too,
+   * runtime-upgrade-archived-v1) or `{agentIds}`. Returns the started `run`;
    * 409 `run_in_progress` / `nothing_to_upgrade` / `selected_unavailable` throw a CutexApiError.
    */
-  async startRuntimePackageRun<T = JsonObject>(target: { all: true } | { agentIds: string[] }): Promise<T> {
-    const body = "all" in target ? { all: true } : { agentIds: runtimeAgentIds(target.agentIds) };
+  async startRuntimePackageRun<T = JsonObject>(target: { all: true; includeArchived?: boolean } | { agentIds: string[] }): Promise<T> {
+    const body = "all" in target ? { all: true, ...(target.includeArchived ? { includeArchived: true } : {}) } : { agentIds: runtimeAgentIds(target.agentIds) };
     const r = await this.request<{ run: T }>("POST", "/v2/runtime-packages/runs", { body });
     return r.run;
   }
@@ -1369,6 +1448,104 @@ export class CutexClient {
     return r.quotaAutoContinue;
   }
 
+  /**
+   * `PATCH /v2/quota-auto-continue/{sessionId} {setting}` (quota-auto-continue-layers-v1): the agent's own switch,
+   * `inherit` (follow its account) | `on` | `off` → the new view.
+   */
+  async setQuotaAutoContinueSetting<T = JsonObject>(sessionId: string, setting: "inherit" | "on" | "off"): Promise<T> {
+    if (!SESSION_ID.test(sessionId)) throw new Error("bad session id");
+    if (!QUOTA_SETTINGS.has(setting)) throw new Error("bad setting");
+    const r = await this.request<{ quotaAutoContinue: T }>("PATCH", `/v2/quota-auto-continue/${encodeURIComponent(sessionId)}`, { body: { setting } });
+    return r.quotaAutoContinue;
+  }
+
+  /** `GET /v2/quota-auto-continue/defaults`: the global switch and each account's. Null without the route (older cutex). */
+  async quotaAutoContinueDefaults<T = JsonObject>(): Promise<T | null> {
+    try {
+      return await this.request<T>("GET", "/v2/quota-auto-continue/defaults");
+    } catch (error) {
+      if (isMissingRoute(error)) return null;
+      throw error;
+    }
+  }
+
+  /** `PUT /v2/quota-auto-continue/defaults {global}` → the defaults. */
+  async setQuotaAutoContinueGlobal<T = JsonObject>(global: boolean): Promise<T> {
+    return this.request<T>("PUT", "/v2/quota-auto-continue/defaults", { body: { global: global === true } });
+  }
+
+  /** `PUT /v2/quota-auto-continue/accounts/{accountId} {setting}` (account = profile id) → the defaults. */
+  async setQuotaAutoContinueAccount<T = JsonObject>(accountId: string, setting: "inherit" | "on" | "off"): Promise<T> {
+    if (!SESSION_ID.test(accountId)) throw new Error("bad account id");
+    if (!QUOTA_SETTINGS.has(setting)) throw new Error("bad setting");
+    return this.request<T>("PUT", `/v2/quota-auto-continue/accounts/${encodeURIComponent(accountId)}`, { body: { setting } });
+  }
+
+  // ---------- quota guard (quota-guard, root) ----------
+
+  /**
+   * `GET /v2/quota-guard[?sessionId=]`: the guards (all enabled or tripped agents, or that one agent with defaults
+   * filled in). Null when the daemon has no such route (404 / 405).
+   */
+  async quotaGuards<T = JsonObject>(sessionId?: string): Promise<T[] | null> {
+    if (sessionId !== undefined && !SESSION_ID.test(sessionId)) throw new Error("bad session id");
+    try {
+      const r = await this.request<{ agents: T[] }>("GET", "/v2/quota-guard", sessionId ? { query: { sessionId } } : {});
+      return Array.isArray(r.agents) ? r.agents : [];
+    } catch (error) {
+      if (isMissingRoute(error)) return null;
+      throw error;
+    }
+  }
+
+  /** `PUT /v2/quota-guard/{sessionId}`: enable / update the guard → the new view. */
+  async setQuotaGuard<T = JsonObject>(sessionId: string, body: { usedPercent?: number; keepalive?: boolean; stopSubagents?: boolean }): Promise<T> {
+    if (!SESSION_ID.test(sessionId)) throw new Error("bad session id");
+    const r = await this.request<{ quotaGuard: T }>("PUT", `/v2/quota-guard/${encodeURIComponent(sessionId)}`, { body });
+    return r.quotaGuard;
+  }
+
+  /** `DELETE /v2/quota-guard/{sessionId}`: disable the guard (lifts an active guard pause) → the new view. */
+  async clearQuotaGuard<T = JsonObject>(sessionId: string): Promise<T> {
+    if (!SESSION_ID.test(sessionId)) throw new Error("bad session id");
+    const r = await this.request<{ quotaGuard: T }>("DELETE", `/v2/quota-guard/${encodeURIComponent(sessionId)}`);
+    return r.quotaGuard;
+  }
+
+  /** `POST /v2/quota-guard/{sessionId}/resume`: lift the guard pause now; the guard stays off until the window resets. */
+  async resumeQuotaGuard<T = JsonObject>(sessionId: string): Promise<T> {
+    if (!SESSION_ID.test(sessionId)) throw new Error("bad session id");
+    const r = await this.request<{ quotaGuard: T }>("POST", `/v2/quota-guard/${encodeURIComponent(sessionId)}/resume`);
+    return r.quotaGuard;
+  }
+
+  // ---------- member requests (project-member-requests, owner) ----------
+
+  /**
+   * `GET /v2/projects/{projectId}/member-requests?state=pending|all&cursor=`: one page of the project's requests (with its
+   * switch and current Director), parsed; null when the reply does not read. Any owner device may read.
+   */
+  async memberRequests(projectId: string, query: { state?: "pending" | "all"; cursor?: string | null } = {}): Promise<MemberRequestPage | null> {
+    if (!MEMBER_REQUEST_PROJECT.test(projectId)) throw new Error("bad project id");
+    const q: Record<string, string> = {};
+    if (query.state !== undefined) {
+      if (query.state !== "pending" && query.state !== "all") throw new Error("bad state");
+      q.state = query.state;
+    }
+    if (query.cursor != null) {
+      if (typeof query.cursor !== "string" || query.cursor.length > 2048) throw new Error("bad cursor");
+      q.cursor = query.cursor;
+    }
+    return readMemberRequestPage(await this.request<unknown>("GET", `/v2/projects/${encodeURIComponent(projectId)}/member-requests`, { query: q }));
+  }
+
+  /** `PATCH /v2/projects/{projectId}/member-requests/settings {enabled, expectedRevision}` (full device) → the new settings (null: unreadable reply). */
+  async setMemberRequestsEnabled(projectId: string, patch: { enabled: boolean; expectedRevision: number }): Promise<MemberRequestSettings | null> {
+    if (!MEMBER_REQUEST_PROJECT.test(projectId)) throw new Error("bad project id");
+    if (typeof patch?.enabled !== "boolean" || !Number.isInteger(patch.expectedRevision) || patch.expectedRevision < 0) throw new Error("bad settings");
+    return readMemberRequestSettingsReply(await this.request<unknown>("PATCH", `/v2/projects/${encodeURIComponent(projectId)}/member-requests/settings`, { body: { enabled: patch.enabled, expectedRevision: patch.expectedRevision } }));
+  }
+
   // ---------- stuck Agent Bus messages (agent-bus-stuck-messages, root) ----------
 
   /**
@@ -1480,8 +1657,8 @@ export class CutexClient {
     return this.request("GET", "/v2/runtimes/prune", options.signal ? { signal: options.signal } : {});
   }
 
-  pruneRuntimes(ids: string[]): Promise<RuntimePruneResult> {
-    return this.request("POST", "/v2/runtimes/prune", { body: runtimePruneBody(ids), retryable: false });
+  pruneRuntimes(ids: string[], options: RuntimePruneOptions = {}): Promise<RuntimePruneResult> {
+    return this.request("POST", "/v2/runtimes/prune", { body: runtimePruneBody(ids, options), retryable: false });
   }
 
   // ---------- Claude accounts (claude-accounts) ----------
@@ -1882,6 +2059,20 @@ export class CutexClient {
     return image === NOT_MODIFIED ? null : image;
   }
 
+  /** Private project bitmap. The host authorizes the current project and requested version. */
+  async projectIconPicture(projectId: string, version: string): Promise<UserAvatar | null> {
+    if (!projectId || !PICTURE_VERSION.test(version)) return null;
+    const image = await this.fetchImage(`${PROJECT_PICTURE_PATH}?project_id=${encodeURIComponent(projectId)}&version=${version}`, SESSION_AVATAR_MAX_BYTES);
+    return image && (image.contentType === "image/png" || image.contentType === "image/webp") ? image : null;
+  }
+
+  async putProjectIconPicture(projectId: string, write: ProjectPictureWrite): Promise<void> {
+    const reply = await this.request<{ project_id: string; presentation_revision: number; icon_picture: import("@cutex-desktop/protocol").ProjectIconPicture | null }>(
+      "POST", PROJECT_PICTURE_PATH, { body: projectPictureBody(projectId, write) });
+    if (reply?.project_id !== projectId || !Number.isSafeInteger(reply.presentation_revision) ||
+      (write.picture ? !validProjectPicture(reply.icon_picture) : reply.icon_picture !== null)) throw new Error("invalid project icon reply");
+  }
+
   /** cutex `session-avatar-pictures` (r304): `PUT /v2/sessions/{id}/avatar` (owner); 409 on a stale revision. */
   async putSessionAvatar(sessionId: string, upload: SessionAvatarUpload): Promise<SessionAvatarUploadResult> {
     return sessionAvatarResult(await this.request("PUT", `/v2/sessions/${encodeURIComponent(sessionId)}/avatar`, { body: sessionAvatarBody(upload) }));
@@ -2111,14 +2302,15 @@ export class CutexClient {
     requireDelegationCapability(caps, feature);
     if (!userAccessOf(caps).isOwner) throw new Error("owner delegation route required");
   }
-  async delegationTree(projectId: string, query: DelegationTreeQuery = {}): Promise<DelegationTreePage> {
+  /** `options.signal` bounds the read (the phone's heavy-read lane frees its slot on it). */
+  async delegationTree(projectId: string, query: DelegationTreeQuery = {}, options: { signal?: AbortSignal } = {}): Promise<DelegationTreePage> {
     const id = delegationId(projectId); const q: Record<string, string> = {};
     if (query.cursor !== undefined) { if (typeof query.cursor !== "string" || query.cursor.length > 1024) throw new Error("bad tree cursor"); q.cursor = query.cursor; }
     if (query.limit !== undefined) { if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > 200) throw new Error("bad tree limit"); q.limit = String(query.limit); }
     if (query.rootId !== undefined) q.rootId = delegationId(query.rootId);
     if (query.rootHostId !== undefined) { if (!query.rootId) throw new Error("rootId required"); q.rootHostId = delegationId(query.rootHostId); }
     await this.delegationFeature(DELEGATION_CAPABILITIES.tree);
-    return this.request("GET", `/v2/projects/${id}/delegations`, { query: q });
+    return this.request("GET", `/v2/projects/${id}/delegations`, { query: q, ...(options.signal ? { signal: options.signal } : {}) });
   }
   async delegationAttempts(id: string, cursor?: string): Promise<DelegationAttempts> {
     delegationId(id); if (cursor !== undefined && !/^\d{1,16}$/.test(cursor)) throw new Error("bad attempt cursor");
@@ -2133,16 +2325,16 @@ export class CutexClient {
     delegationId(projectId); await this.delegationFeature(DELEGATION_CAPABILITIES.routing);
     return this.request("GET", `/v2/projects/${projectId}/delegation-grants`);
   }
-  async delegationApprovals(projectId: string): Promise<{ routingApprovals: DelegationApproval[] }> {
+  async delegationApprovals(projectId: string, options: { signal?: AbortSignal } = {}): Promise<{ routingApprovals: DelegationApproval[] }> {
     delegationId(projectId); await this.delegationFeature(DELEGATION_CAPABILITIES.routing);
-    return this.request("GET", `/v2/projects/${projectId}/delegation-approvals`);
+    return this.request("GET", `/v2/projects/${projectId}/delegation-approvals`, options.signal ? { signal: options.signal } : {});
   }
   /** r296 pending continuation approvals: a project's (shared with routing approvals) or the project-less ones. */
-  async continuationApprovals(projectId: string | null): Promise<DelegationContinuationApproval[]> {
+  async continuationApprovals(projectId: string | null, options: { signal?: AbortSignal } = {}): Promise<DelegationContinuationApproval[]> {
     if (projectId !== null) delegationId(projectId);
     await this.delegationFeature(DELEGATION_CAPABILITIES.continuationApproval);
     const path = projectId === null ? "/v2/delegations/continuation-approvals" : `/v2/projects/${projectId}/delegation-approvals`;
-    const result = await this.request<{ continuationApprovals?: DelegationContinuationApproval[] }>("GET", path, { query: { state: "pending" } });
+    const result = await this.request<{ continuationApprovals?: DelegationContinuationApproval[] }>("GET", path, { query: { state: "pending" }, ...(options.signal ? { signal: options.signal } : {}) });
     return Array.isArray(result?.continuationApprovals) ? result.continuationApprovals : [];
   }
   async delegationApproval(id: string): Promise<DelegationApproval> {

@@ -89,7 +89,7 @@ export function jobStatus(job: StatusInput): JobStatus {
 function baseStatus(job: StatusInput): JobStatus {
   const raw = String(job.state ?? "");
   const exitCode = typeof job.exitCode === "number" ? job.exitCode : null;
-  const row = JOB_STATES[raw];
+  const row = Object.hasOwn(JOB_STATES, raw) ? JOB_STATES[raw] : undefined;
   if (!row) {
     if (isJobLocallyEnded(job.jobId)) return { group: "done", key: "localEnded", glyph: "hollow", tone: "warn", raw, exitCode, open: false, unrecognized: true };
     return { group: "done", key: "unconfirmed", glyph: "hollow", tone: "warn", raw, exitCode, open: true, unrecognized: true };

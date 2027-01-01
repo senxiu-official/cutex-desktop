@@ -32,7 +32,7 @@ describe("the layer order", () => {
   const BAND = { dialog: [150, 159], float: [160, 169], toast: [170, 179], tip: [180, 189] } as const;
   const surfaces: [string, RegExp, keyof typeof BAND][] = [
     ["components/Overlays.tsx", /role="menu"[\s\S]{0,80}?className="float fixed z-\[(\d+)\]/, "float"],
-    ["components/Menu.tsx", /data-popover=\{open \? "" : undefined\}\s+className={`float float-scroll absolute bottom-full z-\[(\d+)\]/, "float"],
+    ["components/Menu.tsx", /data-popover=\{open \? "" : undefined\}\s+className={`float (?:float-scroll )?absolute bottom-full z-\[(\d+)\]/, "float"],
     ["components/SlashPalette.tsx", /data-popover="" className="float absolute [^"]*z-\[(\d+)\]/, "float"],
     ["components/ComposerPanels.tsx", /data-popover="" className={`float absolute [^`]*z-\[(\d+)\]/, "float"],
     ["components/MenuFlyout.tsx", /data-flyout="" data-popover="" className="fixed z-\[(\d+)\]/, "float"],
@@ -46,14 +46,6 @@ describe("the layer order", () => {
     ["components/RestoreBanner.tsx", /role="dialog" [^>]*z-\[(\d+)\]/, "float"],
     ["modules/status-capsule/StatusCapsule.tsx", /role="menu" className="float absolute [^"]*z-\[(\d+)\]/, "float"],
     ["components/AnchoredPanel.tsx", /className={`float fixed z-\[(\d+)\]/, "float"],
-    ["components/AgentListDialog.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
-    ["components/JobParts.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
-    ["modules/projects/MemberPicker.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
-    ["modules/projects/DirectorRotationDialog.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
-    ["modules/claude-accounts/AccountFlow.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
-    ["modules/jobs/MarkExternalDialog.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
-    ["modules/usage/UsagePage.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
-    ["components/SshPromptDialog.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
     ["modules/quick-switch/Palette.tsx", /fixed inset-0 z-\[(\d+)\]/, "dialog"],
     ["components/side/ShelfToast.tsx", /data-shelf-toast="" className="[^"]*z-\[(\d+)\]/, "toast"],
     ["components/DeskPerformanceNotice.tsx", /data-desk-performance-notice="" className="[^"]*z-\[(\d+)\]/, "toast"],
@@ -72,6 +64,36 @@ describe("the layer order", () => {
     expect(src("lib/tips.ts")).toContain('zIndex: "180"');
   });
 
+  // The dialogs draw their scrim with lib/dialogShell (P0-2): its layers are the dialog band (test/dialogShell.test.ts
+  // checks every overlay dialog uses it).
+  // The per-file checks the dialogs had before the shell: each still draws its scrim there, at its own layer.
+  const DIALOG_FILES: [string, number][] = [
+    ["components/AgentListDialog.tsx", 150], ["components/JobParts.tsx", 150], ["modules/projects/MemberPicker.tsx", 150],
+    ["modules/projects/DirectorRotationDialog.tsx", 150], ["modules/claude-accounts/AccountFlow.tsx", 150],
+    ["modules/jobs/MarkExternalDialog.tsx", 150], ["modules/usage/UsagePage.tsx", 150], ["components/SshPromptDialog.tsx", 151],
+    ["components/RemoteCloseDialog.tsx", 152], ["components/UserLayoutMemory.tsx", 154], ["components/settings/SettingsSync.tsx", 154],
+  ];
+  it("each dialog draws its scrim with the shell, at its layer in the dialog band", () => {
+    for (const [p, want] of DIALOG_FILES) {
+      const m = /dialogScrim\(([^)]*)\)/.exec(src(p));
+      expect(m, p).not.toBeNull();
+      const z = Number(/layer: (\d+)/.exec(m![1]!)?.[1] ?? 150);
+      expect(z, p).toBe(want);
+      expect(z, p).toBeGreaterThanOrEqual(BAND.dialog[0]);
+      expect(z, p).toBeLessThanOrEqual(BAND.dialog[1]);
+    }
+  });
+
+  it("the dialog shell's layers stay in the dialog band", () => {
+    const layers = [...src("lib/dialogShell.ts").matchAll(/(\d+): "z-\[(\d+)\]"/g)];
+    expect(layers.length).toBeGreaterThan(0);
+    for (const [, key, z] of layers) {
+      expect(z).toBe(key);
+      expect(Number(z)).toBeGreaterThanOrEqual(BAND.dialog[0]);
+      expect(Number(z)).toBeLessThanOrEqual(BAND.dialog[1]);
+    }
+  });
+
   it("a submenu is over its menu, and a popover's own note over the popover", () => {
     const z = (p: string, re: RegExp) => Number(re.exec(src(p))![1]);
     expect(z("components/MenuFlyout.tsx", /className="fixed z-\[(\d+)\]/)).toBeGreaterThan(z("components/Overlays.tsx", /className="float fixed z-\[(\d+)\] min-w-48/));
@@ -79,7 +101,10 @@ describe("the layer order", () => {
   });
 
   it("each preview layer cuts a hole for the open popovers", () => {
-    expect(src("components/ForetellLayer.tsx")).toContain("useOverlayHoles(!!shown)");
+    const foretell = src("components/ForetellLayer.tsx");
+    expect(foretell).toContain("openPopovers(win.document)");
+    expect(foretell).toContain("holesClip(win.innerWidth, win.innerHeight, popoverBoxes(popovers))");
+    expect(foretell).toContain("clipPath: holes");
     expect(src("components/side/SideDndLayer.tsx")).toContain("useOverlayHoles(!!drag)");
     expect(src("components/WorkspaceDndLayer.tsx")).toContain("useOverlayHoles(!!s.ref)");
   });

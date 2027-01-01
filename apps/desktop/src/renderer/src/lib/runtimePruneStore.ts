@@ -1,11 +1,14 @@
+import { useEffect } from "react";
 import { create } from "zustand";
-import { RUNTIME_PRUNE_FEATURE, type RuntimePrunePlan, type RuntimePruneResult } from "../../../shared/runtimes";
+import { RUNTIME_PRUNE_FEATURE, RUNTIME_PRUNE_UNDO_FEATURE, type RuntimePrunePlan, type RuntimePruneResult, type RuntimePruneVersion } from "../../../shared/runtimes";
 import { apiFor } from "../bridge";
 import { useApp } from "../store";
 import { hostData } from "./hostScope";
 import { captureHostAction, onHostReset } from "./hostSwitch";
 import { refreshRuntimes } from "./runtimesStore";
 import { loadComponents } from "./componentStore";
+import { refreshRuntimePackages } from "./runtimePackageStore";
+import { noteUndoDiscarded } from "./undoDiscards";
 
 export interface HostRuntimePrune {
   plan: RuntimePrunePlan | null;
@@ -28,8 +31,8 @@ const watchers = new Map<string, number>();
 function patch(host: string, next: Partial<HostRuntimePrune>) {
   useRuntimePruneStore.setState(s => ({ byHost: { ...s.byHost, [host]: { ...(s.byHost[host] ?? EMPTY_PRUNE), ...next } } }));
 }
-export function runtimePruneEnabled(host: string): boolean {
-  const data = hostData(useApp.getState(), host);
+export function runtimePruneEnabled(host: string, state: Parameters<typeof hostData>[0] = useApp.getState()): boolean {
+  const data = hostData(state, host);
   return data?.daemon.kind === "connected" && data.features.has(RUNTIME_PRUNE_FEATURE);
 }
 onHostReset(host => {
@@ -77,6 +80,14 @@ export function refreshRuntimePrune(host: string): Promise<void> {
   reads.set(host, read);
   return read.promise;
 }
+/**
+ * Settings → 运行时: read the plan whenever the host can plan cleanup — on open, when the capability appears, and after a
+ * reconnect (a new routing epoch). Otherwise a page opened while the host was away keeps an unread plan (audit3 P2-07).
+ */
+export function useRuntimePruneRead(host: string): void {
+  const key = useApp((s) => runtimePruneEnabled(host, s) ? (s.hosts?.hosts.find((h) => h.id === host)?.conn?.epoch ?? "connected") : null);
+  useEffect(() => { if (key) void refreshRuntimePrune(host); }, [host, key]);
+}
 /** A cleanup panel is showing this host's plan; the returned release drops the read when no panel is left. */
 export function watchRuntimePrune(host: string): () => void {
   watchers.set(host, (watchers.get(host) ?? 0) + 1);
@@ -94,15 +105,40 @@ export function watchRuntimePrune(host: string): () => void {
     patch(host, { loading: false });
   };
 }
-/** Confirmation must still refer to this exact read and connection. The daemon rechecks authority. */
-export async function pruneRuntimeVersions(host: string, plan: RuntimePrunePlan, ids: string[], current: () => boolean): Promise<void> {
+/** cutex runtime-prune-undo-v1: the host can give up undo records before deleting. */
+export function runtimePruneUndoEnabled(host: string): boolean {
+  return runtimePruneEnabled(host) && !!hostData(useApp.getState(), host)?.features.has(RUNTIME_PRUNE_UNDO_FEATURE);
+}
+/** Only earlier upgrades' undo records keep this version: 放弃撤销并删除 can release it. */
+export const undoOnly = (v: RuntimePruneVersion) => !v.canPrune && v.blockedReasons.includes("undo_only");
+/** Confirmation must still refer to this exact read and connection. The daemon rechecks authority.
+ *  `discardUndo`: the owner confirmed giving up the undo records of these `undo_only` versions. */
+/** Most version ids one cleanup request may name (cutex refuses more). */
+export const RUNTIME_PRUNE_BATCH = 100;
+/** Whether {@link pruneRuntimeVersions} would send this request now (it does nothing otherwise): the UI asks first and
+ *  changes only for an accepted request (audit3 P2-09). */
+export function runtimePruneAccepted(host: string, plan: RuntimePrunePlan, ids: readonly string[], current: () => boolean, options: { discardUndo?: boolean } = {}): boolean {
+  return runtimePruneRefusal(host, plan, ids, current, options) === null;
+}
+/** Why {@link pruneRuntimeVersions} would not send this request (null: it would): `tooMany` over one request's limit,
+ *  `stale` for anything else (another read or deletion running, a newer plan, the host gone, a version no longer allowed). */
+export function runtimePruneRefusal(host: string, plan: RuntimePrunePlan, ids: readonly string[], current: () => boolean, options: { discardUndo?: boolean } = {}): "tooMany" | "stale" | null {
   const state = useRuntimePruneStore.getState().byHost[host];
-  if (!current() || !runtimePruneEnabled(host) || state?.pending || state?.loading || state?.plan !== plan) return;
-  if (!ids.length || ids.length > 100 || ids.some(id => !plan.versions.some(v => v.id === id && v.canPrune))) return;
+  if (!current() || !runtimePruneEnabled(host) || state?.pending || state?.loading || state?.plan !== plan) return "stale";
+  const discard = options.discardUndo === true;
+  if (discard && !runtimePruneUndoEnabled(host)) return "stale";
+  if (ids.length > RUNTIME_PRUNE_BATCH) return "tooMany";
+  const allowed = (v: RuntimePruneVersion) => v.canPrune || (discard && undoOnly(v));
+  return ids.length > 0 && ids.every(id => plan.versions.some(v => v.id === id && allowed(v))) ? null : "stale";
+}
+export async function pruneRuntimeVersions(host: string, plan: RuntimePrunePlan, ids: string[], current: () => boolean, options: { discardUndo?: boolean } = {}): Promise<void> {
+  if (!runtimePruneAccepted(host, plan, ids, current, options)) return;
+  const discard = options.discardUndo === true;
   patch(host, { pending: true, error: null, outcome: null });
   let actionError: string | null = null;
   try {
-    const result = await apiFor(host).pruneRuntimes(ids);
+    const result = await (discard ? apiFor(host).pruneRuntimes(ids, { discardUndo: true }) : apiFor(host).pruneRuntimes(ids));
+    if (discard && result.results.some(r => r.undoDiscarded)) noteUndoDiscarded(host);
     if (current()) patch(host, { outcome: { plan, result } });
   } catch (error) {
     actionError = String(error);
@@ -110,7 +146,8 @@ export async function pruneRuntimeVersions(host: string, plan: RuntimePrunePlan,
   } finally {
     if (current()) {
       // Includes uncertain POST outcomes; never automatically retry a deletion.
-      await Promise.allSettled([refreshRuntimePrune(host), refreshRuntimes(host), loadComponents(host)]);
+      // Given-up undo records also change what the last package run can still revert.
+      await Promise.allSettled([refreshRuntimePrune(host), refreshRuntimes(host), loadComponents(host), ...(discard ? [refreshRuntimePackages(host)] : [])]);
       if (current()) patch(host, { pending: false, ...(actionError ? { error: actionError } : {}) });
     }
   }

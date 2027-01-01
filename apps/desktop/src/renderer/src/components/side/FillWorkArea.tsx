@@ -11,8 +11,9 @@ import { DEFAULT_FILL_RATIOS, persistFillRatios, setFillRatios, useFillRatios } 
 import { conversationPanes, paneBinding } from "../../lib/paneLayout";
 import { focusConversationPane, usePanes } from "../../lib/paneStore";
 import { setPaneRoom } from "../../lib/paneRoom";
-import { CARD_GAP, COLLAPSED_SHELF_WIDTH, columnsOnScreen, railsOnScreen, RAIL_WIDTH, setOpen, type ShelfOnScreen, type SideLayout, type SideViewContext } from "../../lib/sideLayout";
+import { CARD_GAP, COLLAPSED_SHELF_WIDTH, columnsOnScreen, NARROW_RAIL_BOX, railsOnScreen, RAIL_WIDTH, setOpen, type ShelfOnScreen, type SideLayout, type SideViewContext } from "../../lib/sideLayout";
 import { useSideRegistry, useSideView, type SideRegistry } from "../../lib/sideComponents";
+import { useRailLabels } from "../../lib/railLabels";
 import { liveConversation, setNarrow, syncPeers, updateLayout, useSide } from "../../lib/sideLayoutStore";
 import { usePeerSource, usePeerViewContext } from "../../lib/shelfSource";
 import { ShelfSourceContext } from "../../lib/shelfSourceContext";
@@ -24,7 +25,9 @@ import { WsRowContext, type WsRowView } from "../../lib/workspaceRowView";
 import { EmptyShelfRail } from "./ShelfRail";
 
 type ShelfProps = { entry: ShelfOnScreen; registry: SideRegistry; ctx: SideViewContext; resizable: boolean; currentWidth: () => number; collapsed?: boolean; at?: "left" | "right" };
-const CONV_MIN = 360, SHELF_MIN = 260 + RAIL_WIDTH + CARD_GAP;
+const CONV_MIN = 360;
+/** An expanded Shelf's least box (the rail's width follows 「Rail 显示文字」). */
+const shelfMin = () => 260 + RAIL_WIDTH + CARD_GAP;
 function entries(layout: SideLayout, ctx: SideViewContext, always: boolean): ShelfOnScreen[] {
   if (!layout.open && !always) return [];
   const open = layout.open ? layout : { ...layout, open: true };
@@ -34,6 +37,8 @@ function entries(layout: SideLayout, ctx: SideViewContext, always: boolean): She
 /** The existing conversations and Shelf views, with a separate, opt-in width allocation. */
 export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: ComponentType<ShelfProps> }) {
   const { t } = useI18n();
+  // 「Rail 显示文字」 changes RAIL_WIDTH / COLLAPSED_SHELF_WIDTH (lib/railLabels): draw again with it.
+  useRailLabels((s) => s.on);
   const appearance = useAppearance();
   const panes = usePanes(s => s.layout);
   const scope = usePanes(s => s.scope);
@@ -80,9 +85,9 @@ export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: 
     return { id, source, ctx, shelves, empty, strip, onlyShelf };
   });
   const available = Math.max(0, area - Math.max(0, ids.length - 1) * CARD_GAP);
-  const mins = columns.map(c => (c.strip || c.onlyShelf ? STRIP_W : CONV_MIN) + (c.empty ? COLLAPSED_SHELF_WIDTH : c.shelves.reduce((s, x) => s + (x.expanded ? SHELF_MIN : COLLAPSED_SHELF_WIDTH), 0)));
+  const mins = columns.map(c => (c.strip || c.onlyShelf ? STRIP_W : CONV_MIN) + (c.empty ? NARROW_RAIL_BOX : c.shelves.reduce((s, x) => s + (x.expanded ? shelfMin() : COLLAPSED_SHELF_WIDTH), 0)));
   // A Shelf only borrows from its own position; opening it never steals another column's width.
-  const floors = columns.map(c => (c.strip || c.onlyShelf ? STRIP_W : CONV_MIN) + (c.shelves.length + Number(c.empty)) * COLLAPSED_SHELF_WIDTH);
+  const floors = columns.map(c => (c.strip || c.onlyShelf ? STRIP_W : CONV_MIN) + c.shelves.length * COLLAPSED_SHELF_WIDTH + Number(c.empty) * NARROW_RAIL_BOX);
   const active = columns.map((c,i) => c.strip ? -1 : i).filter(i => i >= 0);
   const activeWidths = fillWidths(Math.max(0, available - (columns.length-active.length)*STRIP_W), active.map(i=>ratios.columns[i]!), active.map(i=>floors[i]!));
   const budgets = columns.map((c,i) => c.strip ? STRIP_W : activeWidths[active.indexOf(i)]!);
@@ -91,12 +96,12 @@ export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: 
   const drawer = useMemo(() => area > 0 && mins.some((min, i) => min > budgets[i]! + .1), [area, signature, shelfSignature]); // eslint-disable-line react-hooks/exhaustive-deps
   const computed = columns.map((c, index) => {
     const budget = budgets[index] ?? 0;
-    const fixed = (c.empty ? COLLAPSED_SHELF_WIDTH : 0) + c.shelves.filter(s => !s.expanded || drawer).length * COLLAPSED_SHELF_WIDTH;
+    const fixed = (c.empty ? NARROW_RAIL_BOX : 0) + c.shelves.filter(s => !s.expanded || drawer).length * COLLAPSED_SHELF_WIDTH;
     const expanded = c.shelves.filter(s => s.expanded && !drawer);
     const pref = ratios.shelves[index] ?? { left: .3, right: .4 };
     const shares = expanded.map(s => pref[s.entry.shelf.side]);
     const sum = shares.reduce((a, b) => a + b, 0);
-    const widths = c.strip ? [STRIP_W] : c.onlyShelf && expanded.length ? [STRIP_W, ...fillWidths(Math.max(0, budget - fixed - STRIP_W), shares, expanded.map(() => SHELF_MIN))] : fillWidths(Math.max(0, budget - fixed), [Math.max(.05, 1 - sum), ...shares], [c.onlyShelf ? STRIP_W : CONV_MIN, ...expanded.map(() => SHELF_MIN)]);
+    const widths = c.strip ? [STRIP_W] : c.onlyShelf && expanded.length ? [STRIP_W, ...fillWidths(Math.max(0, budget - fixed - STRIP_W), shares, expanded.map(() => shelfMin()))] : fillWidths(Math.max(0, budget - fixed), [Math.max(.05, 1 - sum), ...shares], [c.onlyShelf ? STRIP_W : CONV_MIN, ...expanded.map(() => shelfMin())]);
     return { ...c, budget, conv: widths[0] ?? budget, shelves: c.shelves.map(s => ({ ...s, width: s.expanded && !drawer ? widths[expanded.indexOf(s) + 1]! : COLLAPSED_SHELF_WIDTH })) };
   });
   useLayoutEffect(() => { inMine(() => { setPaneRoom({ width: area, conversations: ids.length, tools: columns.some(c => c.shelves.length) ? 1 : 0 }); setNarrow(drawer); }); }, [area, ids.length, drawer, signature, inMine]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -110,7 +115,7 @@ export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: 
   const saveGeometry = (next: typeof computed, room = available) => {
     const shelves = [...ratios.shelves];
     for (const [i, c] of next.entries()) {
-      const fixed = (c.empty ? COLLAPSED_SHELF_WIDTH : 0) + c.shelves.filter(s => !s.expanded || drawer).length * COLLAPSED_SHELF_WIDTH;
+      const fixed = (c.empty ? NARROW_RAIL_BOX : 0) + c.shelves.filter(s => !s.expanded || drawer).length * COLLAPSED_SHELF_WIDTH;
       shelves[i] = { ...(shelves[i] ?? { left: .3, right: .4 }) };
       for (const s of c.shelves) if (s.expanded && !drawer) shelves[i]![s.entry.shelf.side] = s.width / Math.max(1, c.budget - fixed);
     }
@@ -158,7 +163,7 @@ export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: 
         const c = side === "left" ? computed.find(c => !c.strip) : [...computed].reverse().find(c => !c.strip);
         if (!c) return 0;
         const edge = c.shelves.find(s => s.expanded && !drawer && s.entry.shelf.side === side);
-        return Math.max(0, edge ? edge.width - SHELF_MIN : c.conv - CONV_MIN);
+        return Math.max(0, edge ? edge.width - shelfMin() : c.conv - CONV_MIN);
       }, gap: () => 0,
     });
     return () => setRowHooks(null);
@@ -172,7 +177,7 @@ export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: 
         {c.shelves.map(s => {
           const side = s.entry.shelf.side;
           const overlay = drawer && s.expanded && c.id === panes.focus;
-          const overlayWidth = Math.min(Math.max(SHELF_MIN, c.budget * (ratios.shelves[index]?.[side] ?? .4)), Math.max(0, area - 48));
+          const overlayWidth = Math.min(Math.max(shelfMin(), c.budget * (ratios.shelves[index]?.[side] ?? .4)), Math.max(0, area - 48));
           return <div key={s.entry.shelf.id} data-fill-shelf={s.entry.shelf.id} data-fill-drawer={overlay ? "" : undefined} style={{ order: index * 3 + (side === "left" ? 1 : 3), width: s.width, flex: "none", marginLeft: index > 0 && side === "left" ? CARD_GAP : undefined }} className="relative flex min-h-0" onPointerDownCapture={() => focusConversationPane(c.id)} onFocusCapture={() => focusConversationPane(c.id)}>
             <div className={`flex min-h-0 min-w-0 ${overlay ? "absolute inset-y-0 z-30" : "flex-1"}`} style={overlay ? { width: overlayWidth, [side]: 0 } : undefined}>
               <div className={`flex min-h-0 min-w-0 flex-1 ${side === "left" ? "mr-2" : "ml-2"}`}>
@@ -186,7 +191,7 @@ export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: 
           const leftBox = c.shelves.filter(x => x.entry.shelf.side === "left").reduce((a, b) => a + b.width, 0);
           const x = offsets[index]! + (side === "left" ? leftBox - CARD_GAP / 2 : leftBox + c.conv + CARD_GAP / 2);
           const pair = c.conv + s.width;
-          return <FillEdge key={`edge-${s.entry.shelf.id}`} label={t("fillMode.divider")} x={x} width={s.width} min={SHELF_MIN} max={pair - CONV_MIN} sign={side === "left" ? 1 : -1} change={w => resizeShelf(index, side, w)} reset={() => { resizeShelf(index, side, Math.max(SHELF_MIN, Math.min(pair - CONV_MIN, (pair + CARD_GAP) / 2))); persistFillRatios(); }} />;
+          return <FillEdge key={`edge-${s.entry.shelf.id}`} label={t("fillMode.divider")} x={x} width={s.width} min={shelfMin()} max={pair - CONV_MIN} sign={side === "left" ? 1 : -1} change={w => resizeShelf(index, side, w)} reset={() => { resizeShelf(index, side, Math.max(shelfMin(), Math.min(pair - CONV_MIN, (pair + CARD_GAP) / 2))); persistFillRatios(); }} />;
         })}
       </ShelfSourceContext.Provider>)}
       {computed.slice(1).map((c, i) => {
@@ -195,8 +200,8 @@ export function FillWorkArea({ children, Shelf }: { children: ReactNode; Shelf: 
         const lEdge = left.shelves.find(s => s.expanded && !drawer && s.entry.shelf.side === "right");
         const rEdge = right.shelves.find(s => s.expanded && !drawer && s.entry.shelf.side === "left");
         const lw = lEdge?.width ?? left.conv, rw = rEdge?.width ?? right.conv;
-        const min = left.budget - Math.max(0, lw - (lEdge ? SHELF_MIN : CONV_MIN));
-        const max = left.budget + Math.max(0, rw - (rEdge ? SHELF_MIN : CONV_MIN));
+        const min = left.budget - Math.max(0, lw - (lEdge ? shelfMin() : CONV_MIN));
+        const max = left.budget + Math.max(0, rw - (rEdge ? shelfMin() : CONV_MIN));
         return <FillEdge key={`column-${c.id}`} label={t("fillMode.divider")} x={offsets[i + 1]! - CARD_GAP / 2} width={left.budget} min={min} max={max} sign={1} change={w => resizeColumns(i, w)} reset={() => { resizeColumns(i, Math.max(min, Math.min(max, left.budget + (rw - (rEdge ? CARD_GAP : 0) - lw + (lEdge ? CARD_GAP : 0)) / 2))); persistFillRatios(); }} />;
       })}
     </div>

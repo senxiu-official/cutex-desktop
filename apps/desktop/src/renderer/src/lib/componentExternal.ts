@@ -3,6 +3,7 @@
 // offers (signed index). Pure. Every check result, version, readiness and compatibility verdict comes from cutex; this
 // file only turns them into copyable per-platform commands and an update / yank / pin summary. The desktop never probes the host.
 import { COMPONENT_INDEX_FEATURE, EXTERNAL_RUNTIME_ROOT_FEATURE, componentConfigureCli, externalReadiness, externalRuntimeOf, type ComponentExternal, type ComponentExternalIssue, type ComponentIndexRelease, type ComponentStatus, type ExternalPathKey, type ExternalPaths, type ExternalReadiness, EXTERNAL_PATH_KEYS } from "../../../shared/components";
+import { isNewerVersion } from "../../../shared/binaryUpdate";
 import type { HostPlatform } from "../../../shared/hosts";
 
 /** The host reports external-install readiness (gate; nothing new without it). */
@@ -206,6 +207,8 @@ export type IndexOffer =
   | { kind: "current"; version: string }
   /** A compatible recommended version this host can install: an adapter update for new agents. */
   | { kind: "adapterUpdate"; version: string; requirements: Record<string, string> }
+  /** A compatible recommendation without evidence that it upgrades the current selection. */
+  | { kind: "channelVersion"; version: string; sourceBuild: boolean; older: boolean }
   /** The recommended version needs a newer cutex (`capability:` / `payload:` reason). */
   | { kind: "needsCutex"; version: string; reason: string | null }
   /** The recommended version cannot run on this host for another reason (`platform` / cutex's text). */
@@ -222,8 +225,6 @@ export interface IndexView {
   offer: IndexOffer;
   /** The new-agent default was withdrawn (cutex's `selectedYanked`): its reason when still listed, and the version to go back to (null: none yet). */
   yanked: { version: string; reason: string | null; safe: string | null } | null;
-  /** Versions existing agents stay on (other than the new-agent default), most agents first. */
-  pins: { version: string; agents: number }[];
   source: string;
   channel: string | null;
   sequence: number | null;
@@ -240,12 +241,37 @@ function upgradeNeeded(reason: string | null): boolean {
   return !!reason && /^(?:capability|payload):/.test(reason);
 }
 
+/** Round labels compare only within their release family. Some components instead use SemVer. */
+function newerRelease(current: string, recommended: string): boolean {
+  const a = /^([a-z][a-z0-9-]*)-r(\d+)$/.exec(current);
+  const b = /^([a-z][a-z0-9-]*)-r(\d+)$/.exec(recommended);
+  if (a && b) return a[1] === b[1] && BigInt(b[2]!) > BigInt(a[2]!);
+  return isNewerVersion(recommended, current);
+}
+
+/** `kimi-r15-source-78bff3909402` / `kimi-r5` → family and round; null for other labels. */
+function releaseRound(label: string): { family: string; round: bigint } | null {
+  const m = /^([a-z][a-z0-9-]*?)-r(\d+)(?:-source-[0-9a-f]+)?$/.exec(label);
+  return m ? { family: m[1]!, round: BigInt(m[2]!) } : null;
+}
+
+/** The channel recommends an older round of the same family than the selected (source) build: choosing it is a downgrade. */
+export function channelOlder(selected: string, recommended: string): boolean {
+  const a = releaseRound(selected), b = releaseRound(recommended);
+  return !!a && !!b && a.family === b.family && b.round < a.round;
+}
+
 /** The update / yank / pin summary of a component that carries `index` (undefined: nothing to show). */
 export function componentIndexView(c: ComponentStatus | undefined): IndexView | undefined {
   const index = c?.index;
   if (!c || !index) return undefined;
+  // The signed index does not carry this component (index seq 3 lists DSH and Kimi only; Claude comes with the cutex
+  // release or a private kit): nothing to say about index offers, unless the channel is stale or the selection withdrawn.
+  // A channel not checked yet (no sequence) still shows, with its 检查更新.
+  if (index.sequence !== null && !index.recommended && index.releases.length === 0 && !index.selectedYanked && !index.stale) return undefined;
   const rec = release(index.releases, index.recommended);
   const recUsable = !!index.recommended && !rec?.yanked;
+  const sel = release(index.releases, c.selected);
   let offer: IndexOffer;
   if (!index.recommended || rec?.yanked) offer = { kind: "none" };
   else if (index.recommended === c.selected) offer = { kind: "current", version: c.selected };
@@ -254,15 +280,15 @@ export function componentIndexView(c: ComponentStatus | undefined): IndexView | 
   // cutex decides compatibility.
   else if (!rec.compatible)
     offer = upgradeNeeded(rec.incompatibleReason) ? { kind: "needsCutex", version: index.recommended, reason: rec.incompatibleReason } : { kind: "incompatible", version: index.recommended, reason: rec.incompatibleReason };
+  else if (c.selected && (c.origin !== "signed" || !sel || !newerRelease(c.selected, index.recommended)))
+    offer = { kind: "channelVersion", version: index.recommended, sourceBuild: c.origin === "source", older: channelOlder(c.selected, index.recommended) };
   else offer = { kind: "adapterUpdate", version: index.recommended, requirements: rec.requirements };
-  const sel = release(index.releases, c.selected);
   const selYanked = !!c.selected && (index.selectedYanked || !!sel?.yanked);
   const safe = recUsable && rec?.compatible === true && index.recommended !== c.selected ? index.recommended : null;
   const yanked = selYanked ? { version: c.selected!, reason: sel?.yankReason ?? null, safe } : null;
   // While a yank is shown, its own line carries the safe version: no separate update offer for it.
-  if (yanked && offer.kind === "adapterUpdate" && offer.version === yanked.safe) offer = { kind: "none" };
-  const pins = c.versions.filter((v) => v.pinnedBy > 0 && v.version !== c.selected).map((v) => ({ version: v.version, agents: v.pinnedBy })).sort((a, b) => b.agents - a.agents);
-  return { offer, yanked, pins, source: index.source, channel: index.channel, sequence: index.sequence, publishedAt: index.publishedAt, fetchedAt: index.fetchedAt, stale: index.stale, staleReason: index.staleReason };
+  if (yanked && (offer.kind === "adapterUpdate" || offer.kind === "channelVersion") && offer.version === yanked.safe) offer = { kind: "none" };
+  return { offer, yanked, source: index.source, channel: index.channel, sequence: index.sequence, publishedAt: index.publishedAt, fetchedAt: index.fetchedAt, stale: index.stale, staleReason: index.staleReason };
 }
 
 /** `capability:<name>` → the capability; otherwise null (show cutex's text). */

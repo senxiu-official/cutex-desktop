@@ -10,7 +10,9 @@ import type { PanConnection, PanDownload, PanFile, PanResult } from "../src/shar
 // The store double is too thin for the avatar stack (agent looks, Profile pictures): icons are stubbed.
 vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
 
-const f = vi.hoisted(() => ({ pick: vi.fn(async () => "D:\\Picked"), openExternal: vi.fn(), reveal: vi.fn(), hosts: ["local"] as string[] }));
+const f = vi.hoisted(() => ({ pick: vi.fn(async () => "D:\\Picked"), openExternal: vi.fn(), reveal: vi.fn(), hosts: ["local"] as string[], picker: null as null | { value: string; only?: readonly string[]; mode: string; fit?: boolean; onChange(id: string): void } }));
+// The host choice is the shared HostPicker (P1-9; its own tests cover the list): this checks what the page hands it.
+vi.mock("../src/renderer/src/components/HostPicker", () => ({ HostPicker: (p: NonNullable<typeof f.picker>) => ((f.picker = p), null) }));
 vi.mock("../src/renderer/src/bridge", () => ({ api: { openExternal: f.openExternal, revealPath: f.reveal }, apiFor: () => ({}), bridge: { on: () => () => {} }, cleanIpcMessage: (m: string) => m }));
 vi.mock("../src/renderer/src/lib/remoteMode", () => ({ pickDirectory: f.pick }));
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ useListHosts: () => ({ data: f.hosts.map((hostId) => ({ hostId, features: new Set(["baidu-pan"]) })) }) }));
@@ -148,7 +150,7 @@ describe("PanPage", () => {
     expect(first).toContain("512 MiB / 1.0 GiB");
     expect(first).toContain("32.0 MiB/s");
     expect(first).toContain("剩余 16s");
-    expect(rows[1]!.textContent).toContain("主机上的文件夹写不进去");
+    expect(rows[1]!.textContent).toContain("无法写入主机上的下载目录");
     expect(rows[1]!.textContent).toContain("由 eva 发起");
     expect(rows[1]!.querySelector("[aria-label=重试]")).not.toBeNull();
     click(rows[0]!.querySelector("[aria-label=暂停]"));
@@ -177,9 +179,10 @@ describe("PanPage", () => {
     f.hosts = ["local", "remote"];
     render();
     await flush();
-    const select = el.querySelector("select") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["local", "remote"]);
-    act(() => { select.value = "remote"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(el.querySelector("select")).toBeNull();
+    expect(el.querySelector("[data-pan-host]")?.getAttribute("data-pan-host")).toBe("local");
+    expect(f.picker).toMatchObject({ mode: "picker", value: "local", only: ["local", "remote"], fit: true });
+    act(() => f.picker!.onChange("remote"));
     expect(state.hostId).toBe("remote");
   });
 
@@ -204,6 +207,6 @@ describe("PanPage", () => {
     d.panConnection.mockResolvedValue({ ok: false, code: "unsupported", message: "", retryable: false });
     render();
     await flush();
-    expect(text()).toContain("这台主机的 cutex 还不支持百度网盘");
+    expect(text()).toContain("这台主机的 TethysUNE Core 还不支持百度网盘");
   });
 });

@@ -110,6 +110,22 @@ describe("outdated Claude runtime candidates", () => {
     expect(outdatedClaudeRuntimeAgents(new Set(), sidebar([idle]))).toEqual([]);
     expect(outdatedClaudeRuntimeAgents(new Set([...FEATURES, "desktop:restricted"]), sidebar([idle]))).toEqual([]);
   });
+
+  it("includes archived agents where cutex moves them, without counting them for the red dot", () => {
+    const idle = session("idle", "claude-r24");
+    const retiredActive = session("gone", "claude-r20", { lifecycle: "retired", status: "offline" });
+    const archived = session("archived", "claude-r19", { status: "offline" });
+    const bar = { ...sidebar([idle, retiredActive]), retired: [archived, retiredActive] };
+    const features = new Set([...FEATURES, "runtime-upgrade-archived-v1"]);
+    const found = outdatedClaudeRuntimeAgents(features, bar);
+    expect(found.map((agent) => [agent.cutexSessionId, agent.archived ?? false])).toEqual([["archived", true], ["gone", true], ["idle", false]]);
+    expect(outdatedClaudeRuntimeAgents(FEATURES, bar).map((agent) => agent.cutexSessionId)).toEqual(["idle"]);
+    expect(combinedRuntimeCounts([{ busy: false, archived: true }, { busy: false }], found)).toEqual({ outdated: 2, idle: 2 });
+    // Permanently retired agents never move (review B P3-3).
+    const permanent = { ...session("permanent", "claude-r19", { lifecycle: "retired", status: "offline" }), archiveKind: "permanent" } as SessionResource;
+    const withPermanent = { ...bar, retired: [archived, retiredActive, permanent] };
+    expect(outdatedClaudeRuntimeAgents(features, withPermanent).map((agent) => agent.cutexSessionId)).toEqual(["archived", "gone", "idle"]);
+  });
 });
 
 describe("Claude runtime batch", () => {

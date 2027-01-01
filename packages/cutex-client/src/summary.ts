@@ -144,6 +144,8 @@ export interface SummaryAgent {
 }
 
 export interface SummaryProject {
+  /** A summary may carry just the picture reference, before a full list is available. */
+  presentation?: Pick<import("@cutex-desktop/protocol").ProjectPresentation, "icon_picture">;
   id: string;
   name: string;
   color: string | null;

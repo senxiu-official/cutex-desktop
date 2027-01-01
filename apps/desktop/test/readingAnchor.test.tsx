@@ -92,6 +92,8 @@ describe("显示更早的回合 by itself", () => {
   const render = async (hidden: number, onShow: () => void) => {
     const { EarlierTurnsRow } = await import("../src/renderer/src/components/EarlierTurnsRow");
     await act(async () => root.render(h(EarlierTurnsRow, { hidden, onShow })));
+    // It widens by itself only after the conversation's first frame is painted (delegation 995aa8).
+    await act(async () => { await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); });
   };
   it("widens once when it scrolls into view, again only after a widening that left it in view; the button stays", async () => {
     const onShow = vi.fn();
@@ -106,6 +108,15 @@ describe("显示更早的回合 by itself", () => {
     host.querySelector<HTMLButtonElement>("button")!.click();
     expect(onShow).toHaveBeenCalledTimes(3);
     expect(host.textContent).toContain("conversation.showEarlier:10");
+  });
+  it("not before the conversation's first frame is painted (a short opening screen has it in view at first)", async () => {
+    const onShow = vi.fn();
+    const { EarlierTurnsRow } = await import("../src/renderer/src/components/EarlierTurnsRow");
+    await act(async () => root.render(h(EarlierTurnsRow, { hidden: 30, onShow })));
+    await act(async () => seen.forEach((cb) => cb([{ isIntersecting: true }])));
+    expect(onShow).not.toHaveBeenCalled();
+    await act(async () => { await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); });
+    expect(onShow).toHaveBeenCalledTimes(1);
   });
   it("no loop at the start of history: nothing hidden, nothing asked", async () => {
     const onShow = vi.fn();

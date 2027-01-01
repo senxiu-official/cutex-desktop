@@ -1,4 +1,5 @@
 import { isImeComposing } from "../lib/ime";
+import { ICONS } from "@cutex-desktop/ui-icons";
 // Settings page (DESIGN §4.5; layout per docs/research/settings-audit-20261008.md): grouped left
 // nav (this machine → connection → the connected host); every page starts with a source tag saying
 // where its settings live (本机 / 主机 · name / codex 配置 · name). Pages are `settings.page` items
@@ -8,17 +9,20 @@ import { isImeComposing } from "../lib/ime";
 // header (lib/settingsHost) and read / write that host (lib/targetHost provider).
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { preloadPage } from "../lib/lazyPage";
-import { ArrowLeft, Check, Search, SlidersHorizontal, X } from "lucide-react";
+import { Check, Search, SlidersHorizontal, X } from "lucide-react";
 import { bridge } from "../bridge";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
+import { matchIntents } from "../lib/settingsIntents";
+import { QUICK_NAV_CLOSED, quickNavSelectable, useQuickNavRows, type QuickNavOpen, type QuickNavRow } from "../lib/quickNavView";
 import { resetDragonSize } from "../lib/aboutDragon";
-import { SETTINGS_NAV_UNTITLED, settingsNavGroups, settingsNavPage, settingsTab, subPageOfAnchor } from "../lib/settingsNav";
+import { navTabSetOf, SETTINGS_NAV_UNTITLED, settingsNavGroups, settingsNavPage, settingsNavRows, settingsTab, subPageOfAnchor } from "../lib/settingsNav";
 import { firstResult, flattenResults, highlightParts, resultCount, searchSettings, type Ranges, type SettingsSearchHit } from "../lib/settingsSearch";
 import { requestSettingsReveal, useSettingsReveal, useSettingsSearchIndex } from "../lib/settingsSearchView";
 import { profileSearchAnchor } from "../lib/settingsProfileSearch";
 import { en as searchEn, zhCN as searchZh } from "../lib/settingsSearchIaMessages";
 import { hostPickerMode } from "../lib/hostPick";
-import { openSettingsShelf } from "../lib/settingsShelf";
+import { beforeProfileExit, openSettingsShelf } from "../lib/settingsShelf";
 import { AllHostsContext, SETTINGS_HOST_PAGES, SETTINGS_MEMBER_PAGES, useSettingsHost, useSettingsHostFollowsFocus, useSettingsTarget } from "../lib/settingsHost";
 import { useSettingsAllHosts } from "../lib/settingsAllHosts";
 import { TargetHostContext } from "../lib/targetHost";
@@ -38,7 +42,7 @@ import { keyVar, matchesCommand } from "../lib/keybindings";
 import { isHTMLElement } from "../lib/ownerWindow";
 import { useOwnerWindow } from "../lib/ownerContext";
 
-function NavRow({ entry, current }: { entry: AppSlotEntry<"settings.page">; current: boolean }) {
+function NavRow({ entry, current, label }: { entry: AppSlotEntry<"settings.page">; current: boolean; /** A tab set's row: its name (it opens this, its first page). */ label?: string }) {
   const { t } = useI18n();
   const openSettings = useApp((s) => s.openSettings);
   const { item } = entry;
@@ -61,7 +65,7 @@ function NavRow({ entry, current }: { entry: AppSlotEntry<"settings.page">; curr
       className={`${SUBNAV_ITEM} ${current ? SUBNAV_ON : SUBNAV_OFF} press ${disabled && !current ? "opacity-60" : ""} focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none`}
     >
       <Icon size={15} strokeWidth={1.75} className="shrink-0" />
-      <span className="truncate">{t(item.titleKey)}</span>
+      <span className="truncate">{label ?? t(item.titleKey)}</span>
       {badge?.dot && <span className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-danger" aria-label={t("settings.about.attention")} />}
       {badge?.text && <Tag className="ml-auto">{badge.text}</Tag>}
     </button>
@@ -100,12 +104,12 @@ export function SettingsNav({ params }: { params: PageParams }) {
     <nav aria-label={t("settings.title")} className="flex w-52 shrink-0 flex-col bg-transparent select-none">
       <div className={`flex h-10 shrink-0 items-center px-2 [app-region:drag] ${bridge.window?.nativeControls === "left" ? "pl-[76px]" : ""}`}>
         <button onClick={closePage} className={`${SUBNAV_ITEM} ${SUBNAV_OFF} press [app-region:no-drag]`}>
-          <ArrowLeft size={15} strokeWidth={1.75} className="shrink-0" />
+          <ICONS.back size={16} strokeWidth={1.75} className="shrink-0" />
           <span className="truncate">{t("settings.back")}</span>
         </button>
       </div>
       <div className="relative shrink-0 px-2 pt-1">
-        <Search size={13} className="pointer-events-none absolute top-1/2 left-4 mt-0.5 -translate-y-1/2 text-subtle" />
+        <Search size={14} className="pointer-events-none absolute top-1/2 left-4 mt-0.5 -translate-y-1/2 text-subtle" />
         <input
           ref={input}
           type="search"
@@ -148,17 +152,57 @@ export function SettingsNav({ params }: { params: PageParams }) {
             return (
               <div key={group} className="mb-3">
                 {!SETTINGS_NAV_UNTITLED.includes(group) && <div className="px-2 pt-1 pb-1 text-sm text-subtle">{t(`settings.group.${group}` as MessageKey)}</div>}
-                {entries.map((e) => (
-                  <ItemBoundary key={e.item.id} moduleId={e.moduleId}>
-                    <NavRow entry={e} current={settingsNavPage(pages, tab) === e.item.page} />
-                  </ItemBoundary>
-                ))}
+                {settingsNavRows(entries).map((row) => {
+                  const marked = settingsNavPage(pages, tab);
+                  if (row.kind === "page") return <ItemBoundary key={row.entry.item.id} moduleId={row.entry.moduleId}><NavRow entry={row.entry} current={marked === row.entry.item.page} /></ItemBoundary>;
+                  const first = row.entries.find((e) => e.mode === "show") ?? row.entries[0]!;
+                  return <ItemBoundary key={`set:${row.set.id}`} moduleId={first.moduleId}><NavRow entry={first} label={t(row.set.titleKey)} current={row.entries.some((e) => e.item.page === marked || e.item.page === tab)} /></ItemBoundary>;
+                })}
               </div>
             );
           })}
         </div>
       )}
     </nav>
+  );
+}
+
+/**
+ * The tabs of a nav row that holds several pages (owner 2026-12-26, lib/settingsNav NAV_TAB_SETS): one per page of the
+ * set present here, in the header above the page's title; each opens its page (routes unchanged). A page that cannot
+ * show here (module off for this host, capability missing) stays as a dimmed tab with the reason in its tooltip. A detail
+ * page (no tab of its own) marks its parent's. Wraps onto a second line in a narrow Shelf.
+ */
+function SettingsPageTabs({ tab }: { tab: string }) {
+  const { t } = useI18n();
+  const openSettings = useApp((s) => s.openSettings);
+  const pages = useSlot("settings.page");
+  const set = navTabSetOf(pages, tab);
+  if (!set) return null;
+  const entries = set.pages.map((p) => pages.find((e) => e.item.page === p)).filter((e): e is AppSlotEntry<"settings.page"> => !!e);
+  if (entries.length < 2) return null;
+  const marked = set.pages.includes(tab) ? tab : settingsNavPage(pages, tab);
+  return (
+    <div role="tablist" aria-label={t(set.titleKey)} data-settings-page-tabs={set.id}
+      className={set.prominent ? "mb-3 flex w-full flex-wrap gap-1 rounded-xl bg-surface-2 p-1" : "flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg bg-surface-2 p-0.5"}>
+      {entries.map((e) => <ItemBoundary key={e.item.id} moduleId={e.moduleId}><PageTab entry={e} prominent={set.prominent} label={set.tabKeys?.[e.item.page]} on={e.item.page === marked} exact={e.item.page === tab} open={() => { if (e.item.page !== tab) { holdPageBody(); openSettings(e.item.page); } }} /></ItemBoundary>)}
+    </div>
+  );
+}
+
+function PageTab({ entry, prominent, label, on, exact, open }: { prominent?: boolean; entry: AppSlotEntry<"settings.page">; label?: MessageKey; on: boolean; exact: boolean; open(): void }) {
+  const { t } = useI18n();
+  const badge = entry.item.useBadge?.() ?? null;
+  const disabled = entry.mode !== "show";
+  const why = disabled && !entry.waiting ? t("modules.needsCapability", { list: entry.missing.join(", ") }) : undefined;
+  const Icon = entry.item.icon;
+  return (
+    <button type="button" role="tab" aria-selected={on} aria-current={exact ? "page" : undefined} disabled={disabled} data-tip={why} data-settings-page-tab={entry.item.page} onClick={open}
+      className={`press relative inline-flex items-center gap-1.5 px-2 ${prominent ? "min-h-10 min-w-0 grow basis-20 justify-center rounded-lg py-1.5 text-sm" : "h-6 rounded-md text-xs whitespace-nowrap"} focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50 ${on ? "bg-surface font-medium text-foreground shadow-sm ring-1 ring-border" : "text-muted hover:bg-surface/60 hover:text-foreground"}`}>
+      {prominent && <Icon aria-hidden size={16} strokeWidth={1.75} className="shrink-0" />}
+      {t(label ?? entry.item.titleKey)}
+      {(badge?.dot || badge?.text) && <span aria-label={t("settings.about.attention")} className="size-1.5 shrink-0 rounded-full bg-danger" />}
+    </button>
   );
 }
 
@@ -184,9 +228,10 @@ function Highlight({ text, ranges }: { text: string; ranges: Ranges }) {
 }
 
 /**
- * Settings search results in place of the nav: grouped by page (the page row, then its matching
- * cards); ↑ / ↓ move, Enter / click opens the page and scrolls to + flashes the card. Unavailable
- * entries show greyed with the reason.
+ * Settings search results in place of the nav: first the things the query may mean (要做的事, lib/settingsIntents: a
+ * whole sentence works), then the settings grouped by page (the page row, then its matching cards). ↑ / ↓ move through
+ * both; Enter / click opens the page and scrolls to + flashes the card, or expands a question into its answers.
+ * Unavailable entries show greyed with the reason.
  */
 export function SettingsSearchResults({ query, input, current, onNavigate }: { query: string; input: RefObject<HTMLInputElement | null>; current: string; /** Shelf replaces results with the destination page after a valid selection. */ onNavigate?(): void }) {
   const { t } = useI18n();
@@ -205,18 +250,47 @@ export function SettingsSearchResults({ query, input, current, onNavigate }: { q
   const regions = useSlot("customize.region");
   const regionOf = (page: string) => regions.find((e) => e.mode === "show" && e.item.settingsPage === page)?.item.region;
   const rows = useMemo(() => flattenResults(groups), [groups]);
+  // 要做的事: the matching intents and what an expanded question holds, above the settings and in the same ↑ / ↓ order.
+  const intents = useMemo(() => matchIntents(query, (it) => t(it.label)), [query, t]);
+  const [question, setQuestion] = useState<QuickNavOpen>(QUICK_NAV_CLOSED);
+  const intentRows = useQuickNavRows(question, setQuestion, onNavigate);
+  const things = intents.flatMap((it) => intentRows(it));
+  const thingRows = things.filter((x): x is QuickNavRow => x.kind !== "text");
+  const offset = thingRows.length;
+  const total = offset + rows.length;
+  const selectable = (i: number) => (i < offset ? quickNavSelectable(thingRows[i]!) : !!rows[i - offset] && !rows[i - offset]!.disabled);
   const [active, setActive] = useState(0);
   const list = useRef<HTMLDivElement>(null);
-  // A new query selects the first available row.
-  useEffect(() => setActive(firstResult(rows)), [rows]);
-  const open = (i: number) => {
+  // A new query folds an expanded question and selects the first available row: a thing to do, unless the query is
+  // exactly the name of a setting.
+  const exact = groups[0] ? groups[0].score >= 100 : false;
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    // (The index also changes on its own, e.g. a host's features arriving: that keeps an expanded question.)
+    if (asked.current === query && question.intent) return;
+    asked.current = query;
+    setQuestion(QUICK_NAV_CLOSED);
+    const first = intents.length;
+    setActive(!first || exact ? first + firstResult(rows) : 0);
+  }, [query, rows, intents, exact]); // eslint-disable-line react-hooks/exhaustive-deps -- `question` only guards
+  const press = (row: QuickNavRow, from?: HTMLElement | null) => {
+    if (row.reason) return row.fix?.();
+    // Another question folds the one above it: the pressed row stays the selected one.
+    if (row.kind === "intent" && row.expanded === false) setActive(intents.findIndex((it) => it.id === row.id));
+    row.run(from);
+  };
+  const open = (at: number) => {
+    if (at < offset) return thingRows[at] && press(thingRows[at], list.current?.querySelector<HTMLElement>(`[data-row="${at}"]`));
+    const i = at - offset;
     const row = rows[i];
     if (!row || row.disabled) return;
-    setActive(i);
+    setActive(at);
     const profileAnchor = row.page === "profiles" ? profileSearchAnchor(row.anchor) : null;
     const subPage = subPageOfAnchor(pages.find((e) => e.item.page === row.page)?.item, row.anchor);
-    openSettings(row.page, profileAnchor ? { anchor: profileAnchor } : subPage ? { sub: subPage } : undefined);
-    if (row.anchor && !profileAnchor) requestSettingsReveal(row.anchor);
+    beforeProfileExit(() => {
+      openSettings(row.page, profileAnchor ? { anchor: profileAnchor } : subPage ? { sub: subPage } : undefined);
+      if (row.anchor && !profileAnchor) requestSettingsReveal(row.anchor);
+    });
     onNavigate?.();
   };
   // Keys arrive at the search box (the focus stays there).
@@ -229,8 +303,8 @@ export function SettingsSearchResults({ query, input, current, onNavigate }: { q
       e.preventDefault();
       if (e.key === "Enter") return open(active);
       const step = e.key === "ArrowDown" ? 1 : -1;
-      for (let i = active + step; i >= 0 && i < rows.length; i += step) {
-        if (!rows[i]!.disabled) return setActive(i);
+      for (let i = active + step; i >= 0 && i < total; i += step) {
+        if (selectable(i)) return setActive(i);
       }
     };
     el.addEventListener("keydown", onKey);
@@ -239,12 +313,22 @@ export function SettingsSearchResults({ query, input, current, onNavigate }: { q
   useEffect(() => {
     list.current?.querySelector(`[data-row="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [active]);
-  let index = 0;
+  let index = offset;
+  let thing = 0;
   return (
     <div ref={list} id="settings-search-results" role="listbox" aria-label={t("shell.settingsSearch.placeholder")} className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-2">
       <div className="px-2 pb-1 text-xs text-subtle" aria-live="polite">
-        {groups.length ? t("shell.settingsSearch.count", { n: resultCount(rows) }) : stopIdleHelp ? null : t("shell.settingsSearch.empty")}
+        {groups.length || intents.length ? t("shell.settingsSearch.count", { n: resultCount(rows) + intents.length }) : stopIdleHelp ? null : t("shell.settingsSearch.empty")}
       </div>
+      {!!things.length && <div role="group" aria-label={t("quickNav.searchTitle")} data-quick-nav-matches="" className={groups.length ? "mb-2 border-b border-border/60 pb-2" : ""}>
+        <div className="flex items-center gap-1.5 px-2 pb-1 text-xs font-medium text-subtle"><Icon name="quickNav" size="xs" />{t("quickNav.searchTitle")}</div>
+        {things.map((item) => {
+          if (item.kind === "text") return <p key={item.id} className="px-4 pb-1 text-xs text-muted">{item.text}</p>;
+          const i = thing++;
+          return <ThingRow key={item.id} row={item} index={i} active={active === i} onOpen={open} onHover={setActive} />;
+        })}
+      </div>}
+      {!!things.length && groups.length > 0 && <div className="px-2 pb-1 text-xs font-medium text-subtle">{t("quickNav.searchSettings")}</div>}
       {stopIdleHelp && <div role="note" className="mb-3 rounded-md border border-border px-2 py-2 text-xs text-muted">
         <p className="font-medium text-foreground">{t("settings.searchIa.stopIdle" as MessageKey)}</p>
         <p className="mt-1">{t("settings.searchIa.stopIdleHelp" as MessageKey)}</p>
@@ -284,6 +368,21 @@ export function SettingsSearchResults({ query, input, current, onNavigate }: { q
   );
 }
 
+/** One thing to do in the search results (a question's answers and accounts are indented under it). */
+function ThingRow({ row, index, active, onOpen, onHover }: { row: QuickNavRow; index: number; active: boolean; onOpen(i: number): void; onHover(i: number): void }) {
+  const asks = row.expanded !== undefined;
+  return (
+    <ResultRow index={index} active={active} disabled={row.reason} fix={!!row.fix} tip={asks ? undefined : row.path} expanded={row.expanded} level={row.kind === "account" ? 2 : row.kind === "answer" ? 1 : 0} onOpen={onOpen} onHover={onHover}>
+      <span className="flex min-w-0 items-center gap-2">
+        <span className="min-w-0 flex-1 truncate">{row.label}</span>
+        {asks ? <Icon name="expand" className={`text-subtle transition-transform ${row.expanded ? "rotate-180" : ""}`} />
+          : row.at && !row.reason && <span className="flex max-w-[45%] shrink-0 items-center gap-1 text-right text-xs text-subtle"><span className="min-w-0 text-balance break-words" data-quick-nav-at="">{row.at}</span><Icon name="go" size="xs" /></span>}
+      </span>
+      {row.note && !row.reason && <span className="truncate text-caption/[inherit] text-subtle">{row.note}</span>}
+    </ResultRow>
+  );
+}
+
 /** The matched keyword (or English text) under a result title. */
 function Detail({ hit }: { hit: SettingsSearchHit }) {
   return (
@@ -293,18 +392,19 @@ function Detail({ hit }: { hit: SettingsSearchHit }) {
   );
 }
 
-function ResultRow({ index, active, disabled, current, indent, onOpen, onHover, children }: { index: number; active: boolean; disabled: string | null; current?: boolean; indent?: boolean; onOpen(i: number): void; onHover(i: number): void; children: ReactNode }) {
+function ResultRow({ index, active, disabled, fix = false, tip, expanded, current, indent, level = indent ? 1 : 0, onOpen, onHover, children }: { index: number; active: boolean; disabled: string | null; /** Greyed, but a press leads to where it is put right. */ fix?: boolean; tip?: string; expanded?: boolean; current?: boolean; indent?: boolean; level?: 0 | 1 | 2; onOpen(i: number): void; onHover(i: number): void; children: ReactNode }) {
   return (
     <div
       role="option"
       aria-selected={active}
       aria-disabled={disabled ? true : undefined}
+      aria-expanded={expanded}
       data-row={index}
-      title={disabled ?? undefined}
+      title={disabled ?? tip}
       onMouseDown={(e) => e.preventDefault() /* keep the focus in the search box */}
-      onMouseEnter={() => !disabled && onHover(index)}
+      onMouseEnter={() => (!disabled || fix) && onHover(index)}
       onClick={() => onOpen(index)}
-      className={`flex w-full cursor-pointer flex-col rounded-md px-2 py-1 text-left text-ui/[inherit] ${indent ? "pl-4" : ""} ${active && !disabled ? "bg-surface-2 text-foreground" : current ? "text-foreground" : "text-muted"} ${disabled ? "cursor-default opacity-50" : "press hover:text-foreground"}`}
+      className={`flex w-full cursor-pointer flex-col rounded-md px-2 py-1 text-left text-ui/[inherit] ${["", "pl-4", "pl-8"][level]} ${active && (!disabled || fix) ? "bg-surface-2 text-foreground" : current ? "text-foreground" : "text-muted"} ${disabled ? `${fix ? "" : "cursor-default"} opacity-50` : "press hover:text-foreground"}`}
     >
       {children}
       {disabled && <span className="truncate text-caption/[inherit] text-subtle">{disabled}</span>}
@@ -340,7 +440,7 @@ function CustomizeButton({ region, page, small }: { region: CustomizeRegion; pag
         }}
         className="press mt-0.5 inline-flex w-fit items-center gap-1 rounded text-caption/[inherit] text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
       >
-        <SlidersHorizontal size={11} aria-hidden />
+        <SlidersHorizontal size={12} aria-hidden />
         {t("customize.openInMain")}
       </button>
     );
@@ -348,7 +448,7 @@ function CustomizeButton({ region, page, small }: { region: CustomizeRegion; pag
   return (
     <Button title={t(editing ? "customize.doneTip" : "customize.editInMainHint")} onClick={open}>
       <span className="inline-flex items-center gap-1.5">
-        {editing ? <Check size={13} aria-hidden /> : <SlidersHorizontal size={13} aria-hidden />}
+        {editing ? <Check size={14} aria-hidden /> : <SlidersHorizontal size={14} aria-hidden />}
         {t(editing ? "customize.finish" : "customize.openInMain")}
       </span>
     </Button>
@@ -362,6 +462,8 @@ export function Settings({ params }: { params: PageParams }) {
   const openSettings = useApp((s) => s.openSettings);
   const pages = useSlot("settings.page");
   const entry = pages.find((e) => e.item.page === tab && e.mode === "show");
+  // An app page with a module's host section on it (SettingsSectionItem.hostPart) gets the header's host picker too.
+  const hostSection = useSlot("settings.section").some((e) => e.item.page === tab && e.item.hostPart && e.mode === "show");
   const headerLink = entry?.item.headerLink;
   const linked = headerLink && pages.some((e) => e.item.page === headerLink.page && e.mode === "show") ? headerLink : null;
   const backLink = entry?.item.backLink;
@@ -398,13 +500,15 @@ export function Settings({ params }: { params: PageParams }) {
   const { item } = entry;
   const sub = params.sub ? item.subPages?.[params.sub] : undefined;
   const Page = sub?.Page ?? item.Page;
-  const hostPage = isSettingsHostPage(item);
+  // Storage mixes device and host cards. Its cleanup and archive detail pages are host-only.
+  const hostPage = isSettingsHostPage(item) || (tab === "storage" && !!sub);
   const pageTitle = item.hostTitle ? hostLabel : t(item.titleKey);
   // Another page, sub-page (Profile detail / 添加 / subPages) or host opens at the top, not at the last page's offset.
   const scrollKey = [tab, hostPage || item.hostTitle ? hostId : "", params.profile ?? "", params.create ?? "", sub ? params.sub : ""].join("|");
   return (
     <main className="flex min-w-0 flex-1">
       <PageBody
+        shell
         scrollKey={scrollKey}
         // A page with a way back (a sub-page, a Profile, 添加, a page with a back link): back restores where the owner left.
         nested={!!sub || !!params.profile || !!params.create || !!back}
@@ -422,6 +526,7 @@ export function Settings({ params }: { params: PageParams }) {
             <SettingsPage
               key={hostPage ? `${tab}|${allHosts.on ? "*" : hostId}` : sub ? `${tab}|${params.sub}` : tab}
               page={tab}
+              tabs={sub ? undefined : <SettingsPageTabs tab={tab} />}
               title={sub ? t(sub.titleKey) : pageTitle}
               hint={sub ? (sub.hintKey ? t(sub.hintKey) : undefined) : item.hintKey ? t(item.hintKey) : undefined}
               back={sub ? <BackLink onClick={() => openSettings(tab, params.profile ? { profile: params.profile } : undefined)}>{pageTitle}</BackLink> : back ? <BackLink onClick={() => openSettings(back.page)}>{t(back.labelKey)}</BackLink> : undefined}
@@ -435,7 +540,7 @@ export function Settings({ params }: { params: PageParams }) {
               }
               hostId={allHosts.on ? undefined : hostId}
               host={
-                settingsPageHasHostPicker(item) && sub?.hostPicker !== false && mode !== "none" ? (
+                (settingsPageHasHostPicker(item) || (hostSection && !sub)) && sub?.hostPicker !== false && mode !== "none" ? (
                   <SettingsHostSwitcher
                     onPick={() => {
                       if (allHosts.on) allHosts.set(false);

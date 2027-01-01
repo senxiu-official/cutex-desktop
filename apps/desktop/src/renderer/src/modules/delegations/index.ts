@@ -4,8 +4,8 @@
 // on the right side (delegations.detail, DetailView.tsx).
 // Timeline: only the delegate call (the 委托 card) is gated here; the other cutex agent-tool lines
 // and the received ASK / results rows are core renderers in modules/conversation.
-import { ArrowLeftRight } from "lucide-react";
 import { DELEGATION_REF_KIND } from "../../lib/delegationRefs";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { ASKS_FEATURE, delegateCallOf, isDelegateTool } from "../../lib/delegations";
 import { isRunning } from "../../lib/workGroups";
 import { DelegationCallRow } from "./TimelineRows";
@@ -40,10 +40,10 @@ export default defineModule({
         Meta: DelegationsMeta,
         Body: DelegationsBody,
         Bar: DelegationsStatusBar,
-        icon: ArrowLeftRight,
+        icon: ICONS.delegation,
       },
     ],
-    "nav.primary": [{ id: "delegations.nav", order: 500, icon: ArrowLeftRight, titleKey: "delegations.nav", target: { page: "delegations.page" }, useBadge: useDelegationsBadge }],
+    "nav.primary": [{ id: "delegations.nav", order: 500, icon: ICONS.delegation, titleKey: "delegations.nav", target: { page: "delegations.page" }, useBadge: useDelegationsBadge }],
     "main.page": [
       { id: "delegations.page", Page: DelegationsPage, useTitle: pageTitle("delegations.nav") },
       // The former 委托树 page (owner 2026-12-03: one project at a time, so the project page's 委托 replaces it); old
@@ -62,7 +62,7 @@ export default defineModule({
       {
         id: DETAIL,
         titleKey: "delegations.detail",
-        icon: ArrowLeftRight,
+        icon: ICONS.delegation,
         instances: "multi",
         // refTarget binds each open to the open agent (detail.ts detailOpenArgs); "host" = no agent open.
         defaultBinding: "host",

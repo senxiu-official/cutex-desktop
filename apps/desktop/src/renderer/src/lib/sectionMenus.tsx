@@ -1,6 +1,7 @@
 // Context-menu entries for sidebar project sections (lib/sidebarSections): the project menu's
 // 「移到分区 ›」 and the section header menu. Prefs edits, plus 下线空闲的… for the folder's projects (lib/stopIdle).
-import { ArrowDown, ArrowUp, Check, ChevronsDownUp, ChevronsUpDown, FolderInput, FolderMinus, FolderPlus, Palette, Pencil, Plus, Power, RotateCcw, Settings2, Trash2 } from "lucide-react";
+import { ArrowDown, FolderInput, FolderMinus, FolderPlus, Palette, Power } from "lucide-react";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 import type { MessageKey } from "../i18n";
 import { folderLookDialog, promptDialog, type MenuEntry } from "./contextMenu";
 import { sidebarMenuTail } from "./customizeMenu";
@@ -30,7 +31,7 @@ export function moveToSectionEntry(key: string, t: T): MenuEntry {
     submenu: [
       ...sections.map((s) => ({
         label: s.name,
-        icon: s.id === current?.id ? <Check size={ICON} /> : undefined,
+        icon: s.id === current?.id ? <Icon name="checked" /> : undefined,
         disabled: s.id === current?.id,
         onSelect: () => updateSections((list) => assignSection(list, key, s.id)),
       })),
@@ -47,12 +48,12 @@ export function sectionMenu(section: SidebarSection, visible: readonly string[],
   return [
     {
       label: section.collapsed ? t("menu.expand") : t("menu.collapse"),
-      icon: section.collapsed ? <ChevronsUpDown size={ICON} /> : <ChevronsDownUp size={ICON} />,
+      icon: section.collapsed ? <Icon name="expandAll" /> : <Icon name="collapseAll" />,
       onSelect: () => updateSections((list) => setSectionCollapsed(list, section.id, !section.collapsed)),
     },
     {
       label: t("menu.renameSection"),
-      icon: <Pencil size={ICON} />,
+      icon: <Icon name="edit" />,
       onSelect: async () => {
         const name = await promptDialog(t("section.renameTitle"), section.name, { placeholder: t("section.namePlaceholder") });
         if (name?.trim()) updateSections((list) => renameSection(list, section.id, name));
@@ -66,12 +67,12 @@ export function sectionMenu(section: SidebarSection, visible: readonly string[],
         if (picked) updateSections((list) => setSectionLook(list, section.id, picked.look));
       },
     },
-    { label: t("menu.moveSectionUp"), icon: <ArrowUp size={ICON} />, disabled: at <= 0, onSelect: () => updateSections((list) => moveSection(list, section.id, -1, visible)) },
+    { label: t("menu.moveSectionUp"), icon: <Icon name="send" />, disabled: at <= 0, onSelect: () => updateSections((list) => moveSection(list, section.id, -1, visible)) },
     { label: t("menu.moveSectionDown"), icon: <ArrowDown size={ICON} />, disabled: at < 0 || at >= visible.length - 1, onSelect: () => updateSections((list) => moveSection(list, section.id, 1, visible)) },
     "separator",
     // 下线空闲的…: this folder's projects, on each project's host.
     ...withSeparator(stopIdleMenuEntries(folderIdleScope(section.name, section.members), t, <Power size={ICON} />)),
-    { label: t("menu.deleteSection"), info: t("menu.deleteSectionHint"), icon: <Trash2 size={ICON} />, danger: true, onSelect: () => updateSections((list) => deleteSection(list, section.id)) },
+    { label: t("menu.deleteSection"), info: t("menu.deleteSectionHint"), icon: <Icon name="delete" />, danger: true, onSelect: () => updateSections((list) => deleteSection(list, section.id)) },
     "separator",
     ...sidebarMenuTail(t),
   ];
@@ -84,13 +85,13 @@ export function assistantsGroupMenu(own: AssistantsGroupPrefs, shown: string, t:
   // 管理: the 个人助理 surface with every assistant (全部).
   const manage = () => void import("./paOpen").then((m) => m.openPaSurface("shelf", { scope: "all" }));
   return [
-    { label: t("personal-assistants.shelf.groupManage"), icon: <Settings2 size={ICON} />, onSelect: manage },
-    { label: t("personal-assistants.shelf.groupNew"), icon: <Plus size={ICON} />, onSelect: page({ view: "new" }) },
+    { label: t("personal-assistants.shelf.groupManage"), icon: <ICONS.settings size={ICON} />, onSelect: manage },
+    { label: t("personal-assistants.shelf.groupNew"), icon: <Icon name="add" />, onSelect: page({ view: "new" }) },
     "separator",
     // 滚动时保持显示 (owner 2026-11-29): the group stays above the list while it scrolls; its own fold still works.
     {
       label: t("menu.assistantsGroupKeep"),
-      icon: own.keepShown ? <Check size={ICON} /> : undefined,
+      icon: own.keepShown ? <Icon name="checked" /> : undefined,
       onSelect: () => {
         const { keepShown, ...rest } = getUiPrefs().sidebarAssistantsGroup;
         setAssistantsGroup(keepShown ? rest : { ...rest, keepShown: true });
@@ -99,7 +100,7 @@ export function assistantsGroupMenu(own: AssistantsGroupPrefs, shown: string, t:
     "separator",
     {
       label: t("menu.assistantsGroupRename"),
-      icon: <Pencil size={ICON} />,
+      icon: <Icon name="edit" />,
       onSelect: async () => {
         const name = await promptDialog(t("section.assistantsGroupRenameTitle"), own.name ?? "", { placeholder: shown, hint: t("section.assistantsGroupRenameHint") });
         if (name !== null) setAssistantsGroup({ ...getUiPrefs().sidebarAssistantsGroup, name: name.trim() || undefined });
@@ -113,7 +114,7 @@ export function assistantsGroupMenu(own: AssistantsGroupPrefs, shown: string, t:
         if (picked) setAssistantsGroup({ ...getUiPrefs().sidebarAssistantsGroup, look: picked.look ?? undefined });
       },
     },
-    { label: t("menu.assistantsGroupReset"), icon: <RotateCcw size={ICON} />, disabled: !own.name && !own.look, onSelect: () => setAssistantsGroup(getUiPrefs().sidebarAssistantsGroup.keepShown ? { keepShown: true } : null) },
+    { label: t("menu.assistantsGroupReset"), icon: <Icon name="retry" />, disabled: !own.name && !own.look, onSelect: () => setAssistantsGroup(getUiPrefs().sidebarAssistantsGroup.keepShown ? { keepShown: true } : null) },
     "separator",
     ...sidebarMenuTail(t),
   ];

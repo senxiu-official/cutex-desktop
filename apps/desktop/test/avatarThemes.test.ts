@@ -141,9 +141,10 @@ describe("默认头像 migration", () => {
     expect(migrateAgentAvatarDefault("bogus", AGENT_AVATAR_DEFAULT_REV)).toBe("important");
   });
 
-  it("the old default (emoji) saved before the rev moves once; an explicit letter stays", () => {
-    expect(migrateAgentAvatarDefault("emoji", undefined)).toBe("important");
-    expect(migrateAgentAvatarDefault("emoji", 0)).toBe("important");
+  // Public-release defaults audit (2026-12-21): an unmarked value may be a choice; upgrades never change it.
+  it("the old default (emoji) saved before the rev is kept; an explicit letter stays", () => {
+    expect(migrateAgentAvatarDefault("emoji", undefined)).toBe("emoji");
+    expect(migrateAgentAvatarDefault("emoji", 0)).toBe("emoji");
     expect(migrateAgentAvatarDefault("letter", undefined)).toBe("letter");
   });
 
@@ -168,10 +169,10 @@ describe("prefs: 默认头像 + 头像主题 storage", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("an old stored emoji loads as important and is saved with the rev; letter is kept", async () => {
+  it("an old stored emoji loads as emoji and is saved with the rev; letter is kept", async () => {
     storage.set("cutex-desktop.ui", JSON.stringify({ agentAvatarDefault: "emoji" }));
     let prefs = await import("../src/renderer/src/lib/prefs");
-    expect(prefs.getUiPrefs().agentAvatarDefault).toBe("important");
+    expect(prefs.getUiPrefs().agentAvatarDefault).toBe("emoji");
     prefs.setUiPref("agentAvatarDefault", "emoji");
     expect(JSON.parse(storage.get("cutex-desktop.ui")!)).toMatchObject({ agentAvatarDefault: "emoji", agentAvatarDefaultRev: AGENT_AVATAR_DEFAULT_REV });
     vi.resetModules();

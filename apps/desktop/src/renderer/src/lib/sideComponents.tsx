@@ -4,8 +4,8 @@
 // view context (selected agent, host, workspace) that decides which instances are visible. Kept out
 // of components/*.tsx (Fast Refresh): the derived Bodies live here with the adapter that makes them.
 import { useMemo } from "react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { useShelfPeer } from "./shelfSourceContext";
-import { ListChecks } from "lucide-react";
 import { useI18n } from "../i18n";
 import { appModules } from "../modules/app";
 import { useSlot } from "../modules/react";
@@ -69,7 +69,7 @@ export function statusComponent(item: StatusItem): SideComponentItem | null {
     ...(item.agentFeature ? { agentFeature: item.agentFeature } : {}),
     ...(item.requires ? { requires: item.requires } : {}),
     titleKey: item.titleKey,
-    icon: item.icon ?? ListChecks,
+    icon: item.icon ?? ICONS.task,
     instances: "singleton",
     defaultBinding: "follow",
     placement: { home: side.home ?? "workspace", order: side.order ?? 600, ...(side.prefer ? { prefer: side.prefer } : {}), ...(side.otherwise ? { otherwise: side.otherwise } : {}), ...(side.share ? { share: side.share } : {}) },

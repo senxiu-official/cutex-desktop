@@ -4,6 +4,7 @@
 import { useMemo } from "react";
 import type { SidebarSnapshot } from "../../../shared/ipc";
 import { sidebarOf, useApp } from "../store";
+import { indexedRow } from "../store/selectors";
 import { convHostOf, useConvScope, useConvSidebar } from "./conversationScope";
 import { realNameTip } from "./agentAlias";
 
@@ -14,6 +15,28 @@ export function rowsOf(...sidebars: (SidebarSnapshot | null | undefined)[]): Ses
   const byId = new Map<string, SessionRow>();
   for (const sidebar of sidebars) for (const r of [...(sidebar?.retired ?? []), ...(sidebar?.active ?? [])]) byId.set(r.cutexSessionId, r);
   return [...byId.values()];
+}
+
+/**
+ * The one agent named `name` in these sidebars: a live agent wins over retired namesakes (a member replaced or retired
+ * under the same name, owner 2026-12-09); null when none or several live agents (or, with none live, several retired)
+ * carry it.
+ */
+export function rowByName(name: string, ...sidebars: (SidebarSnapshot | null | undefined)[]): SessionRow | null {
+  return rowNamed(name, (r) => r.displayName, sidebars)
+    // The formal name agents address it by (agent_list, agent_delegate) after the owner gave it a 显示名称 (owner 2026-12-11).
+    ?? rowNamed(name, (r) => r.formalAgentName, sidebars);
+}
+
+function rowNamed(name: string, nameOf: (r: SessionRow) => string | null | undefined, sidebars: (SidebarSnapshot | null | undefined)[]): SessionRow | null {
+  const live = new Map<string, SessionRow>(), retired = new Map<string, SessionRow>();
+  for (const sidebar of sidebars) {
+    for (const r of sidebar?.retired ?? []) if (nameOf(r) === name) retired.set(r.cutexSessionId, r);
+    for (const r of sidebar?.active ?? []) if (nameOf(r) === name) live.set(r.cutexSessionId, r);
+  }
+  for (const id of live.keys()) retired.delete(id);
+  const pick = live.size > 0 ? live : retired;
+  return pick.size === 1 ? [...pick.values()][0]! : null;
 }
 
 /** The agents of the focus host and of the open agent's host (the latter wins on equal ids; lib/conversationScope). */
@@ -28,8 +51,9 @@ export function useViewRows(): SessionRow[] {
  * failing that, of the focus host (non-React selectors).
  */
 export function viewRow(s: Parameters<typeof sidebarOf>[0], hostId: string, id: string): SessionRow | undefined {
-  const find = (sidebar: SidebarSnapshot | null) => [...(sidebar?.active ?? []), ...(sidebar?.retired ?? [])].find((r) => r.cutexSessionId === id);
-  return find(sidebarOf(s, hostId)) ?? find(s.sidebar);
+  const find = (sidebar: SidebarSnapshot | null) => indexedRow(sidebar?.active, id) ?? indexedRow(sidebar?.retired, id);
+  const host = sidebarOf(s, hostId);
+  return find(host) ?? (host === s.sidebar ? undefined : find(s.sidebar));
 }
 
 /**

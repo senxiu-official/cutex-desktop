@@ -56,6 +56,8 @@ export interface AgentInfo {
   badge?: SessionBadge | null;
   /** cutex agent-memory-injection (a runtime default, saved with `cutex/session/defaults/update`); undefined = not shown. */
   memoryInjection?: boolean;
+  /** cutex runtime-auto-online-on-boot (shared/autoOnline); undefined = not shown. */
+  autoOnlineOnBoot?: boolean;
 }
 
 /** `cutex/session/metadata/update` params for what changed (empty = nothing to send). */
@@ -93,7 +95,10 @@ export interface AgentInfoOptions {
   badgeTintHex?: boolean;
   /** session-avatar-mode: fixed choices and draw-time Profile following. */
   editAvatarMode?: boolean;
+  avatarSwitch?: { direction: "show" | "hide"; avatar: SessionAvatar | null } | null;
   /** formal-agent-name-rename-v1 (owner, agent with an own name): the 自己的名字 block (components/AgentOwnName). */
   /** `archived`: the 已归档 tag (owner 2026-11-05: an archived agent can be renamed, it stays archived). */
   rename?: { host: string; sessionId: string; revision: number; archived?: boolean } | null;
+  /** `runtime-owner-start-lock` (owner, agent not archived): the 主人启动锁 switch, written at once (components/OwnerStartLockSwitch). */
+  startLock?: { host: string; sessionId: string; name: string } | null;
 }

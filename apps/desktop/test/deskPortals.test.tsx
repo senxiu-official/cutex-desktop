@@ -96,10 +96,10 @@ describe("context menu and dialogs (global hosts)", () => {
     expect(desk.querySelector("[role=dialog]")).toBeNull();
   });
 
-  it("keeps the main window's menu inline in the app tree, as before", () => {
+  it("keeps the main window's menu in the main document, at the end of its <body> (above a gutter popover there, 2026-12-21)", () => {
     act(() => openMenuAt(10, 10, [{ label: "Here", onSelect: () => {} }]));
     const menu = document.querySelector("[role=menu]");
-    expect(menu && host.contains(menu)).toBe(true);
+    expect(menu?.parentElement).toBe(document.body);
     expect(desk.querySelector("[role=menu]")).toBeNull();
   });
 });

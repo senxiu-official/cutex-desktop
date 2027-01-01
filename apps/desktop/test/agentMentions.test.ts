@@ -28,6 +28,20 @@ describe("agent mention wire format", () => {
     expect(parseAgentMention(`cutex:agent/${id}@`)).toBeNull();
     expect(parseAgentMention("cutex:agent/short@remote")).toBeNull();
   });
+  it("carries a durable instance separately from the address label, including a label containing a slash", () => {
+    const instanceId = `ci-${"7".repeat(32)}`;
+    const raw = agentMentionMarkdown("Orbit", id, "Desk/A", instanceId);
+    expect(raw).toBe(`[@Orbit@Desk\\/A](cutex:agent/${id}@Desk%2FA/${instanceId})`);
+    expect(agentMentionTokens(raw)).toMatchObject([{ id, host: "Desk/A", instanceId, name: "Orbit" }]);
+    expect(parseAgentMention(`cutex:agent/${id}@Desk%2F${instanceId}`)).toEqual({ id, host: `Desk/${instanceId}` });
+  });
+  it("keeps parentheses in a host label from terminating the link destination", () => {
+    const instanceId = `ci-${"7".repeat(32)}`;
+    const host = "Desk (A)";
+    const raw = agentMentionMarkdown("Orbit", id, host, instanceId);
+    expect(raw).toContain(`@Desk%20%28A%29/${instanceId})`);
+    expect(agentMentionTokens(raw)).toEqual([{ id, host, instanceId, name: "Orbit", raw, start: 0, end: raw.length }]);
+  });
   it("normalizes multiline labels and falls back to the full ID for empty names", () => {
     expect(agentMentionTokens(agentMentionMarkdown("  First\nSecond\tThird\u0000 ", id))[0]?.name).toBe("First Second Third");
     expect(agentMentionTokens(agentMentionMarkdown("", id))[0]?.name).toBe(id);

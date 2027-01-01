@@ -3,7 +3,8 @@
 // and, with several owner hosts, which host keeps the settings. Every change is saved at once
 // (store.ts: optimistic, revision-checked); the footer says where it is kept.
 import { useEffect, useRef, useState } from "react";
-import { ImagePlus, Plus, Settings2, Sparkles } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
+import { ImagePlus, Plus, Sparkles } from "lucide-react";
 import { HOME_BIO_MAX, HOME_COVER_MAX_BYTES, HOME_COVER_TYPES, type HomeCoverType } from "../../../../shared/home";
 import { blobToDataUrl, fitImage, ImageFitError } from "../../lib/imageFit";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -65,7 +66,7 @@ export function EditPanel({ className = "" }: { className?: string }) {
     noteCover(hostId, r.value.coverEtag, dataUrl);
     homeStore().noteView(hostId, r.value);
   };
-  const useArt = async () => {
+  const clearCover = async () => {
     setProblem(null);
     if (!home.hostId || !entry?.coverEtag) return;
     const hostId = home.hostId;
@@ -80,12 +81,12 @@ export function EditPanel({ className = "" }: { className?: string }) {
       <Section title={t("home.cover")}>
         <div className="flex flex-wrap gap-2">
           <button disabled={local} onClick={() => file.current?.click()} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-raised px-2.5 py-1 text-xs hover:bg-hover disabled:opacity-50">
-            <ImagePlus size={13} />
+            <ImagePlus size={14} />
             {t("home.cover.pick")}
           </button>
-          <button disabled={local || !entry?.coverEtag} onClick={() => void useArt()} aria-pressed={!entry?.coverEtag} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-raised px-2.5 py-1 text-xs hover:bg-hover disabled:opacity-50 aria-pressed:border-accent aria-pressed:text-accent">
-            <Sparkles size={13} />
-            {t("home.cover.art")}
+          <button disabled={local || !entry?.coverEtag} onClick={() => void clearCover()} aria-pressed={!entry?.coverEtag} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-raised px-2.5 py-1 text-xs hover:bg-hover disabled:opacity-50 aria-pressed:border-accent aria-pressed:text-accent">
+            <Sparkles size={14} />
+            {t("home.cover.none")}
           </button>
           <input ref={file} type="file" accept="image/*" className="hidden" onChange={(e) => void pickCover(e.target.files?.[0]).finally(() => (e.target.value = ""))} />
         </div>
@@ -171,7 +172,7 @@ function WidgetList() {
               )}
               {k.item.settings?.length && own.length === 1 ? (
                 <button onClick={() => openWidgetSettings(own[0]!.id)} title={t("home.desk.settings")} aria-label={t("home.desk.settings")} className="rounded p-0.5 text-subtle hover:bg-hover">
-                  <Settings2 size={14} />
+                  <ICONS.settings size={14} />
                 </button>
               ) : null}
               <Toggle checked={on} onChange={(v) => toggle(k, v)} label={t(k.item.titleKey)} />
@@ -179,7 +180,7 @@ function WidgetList() {
             {k.item.settings?.length && own.length > 1
               ? own.map((i, n) => (
                   <button key={i.id} onClick={() => openWidgetSettings(i.id)} className="ml-5 flex items-center gap-1 py-0.5 text-xs text-accent hover:underline">
-                    <Settings2 size={12} />
+                    <ICONS.settings size={12} />
                     {t(k.item.titleKey)} {n + 1}
                   </button>
                 ))

@@ -9,7 +9,7 @@ import { portraitIndexNow, subscribePortraitPacks } from "./portraitPacks";
 import { subscribeProfileLooks } from "./profileLooks";
 import { planStyleSaves, saveCandidatesNow, saveKey, styleSaveDoneSnapshot, subscribeStyleSaveChanges, YOUNG_MS } from "./portraitSave";
 
-type PreviewCache = { inputs: readonly unknown[]; avatars: ReadonlyMap<string, SessionAvatar>; expires: number };
+type PreviewCache = { inputs: readonly unknown[]; avatars: ReadonlyMap<string, SessionAvatar>; byHost: ReadonlyMap<string, SessionAvatar>; expires: number };
 let cache: PreviewCache | null = null;
 let sourceVersion = 0;
 const listeners = new Set<() => void>();
@@ -31,13 +31,14 @@ function current(): PreviewCache {
   const agents = saveCandidatesNow();
   const plan = planStyleSaves(portraitIndexNow(), agents, done, undefined, now);
   const avatars = new Map(plan.map(save => [save.seed, save.avatar]));
+  const byHost = new Map(plan.map(save => [saveKey(save), save.avatar]));
   let expires = Infinity;
   for (const agent of agents) {
     if (agent.avatar || !agent.active || agent.minor || !agent.writable || !agent.family || done.has(saveKey(agent)) || agent.createdAt === null) continue;
     const eligibleAt = agent.createdAt + YOUNG_MS;
     if (eligibleAt > now) expires = Math.min(expires, eligibleAt);
   }
-  return cache = { inputs: next, avatars, expires };
+  return cache = { inputs: next, avatars, byHost, expires };
 }
 
 function armAgeTimer(): void {
@@ -78,7 +79,11 @@ function subscribe(listener: () => void): () => void {
 
 /** Null means the first-seen planner will not save this agent now. Keep the
  * regular fallback (especially for a young agent whose creator owns its write). */
-export function useStyleAssignmentPreview(seed: string | null | undefined): SessionAvatar | null {
-  const snapshot = useCallback(() => seed ? current().avatars.get(seed) ?? null : null, [seed]);
+export function useStyleAssignmentPreview(seed: string | null | undefined, hostId?: string): SessionAvatar | null {
+  const snapshot = useCallback(() => {
+    if (!seed) return null;
+    const previews = current();
+    return (hostId ? previews.byHost.get(saveKey({ hostId, seed })) : previews.avatars.get(seed)) ?? null;
+  }, [seed, hostId]);
   return useSyncExternalStore(subscribe, snapshot, () => null);
 }

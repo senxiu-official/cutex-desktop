@@ -5,8 +5,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { whatsAppError, whatsAppErrorText, whatsAppState } from "../src/renderer/src/modules/whatsapp/model";
 
-vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => false, encryptString: () => Buffer.from(""), decryptString: () => "" } }));
+vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => "gnome_libsecret" } }));
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: {}, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 
 const { WhatsAppObserver } = await import("../src/main/browser/whatsAppObserver");
@@ -15,7 +16,8 @@ const { syncWhatsAppModule, WHATSAPP_MIGRATION_MARKER } = await import("../src/r
 const { MODULES } = await import("../src/renderer/src/modules/registry");
 const { zhCN: snZh } = await import("../src/renderer/src/modules/service-notify/i18n");
 const { en: snEn } = await import("../src/renderer/src/modules/service-notify/i18n.en");
-const { locales: snHant } = await import("../src/renderer/src/modules/service-notify/i18n.locales");
+const { zhHantCN } = await import("../src/renderer/src/i18n/zh-Hant-CN");
+const snHant = { "zh-Hant-CN": Object.fromEntries(Object.entries(zhHantCN).filter(([k]) => k.startsWith("service-notify."))) };
 const { registerServiceOpener } = await import("../src/renderer/src/lib/serviceOpeners");
 const { openServiceNotification } = await import("../src/renderer/src/modules/service-notify/open");
 
@@ -93,6 +95,43 @@ describe("main: the WhatsApp module switch", () => {
 });
 
 describe("renderer: module and migration", () => {
+  it("uses the keyring reason when present and keeps the credential state for older hosts", () => {
+    const legacy = { tabKey: TAB, enabled: true, preview: false, linked: true, status: "credential" } as const;
+    expect(whatsAppState(legacy)).toBe("credential");
+    expect(whatsAppState({ ...legacy, credentialProblem: "keyring_unavailable" })).toBe("keyring");
+    expect(whatsAppState({ ...legacy, enabled: false, credentialProblem: "keyring_unavailable" })).toBe("disabled");
+  });
+
+  it("maps current and legacy WhatsApp errors without exposing raw details", () => {
+    expect(whatsAppError(new Error("Error invoking remote method 'browser': Error: whatsapp_secure_storage_unavailable")))
+      .toEqual({ key: "credential.keyringUnavailable" });
+    expect(whatsAppError(new Error("409 whatsapp_tab_bound: synthetic detail"))).toEqual({ key: "whatsapp.error.differentTab" });
+    expect(whatsAppError("whatsapp_service_credential_unavailable")).toEqual({ key: "whatsapp.error.credential" });
+    expect(whatsAppError(new Error("503 whatsapp_future_code: synthetic detail")))
+      .toEqual({ key: "whatsapp.error.other", code: "whatsapp_future_code" });
+    expect(whatsAppError("credentials_unavailable")).toEqual({ key: "whatsapp.error.other", code: "credentials_unavailable" });
+    expect(whatsAppError({ code: "future.reason-v2:paused", message: "synthetic detail" }))
+      .toEqual({ key: "whatsapp.error.other", code: "future.reason-v2:paused" });
+    expect(whatsAppError(new Error("synthetic detail: whatsapp_module_off"))).toEqual({ key: "whatsapp.error.other" });
+    expect(whatsAppError(new Error("whatsapp/invalid: synthetic detail"))).toEqual({ key: "whatsapp.error.other" });
+    expect(whatsAppError({ code: "raw private detail", message: "whatsapp_valid: synthetic detail" }))
+      .toEqual({ key: "whatsapp.error.other" });
+    expect(whatsAppError(`whatsapp_${"a".repeat(65)}`)).toEqual({ key: "whatsapp.error.other" });
+  });
+
+  it("formats only validated unknown codes beside the common error words", () => {
+    const t = (key: string, vars?: Record<string, string | number>) =>
+      key === "unknownCode.with" ? `${vars?.words} (${vars?.code})` : key;
+    expect(whatsAppErrorText(whatsAppError("whatsapp_future_code: synthetic detail"), t, "linux"))
+      .toBe("whatsapp.error.other (whatsapp_future_code)");
+    expect(whatsAppErrorText(whatsAppError("whatsapp_service_unavailable: synthetic detail"), t, "linux"))
+      .toBe("whatsapp.error.service");
+    expect(whatsAppErrorText(whatsAppError("whatsapp_secure_storage_unavailable: synthetic detail"), t, "darwin"))
+      .toBe("credential.keyringUnavailable.mac whatsapp.detail.keyring");
+    expect(whatsAppErrorText(whatsAppError("whatsapp/invalid: synthetic detail"), t, "linux"))
+      .toBe("whatsapp.error.other");
+  });
+
   it("whatsapp is a built-in module, default off, with its own settings page under 通知", () => {
     const wa = MODULES.find((m) => m.id === "whatsapp")!;
     expect(wa.defaultEnabled).toBe(false);
@@ -106,10 +145,13 @@ describe("renderer: module and migration", () => {
     await wa.activate!({ signal: ctrl.signal } as never);
     const tile = useShelfActions.getState().actions.find((a) => a.id === "whatsapp.open");
     expect(tile).toMatchObject({ titleKey: "whatsapp.title", category: "content", order: 470 });
-    // One icon for the settings page and the Shelf entry, not the bubble 侧边对话 uses (owner 2026-12-02).
-    const { MessageCircle, PhoneCall } = await import("lucide-react");
-    expect(tile!.Icon).toBe(PhoneCall);
-    expect(wa.contributes?.["settings.page"]?.[0]?.icon).toBe(PhoneCall);
+    // One icon for the settings page, the Shelf entry and WhatsApp's own page (bubble with a handset, owner 2026-12-04),
+    // not the bubble 侧边对话 uses (owner 2026-12-02).
+    const { MessageCircle } = await import("lucide-react");
+    const { ICONS } = await import("@cutex-desktop/ui-icons");
+    expect(tile!.Icon).toBe(ICONS.chatApp);
+    expect(wa.contributes?.["settings.page"]?.[0]?.icon).toBe(ICONS.chatApp);
+    expect(wa.contributes?.["side.component"]?.[0]?.icon).toBe(ICONS.chatApp);
     expect(tile!.Icon).not.toBe(MessageCircle);
     const pan = MODULES.find((m) => m.id === "baidu-pan")!.contributes?.["side.component"]?.[0];
     expect(tile!.order).toBeGreaterThan(pan!.launcher!.order);

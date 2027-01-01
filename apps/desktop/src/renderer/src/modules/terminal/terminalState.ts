@@ -7,7 +7,8 @@ import type { Json } from "../types";
 
 export const TERMINAL = "terminal.pty";
 
-export type TerminalState = { terminalId: string } | { pending: string; adopt: boolean };
+/** `run`: a line typed into the new PTY once it starts (a script run from its preview; never on adopt). */
+export type TerminalState = { terminalId: string } | { pending: string; adopt: boolean; run?: string };
 export type TerminalParams = TerminalState;
 
 const ID = /^[A-Za-z0-9._:-]{1,128}$/;
@@ -23,15 +24,23 @@ function record(raw: Json): Record<string, Json> | null {
   return raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, Json>) : null;
 }
 
+/** The longest line `{ create: true, run }` types in (one line: no line breaks). */
+export const RUN_MAX = 4096;
+
 /**
- * Open params: `{ terminalId }` = that PTY; `{ create: true }` = a new PTY; `{ adopt: true }` = the
+ * Open params: `{ terminalId }` = that PTY; `{ create: true }` = a new PTY, with `run` (one line) typed in once it
+ * starts — 运行 on a script's preview (lib/scriptRun), the owner confirmed it there; `{ adopt: true }` = the
  * workspace's live PTYs (a new one when there are none). null = refused.
  */
 export function parseTerminalParams(raw: Json): TerminalParams | null {
   const r = record(raw);
   if (!r) return null;
   if (typeof r.terminalId === "string") return ID.test(r.terminalId) ? { terminalId: r.terminalId } : null;
-  if (r.create === true) return { pending: pendingId(), adopt: false };
+  if (r.create === true) {
+    if (r.run === undefined) return { pending: pendingId(), adopt: false };
+    if (typeof r.run !== "string" || !r.run.trim() || r.run.length > RUN_MAX || /[\r\n]/.test(r.run)) return null;
+    return { pending: pendingId(), adopt: false, run: r.run };
+  }
   if (r.adopt === true) return { pending: pendingId(), adopt: true };
   return null;
 }

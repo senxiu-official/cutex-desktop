@@ -47,6 +47,27 @@ export interface AgentMcpView {
 /** `code`: cutex error (`revision_conflict`, `invalid_mcp_config`, `session_not_found`, …), `unsupported`, `unreachable`. */
 export type AgentMcpResult = { ok: true; view: AgentMcpView } | { ok: false; code: string; message: string };
 
+/** The project layer (`GET|PUT /v2/projects/{id}/mcp`): its servers as cutex shows them (secrets `<redacted>`). */
+export interface ProjectMcpView {
+  servers: Record<string, Record<string, unknown>>;
+  /** PUT expectedRevision. */
+  revision: number;
+  updatedAt: string | null;
+}
+
+/** `code`: cutex error (`revision_conflict` with `currentRevision`, `invalid_mcp_config`, `project_not_found`, …), `unsupported`, `unreachable`. */
+export type ProjectMcpResult = { ok: true; view: ProjectMcpView } | { ok: false; code: string; message: string; currentRevision?: number };
+
+/** The project layer from cutex's answer; null when it isn't the scoped-MCP shape. */
+export function projectMcpView(body: unknown): ProjectMcpView | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  if (!b.servers || typeof b.servers !== "object" || Array.isArray(b.servers) || typeof b.revision !== "number") return null;
+  const servers: ProjectMcpView["servers"] = {};
+  for (const [name, config] of Object.entries(b.servers as Record<string, unknown>)) if (config && typeof config === "object" && !Array.isArray(config)) servers[name] = config as Record<string, unknown>;
+  return { servers, revision: b.revision, updatedAt: typeof b.updatedAt === "string" ? b.updatedAt : null };
+}
+
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
 
 function transportOf(config: unknown): AgentMcpServer["transport"] {

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ProfileDetail, ProfileModelsView } from "../../../../shared/ipc";
 import { CLAUDE_COMPACTION_MODELS_FEATURE } from "../../../../shared/claudeCompaction";
 import { useI18n, type MessageKey } from "../../i18n";
+import { catalogRows } from "../../lib/modelOrder";
 import { fieldEditable } from "../../lib/profileKind";
 import { updateCachedProfile } from "../../lib/profileSnapshot";
 import { useSettingsShelf } from "../../lib/settingsShelf";
@@ -16,11 +17,17 @@ import { ModelList } from "./ProfileModels";
 
 export function ProfileModelsSubPage() {
   useScrollToSettingsAnchor();
+  const profile = useSettingsShelf(s => s.params.profile);
+  const openHidden = useSettingsShelf(s => s.params.modelsGroup === "hidden");
+  const host = useTargetHostId();
+  return <Manager key={JSON.stringify([host, profile, openHidden])} profile={profile} openHidden={openHidden} />;
+}
+
+function Manager({ profile, openHidden }: { profile?: string; openHidden: boolean }) {
   const { t } = useI18n();
   const api = useTargetApi();
   const features = useTargetFeatures();
   const targetHost = useTargetHostId();
-  const profile = useSettingsShelf((s) => s.params.profile);
   const [detail, setDetail] = useState<ProfileDetail | null>(null);
   const [models, setModels] = useState<ProfileModelsView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,17 +45,19 @@ export function ProfileModelsSubPage() {
   if (!profile) return <EmptyState>{t("settings.modelContext.noMatch" as MessageKey)}</EmptyState>;
   if (error) return <ErrorNote>{error}</ErrorNote>;
   if (!detail || !models) return <Section><Loading rows={4} /></Section>;
+  const count = catalogRows(models)?.length ?? models.models.length;
   const keep = (next: ProfileDetail) => (setDetail(next), updateCachedProfile(profile, { detail: next }, targetHost));
   const keepModels = (next: ProfileModelsView) => (setModels(next), updateCachedProfile(profile, { models: next }, targetHost));
   const claude = detail.cliKind === "claude" && features.has(CLAUDE_COMPACTION_MODELS_FEATURE) && detail.claudeCompactionModels !== undefined;
   return (
-    <Section id={settingsAnchorId("models-all")} title={t("settings.modelContext.allModels" as MessageKey, { n: models.models.length })} hint={t("settings.profileIa.hostProfile" as MessageKey, { name: detail.name })}>
-      <div role="search" className="contents"><ListFilter count={models.models.length} value={filter} onChange={setFilter} /></div>
+    <Section id={settingsAnchorId("models-all")} title={t("settings.modelContext.allModels" as MessageKey, { n: count })} hint={t("settings.profileIa.hostProfile" as MessageKey, { name: detail.name })}>
+      <div role="search" className="contents"><ListFilter always count={count} value={filter} onChange={setFilter} /></div>
       <ModelList
         profile={profile}
         view={models}
         setView={keepModels}
         filter={filter}
+        openHidden={openHidden}
         claude={claude ? { table: detail.claudeCompactionModels ?? null, profile: detail.claudeCompaction ?? null, error: detail.detail?.claudeCompactionModelsError, disabled: !fieldEditable(detail, "claudeCompactionModels"), onDetail: keep } : undefined}
       />
     </Section>

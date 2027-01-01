@@ -6,7 +6,7 @@
 // leases the document to that window only and the broker listens there. A page that navigates itself (a link,
 // a refresh) is stopped; 「重新加载」 mounts a fresh document.
 import { useEffect, useRef, useState } from "react";
-import { RotateCw } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { applyOpaqueFrame, onFrameNavigatedAway } from "@cutex-desktop/opaque-frame";
 import type { ArtifactPageRefusal } from "../../../../shared/frames";
 import { bridge } from "../../bridge";
@@ -97,7 +97,7 @@ export function PageFrame({ hostId, artifactId, version, title, large = false, o
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-surface p-4 text-center text-xs text-subtle">
           <p>{t("artifacts.page.navigated")}</p>
           <button onClick={() => setMount((n) => n + 1)} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-foreground hover:bg-hover">
-            <RotateCw size={12} />
+            <Icon name="refresh" size="xs" />
             {t("artifacts.page.reload")}
           </button>
         </div>

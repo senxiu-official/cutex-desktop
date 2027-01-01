@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Info, Trash2, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { useApp } from "../store";
 import { dismissQueueInsert, insertDismissible, insertUnsure, queueInsertLabel, queueInsertFeedbackView, type QueueInsertFeedback } from "../lib/queueInsertFeedback";
@@ -31,7 +31,7 @@ export function QueueInsertStatus({ feedback, hostId, sessionId, inQueue = false
       {unsure && <InfoMark text={t("queue.insert.unsureHint")} size={11} />}
       {feedback.detail && (!unsure || inQueue) && (
         <span tabIndex={0} role="img" className={`${ICON} cursor-help`} data-tip={`${t("queue.insert.details")}: ${feedback.detail}`} aria-label={t("queue.insert.details")} data-testid="queue-insert-detail">
-          <Info size={11} aria-hidden />
+          <Icon name="info" size="xs" />
         </span>
       )}
       {unsure ? (
@@ -40,12 +40,12 @@ export function QueueInsertStatus({ feedback, hostId, sessionId, inQueue = false
           <button className={TEXT_BUTTON} data-tip={t("queue.insert.markDeliveredHint")} onClick={() => decide("delivered")} data-testid="queue-insert-delivered">{t("queue.insert.markDelivered")}</button>
           {!inQueue && (
             <button className={`${ICON} hover:text-danger`} data-tip={t("queue.insert.forget")} aria-label={t("queue.insert.forget")} onClick={() => decide("forget")} data-testid="queue-insert-forget">
-              <Trash2 size={11} aria-hidden />
+              <Icon name="delete" size="xs" />
             </button>
           )}
         </>
       ) : (
-        insertDismissible(feedback.state) && !feedback.checking && <button className={ICON} data-tip={t("common.close")} aria-label={t("common.close")} onClick={() => dismissQueueInsert(hostId, sessionId, feedback.token)}><X size={11} aria-hidden /></button>
+        insertDismissible(feedback.state) && !feedback.checking && <button className={ICON} data-tip={t("common.close")} aria-label={t("common.close")} onClick={() => dismissQueueInsert(hostId, sessionId, feedback.token)}><Icon name="close" size="xs" /></button>
       )}
     </span>
   );

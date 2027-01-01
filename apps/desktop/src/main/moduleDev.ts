@@ -2,8 +2,10 @@
 // its own native dialogs, it reads the folder's dist/ and serves only that build's files, from memory, as
 // cutex-module://dev/<id>/<rev>/<file>. The build tool writes dist/pack.json last, so a change of that file means a whole
 // build is there. A build that cannot be read keeps the last good one loaded.
+import { APP_NAME } from "../shared/brand";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { constants, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { dialog, type BrowserWindow } from "electron";
 import { isPackModuleId, LIMITS, MODULE_PACK_SCHEME, packCompat, parsePackVersion } from "../shared/modulePacks";
@@ -12,6 +14,8 @@ import { cleanDialogText } from "./localModulePrompts";
 
 export const MODULE_DEV_HOST = "dev";
 const POLL_MS = 400;
+// Leave room in the shared filesystem pool for unrelated work even on slow mounts.
+const MAX_ACTIVE_FOLDERS = 2;
 
 export interface ModuleDevPrompts {
   confirmEnable(): Promise<boolean>;
@@ -71,14 +75,34 @@ interface Fault {
 const faultOf = (error: unknown): Fault => (error instanceof DevFault ? { text: error.message, key: error.key, vars: error.vars } : { text: error instanceof Error ? error.message : String(error) });
 
 /** Reads a build, all or nothing. */
-export function readDevBuild(folder: string, appModuleApi: string, reservedIds: readonly string[]): Omit<Loaded, "rev"> {
+export async function readDevBuild(folder: string, appModuleApi: string, reservedIds: readonly string[], signal?: AbortSignal): Promise<Omit<Loaded, "rev">> {
   const dist = join(folder, "dist");
-  const read = (name: string) => {
-    const data = readFileSync(join(dist, name));
-    if (data.length > LIMITS.fileBytes) throw new Error(`dist/${name} is too large`);
-    return data;
+  const read = async (name: string) => {
+    signal?.throwIfAborted();
+    const file = await open(join(dist, name), constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+      signal?.throwIfAborted();
+      const info = await file.stat();
+      if (!info.isFile()) throw new Error(`dist/${name} is not a regular file`);
+      if (info.size > LIMITS.fileBytes) throw new Error(`dist/${name} is too large`);
+      // An extra byte detects a growing file without ever reading it to an unbounded EOF.
+      const data = Buffer.alloc(info.size + 1);
+      let used = 0;
+      while (used < data.length) {
+        signal?.throwIfAborted();
+        const { bytesRead } = await file.read(data, used, data.length - used, used);
+        if (!bytesRead) break;
+        used += bytesRead;
+      }
+      if (used > LIMITS.fileBytes) throw new Error(`dist/${name} is too large`);
+      if (used !== info.size) throw new Error(`dist/${name} changed while reading`);
+      return data.subarray(0, used);
+    } finally {
+      await file.close();
+    }
   };
-  const manifestBytes = read("pack.json");
+  const manifestBytes = await read("pack.json");
+  signal?.throwIfAborted();
   const manifest = JSON.parse(manifestBytes.toString("utf8")) as Record<string, unknown>;
   if (!isPackModuleId(manifest.id)) throw new Error(`dist/pack.json: bad id ${JSON.stringify(manifest.id)}`);
   if (reservedIds.includes(manifest.id)) throw new DevFault(`the id ${manifest.id} belongs to a module built into the app`, "modules.dev.err.builtIn", { id: manifest.id });
@@ -94,11 +118,12 @@ export function readDevBuild(folder: string, appModuleApi: string, reservedIds: 
   if (!Array.isArray(styles) || styles.some((s) => s !== "index.css")) throw new Error("dist/pack.json: bad styles");
   const host = manifest.host as Record<string, string[]>;
   if (!host || typeof host !== "object" || Array.isArray(host)) throw new Error("dist/pack.json: bad host list");
-  const files = new Map<string, Buffer>([["index.js", read("index.js")]]);
-  for (const name of styles as string[]) files.set(name, read(name));
+  const files = new Map<string, Buffer>([["index.js", await read("index.js")]]);
+  if (styles.length) files.set("index.css", await read("index.css"));
+  signal?.throwIfAborted();
   const hash = createHash("sha256");
   for (const [name, data] of [...files, ["pack.json", manifestBytes] as const]) hash.update(name).update(data);
-  return { id: manifest.id, version: manifest.version as string, moduleApi: manifest.moduleApi, hash: hash.digest("hex"), styles: styles as string[], host, files };
+  return { id: manifest.id, version: manifest.version as string, moduleApi: manifest.moduleApi, hash: hash.digest("hex"), styles: styles.length ? ["index.css"] : [], host, files };
 }
 
 export class ModuleDevService {
@@ -107,12 +132,18 @@ export class ModuleDevService {
   private nextRev = 1;
   private timer: ReturnType<typeof setInterval> | null = null;
   private busy = false;
+  private disposed = false;
+  private readonly pending = new Set<Folder>();
+  private readonly active = new Map<string, AbortController>();
 
   constructor(private readonly opts: ModuleDevOptions) {
     try {
       const saved = JSON.parse(readFileSync(opts.file, "utf8")) as { enabled?: unknown; folders?: unknown };
       this.enabled = saved.enabled === true;
-      if (Array.isArray(saved.folders)) this.folders = saved.folders.filter((f): f is string => typeof f === "string").map((folder) => ({ folder, stamp: null, loaded: null, error: null, loadError: null }));
+      if (Array.isArray(saved.folders)) {
+        const paths = new Set(saved.folders.filter((f): f is string => typeof f === "string"));
+        this.folders = [...paths].map((folder) => ({ folder, stamp: null, loaded: null, error: null, loadError: null }));
+      }
     } catch {
       // no file yet, or unreadable: off
     }
@@ -120,7 +151,7 @@ export class ModuleDevService {
   }
 
   private running(): boolean {
-    return this.enabled && !this.opts.skip;
+    return this.enabled && !this.opts.skip && !this.disposed;
   }
 
   private save(): void {
@@ -133,38 +164,60 @@ export class ModuleDevService {
   private follow(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
-    if (!this.running()) return;
+    if (!this.running()) {
+      this.pending.clear();
+      for (const controller of this.active.values()) controller.abort();
+      return;
+    }
     this.poll();
     this.timer = setInterval(() => this.poll(), this.opts.pollMs ?? POLL_MS);
     this.timer.unref?.();
   }
 
-  /** Looks at each folder's dist/pack.json; reads a build when it changed. */
+  /** Startup, the timer and newly confirmed folders share one bounded queue. */
   poll(): void {
-    let changed = false;
+    if (!this.running()) return;
     for (const f of this.folders) {
-      let stamp: number | null = null;
-      try {
-        stamp = statSync(join(f.folder, "dist", "pack.json")).mtimeMs;
-      } catch {
-        // not built yet
-      }
-      if (stamp === f.stamp) continue;
-      f.stamp = stamp;
-      if (stamp === null) {
-        if (!f.loaded && !f.error) continue;
-        f.error = { text: "no build in dist/ (run cutex-module build)", key: "modules.dev.err.noBuild" };
-        changed = true;
-        continue;
-      }
-      changed = this.read(f) || changed;
+      const current = this.active.get(f.folder);
+      if (!current || current.signal.aborted) this.pending.add(f);
     }
-    if (changed) this.opts.onChange?.(this.view());
+    this.drain();
   }
 
-  private read(f: Folder): boolean {
+  private drain(): void {
+    for (const f of this.pending) {
+      if (this.active.size >= MAX_ACTIVE_FOLDERS) break;
+      // An aborted OS read can still be outstanding when the same path is added again.
+      if (this.active.has(f.folder)) continue;
+      this.pending.delete(f);
+      const controller = new AbortController();
+      this.active.set(f.folder, controller);
+      void this.check(f, controller.signal).catch(() => {
+        // File errors are handled by check. A failed notification must not stop the queue.
+        console.warn("[module-dev] could not publish a folder check");
+      }).finally(() => {
+        this.active.delete(f.folder);
+        this.drain();
+      });
+    }
+  }
+
+  private async check(f: Folder, signal: AbortSignal): Promise<void> {
+    const path = join(f.folder, "dist", "pack.json");
+    const stamp = await stat(path).then(info => info.mtimeMs, () => null);
+    if (signal.aborted || stamp === f.stamp) return;
+    if (stamp === null) {
+      f.stamp = null;
+      f.error = { text: "no build in dist/ (run cutex-module build)", key: "modules.dev.err.noBuild" };
+      this.changed();
+      return;
+    }
     try {
-      const build = readDevBuild(f.folder, this.opts.appModuleApi, this.opts.reservedIds);
+      const build = await readDevBuild(f.folder, this.opts.appModuleApi, this.opts.reservedIds, signal);
+      // The builder may have published another build while we were reading this one.
+      if (signal.aborted) return;
+      const latest = await stat(path);
+      if (signal.aborted || latest.mtimeMs !== stamp) return;
       const other = this.folders.find((o) => o !== f && o.loaded?.id === build.id);
       if (other) throw new DevFault(`the id ${build.id} is already loaded from ${other.folder}`, "modules.dev.err.sameId", { id: build.id, folder: other.folder });
       f.error = null;
@@ -172,11 +225,12 @@ export class ModuleDevService {
         f.loaded = { ...build, rev: this.nextRev++ };
         f.loadError = null;
       }
-      return true;
     } catch (error) {
+      if (signal.aborted) return;
       f.error = faultOf(error);
-      return true;
     }
+    f.stamp = stamp;
+    this.changed();
   }
 
   /** Ids of the builds loaded from folders now (module data, §30.6). */
@@ -212,8 +266,10 @@ export class ModuleDevService {
   async setEnabled(enabled: boolean): Promise<ModuleDevView> {
     if (enabled && !this.enabled && !(await this.opts.prompts.confirmEnable())) return this.view();
     this.enabled = enabled;
+    // Stop in-flight work even if persisting the switch fails.
+    if (!enabled) this.follow();
     this.save();
-    this.follow();
+    if (enabled) this.follow();
     return this.changed();
   }
 
@@ -222,8 +278,8 @@ export class ModuleDevService {
     this.busy = true;
     try {
       const folder = await this.opts.prompts.pickFolder();
-      if (!folder || this.folders.some((f) => f.folder === folder)) return this.view();
-      if (!(await this.opts.prompts.confirmFolder(folder))) return this.view();
+      if (!folder || !this.running() || this.folders.some((f) => f.folder === folder)) return this.view();
+      if (!(await this.opts.prompts.confirmFolder(folder)) || !this.running()) return this.view();
       this.folders.push({ folder, stamp: null, loaded: null, error: null, loadError: null });
       this.save();
       this.poll();
@@ -234,9 +290,11 @@ export class ModuleDevService {
   }
 
   removeFolder(folder: string): ModuleDevView {
-    const next = this.folders.filter((f) => f.folder !== folder);
-    if (next.length !== this.folders.length) {
-      this.folders = next;
+    const removed = this.folders.find((f) => f.folder === folder);
+    if (removed) {
+      this.active.get(folder)?.abort();
+      this.pending.delete(removed);
+      this.folders = this.folders.filter((f) => f !== removed);
       this.save();
     }
     return this.changed();
@@ -277,8 +335,8 @@ export class ModuleDevService {
   }
 
   dispose(): void {
-    if (this.timer) clearInterval(this.timer);
-    this.timer = null;
+    this.disposed = true;
+    this.follow();
   }
 }
 
@@ -286,8 +344,8 @@ export class ModuleDevService {
 export function moduleDevPrompts(window: () => BrowserWindow | null, locale: () => string): ModuleDevPrompts {
   const zh = () => locale().startsWith("zh");
   const power = () => (zh()
-    ? "从文件夹加载的模块没有签名，会以 Cutex 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。文件夹里的内容一变，就会自动换上新的。只加载你自己写的或信任的代码。"
-    : "A module loaded from a folder is not signed and runs with Cutex's own permissions: it can see everything you can see in the app, send messages to agents as you, and run commands on connected hosts. When the folder changes, the new code loads by itself. Only load code you wrote or trust.");
+    ? `从文件夹加载的模块没有签名，会以 ${APP_NAME} 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。文件夹里的内容一变，就会自动换上新的。只加载你自己写的或信任的代码。`
+    : `A module loaded from a folder is not signed and runs with ${APP_NAME}'s own permissions: it can see everything you can see in the app, send messages to agents as you, and run commands on connected hosts. When the folder changes, the new code loads by itself. Only load code you wrote or trust.`);
   const ask = async (title: string, message: string, detail: string, yes: string) => {
     const options = { type: "warning" as const, title, message, detail, buttons: [zh() ? "取消" : "Cancel", yes], defaultId: 0, cancelId: 0, noLink: true };
     const win = window();

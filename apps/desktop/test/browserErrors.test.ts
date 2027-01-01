@@ -23,10 +23,14 @@ describe("browser owner error localization", () => {
   it.each(RELAY_CODES.filter(code => code !== "loopback_only"))("timeline recognizes safe typed %s for the same localized projection", code => {
     const view = browserToolView({ id: "i", type: "mcpToolCall", server: "cutex", tool: "browser_open", status: "completed",
       result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: { code, message: "SECRET" } }) }] } });
-    expect(view?.errorCode).toBe(code); expect(view?.state).toBe("failed"); expect(JSON.stringify(view)).not.toContain("SECRET");
+    expect(view?.errorCode).toBe(code);
+    expect(view?.state).toBe(code === "outcome_unknown" ? "unknown" : "failed");
+    expect(JSON.stringify(view)).not.toContain("SECRET");
   });
   it("gives actionable lease-limit and honest isolated-recovery text, never an arbitrary message fallback", () => {
-    expect(zhCN[browserErrorKey("lease_limit")]).toContain("释放"); expect(en[browserErrorKey("lease_limit")]).toContain("Release");
+    // Owner 2026-12-10: says why (the code) and that nothing else changed — no 「请先释放一个标签」.
+    expect(zhCN[browserErrorKey("lease_limit")]).toContain("lease_limit"); expect(zhCN[browserErrorKey("lease_limit")]).toContain("已有标签不受影响");
+    expect(zhCN[browserErrorKey("lease_limit")]).not.toContain("请先释放"); expect(en[browserErrorKey("lease_limit")]).toContain("lease_limit");
     expect(zhCN[browserErrorKey("browser_identity_recovered")]).toContain("原登录状态未沿用");
     expect(browserErrorKey(Error("SECRET token=private"))).toBe("browser.error.unknown");
   });

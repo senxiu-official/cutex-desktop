@@ -34,7 +34,7 @@ export const useIdentityPage = create<{ id: string | null }>(() => ({ id: null }
 /** Main's identity bridge (lib/browserIdentityAccess: also the dev preview's in-memory one, mock.ts `?browserIdentities`). */
 export const identityBridge = (): BrowserIdentityBridge | undefined => browserIdentityBridge();
 
-const errorCode = (e: unknown): string => {
+export const errorCode = (e: unknown): string => {
   const raw = e instanceof Error ? e.message : String(e);
   return raw.replace(/^Error invoking remote method '[^']+': (?:[A-Za-z]*Error: )?/, "");
 };
@@ -55,6 +55,13 @@ export function watchBrowserIdentities(): () => void {
     for (const listener of extra) listener(event);
   });
   return () => { live = false; off(); };
+}
+
+/** Reads the identity list again (after a save whose outcome is unknown: show what main actually holds). */
+export function rereadBrowserIdentities(): void {
+  const ids = identityBridge();
+  if (!ids) return;
+  void ids.state().then((state) => useBrowserIdentities.setState({ supported: true, state }), () => {});
 }
 
 const extra = new Set<(event: BrowserIdentityEvent) => void>();

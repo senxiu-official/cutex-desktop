@@ -1,7 +1,7 @@
 // Parts of the r306 project rules card (./ProjectRulesCard): the rule list by level and one changed project in a
 // preview. The words come from ./projectRulesModel (useRuleText); nothing here resolves rules.
 import type { ReactNode } from "react";
-import { ArrowRight, Plus, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { Segmented, Select } from "../../components/settings/Form";
 import { openMenuFrom, type MenuEntry } from "../../lib/contextMenu";
 import { refKey, type PaProjectRef } from "../../lib/personalAssistants";
@@ -106,7 +106,7 @@ export function RuleEditor({ rules, memory, onChange, host, text, locked, remote
                     </span>
                   )}
                   <button type="button" className="press flex size-7 shrink-0 items-center justify-center rounded-md text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50" disabled={locked} title={t("personal-assistants.prules.remove")} aria-label={t("personal-assistants.prules.remove")} onClick={() => onChange(rules.filter((x) => x.id !== r.id), { ...memory })}>
-                    <X size={13} />
+                    <Icon name="close" />
                   </button>
                 </li>
               ))}
@@ -116,7 +116,7 @@ export function RuleEditor({ rules, memory, onChange, host, text, locked, remote
       })}
       <div>
         <button type="button" className="press flex items-center gap-1 rounded-md px-1.5 py-1 text-ui/[inherit] text-accent disabled:text-subtle" disabled={locked} onClick={(e) => openAdd(e.currentTarget)} data-pa-prules-add="">
-          <Plus size={13} aria-hidden />
+          <Icon name="add" />
           {t("personal-assistants.prules.add")}
         </button>
       </div>
@@ -139,7 +139,7 @@ export function ChangeRow({ at, before, after, why, text, lead, attr }: { at: Pa
       </span>
       <span className="flex shrink-0 items-center gap-1 text-caption/[inherit]">
         <span className="text-muted">{before}</span>
-        <ArrowRight size={12} className="text-subtle" aria-hidden />
+        <Icon name="go" size="xs" className="text-subtle" />
         <span className="font-medium">{after}</span>
       </span>
     </li>

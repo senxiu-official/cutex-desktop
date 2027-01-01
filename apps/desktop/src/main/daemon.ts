@@ -1,18 +1,33 @@
+import { localInstanceMatches } from "./localHost";
+import { CORE_NAME } from "../shared/brand";
+import { LocalClaudeLogin } from "./firstChatClaude";
+import { CHECK_KEY, LOGIN_HINTS, type KeyCheckRequest } from "../shared/firstChat";
+import { checkBody, checkResult, loginHintsOf } from "./firstChat";
 import { aliasFieldsOf } from "@cutex-desktop/cutex-client/models";
+import type { ForkReminderPut } from "../shared/forkReminder";
+import { validReminderLimit } from "../shared/sessionFork";
 import { attachmentUuid } from "@cutex-desktop/cutex-client/attachmentRefs";
 import { asMentionGrantsSubmit, mentionGrantErrorOf, mentionGrantsApi, MENTION_GRANT_FAILURE, MENTION_GRANTS_FEATURE, type GrantAgent, type GrantIntent, type GrantResource, type GrantState } from "@cutex-desktop/cutex-client/mentions";
 import { jobListExtras } from "../shared/jobList";
+import { readSubAgentThread, type SubAgentReadMode } from "../shared/subagentRead";
 import { INTERACTION_HISTORY_FEATURE, INTERACTION_PAGE_LIMIT, INTERACTION_TURN_CHUNK, hasInteractionHistory, type InteractionHistoryRequest } from "../shared/interactionHistory";
 import type { InteractionHistoryPage } from "@cutex-desktop/protocol";
 import { currentImageCache } from "./imageCache";
 import { portraitThemeFeatures, prepareProfilePortraitPatch, ProfilePortraitThemeError, PROFILE_PORTRAIT_THEME_32_FEATURE, type ProfilePortraitThemeProblem } from "../shared/profilePortraitThemes";
 import { isPortraitThemeKey } from "../shared/portraitDefaults";
-import type { ProfilePatchResult, AskIdLookup, AskIdLookupHit, JobListParams } from "../shared/ipc";
+import type { ProjectWorkspaceRootView, ProfilePatchResult, AskIdLookup, AskIdLookupHit, JobListParams, ThreadSettingsUpdateResult } from "../shared/ipc";
 import { daemonFetch } from "./daemonFetch";
+import { version as desktopBuild } from "../../package.json";
+import { SharedReads, eventChangesSharedReads } from "./sharedReads";
 import { collectOwnerPages, ownerPageQuery } from "./ownerStorePages";
 import { NOTIFICATION_PAGES_FEATURE, type ApprovalPage, type OwnerStorePageQuery } from "../shared/notificationPaging";
 import { BACKGROUND_WORK_METHOD, BackgroundWorkProjection, backgroundWorkChange } from "../shared/backgroundWork";
 import { CLAUDE_DIAGNOSTICS_METHOD, claudeDiagnosticsChange } from "../shared/claudeDiagnostics";
+import { OUTCOME_UNKNOWN, projectActionIdOf } from "../shared/projectMutationAction";
+import { accountCleanup } from "./accountCleanup";
+import { ACCOUNT_CLEANUP_FEATURE, type CleanupRequest } from "../shared/accountCleanup";
+import { actionRequest, deleteFailure, readPreview, readReceipt, type ProjectDeleteActionResult, type ProjectDeletePreview, type ProjectDeletePreviewResult, type ProjectDeleteRequest, type ProjectDeleteResult } from "../shared/projectDelete";
+import { COMPONENT_NAME_RE, readRuntimeSetup, readUninstallBlock, RUNTIME_SETUP_PATH, setupPath, validSetupPaths, VERSION_RE, type SetupRequest, type RuntimeSetup, type SetupQuery } from "../shared/runtimeSetup";
 import { readDelegationUpgrade, executeDelegationUpgrade, projectDelegationApproval, readContinuationResume, readContinuationApprovals, decideContinuation } from "../shared/delegationUpgradeAdapter";
 import { checkLifecycleRequest, controlOutcome, runControlRequest, writeErrorOutcome, type RunControlWrite, type WriteOutcome } from "../shared/projectBatchOutcome";
 import { SidebarReadCache, SidebarRefresh } from "./sidebarReadCache";
@@ -25,31 +40,39 @@ import { fullTextReference, needsFullTextRepair, hydrateFullText } from "./liveF
 import { OperatorRestartNotices, projectOperatorRuntimeNotice } from "./operatorRestart";
 import { projectOperatorMembers } from "../shared/projectOperatorMembers";
 import { AGENT_PAUSE_METHOD, AGENT_RESUME_METHOD, type AgentPauseResult } from "../shared/agentPause";
+import type { IncomingReviewApi, IncomingPage, IncomingQuery, PrepareRevert, ConfirmRevert, CloseReview, ReviewIncoming, SetIncomingHold } from "../shared/incomingReview";
+import { isMemoryActionId, isOpaqueId, memoryVersionSearch, type MemoryReceipt, type MemoryRewindRelease, type MemoryVersionDetail, type MemoryVersionPage, type MemoryVersionQuery, type MemoryVersionResult } from "../shared/memoryRevert";
 import type { EventEnvelope, SessionResource } from "@cutex-desktop/protocol";
 import { readProjectOperators } from "./projectOperators";
-import { forkPreview, forkRequestParams, forkResult } from "./sessionFork";
-import { agentMcpView, type AgentMcpResult, type AgentMcpView } from "../shared/sessionMcp";
+import { forkPreview, forkRequestParams, forkResult, requestIdOf, worktreeOf } from "./sessionFork";
+import { worktreeListPath, worktreeRowOf, worktreeRowsOf, type ExternalWorktreeRequest, type WorktreeFilter, type WorktreeRow } from "@cutex-desktop/cutex-client/worktrees";
+import { agentMcpView, projectMcpView, type AgentMcpResult, type AgentMcpView, type ProjectMcpResult } from "../shared/sessionMcp";
 import { definitionProblems, parseAuditPage, parseGrant, parseRegisteredState, parseService, type RegisteredMcpAuditPage, type RegisteredMcpDefinition, type RegisteredMcpGrant, type RegisteredMcpResult, type RegisteredMcpService, type RegisteredMcpState } from "../shared/registeredMcp";
 import type { ConfirmRegister } from "./registeredMcpPrompt";
 import { MEMBER_SETTINGS_REVERT, type MemberSettingsRevertResult } from "../shared/memberSettings";
 import { FILES_REVERT_METHOD, filesRevertFailure, filesRevertPlan, type FilesRevertRequest, type FilesRevertResult } from "../shared/filesRevert";
 import { localFileAction } from "./localFiles";
 import { remoteCopyTransport } from "./remoteCopyTransport";
+import { fileAttachmentsForSubmit, fileAttachmentsSent } from "./fileUploadsIpc";
 import type { CopySource } from "../shared/remoteCopies";
 import type { SessionForkRequest, SessionForkResult, SessionForkPreviewRequest } from "../shared/sessionFork";
 import { storageApi } from "./storage";
 import { storageCleanupApi } from "./storageCleanup";
+import { storageLocationsApi } from "./storageLocations";
+import type { DefaultDirectoryChanges } from "../shared/storageLocations";
+import { archivedWorkspacesApi } from "./archivedWorkspaces";
 import type { StorageCleanupPreviewRequest, StorageCleanupExecuteRequest } from "../shared/storageCleanup";
 import type { StorageItemQuery } from "../shared/storage";
 import type { ApprovalRuleAuditPage, ApprovalRuleDraft, ApprovalRuleMutation, ApprovalRulesView, ProjectPresentationUpdate } from "../shared/ipc";
 import { readAgentPicture, withPictureAvatar, withPictureAvatars } from "./agentAvatarPictures";
-import { NOT_MODIFIED, PICTURE_VERSION, type SessionAvatarUpload, type SessionAvatarUploadResult } from "@cutex-desktop/cutex-client";
+import { ARTIFACT_RAW_DOWNLOAD, NOT_MODIFIED, PICTURE_VERSION, type SessionAvatarUpload, type SessionAvatarUploadResult } from "@cutex-desktop/cutex-client";
 import { directorScopeCandidates, directorReviewContent, projectDirector, directorHandovers, directorStartReviews, decideDirectorItem, approveDirectorScope, type DirectorFence, type DirectorScope } from "@cutex-desktop/cutex-client";
 import { appWindows } from "./appWindows";
 import { downloadFilename, downloadFilters } from "../shared/downloadFilename";
 import { createHash, randomUUID } from "node:crypto";
 import { promoteDoneOf, QUICK_CHAT_PROMOTE_FEATURE, QUICK_CHAT_PROMOTE_FLAG, validPromoteRequest, validPromoteTarget, type PromoteRequest, type PromoteResult } from "../shared/quickChatPromote";
 import { pinnedModelWire } from "../shared/pinnedModel";
+import { directoryRootWire } from "../shared/directoryRootBlock";
 import { runtimeUnreachableWire } from "../shared/runtimeUnreachable";
 import { creatorPathsWire, reapproveFailureWire, validReapproveTarget, withoutCreatorPathsDetail, type ReapprovePathsResult } from "../shared/creatorPaths";
 import { FORMAL_RENAME_FEATURE, FORMAL_RENAME_FLAG, holderIds, restoreNameWire, nameHistoryPath, validRenameRequest, validRenameTarget, type FormalRenameRequest, type FormalRenameResult, type NameHistoryEvent, type NameHistoryPage } from "../shared/agentRename";
@@ -66,11 +89,25 @@ import { sessionSearchApi } from "./sessionSearchApi";
 import { personalAssistantsApi } from "./personalAssistantsApi";
 import { AttentionFeed } from "./attentionFeed";
 import { ATTENTION_BATCH, isAttentionAgentId, isItemKey, isThrough, readAttentionSnapshot, type AttentionResult, type AttentionSnapshot } from "../shared/attention";
-import type { PaAgendaQuery, PaCalendarClear, PaCalendarImport, PaCalendarSubscriptionSet, PaCalendarSubscriptionRemove, PaCancelInput, PaConfirmInput, PaCreateInput, PaNotesQuery, PaOwnerRequestsQuery, PaRequestsQuery, PaTemplateConfirmInput, PaTemplateStopInput, PaUpdateInput, PaOwnScheduleUpdate, PaOwnScheduleDelete } from "../shared/personalAssistants";
-import { paProjectCreationSelection, type PaProjectCreationSelection } from "../shared/personalAssistants";
+import type { PaAgendaQuery, PaCalendarClear, PaCalendarImport, PaCalendarSubscriptionSet, PaCalendarSubscriptionRemove, PaCancelInput, PaConfirmInput, PaCreateInput, PaNoteDelete, PaNotesQuery, PaOwnerRequestsQuery, PaRequestsQuery, PaTemplateConfirmInput, PaTemplateStopInput, PaUpdateInput, PaOwnScheduleUpdate, PaOwnScheduleDelete } from "../shared/personalAssistants";
+import { PA_PARITY_FEATURE, paProjectCreationSelection, type PaProjectCreationSelection } from "../shared/personalAssistants";
 import type { SessionSearchQuery } from "../shared/sessionSearch";
 import type { ExportReply, ImportReply } from "./profileTransfer";
 import { remoteJobsApi } from "./remoteJobsApi";
+import { chatBubblesApi } from "./chatBubblesApi";
+import { agendasApi } from "./agendasApi";
+import { memberRequestsApi } from "./memberRequestsApi";
+import { quotaAlertsApi } from "./quotaAlertsApi";
+import { profileScopeApi } from "./profileScopeApi";
+import { sameServiceApi } from "./sameServiceApi";
+import { SAME_SERVICE_FEATURE, type SwitchGroupWrite } from "../shared/sameService";
+import { ownerVariablesApi } from "./ownerVariablesApi";
+import { externalSubagent } from "./externalSubagent";
+import { workModesApi, type WorkModeMethods } from "./workModesApi";
+import { WORK_MODES_FEATURE, WORK_MODES_FLAG } from "../shared/workModes";
+/** 构筑's capability: the boolean `workModesV1` is exactly true (features or top level); nothing else counts. */
+const workModesOn = (caps: CapabilitiesView): boolean =>
+  caps.features?.[WORK_MODES_FLAG] === true || (caps as { [WORK_MODES_FLAG]?: unknown })[WORK_MODES_FLAG] === true;
 import { followPanEvents, panApi } from "./panApi";
 import { TextRewrites, type RewriteOwner } from "./textRewrite";
 import type { TextRewriteRequest } from "../shared/textRewrite";
@@ -81,10 +118,12 @@ import {
 import { featureProfileCreateBody, featureProfilePatchBody, featureProfileTestBody, isFeatureProfileId, parseFeatureProfileList, parseFeatureProfileReply, parseFeatureProfileTestResult, type FeatureProfile, type FeatureProfileCreate, type FeatureProfileListView, type FeatureProfilePatch, type FeatureProfileTestRequest, type FeatureProfileTestResult } from "../shared/featureProfiles";
 import { BAIDU_PAN_FEATURE, type PanAppInput, type PanDownloadAction, type PanDownloadRequest } from "../shared/baiduPan";
 import type { InboundMailInput, MarkExternalInput, NciVerificationInput } from "../shared/remoteJobs";
+import type { AppearanceUser, BubbleColorsPatch, UserAppearancePatch } from "../shared/chatBubbles";
 import type { NoteCreate, NotesQuery, NoteUpdate } from "../shared/notes";
 import type { SideMessageInput, SideOpenInput, SideReply } from "../shared/sideChat";
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { IMAGE_SOURCE_MAX_BYTES, shrinkImage } from "./imageShrink";
+import { readFile, writeFile } from "node:fs/promises";
+import { PickedImageReads } from "./pickedImageReads";
+import { MAX_IMAGE_SELECTION } from "../shared/fileUploads";
 import { basename, extname, isAbsolute } from "node:path";
 import { app, BrowserWindow, ClipboardItem, clipboard, dialog, nativeImage, shell } from "electron";
 import { hostname } from "node:os";
@@ -116,8 +155,9 @@ import { BOUNDED_BUS_FEATURE } from "../shared/boundedBus";
 /** cutex capability: history reads may return media as `cutex-media:` references (design 025). */
 const HISTORY_MEDIA_REFS = "history-media-refs";
 import type { AdmissionRef, GuidesPreferences, HostSessionRow, SessionList, OwnerNotification, OwnerNotificationList, OwnerNotifyFilter, OwnerNotifySettingsPatch, ProjectsResponse, QueueItem, QueueMoveResult, QueueYieldResult } from "@cutex-desktop/protocol";
-import { SAFETY_CHECK_DISMISS, SAFETY_CHECK_GRANT } from "@cutex-desktop/protocol";
+import { OWNER_INGRESS, OWNER_INGRESS_ALL, supportsIngressSubmit, SAFETY_CHECK_DISMISS, SAFETY_CHECK_GRANT } from "@cutex-desktop/protocol";
 import { asRecord, isNotificationId, sanitizeOwnerNotifyPatch } from "../shared/ownerNotify";
+import { sanitizeOwnerNotifyAgentPatch, validAgentId, type OwnerNotifyAgentPatch, type OwnerNotifyAgentView } from "../shared/ownerNotifyAgent";
 import { ASK_DISPOSE_OUTCOMES, CONNECTION_CHANGED, jobCanCloseFollowUp, OWNER_DISPOSITION_UNSUPPORTED, ownerDispositionFeatureList, ownerDispositionSupport, type AskDisposeOutcome, type AskDisposeResult, type MessageEndFollowUpRequest, type MessageEndFollowUpResult, type OwnerDispositionSupport, type OwnerMessageSettlement } from "../shared/ownerDispositions";
 import { asDecision, asLevelsView, sanitizeEvaluate, sanitizeLevelsPatch, type NotificationDecision, type NotificationEvaluateRequest, type NotificationLevelsPatch, type NotificationLevelsView } from "../shared/notificationLevels";
 import { OWNER_REPLY_MAX, type OwnerNotifyAction, type OwnerNotifyResult, type SafetyCheckDecision, type SafetyCheckResult } from "../shared/ipc";
@@ -138,21 +178,27 @@ import type {
 } from "@cutex-desktop/protocol/codex/v2";
 import type { ThreadMemoryMode } from "@cutex-desktop/protocol/codex";
 import { checkDefaultsPatch } from "../shared/sessionDefaults";
+import { GEMINI_AUTHORITY_METHOD, checkGeminiAuthorityParams } from "../shared/geminiAuthority";
+import { AUTO_ONLINE_METHOD, checkAutoOnlineParams } from "../shared/autoOnline";
+import { OWNER_START_LOCK_METHOD, checkOwnerStartLockParams } from "../shared/ownerStartLock";
+import { ownerIngressWaitMessage } from "../shared/ipcInput";
 import { MAX_IMAGE_BYTES, SESSION_ACTION_METHODS, type DaemonApi, type DirBrowse, type ExtraInput, type ExperimentalFeaturesView, type PickedImage, type QueuePromoteResult, type SessionActionMethod, type SubmitOptions, type ThreadSearchHit, type ThreadSearchPage } from "../shared/ipc";
 import { ASK_COMMAND_METHODS, type ArtifactView, type AskAnswerPage, type AskCommandMethod, type AskDetail, type AskFilter, type AskSummary } from "../shared/ipc";
 import type { JobListPage, JobOutputPage, JobResult, JobRow, JobServiceCapabilities, JobStream } from "../shared/ipc";
 import { dataUrlImage, sanitizeExtraInput, uploadKind } from "../shared/input";
 import { shownSessions } from "../shared/hiddenSessions";
 import { queueMoveErrorKind, queueMoveErrorMessage } from "../shared/queueMove";
-import { queueSteerBusyDetail, queueSteerErrorDetail, queueSteerErrorKind, queueSteerErrorMessage, queueSteerRawDetail, type QueueSteerErrorKind } from "../shared/queueSteer";
+import { queueSteerBusyDetail, queueSteerErrorDetail, queueSteerErrorKind, queueSteerShownKind, queueSteerErrorMessage, queueSteerRawDetail, type QueueSteerErrorKind } from "../shared/queueSteer";
 import { imageDeliveryOf } from "../shared/imageDelivery";
 import { mergeableOwnerItem, mergeQueueInputs, planQueueMerge, queueMergeErrorMessage, type QueueMergeResult } from "../shared/queueMerge";
 import { RUNTIME_PRUNE_PLAN_TIMEOUT, type RuntimesWire } from "../shared/runtimes";
 import type { HostServiceInfo, UpgradeApplyRequest, UpgradeResult, UpgradeRollbackRequest, UpgradeRollbackResult, UpgradeRun, UpgradeSettings, UpgradeSettingsPatch, UpgradeStaging, UpgradeStatus } from "../shared/backendUpgrade";
+import { checkMaintenanceCommand, checkMaintenanceGrant, checkMaintenanceStart, isMaintenanceId, MAINTENANCE_PATH, readHostMaintenance, readMaintenanceGrant, readMaintenanceReceipt, type HostMaintenance, type MaintenanceGrant, type MaintenanceReceipt, type MaintenanceResult } from "../shared/hostMaintenance";
+import { checkHostUpgradeLookup, isHostUpgradePending, checkHostUpgradeStart, HOST_UPGRADE_PATH, isHostUpgradeId, isHostUpgradeRequestId, readHostUpgrade, readHostUpgradeOperation, readHostUpgradeReceipt, type HostUpgradeOperation, type HostUpgradeReceipt, type HostUpgradeView } from "../shared/hostUpgrade";
 import { COMPONENT_INDEX_CHECK_PATH, COMPONENT_NAME, componentConfigureBody, readComponentOperation, readComponentsList, sourceOnlyOffer, type ComponentAction, type ComponentRefusal, type ComponentConfigureRequest, type ComponentResult, type ComponentsList } from "../shared/components";
-import { consumeResultOf, resetCreditsViewOf, validIdempotencyKey, type ResetConsumeResult, type ResetCreditsView } from "../shared/resetCredits";
+import { consumeErrorOf, consumeResultOf, resetCreditsViewOf, validIdempotencyKey, type ResetConsumeResult, type ResetCreditsView } from "../shared/resetCredits";
 import { resetScheduleBody, resetScheduleViewOf, type ResetSchedulePolicy, type ResetScheduleView } from "../shared/resetCreditSchedule";
-import { effortFallbackOf, validActionId, type CreateAbandonResult } from "../shared/createAbandon";
+import { effortFallbackOf, permissionFallbackOf, validActionId, type CreateAbandonResult } from "../shared/createAbandon";
 import { autoPickPreviewOf, autoPickQuery, profilePickOf } from "../shared/profileAutoPick";
 import { credentialSourceBody, profileApiKey, variantBaseUrl, variantAddBody, variantIdOf, variantPatchBody, type ProfileRuntimeVariant, type VariantResult } from "../shared/profileVariants";
 import { antigravityStatusOf, type AntigravityRefreshResult, type AntigravityStatus } from "../shared/antigravity";
@@ -160,21 +206,22 @@ import { kimiAccountCreateBody, kimiAccountId, kimiAccountRenameBody, kimiLoginI
 import { claudeAccountCreateBody, claudeAccountId, claudeAccountKeyBody, claudeAccountRenameBody, DEFAULT_CLAUDE_ACCOUNT, writeOnlyApiKey, type ClaudeAccount, type ClaudeAccountCreate, type ClaudeAccountList, type ClaudeAccountRemoved, type ClaudeAccountRemoveResult, type ClaudeAccountResult, type ProfileQuotaDetail } from "../shared/claudeAccounts";
 import { directorRotationBody, ROTATION_ID } from "../shared/directorRotation";
 import { ccSwitchImportBody, type CcSwitchImportItem, type CcSwitchImportList, type CcSwitchImportResult } from "../shared/ccSwitchImport";
-import { artifactContentQuery, artifactDiffQuery, artifactId, artifactListQuery, artifactPatchBody, artifactPublishBody, artifactResolveBody, artifactVersionSel, type ArtifactContent, type ArtifactDeleteResult, type ArtifactDetail, type ArtifactDiff, type ArtifactList, type ArtifactListQuery, type ArtifactPatch, type ArtifactPatchResult, type ArtifactPublished, type ArtifactPublishRequest, type ArtifactPublishResult, type ArtifactResolveItem, type ArtifactSummary, type ArtifactUsage } from "../shared/artifactStore";
+import { artifactContentQuery, artifactDiffQuery, artifactId, artifactListQuery, artifactNotifyVersion, artifactReadersQuery, type ArtifactNotifyReadersResult, type ArtifactReadersPage, artifactPatchBody, artifactPublishBody, artifactResolveBody, artifactVersionSel, type ArtifactContent, type ArtifactDeleteResult, type ArtifactDetail, type ArtifactDiff, type ArtifactList, type ArtifactListQuery, type ArtifactPatch, type ArtifactPatchResult, type ArtifactPublished, type ArtifactPublishRequest, type ArtifactPublishResult, type ArtifactResolveItem, type ArtifactSummary, type ArtifactUsage } from "../shared/artifactStore";
 import { ALARM_ID, type AlarmCancelResult, type AlarmList, type AlarmView } from "../shared/alarms";
-import { asOwnerPin, OWNER_PIN_ID, OWNER_PINS_MAX_LIMIT, type OwnerPinChange, type OwnerPinList, type OwnerPinUpdateResult } from "../shared/ownerPins";
+import { asOwnerPin, OWNER_PIN_ANSWER_NOTE_MAX, OWNER_PIN_ANSWER_TEXT_MAX, OWNER_PIN_ID, OWNER_PINS_MAX_LIMIT, type OwnerPinAnswerRequest, type OwnerPinChange, type OwnerPinList, type OwnerPinUpdateResult } from "../shared/ownerPins";
 import { USAGE_SOURCE_ID, USAGE_SOURCE_KINDS, type UsageSource, type UsageSourceCreate, type UsageSourceDeleteResult, type UsageSourcePatch, type UsageSourceResult, type UsageSourcesView } from "../shared/usageSources";
 import { SKILL_ARCHIVE_ID, type SkillArchiveList, type SkillArchiveRecord, type SkillArchiveResult } from "../shared/skillsArchive";
 import { copyRequestBody, copySelectionBody, isSkillRuntime, validCopyRequest, validCopySelection, type RuntimeSkillList, type RuntimeSkillsAnswer, type SkillCopyAnswer, type SkillCopyPreview, type SkillCopyPreviewAnswer, type SkillCopyRequest, type SkillCopyResult, type SkillCopySelection, type SkillRuntime } from "../shared/runtimeSkills";
 import { WORKFLOW_RUN_ID, type WorkflowRunAction, type WorkflowRunList, type WorkflowRunView } from "../shared/workflows";
 import type { RestoreCandidates } from "../shared/runtimeRestore";
-import type { QuotaContinueResult, QuotaContinueView } from "../shared/quotaContinue";
+import type { QuotaContinueResult, QuotaContinueView, QuotaDefaults, QuotaDefaultsResult, QuotaSetting } from "../shared/quotaContinue";
+import { parseQuotaGuardView, quotaGuardBody, type QuotaGuardChange, type QuotaGuardResult, type QuotaGuardView } from "../shared/quotaGuard";
 import type { QuotaAttribution, QuotaHistory } from "../shared/quotaAttribution";
 import type { OwnDeviceRevoked, OwnDevices, PeerBindingResult, SelfProfile, SelfProfilePatch, TokenBindingResult, UserCreate, UserPatch, UsersList, UsersResult, UsersSettings, UserWriteResult } from "../shared/users";
 import type { HomeCoverUpload, HomeDoc, HomeImage, HomeResult, HomeView, ServiceTileAnswer } from "../shared/home";
 import type { IdentityChallenge, IdentityClaimResult, PersonKeyInput, PersonKeysResult } from "../shared/personIdentity";
-import { accessRefusalDetailsOf, clientTokenUpdateBody, DEVICE_SCOPES, readDeviceScope, readIssuedVia, readOwnerNewDevices, userAccessOf, type ClientTokenUpdate, type ClientTokenUpdated, type DeviceScope, type OwnerDeviceAck, type OwnerNewDevice, type TokenPersonAckResult } from "../shared/users";
-import { PEER_ID, peerAddBody, peerInviteBody, peerPatchBody, peersSettingsBody, type PeerAgents, type PeerAuditEntry, type PeerInvite, type PeerList, type PeerPatch, type PeerResult, type PeersSettingsPatch, type PeerView } from "../shared/peers";
+import { accessRefusalDetailsOf, canWriteProjectPicture, hostUserAccessOf, clientTokenUpdateBody, DEVICE_SCOPES, readDeviceScope, readIssuedVia, readOwnerNewDevices, userAccessOf, type ClientTokenUpdate, type ClientTokenUpdated, type DeviceScope, type OwnerDeviceAck, type OwnerNewDevice, type TokenPersonAckResult } from "../shared/users";
+import { ownerPairEpochBody, ownerPairUpgradeBody, ownHostRevertBody, type OwnHostApplied, type OwnHostRevert, type OwnHostSource, PEER_ID, peerAddBody, peerInviteBody, peerPatchBody, peersSettingsBody, peerUsageQuery, type PeerUsage, type PeerUsagePage, type PeerUsageQuery, type PeerAgents, type PeerAuditEntry, type PeerInvite, type PeerList, type PeerPatch, type PeerResult, type PeersSettingsPatch, type PeerView } from "../shared/peers";
 import { asStuckDiscarded, asStuckView, cleanMinAge, stuckDiscardRequest } from "../shared/agentBusStuck";
 import { sanitizeLaunch, type NewThreadDefaultsPatch } from "../shared/launch";
 import type { ClientState, OnlineClientView, RemoteCloseResult } from "../shared/remoteClose";
@@ -184,22 +231,46 @@ import { approvePairing, type PairingConfirm } from "./pairingInvites";
 import { paCommId, paCommPatchBody, paCommQuery } from "../shared/paContacts";
 import { approveRelayEnrollment, revokeRelayCertificate } from "./relayEnrollments";
 import { windowsSandboxReadinessOf } from "../shared/windowsSandbox";
-import { localDaemonSetup, readHostOwner, type HostOwner } from "../shared/hosts";
+import { HOST_EVENT_SESSION_ID, localDaemonSetup, readHostOwner, type HostOwner } from "../shared/hosts";
 import { isValidTokenId } from "../shared/hosts";
 import { SERVICES_WORKERS_FEATURE, SERVICES_WORKERS_FLAG, servicesSettingsPatch } from "../shared/servicesSettings";
 import { historyQuery, SERVICE_SLUG, settingsBody, type ServiceNotificationHistoryQuery } from "../shared/serviceNotificationQueries";
 import type { ServiceNotificationConfiguration, ServiceNotificationPage, ServiceNotificationSettings } from "../shared/serviceNotifications";
 import type { ClaudeRepinDone, ClaudeRepinResult, ClaudeRuntimeView } from "../shared/claudeRepin";
+import type { AcpRepinDone, AcpRepinResult, AcpRuntimeView } from "../shared/acpRepin";
+import { MEMBER_SCOPES_PATH, memberScopeRequest, parseMemberScopeRow, parseMemberScopes, type MemberScopeList, type MemberScopeRow } from "../shared/memberScope";
+import { externalUrlAllowed, serviceDirectUrl } from "./browser/services";
+import { pricePeriodParam, type PricePeriods } from "../shared/pricePeriods";
 import type { AgentSecurityPatch, ApprovalDecision, ApprovalDecisionOrigin, ApprovalDecisionResult, ApprovalRecord, CutexRefusal, RuntimePackageRun, RuntimePackageRunResult, RuntimePackagesView, MutationResult, ProfileCreateBody, ProfilePreset, NotificationLevel, ProfileAccountView, ServiceView, ServicesList, ServicesSettings, ServicesSettingsPatch, ProfileLogin, TerminalSummary, ProjectMemoryMutation, ProjectMemoryView, ProjectMutationOperation, BackgroundTerminal, CapabilitiesView, CatalogModelPatch, GlobalSettings, ProfileDetail, ProfileItem, ProfileModelsView, ProfilePatch, UserInstructions, AgentHarnessPreview, ClaudeCodeSources, ClaudePermissionRules, ClaudeSkillsImportList, ClaudeSkillsImportResult, SessionSandboxExtras, SessionSandboxExtrasPatch, FsDir, FsFile, GitStatus, UsageDimension, UsagePrices, UsageReport, UsageSourceFilter, WorkspaceScope, DaemonState, DesktopApi, DaemonEvents, ModelOption, QuotaConfigView, QuotaGauge, ServerRequestReply, SidebarSnapshot, DirectorRotation, DirectorRotationResult, DirectorRotationStart, StuckBusDiscardRequest, StuckBusDiscardResult, StuckBusView } from "../shared/ipc";
+import * as approvalRules from "./daemonApprovalRules";
+import { confirmRevertBody, memoryFilePath, memoryRefusal, memoryVersionPath, memoryVersionRefusal } from "./daemonMemory";
+import { artifactPublishRefusalOf, changedAtOf, changedOf, peersApiAbsent, profileOf, publicProfileItem, refusalOf } from "./daemonResponses";
+import { CLAUDE_CREATE_CODES, CLAUDE_KEY_CODES, credentialRefusal, publicProfileLogin } from "./credentialFailures";
+
+export { confirmRevertBody, memoryRefusal, memoryVersionRefusal } from "./daemonMemory";
+export { peersApiAbsent } from "./daemonResponses";
+
 // cutex-client SESSION_AVATAR_PICTURES_FEATURE / PEER_AGENT_AVATAR_PICTURES_FEATURE, spelled here like main's other
 // capability names (the capability path also runs under tests that mock the client).
 const SESSION_AVATAR_PICTURES_FEATURE = "session-avatar-pictures";
 const PEER_AGENT_AVATAR_PICTURES_FEATURE = "peer-agent-avatar-pictures";
+// Shared file transfer v1 (cutex-client fileTransfers), spelled here for the same reason; test/fileUploads pins them to the client's.
+const FILE_TRANSFER_BINARY = "file-transfer-binary-v1";
+const SESSION_FILE_ATTACHMENTS = "session-file-attachments-v1";
+const ARTIFACT_BINARY_DOWNLOAD = "artifact-binary-download-v1";
+const FILE_ATTACHMENTS_PER_MESSAGE = 8;
 
 /** What a queue-steer refusal carries after its kind: the native refusal, or an unknown outcome's raw answer (详情). */
 function steerErrorDetail(kind: QueueSteerErrorKind, error: CutexApiError): string {
   if (kind === "runtimeRefused") return queueSteerErrorDetail(error.details);
-  return kind === "outcomeUnknown" || kind === "unrecognized" ? queueSteerRawDetail(error.message, error.details) : "";
+  // The code on the owner's line (feedback: unknown / not retryable answers show their code).
+  if (kind === "notRetryable" || kind === "attachmentConflict") return error.code;
+  if (kind === "unrecognized") {
+    // An unknown steer_unavailable reason is the code the owner needs to quote (renderer queueSteerUnrecognizedCode).
+    const reason = (error.details as { reason?: unknown } | null | undefined)?.reason;
+    return queueSteerRawDetail(error.code === "steer_unavailable" && typeof reason === "string" ? `${error.message} (reason: ${reason})` : error.message, error.details);
+  }
+  return kind === "outcomeUnknown" ? queueSteerRawDetail(error.message, error.details) : "";
 }
 
 /** Keep protocol reason codes in diagnostics; never log input or native error messages. */
@@ -210,53 +281,6 @@ function logSteerFailure(method: string, sessionId: string, error: unknown, atte
   logError({ source: "queue-steer-preflight", method, sessionId, message: `${attempt ? "retrying a definite pre-send refusal" : "queue operation refused"} (${error.code}/${reason})`,
     code: error.code, reason: details?.reason, nativeCode: details?.nativeError?.code, resyncRequired: details?.resyncRequired === true,
     status: error.status, retryable: error.retryable, attempt });
-}
-
-/**
- * A 4xx cutex error as a refusal the renderer can explain. Thrown errors lose their code and
- * details over IPC, so mutations whose refusals the UI shows return this instead.
- */
-/** `cutex/access/changed` data → its `changedAt` (null when absent / malformed). */
-function changedAtOf(detail: unknown): string | null {
-  const at = (detail as { changedAt?: unknown } | null | undefined)?.changedAt;
-  return typeof at === "string" && at.length <= 64 ? at : null;
-}
-
-function memoryFilePath(projectId: string, file: string): string {
-  if (typeof projectId !== "string" || typeof file !== "string" || !projectId || !file) throw new Error("bad memory path");
-  return `/v2/projects/${encodeURIComponent(projectId)}/memory/${encodeURIComponent(file)}`;
-}
-
-/** A cutex memory refusal as data (`ProjectMemoryMutation`); transport and other failures still throw. */
-export function memoryRefusal(error: unknown): ProjectMemoryMutation {
-  if (!(error instanceof CutexApiError) || error.status >= 500 || error.status === 401 || error.status === 403) throw error;
-  if (error.code === "revision_conflict") {
-    const current = (error.details as { currentRevision?: unknown } | null | undefined)?.currentRevision;
-    return { ok: false, code: "revision_conflict", currentRevision: typeof current === "string" ? current : null, message: error.message };
-  }
-  const code = error.code === "invalid_memory_file" || error.code === "invalid_memory_content" || error.code === "memory_not_found" || error.code === "memory_index_read_only" ? error.code : "other";
-  return { ok: false, code, message: error.message };
-}
-
-function refusalOf(error: unknown): CutexRefusal | null {
-  if (!(error instanceof CutexApiError) || error.status >= 500) return null;
-  const details = error.details as { sessions?: unknown } | unknown[] | null | undefined;
-  const raw = Array.isArray(details) ? details : Array.isArray(details?.sessions) ? (details.sessions as unknown[]) : null;
-  const sessions = raw?.map((x): NonNullable<CutexRefusal["sessions"]>[number] => {
-    // variant_in_use lists bare ids.
-    if (typeof x === "string") return { cutexSessionId: x, displayName: x };
-    const r = x as Record<string, unknown>;
-    const id = String(r.cutexSessionId ?? r.cutex_session_id ?? r.id ?? "");
-    const ref = { cutexSessionId: id, displayName: String(r.displayName ?? r.display_name ?? id) };
-    // profile_in_use also counts archived agents (`lifecycle: "retired"`).
-    return r.lifecycle === "active" || r.lifecycle === "retired" ? { ...ref, lifecycle: r.lifecycle } : ref;
-  });
-  const message = error.message.startsWith(`${error.code}: `) ? error.message.slice(error.code.length + 2) : error.message;
-  const forkReferences = !Array.isArray(details) && (details as { nativeForkReferences?: unknown } | null | undefined)?.nativeForkReferences === true;
-  // owner_local_only / device_scope_denied / …: the action / scope the UI explains.
-  const access = accessRefusalDetailsOf(error.code, error.details);
-  const count = !Array.isArray(details) && typeof (details as { count?: unknown } | null | undefined)?.count === "number" ? (details as { count: number }).count : undefined;
-  return { code: error.code, message, ...(sessions ? { sessions } : {}), ...(forkReferences ? { forkReferences } : {}), ...(access ? { access } : {}), ...(count !== undefined ? { count } : {}) };
 }
 
 /** The host connection changed while an owner disposition read its capabilities: nothing was sent; safe to try again. */
@@ -276,42 +300,6 @@ async function mutation(run: () => Promise<unknown>): Promise<MutationResult> {
   }
 }
 
-const APPROVAL_RULE_KINDS = new Set(["managed_service", "service_lifetime", "static_root", "agent_profile", "ask_delivery", "browser_claim", "browser_open", "workflow_run"]);
-function approvalRuleBody(input: ApprovalRuleDraft): ApprovalRuleDraft {
-  if (!input || input.subject?.type !== "agent" || typeof input.subject.cutexSessionId !== "string" || !input.subject.cutexSessionId.startsWith("cutex.") || input.subject.cutexSessionId.length > 160) throw new Error("bad approval rule subject");
-  const kinds = Array.isArray(input.kinds) ? [...new Set(input.kinds)] : [];
-  const high = Array.isArray(input.highRiskKindsExplicit) ? [...new Set(input.highRiskKindsExplicit)] : [];
-  if (!kinds.length || kinds.some((kind) => !APPROVAL_RULE_KINDS.has(kind)) || high.some((kind) => !kinds.includes(kind))) throw new Error("bad approval rule kinds");
-  const mode = input.expiry?.mode;
-  if (!(["turn", "hour", "today", "revoked"] as const).includes(mode)) throw new Error("bad approval rule expiry");
-  const turn = input.expiry.turn;
-  if (mode === "turn" && (!turn || !Number.isSafeInteger(turn.runtimeGeneration) || turn.runtimeGeneration < 1 || typeof turn.turnId !== "string" || !turn.turnId || turn.turnId.length > 200)) throw new Error("bad approval rule turn");
-  const profiles = input.constraints?.profileIds ?? [];
-  if (!Array.isArray(profiles) || profiles.length > 100 || profiles.some((id) => typeof id !== "string" || !id || id.length > 160)) throw new Error("bad approval rule profiles");
-  const workflow = input.constraints?.workflow;
-  for (const value of [workflow?.maxAgents, workflow?.maxTokens]) if (value !== undefined && (!Number.isSafeInteger(value) || value! < 1)) throw new Error("bad approval rule workflow limit");
-  const projectId = input.projectId == null ? undefined : input.projectId;
-  if (projectId !== undefined && (typeof projectId !== "string" || !projectId || projectId.length > 160)) throw new Error("bad approval rule project");
-  return {
-    enabled: input.enabled === true,
-    subject: { type: "agent", cutexSessionId: input.subject.cutexSessionId, ...(typeof input.subject.displayName === "string" ? { displayName: input.subject.displayName.slice(0, 200) } : {}) },
-    ...(projectId ? { projectId } : {}), kinds, constraints: { ...(profiles.length ? { profileIds: profiles } : {}), ...(workflow ? { workflow: { ...(workflow.maxAgents ? { maxAgents: workflow.maxAgents } : {}), ...(workflow.maxTokens ? { maxTokens: workflow.maxTokens } : {}) } } : {}) },
-    expiry: { mode, ...(mode === "turn" ? { turn: { runtimeGeneration: turn!.runtimeGeneration, turnId: turn!.turnId } } : {}) },
-    highRiskKindsExplicit: high,
-  };
-}
-
-function approvalRuleId(id: string): string {
-  if (!/^aar-[A-Za-z0-9-]{1,60}$/.test(id)) throw new Error("bad approval rule id");
-  return id;
-}
-
-/** Profile routes answer `{ profile }`; tolerate a bare ProfileDetail too. */
-function profileOf(r: { profile?: ProfileDetail } | ProfileDetail): ProfileDetail {
-  const wrapped = (r as { profile?: ProfileDetail }).profile;
-  return wrapped && typeof wrapped === "object" ? wrapped : (r as ProfileDetail);
-}
-
 export type DaemonEmit = <K extends keyof DaemonEvents>(event: K, payload: DaemonEvents[K]) => void;
 
 /** Largest file uploaded as a session attachment (cutex `session-attachments` caps at 8 MiB). */
@@ -320,6 +308,24 @@ const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 const ARTIFACT_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 /** Read-only connection probes must not strand a host in `connecting` forever. */
 const CONNECTION_READ_TIMEOUT_MS = 15_000;
+// Only reads that may race the local stream's identity probe. Never defer writes,
+// cancellation, subscriptions or a user gesture across a reconnect.
+const LOCAL_RECHECK_READS = new Set<keyof DaemonApi>([
+  "capabilities", "sidebar", "bootstrap", "history", "historyMedia", "eventBlob",
+  "busMessages", "interactionHistoryPage", "inputGet", "inputList", "sessionWork", "sessionSearch",
+]);
+
+function localRecheck(signal: AbortSignal) {
+  let finish!: (verified: boolean) => void;
+  const verified = new Promise<boolean>(resolve => {
+    // One budget for this probe, independent of the longer transport timeout.
+    const timer = setTimeout(() => resolve(false), 1000);
+    finish = ok => { clearTimeout(timer); resolve(ok); };
+    signal.addEventListener("abort", () => finish(false), { once: true });
+  });
+  return { verified, finish };
+}
+
 /** Workspace watch: no message or keepalive (cutex: every 15 s) for this long = reconnect. */
 const WATCH_IDLE_TIMEOUT_MS = 45_000;
 /** Durable-change polling of a host not shown (DaemonService.setInView); shown hosts every 5 s. */
@@ -351,6 +357,27 @@ export class DaemonService implements DaemonApi {
   storageCleanupExecute(request: StorageCleanupExecuteRequest) { return storageCleanupApi(this.requireClient()).storageCleanupExecute(request); }
   storageCleanupHistory() { return storageCleanupApi(this.requireClient()).storageCleanupHistory(); }
   storageCleanupRun(runId: string) { return storageCleanupApi(this.requireClient()).storageCleanupRun(runId); }
+  storageDefaultDirectories() { return storageLocationsApi(this.requireClient()).storageDefaultDirectories(); }
+  setStorageDefaultDirectories(expectedRevision: number, changes: DefaultDirectoryChanges) { return storageLocationsApi(this.requireClient()).setStorageDefaultDirectories(expectedRevision, changes); }
+  archiveLocation() { return storageLocationsApi(this.requireClient()).archiveLocation(); }
+  setArchiveLocation(input: { path?: string | null; automatic?: boolean }) { return storageLocationsApi(this.requireClient()).setArchiveLocation(input); }
+  archivePreview(sessionIds: string[]) { return storageLocationsApi(this.requireClient()).archivePreview(sessionIds); }
+  archiveStart(id: string) { return storageLocationsApi(this.requireClient()).archiveStart(id); }
+  archiveJobs() { return storageLocationsApi(this.requireClient()).archiveJobs(); }
+  archiveJob(id: string) { return storageLocationsApi(this.requireClient()).archiveJob(id); }
+  workspaceMigrationPreview(sessionIds: string[]) { return storageLocationsApi(this.requireClient()).workspaceMigrationPreview(sessionIds); }
+  workspaceMigrationStart(requestId: string, sessions: { sessionId: string; confirmation: string }[]) { return storageLocationsApi(this.requireClient()).workspaceMigrationStart(requestId, sessions); }
+  workspaceMigrationJob(jobId: string) { return storageLocationsApi(this.requireClient()).workspaceMigrationJob(jobId); }
+  workspaceMigrationCancel(jobId: string) { return storageLocationsApi(this.requireClient()).workspaceMigrationCancel(jobId); }
+  storageTempRoot(rootId: string, after?: string) { return storageLocationsApi(this.requireClient()).storageTempRoot(rootId, after); }
+  storageTempRootRebind(rootId: string, expectedRevision: number) { return storageLocationsApi(this.requireClient()).storageTempRootRebind(rootId, expectedRevision); }
+  storageDirectoryRoot(rootId: string) { return storageLocationsApi(this.requireClient()).storageDirectoryRoot(rootId); }
+  storageDirectoryRootRebind(rootId: string, expectedRevision: number) { return storageLocationsApi(this.requireClient()).storageDirectoryRootRebind(rootId, expectedRevision); }
+  storageTempRootResetSessions(rootId: string, sessions: { sessionId: string; expectedRuntimeGeneration: number }[]) { return storageLocationsApi(this.requireClient()).storageTempRootResetSessions(rootId, sessions); }
+  archivedWorkspaces(query?: { limit?: number; after?: string }) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspaces(query); }
+  archivedWorkspace(projectId: string) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspace(projectId); }
+  archivedWorkspaceScan(projectId: string) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspaceScan(projectId); }
+  archivedWorkspaceCancelScan(projectId: string, scanId: string) { return archivedWorkspacesApi(this.requireClient()).archivedWorkspaceCancelScan(projectId, scanId); }
   storageRefresh(stores?: string[]) { return storageApi(this.requireClient()).storageRefresh(stores); }
   storageItems(storeId: string, query?: StorageItemQuery) { return storageApi(this.requireClient()).storageItems(storeId, query); }
   notesList(query?: NotesQuery) { return notesApi(this.requireClient()).notesList(query); }
@@ -386,7 +413,7 @@ export class DaemonService implements DaemonApi {
   paRemoteRequestDecision(body: import("../shared/personalAssistantsPhase1").PaRemoteRequestDecision) { return personalAssistantsApi(this.requireClient()).paRemoteRequestDecision(body); }
   paRemoteExpiredDecision(body: import("../shared/personalAssistantsPhase1").PaRemoteExpiredDecision) { return personalAssistantsApi(this.requireClient()).paRemoteExpiredDecision(body); }
   // 联络 (contract .claude/reports/pa-communications-contract-20261202.md; owner-only routes on the assistant's home host).
-  paCommunications(id: string, query?: { cursor?: string; limit?: number }): Promise<import("../shared/paContacts").PaCommPage> {
+  paCommunications(id: string, query?: { cursor?: string; mentionWakeCursor?: string; limit?: number }): Promise<import("../shared/paContacts").PaCommPage> {
     return this.requireClient().request("GET", `/v2/personal-assistants/${encodeURIComponent(paCommId(id))}/communications`, { query: paCommQuery(query, 200) });
   }
   paCommunicationsPatch(id: string, patch: import("../shared/paContacts").PaCommPatch): Promise<import("../shared/paContacts").PaCommPatchResult> {
@@ -418,6 +445,7 @@ export class DaemonService implements DaemonApi {
   paCancel(id: string, requestId: string, input: PaCancelInput) { return personalAssistantsApi(this.requireClient()).paCancel(id, requestId, input); }
   paOwnerRequests(query: PaOwnerRequestsQuery) { return personalAssistantsApi(this.requireClient()).paOwnerRequests(query); }
   paNotes(id: string, query?: PaNotesQuery) { return personalAssistantsApi(this.requireClient()).paNotes(id, query); }
+  paNoteDelete(id: string, input: PaNoteDelete) { return personalAssistantsApi(this.requireClient()).paNoteDelete(id, input); }
   paTemplates(id: string, query?: { cursor?: string | null; limit?: number }) { return personalAssistantsApi(this.requireClient()).paTemplates(id, query); }
   paTemplateConfirm(id: string, key: string | null, input: PaTemplateConfirmInput) { return personalAssistantsApi(this.requireClient()).paTemplateConfirm(id, key, input); }
   paTemplateStop(id: string, key: string, how: "pause" | "cancel", input: PaTemplateStopInput) { return personalAssistantsApi(this.requireClient()).paTemplateStop(id, key, how, input); }
@@ -435,7 +463,12 @@ export class DaemonService implements DaemonApi {
   paCalendarSubscriptionSync(id: string) { return personalAssistantsApi(this.requireClient()).paCalendarSubscriptionSync(id); }
   paCalendarSubscriptionRemove(id: string, input: PaCalendarSubscriptionRemove) { return personalAssistantsApi(this.requireClient()).paCalendarSubscriptionRemove(id, input); }
   private backgroundWork = new BackgroundWorkProjection();
+  /** Identical startup reads share one request (main/sharedReads); writes, host events and reconnects drop them. */
+  private readonly sharedReads = new SharedReads();
+  private readonly followedLists = new Set<"approvals" | "services">();
+  private listRevision = 0;
   /** Authority events seen during a list read, released as soon as that read settles. */
+  private readonly serviceReads = new Set<Map<string, ServiceView | null>>();
   private approvalReads = new Set<{ client: CutexClient; changes: Map<string, ApprovalRecord> }>();
   private sidebarRefresh = new SidebarRefresh<SidebarSnapshot>(2000);
   private retiredCache = new SidebarReadCache<SessionList>();
@@ -454,18 +487,22 @@ export class DaemonService implements DaemonApi {
   private capabilitiesRevision = 0;
   private accessRevision = 0;
   private client: CutexClient | null = null;
-  private endpoint: DaemonEndpoint | null = null;
+  private endpoint: (DaemonEndpoint & { expectedInstanceId?: string }) | null = null;
   private state: DaemonState = { kind: "connecting", baseUrl: "" };
   private hostFeed: EventFeed | null = null;
   /** Design 061: this host's attentionChanged events (started by the first attention snapshot read). */
   private attentionFeed: { client: CutexClient; feed: AttentionFeed } | null = null;
   private connectAttempt = 0;
   private connectRead: AbortController | null = null;
+  private pendingLocalCheck: ReturnType<typeof localRecheck> | null = null;
   private hostFeedAttempt = 0;
   private hostFeedRead: AbortController | null = null;
+  private awaitingFirstLive = false;
   private hostTraffic = new RecentFeedTraffic();
   private sessionTraffic = new RecentFeedTraffic();
   private sessionFeeds = new Map<string, EventFeed>();
+  /** The last permanent-delete preview per project: remediations run only from it, by index (shared/projectDelete). */
+  private projectDeletePreviews = new Map<string, ProjectDeletePreview>();
   private fullTextActive = 0;
   private fullTextQueue: { client: CutexClient; envelope: EventEnvelope; sessionId: string; feed: EventFeed; key: string }[] = [];
   private fullTextKeys = new Set<string>();
@@ -502,6 +539,7 @@ export class DaemonService implements DaemonApi {
   private archivedWanted = false;
   /** Local files the user picked in the image chooser (only these may be uploaded to a remote). */
   private pickedImages = new Set<string>();
+  private readonly pickedImageReads = new PickedImageReads();
 
   constructor(private readonly emit: DaemonEmit) {}
 
@@ -518,12 +556,13 @@ export class DaemonService implements DaemonApi {
   }
 
   /** Connect to a new daemon: everything tied to the previous one is torn down first. */
-  useEndpoint(endpoint: DaemonEndpoint, options: { remote: boolean }): void {
+  useEndpoint(endpoint: DaemonEndpoint & { expectedInstanceId?: string }, options: { remote: boolean }): void {
     this.teardown();
     this.remote = options.remote;
     // A copy: `retarget` mutates it in place so feeds / handles follow a moved tunnel port.
     this.endpoint = { ...endpoint };
-    this.client = new CutexClient(this.endpoint, { backgroundReads: true, fetch: daemonFetch });
+    this.sharedReads.clear();
+    this.client = new CutexClient(this.endpoint, { backgroundReads: true, fetch: this.sharedReads.clearingFetch(daemonFetch), desktopBuild });
     void this.connect();
   }
 
@@ -580,6 +619,7 @@ export class DaemonService implements DaemonApi {
    * notifications, big alerts) stays. Coming back opens them again, as after a switch.
    */
   detachViews(): void {
+    this.localClaudeLogin.cancel();
     for (const feed of this.sessionFeeds.values()) feed.stop();
     this.sessionFeeds.clear();
     this.sessionFeedAttempts.clear();
@@ -596,6 +636,11 @@ export class DaemonService implements DaemonApi {
 
   private teardown(): void {
     this.textRewrites.cancelAll();
+    void this.pickedImageReads.clear();
+    this.localClaudeLogin.cancel();
+    this.sharedReads.clear();
+    this.followedLists.clear();
+    this.serviceReads.clear();
     this.resetSessionDeltas();
     this.client?.dispose?.();
     this.mediaResyncSeen.clear();
@@ -620,8 +665,10 @@ export class DaemonService implements DaemonApi {
     this.hostFeedAttempt++;
     this.connectRead?.abort();
     this.connectRead = null;
+    this.pendingLocalCheck = null;
     this.hostFeedRead?.abort();
     this.hostFeedRead = null;
+    this.awaitingFirstLive = false;
     if (this.retryTimer) clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.hostFeed?.stop();
@@ -645,6 +692,7 @@ export class DaemonService implements DaemonApi {
 
   private setState(state: DaemonState): void {
     if (state.kind !== "connected") {
+      this.localClaudeLogin.cancel();
       this.backgroundWork = new BackgroundWorkProjection();
       this.retiredCache = new SidebarReadCache<SessionList>();
       this.sidebarRefresh = new SidebarRefresh<SidebarSnapshot>(2000);
@@ -713,8 +761,10 @@ export class DaemonService implements DaemonApi {
     });
   }
 
-  private async connect(probe = false): Promise<void> {
-    const client = this.requireClient();
+  private async connect(probe = false, verified?: () => void): Promise<void> {
+    // The host probe is the only request allowed before local identity is confirmed.
+    const client = this.client;
+    if (!client) return;
     const gen = this.gen;
     const attempt = ++this.connectAttempt;
     this.connectRead?.abort();
@@ -723,19 +773,36 @@ export class DaemonService implements DaemonApi {
     const timer = setTimeout(() => controller.abort(), CONNECTION_READ_TIMEOUT_MS);
     const current = () => gen === this.gen && attempt === this.connectAttempt;
     const baseUrl = client.endpoint.baseUrl;
+    const access = this.accessRevision;
     const wasConnected = probe && this.state.kind === "connected";
+    const check = wasConnected && !this.remote && this.endpoint?.expectedInstanceId ? localRecheck(controller.signal) : null;
+    this.pendingLocalCheck = check;
     if (!wasConnected) this.setState({ kind: "connecting", baseUrl });
     try {
       const host = await client.host({ signal: controller.signal });
       clearTimeout(timer);
       if (!current()) return;
-      if (!wasConnected) this.setState({ kind: "connected", baseUrl, hostId: host.hostId, ...(host.instanceId ? { instanceId: host.instanceId } : {}), ...(typeof host.platform === "string" ? { platform: host.platform } : {}) });
+      if (!this.remote && this.endpoint) {
+        const expected = this.endpoint.expectedInstanceId;
+        if (!localInstanceMatches(host.instanceId, expected)) {
+          // Stop all feeds and retries, including those of a surviving connection.
+          this.suspend({ kind: "error", baseUrl, message: "Local instance identity mismatch" }, { remote: false });
+          return;
+        }
+        // Legacy installations without an instance-id still pin the first
+        // identity the backend reports for all subsequent probes.
+        if (host.instanceId) this.endpoint.expectedInstanceId = host.instanceId;
+        this.connectRead = null;
+      }
+      if (!wasConnected) this.setState({ kind: "connected", baseUrl, hostId: host.hostId, ...(host.instanceId ? { instanceId: host.instanceId } : {}), ...(typeof host.platform === "string" ? { platform: host.platform } : {}), ...(typeof host.arch === "string" && host.arch ? { arch: host.arch } : {}) });
       // The daemon answers again (e.g. the SSH tunnel came back): session feeds waiting out their
       // backoff (up to 15 s) reconnect now instead of leaving the open agent stale.
       if (!wasConnected) {
         this.hostFeed?.reconnectNow();
         this.kickSessionFeeds();
       }
+      verified?.();
+      check?.finish(current() && this.endpoint?.baseUrl === baseUrl && this.accessRevision === access);
       if (!this.hostFeed) await this.startHostFeed();
     } catch (error) {
       if (!current()) return;
@@ -754,6 +821,8 @@ export class DaemonService implements DaemonApi {
       }, 5000);
     } finally {
       clearTimeout(timer);
+      check?.finish(false);
+      if (this.pendingLocalCheck === check) this.pendingLocalCheck = null;
       if (this.connectRead === controller) this.connectRead = null;
     }
   }
@@ -765,7 +834,8 @@ export class DaemonService implements DaemonApi {
   }
 
   private async startHostFeed(): Promise<void> {
-    const client = this.requireClient();
+    const client = this.activeClient();
+    if (!client) return;
     const gen = this.gen;
     const attempt = ++this.hostFeedAttempt;
     const current = () => gen === this.gen && attempt === this.hostFeedAttempt;
@@ -803,7 +873,7 @@ export class DaemonService implements DaemonApi {
     const feed = new EventFeed(
       client,
       {
-        event: (envelope) => { if (current()) { this.invalidateSidebarEvent(envelope); this.emit("hostEvent", withoutLiveImages(withoutCreatorPathsDetail(envelope))); this.resyncPartialMedia(envelope); } },
+        event: (envelope) => { if (current()) { if (eventChangesSharedReads(envelope)) this.sharedReads.clear(); this.invalidateSidebarEvent(envelope); this.emit("hostEvent", withoutLiveImages(withoutCreatorPathsDetail(envelope))); this.resyncPartialMedia(envelope); } },
         traffic: (sample) => { if (current()) this.hostTraffic.add(sample); },
         resync: (reason, detail) => {
           if (!current()) return;
@@ -823,22 +893,41 @@ export class DaemonService implements DaemonApi {
         },
         status: (status, error) => {
           if (!current()) return;
+          this.awaitingFirstLive = !statusWasLive && status === "connecting";
           if (status === "retrying" || (status === "connecting" && statusWasLive)) statusGap = true;
-          if (status === "live") statusWasLive = true;
+          const firstLive = !statusWasLive;
           if (status === "live" && statusGap) {
             statusGap = false;
-            // The process behind a surviving SSH endpoint may have been upgraded. The
-            // renderer's resync must read its new capabilities rather than our old cache.
-            this.invalidateCapabilities();
-            // Ephemeral status cannot be replayed from the durable cursor. Recover once
-            // per reconnect; events arriving during that snapshot still overlay its rows.
-            this.backgroundWork = new BackgroundWorkProjection();
-            this.sidebarRefresh = new SidebarRefresh<SidebarSnapshot>(2000);
-            this.invalidateSidebarParts(false);
-            // Status events before this moment were not streamed: only rows read before it are read again.
-            this.sessionDeltas?.invalidateActive(Date.now());
-            this.emit("hostResync", { reason: "session_status_reconnected" });
+            const resync = () => {
+              if (!current()) return;
+              // The process behind a surviving SSH endpoint may have been upgraded. The
+              // renderer's resync must read its new capabilities rather than our old cache.
+              this.invalidateCapabilities();
+              // Ephemeral status cannot be replayed from the durable cursor. Recover once
+              // per reconnect; events arriving during that snapshot still overlay its rows.
+              this.backgroundWork = new BackgroundWorkProjection();
+              this.sidebarRefresh = new SidebarRefresh<SidebarSnapshot>(2000);
+              this.invalidateSidebarParts(false);
+              // Status events before this moment were not streamed: only rows read before it are read again.
+              this.sessionDeltas?.invalidateActive(Date.now());
+              // A fresh feed jumps to the tail. Only lists requested before this handshake
+              // can have missed durable changes. An ordinary retry follows its cursor.
+              const refreshLists = firstLive && !refused && !this.restricted ? [...this.followedLists] : [];
+              if (refreshLists.length) {
+                // Advance and evict both entries synchronously before notifying readers.
+                // Otherwise a stale followedList retry could join its own pending promise.
+                this.listRevision++;
+                this.sharedReads.forget("approvals:pending");
+                this.sharedReads.forget("services");
+              }
+              this.emit("hostResync", { reason: "session_status_reconnected", ...(refreshLists.length ? { refreshLists } : {}) });
+            };
+            // A local stream can resume on the same port after a restart,
+            // before the transport retry timer would recheck the instance.
+            if (statusWasLive && !this.remote && this.endpoint?.expectedInstanceId) void this.connect(true, resync);
+            else resync();
           }
+          if (status === "live") statusWasLive = true;
           // A later HTTP answer/live stream cancels a not-yet-started transport probe.
           if ((status === "live" || error instanceof CutexApiError) && this.state.kind === "connected" && this.retryTimer) {
             clearTimeout(this.retryTimer);
@@ -873,13 +962,29 @@ export class DaemonService implements DaemonApi {
     feed.start();
   }
 
+  /** Wait before first dispatch only. The caller must repeat its IPC admission checks at dispatch. */
+  dispatchAfterLocalCheck<T>(method: keyof DaemonApi, dispatch: (waited: boolean) => Promise<T>): Promise<T> {
+    const check = this.pendingLocalCheck;
+    if (!check || !LOCAL_RECHECK_READS.has(method)) return dispatch(false);
+    const attempt = this.connectAttempt, generation = this.gen, access = this.accessRevision;
+    const instance = this.endpoint?.expectedInstanceId, url = this.endpoint?.baseUrl;
+    return check.verified.then(verified => {
+      if (!verified || generation !== this.gen || attempt !== this.connectAttempt || access !== this.accessRevision ||
+        this.remote || !instance || this.endpoint?.expectedInstanceId !== instance || this.endpoint.baseUrl !== url ||
+        !this.activeClient()) throw new Error(`not connected to ${CORE_NAME}`);
+      return dispatch(true);
+    });
+  }
+
   private requireClient(): CutexClient {
-    if (!this.client) throw new Error("not connected to a cutex daemon");
-    return this.client;
+    const client = this.activeClient();
+    if (!client) throw new Error(`not connected to ${CORE_NAME}`);
+    return client;
   }
 
   /** The active client and its generation (HostManager: revoke / test on the active host). */
   activeClient(): CutexClient | null {
+    if (!this.remote && this.endpoint?.expectedInstanceId && (this.connectRead || this.state.kind !== "connected")) return null;
     return this.client;
   }
 
@@ -993,6 +1098,18 @@ export class DaemonService implements DaemonApi {
     return client.sessions("active", { background: true });
   }
 
+  async sessionWork(sessionId: string, generation: number, turnId: string) {
+    const client = this.requireClient(), scope = this.gen, access = this.accessRevision;
+    const row = await client.session(sessionId, undefined, { background: true });
+    this.assertInputScope(client, scope);
+    const rt = row.runtime;
+    if (access !== this.accessRevision || row.cutexSessionId !== sessionId || rt.status !== "online" || !rt.appServerConnected ||
+        (rt.connectionReason && rt.connectionReason !== "request_outcome_unknown") ||
+        rt.runtimeGeneration !== generation || !turnId || rt.activeTurnId !== turnId) return null;
+    const work = row.workState && row.workState !== "unknown" ? row.workState : rt.workState;
+    return work === "held" || work === "generating" || work === "toolExecuting" ? work : null;
+  }
+
   sidebar(): Promise<SidebarSnapshot> {
     const client = this.requireClient(), generation = this.gen;
     const backgroundWork = this.backgroundWork;
@@ -1019,8 +1136,9 @@ export class DaemonService implements DaemonApi {
     if (inView) this.pollNow?.(); else this.polledAt = Date.now();
   }
 
-  /** At most every 400 ms (and the last one): the renderer peeks at the rows read so far. */
-  private progressAt = 0;
+  /** First update immediately, then the latest every 400 ms. Only sidebar() delivers the whole list:
+   * loaded equals the known total on every inline page, even when more pages follow. */
+  private progressAt = Number.NEGATIVE_INFINITY;
   private progressTimer: ReturnType<typeof setTimeout> | undefined;
   private sidebarProgress(catalog: SessionDeltaCatalog, loaded: number, total: number): void {
     const send = () => {
@@ -1031,7 +1149,7 @@ export class DaemonService implements DaemonApi {
     };
     if (this.progressTimer) clearTimeout(this.progressTimer);
     const wait = this.progressAt + 400 - Date.now();
-    if (wait <= 0 || loaded === total) send();
+    if (wait <= 0) send();
     else this.progressTimer = setTimeout(send, wait);
   }
 
@@ -1079,6 +1197,10 @@ export class DaemonService implements DaemonApi {
   }
 
   private invalidateAccess(): void {
+    this.followedLists.clear();
+    this.serviceReads.clear();
+    this.sharedReads.forget("approvals:pending");
+    this.sharedReads.forget("services");
     this.resetSessionDeltas();
     this.accessRevision++;
     this.backgroundWork = new BackgroundWorkProjection();
@@ -1101,6 +1223,12 @@ export class DaemonService implements DaemonApi {
 
   private invalidateSidebarEvent(envelope: EventEnvelope): void {
     const method = envelope.cutex?.method ?? "";
+    // The recovery snapshot may have been taken just before a live update.
+    if (method === "cutex/services/changed" && this.serviceReads.size) {
+      const change = envelope.cutex?.params as { slug?: string; reason?: string; service?: ServiceView } | undefined;
+      if (change?.slug) for (const changes of this.serviceReads)
+        changes.set(change.slug, change.reason === "removed" ? null : change.service ?? null);
+    }
     if (method === "cutex/approvals/changed") {
       const record = (envelope.cutex?.params as { approval?: ApprovalRecord } | undefined)?.approval;
       if (record && typeof record.approvalId === "string" && typeof record.state === "string") this.noteApprovalDuringRead(record);
@@ -1129,9 +1257,9 @@ export class DaemonService implements DaemonApi {
     if (method.startsWith("cutex/project/") || method.startsWith("cutex/projects/") || method.startsWith("cutex/agentManagement/"))
       this.sessionDeltas?.invalidate(); // Project membership/presentation is a separate authority.
     else if ((id && method && method !== "cutex/sessions/changed") || (method.startsWith("cutex/session/") && !method.includes("history/")) || method.startsWith("cutex/activity/") || method.startsWith("cutex/runtime/") ||
-        native.startsWith("turn/") || native.startsWith("thread/status") || native === "thread/name/updated" || native === "thread/settings/updated")
-      this.sessionDeltas?.invalidate(id);
-    else if (method.startsWith("cutex/components/") || method.startsWith("cutex/settings/") || method.startsWith("cutex/profiles/"))
+        native.startsWith("turn/") || native.startsWith("thread/status") || native === "thread/name/updated" || native === "thread/settings/updated") {
+      if (id !== HOST_EVENT_SESSION_ID) this.sessionDeltas?.invalidate(id);
+    } else if (method.startsWith("cutex/components/") || method.startsWith("cutex/settings/") || method.startsWith("cutex/profiles/"))
       this.sessionDeltas?.invalidateActive();
     if (method || native.startsWith("turn/") || native.startsWith("thread/status") || native === "thread/name/updated" || native === "thread/settings/updated")
       this.sidebarRefresh.invalidate();
@@ -1172,9 +1300,15 @@ export class DaemonService implements DaemonApi {
       if (error instanceof CutexApiError) return null;
       throw error;
     });
-    // Operator rosters start as soon as the projects are known, alongside the other sidebar reads.
+    const fetchesRosters = (list: ProjectsResponse) => list.projects.some(p => Number.isSafeInteger(p.operator_count) && p.operator_count! > 0);
     const operatorsRead = projectsRead.then(projects => projects ? operatorsCache.read(async () => {
-      const roster = await readProjectOperators(projects.projects, id => client.project(id, { background: true }));
+      // The first live handshake replaces these caches. Give it a short head start on the
+      // optional per-project fanout, without holding back the first sidebar or depending on SSE.
+      const current = () => this.operatorsCache === operatorsCache && this.client === client;
+      if (current() && !this.operatorsSettled && (this.hostFeedRead || this.awaitingFirstLive) && fetchesRosters(projects)) {
+        await new Promise<void>(resolve => setTimeout(resolve, 500));
+      }
+      const roster = await readProjectOperators(projects.projects, id => client.project(id, { background: true }), current);
       // Failed projections must be tried again, without retaining the old role.
       if (projects.projects.some(p => Number.isSafeInteger(p.operator_count) && p.operator_count! >= 0 && !Object.hasOwn(roster ?? {}, p.project_id)))
         operatorsCache.invalidate();
@@ -1194,7 +1328,7 @@ export class DaemonService implements DaemonApi {
     // The host's first sidebar does not wait for the projects' Operator rosters (one workspace read per project
     // with Operators; perf audit 2026-11-24 #5): it shows without them (Operator unknown, as for an older host) and
     // is read again once they are in. Later reads wait for them as before, so a replaced Operator never shows stale.
-    const fetchesOperators = !!projects?.projects.some(p => Number.isSafeInteger(p.operator_count) && p.operator_count! > 0);
+    const fetchesOperators = !!projects && fetchesRosters(projects);
     let projectOperators: Awaited<typeof operatorsRead>;
     if (this.operatorsSettled || !fetchesOperators) {
       projectOperators = await operatorsRead;
@@ -1212,8 +1346,12 @@ export class DaemonService implements DaemonApi {
     const claudeRuntime = active.claudeRuntime;
     const archivedPending = catalogValue ? catalogValue.archivedPending === undefined ? undefined : { count: catalogValue.archivedPending }
       : "pending" in retired ? { count: null } : undefined;
-    const partial = ("failed" in retired && retired.failed) || !!archivedPending || (!catalog && this.hiddenRefused);
-    return { active: active.sessions, retired: retired.sessions, projects, hostRows, operatorRestartRequired: this.operatorRestartNotices.current(active.sessions), ...(projectOperators ? { projectOperators } : {}), ...(claudeRuntime ? { claudeRuntime } : {}), ...(partial ? { partial: true as const } : {}), ...(archivedPending ? { archivedPending } : {}) };
+    const activeIncomplete = catalogValue ? !!catalogValue.missing : this.hiddenRefused;
+    const partial = ("failed" in retired && retired.failed) || !!archivedPending || activeIncomplete;
+    return { active: active.sessions, retired: retired.sessions, projects, hostRows, operatorRestartRequired: this.operatorRestartNotices.current(active.sessions), ...(projectOperators ? { projectOperators } : {}), ...(claudeRuntime ? { claudeRuntime } : {}),
+      ...(partial ? { partial: true as const } : {}),
+      ...(partial && !activeIncomplete ? { activeComplete: true as const } : {}),
+      ...(archivedPending ? { archivedPending } : {}) };
   }
 
   private supportsSessionDeltas(caps: CapabilitiesView | null): boolean {
@@ -1221,6 +1359,9 @@ export class DaemonService implements DaemonApi {
   }
 
   private resetSessionDeltas(): void {
+    if (this.progressTimer) clearTimeout(this.progressTimer);
+    this.progressTimer = undefined;
+    this.progressAt = Number.NEGATIVE_INFINITY;
     this.sessionDeltas?.dispose(); this.sessionDeltas = undefined;
     this.sessionDeltaProjectsVersion = -1;
     if (this.sessionDeltaPoll) clearInterval(this.sessionDeltaPoll);
@@ -1313,8 +1454,14 @@ export class DaemonService implements DaemonApi {
   }
 
   /** `opts.boundedBus`: an ordinary page open; sent as `bus=bounded` only to a host with bootstrap-bounded-bus. */
-  bootstrap(sessionId: string, turnLimit?: number, opts?: { boundedBus?: boolean }) {
+  async bootstrap(sessionId: string, turnLimit?: number, opts?: { boundedBus?: boolean }) {
     const client = this.requireClient();
+    if (opts?.boundedBus && this.capabilitiesCache.peek() === undefined) {
+      const generation = this.gen, access = this.accessRevision;
+      await this.negotiateSessionCapabilities(client);
+      this.assertInputScope(client, generation);
+      if (access !== this.accessRevision) throw new Error("access changed");
+    }
     const boundedBus = opts?.boundedBus === true && this.boundedBusClient === client;
     return client.bootstrap(sessionId, { turnLimit, mediaRefs: this.mediaRefs(client), ...(boundedBus ? { boundedBus } : {}) });
   }
@@ -1417,20 +1564,23 @@ export class DaemonService implements DaemonApi {
     }
   }
 
+  /** Join the connection's shared probe. Old or slow hosts still serve the compatibility form. */
+  private async negotiateSessionCapabilities(client: CutexClient): Promise<void> {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([this.readCapabilities(client, { signal: controller.signal }), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { controller.abort(); reject(new Error("session capability probe timed out")); }, 1_500);
+      })]);
+    } catch { /* Capability negotiation cannot stall a session open. */ }
+    finally { if (timer !== undefined) clearTimeout(timer); }
+  }
+
   async subscribe(sessionId: string, from: Parameters<DesktopApi["subscribe"]>[1]): Promise<void> {
     const client = this.requireClient();
     const attempt = ++this.sessionFeedAttempt;
     this.sessionFeedAttempts.set(sessionId, attempt);
-    if (this.liveDeltasClient !== client) {
-      const controller = new AbortController();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([this.readCapabilities(client, { signal: controller.signal }), new Promise<never>((_, reject) => {
-          timer = setTimeout(() => { controller.abort(); reject(new Error("live capability probe timed out")); }, 1_500);
-        })]);
-      } catch { /* Capability negotiation cannot stall the existing durable feed. */ }
-      finally { if (timer !== undefined) clearTimeout(timer); }
-    }
+    if (this.liveDeltasClient !== client) await this.negotiateSessionCapabilities(client);
     if (this.client !== client || this.sessionFeedAttempts.get(sessionId) !== attempt) return;
     // A new bootstrap advances the subscription checkpoint. Recover outcomes of
     // owner inputs that were held before it, without replaying native deltas into
@@ -1517,8 +1667,11 @@ export class DaemonService implements DaemonApi {
     // interrupt-send-many-v1: only with an interrupt and never with a join (the host refuses both combinations).
     const interruptSend = strategy === "interrupt" && !joinDelegation ? interruptSendSelection(options.interruptSend, clientUserMessageId) : undefined;
     const trace = { sessionId, clientUserMessageId, hostId: this.state.kind === "connected" ? this.state.hostId : undefined };
+    const extra = sanitizeExtraInput(options.extra ?? []);
+    // Plain files of the draft (shared file transfer 1C) are not input items: they go as `fileAttachments` below.
+    const uploadIds = extra.flatMap((item) => (item.type === "cutexFileUpload" ? [item.id] : []));
     const items = await traceSendStage({ ...trace, stage: "prepare-input" }, (record) => logError({ ...record }),
-      () => this.remoteInput(sessionId, sanitizeExtraInput(options.extra ?? []), client, generation));
+      () => this.remoteInput(sessionId, extra.filter((item) => item.type !== "cutexFileUpload"), client, generation));
     this.assertInputScope(client, generation);
     // An image-only message has no text item (cute-codex accepts any non-empty input list).
     const input = text.trim() || items.length === 0 ? [{ type: "text", text, text_elements: [] }, ...items] : items;
@@ -1533,14 +1686,27 @@ export class DaemonService implements DaemonApi {
     if (options.mentionGrants !== undefined && !mentionGrants) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "invalidIntent", retryable: false }));
     if (mentionGrants && caps?.featureList?.includes(MENTION_GRANTS_FEATURE) !== true) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "featureUnsupported", retryable: false }));
     if (mentionGrants && clientUserMessageId === undefined) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify({ code: "invalidIntent", retryable: false }));
+    // session-file-attachments-v1: the draft's committed files, only to a host that has them (an older host never sees the field).
+    if (uploadIds.length > FILE_ATTACHMENTS_PER_MESSAGE) throw new Error("file_attachments_too_many");
+    if (uploadIds.length && (caps?.featureList?.includes(SESSION_FILE_ATTACHMENTS) !== true || this.state.kind !== "connected")) throw new Error("file attachments are unavailable on this host");
+    const fileAttachments = uploadIds.length && this.state.kind === "connected" ? fileAttachmentsForSubmit(this.state.hostId, sessionId, uploadIds) : undefined;
+    const submitOptions = {
+      startIfOffline: joinDelegation ? false : startIfOffline, clientUserMessageId, joinDelegation,
+      ...(allowHeld ? { allowHeld: true } : {}), ...(interruptSend ? { interruptSend } : {}),
+      ...(mentionGrants ? { mentionGrants } : {}), ...(fileAttachments?.length ? { fileAttachments } : {}),
+    };
+    const ingressAll = caps?.featureList?.includes(OWNER_INGRESS_ALL) === true || caps?.features?.ownerIngressAllV1 === true;
+    const ingress = (ingressAll || caps?.featureList?.includes(OWNER_INGRESS) === true || caps?.features?.ownerIngressV1 === true)
+      && userAccessOf(caps).isOwner && supportsIngressSubmit(strategy, input, submitOptions, ingressAll);
     const hostTraffic = this.hostTraffic, sessionTraffic = this.sessionTraffic;
     const result = await traceSendStage({ ...trace, stage: "daemon-submit" }, (record) => logError({
       ...record, httpStages: httpTrace.snapshot(),
       hostSse: hostTraffic.snapshot(), sessionSse: sessionTraffic.snapshot(),
     }), async () => {
       try {
-        return await client.submitInput(sessionId, input, strategy, { startIfOffline: joinDelegation ? false : startIfOffline, clientUserMessageId, joinDelegation, ...(allowHeld ? { allowHeld: true } : {}), ...(interruptSend ? { interruptSend } : {}), ...(mentionGrants ? { mentionGrants } : {}), onHttpTrace: httpTrace.observe });
+        return await client.submitInput(sessionId, input, strategy, { ...submitOptions, ...(ingress ? { ingress: true, ...(ingressAll ? { ingressAll: true } : {}) } : {}), onHttpTrace: httpTrace.observe });
       } catch (error) {
+        if (error instanceof CutexApiError && error.ownerIngressBlocked) throw new Error(ownerIngressWaitMessage(error.retryAfterMs, error.code));
         // A grant refusal (per chip): said as such, so the composer keeps the draft and marks the chip.
         const grantError = mentionGrants ? mentionGrantErrorOf(error) : null;
         if (grantError) throw new Error(MENTION_GRANT_FAILURE + JSON.stringify(grantError));
@@ -1554,45 +1720,38 @@ export class DaemonService implements DaemonApi {
       }
     });
     this.assertInputScope(client, generation);
+    if (fileAttachments?.length) fileAttachmentsSent(uploadIds);
     return result;
   }
 
   // Files are chosen on this machine. Local host: sent as localImage paths; remote host: uploaded
   // on send (remoteInput), so the chosen paths are remembered.
   async pickImages(maxBytes?: number): Promise<PickedImage[]> {
-    const picked = await this.chooseImages(maxBytes);
-    for (const p of picked) if (!p.error && !p.shrunk) this.pickedImages.add(p.path);
-    return picked;
-  }
-
-  private async chooseImages(maxBytes?: number): Promise<PickedImage[]> {
+    const generation = this.gen;
+    const epoch = this.pickedImageReads.epoch;
     const limit = typeof maxBytes === "number" && maxBytes > 0 ? Math.min(maxBytes, MAX_IMAGE_BYTES) : MAX_IMAGE_BYTES;
     const win = BrowserWindow.getFocusedWindow() ?? appWindows()[0];
     const options = { properties: ["openFile", "multiSelections"] as ("openFile" | "multiSelections")[], filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }] };
     const r = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options);
-    if (r.canceled) return [];
-    return Promise.all(
-      r.filePaths.slice(0, 10).map(async (path): Promise<PickedImage> => {
-        const name = basename(path);
-        try {
-          const size = (await stat(path)).size;
-          if (size > IMAGE_SOURCE_MAX_BYTES) return { path, name, size, preview: null, error: "tooLarge" };
-          if (size > limit) {
-            // Over the agent's limit: shrunk here and sent inline instead of refused (owner 2026-12-02).
-            const shrunk = shrinkImage((b) => nativeImage.createFromBuffer(b), await readFile(path), { maxEdge: 2048, maxBytes: limit });
-            if (!shrunk) return { path, name, size, preview: null, error: "unreadable" };
-            return { path, name, size: shrunk.bytes.length, preview: `data:${shrunk.type};base64,${shrunk.bytes.toString("base64")}`, shrunk: true };
-          }
-          const ext = extname(path).slice(1).toLowerCase();
-          const mime = ext === "jpg" ? "image/jpeg" : `image/${ext}`;
-          // Thumbnail from the file itself (≤ 8 MB); the renderer downsizes it for display.
-          const preview = `data:${mime};base64,${(await readFile(path)).toString("base64")}`;
-          return { path, name, size, preview };
-        } catch {
-          return { path, name, size: 0, preview: null, error: "unreadable" };
-        }
-      }),
-    );
+    if (r.canceled || generation !== this.gen || epoch !== this.pickedImageReads.epoch) return [];
+    if (r.filePaths.length > MAX_IMAGE_SELECTION) throw new Error("image_selection_too_many");
+    const picked = await Promise.all(r.filePaths.map(path => this.pickedImageReads.add(path, limit)));
+    if (generation !== this.gen || epoch !== this.pickedImageReads.epoch) return [];
+    for (const p of picked) if (!p.error && !p.shrunk) this.pickedImages.add(p.path);
+    return picked;
+  }
+
+  readPickedImage(ticket: string): Promise<Uint8Array<ArrayBuffer>> {
+    return this.pickedImageReads.next(ticket);
+  }
+
+  releasePickedImages(tickets: string[]): Promise<void> {
+    return this.pickedImageReads.releaseMany(tickets);
+  }
+
+  // Main only. A new document may reuse this connection, never its pending chooser.
+  clearPickedImageReads(): Promise<void> {
+    return this.pickedImageReads.clear();
   }
 
   async interrupt(sessionId: string, threadId: string, turnId: string): Promise<void> {
@@ -1628,8 +1787,11 @@ export class DaemonService implements DaemonApi {
     }));
   }
 
-  async updateThreadSettings(sessionId: string, threadId: string, patch: Record<string, unknown>): Promise<void> {
-    await this.requireClient().native(sessionId, "thread/settings/update", { ...patch, threadId });
+  async updateThreadSettings(sessionId: string, threadId: string, patch: Record<string, unknown>): Promise<ThreadSettingsUpdateResult> {
+    const result = await this.requireClient().native<{ appliesOn?: unknown } | null | undefined>(sessionId, "thread/settings/update", { ...patch, threadId });
+    // Only the two known values pass to the renderer; anything else (older runtimes answer {} or nothing) = applied now.
+    const appliesOn = result && typeof result === "object" ? result.appliesOn : undefined;
+    return appliesOn === "now" || appliesOn === "nextTurn" ? { appliesOn } : {};
   }
 
   async profileQuota(profile: string, refresh = false): Promise<QuotaGauge[]> {
@@ -1646,12 +1808,18 @@ export class DaemonService implements DaemonApi {
     }
   }
 
-  async profileQuotaDetail(profile: string): Promise<ProfileQuotaDetail | null> {
+  async profileQuotaDetail(profile: string, options?: { cacheOnly?: boolean }): Promise<ProfileQuotaDetail | null> {
     if (typeof profile !== "string" || !profile || profile.length > 200) throw new Error("bad profile");
+    if (options !== undefined && (options === null || typeof options !== "object" || (options.cacheOnly !== undefined && typeof options.cacheOnly !== "boolean"))) throw new Error("bad options");
+    // cutex profile-quota-cache-only: the daemon's snapshot only (the renderer asks only when the host advertises it).
+    const cacheOnly = options?.cacheOnly === true;
     try {
-      const r = await this.requireClient().request<{ source?: string | null; gauges?: QuotaGauge[]; nativeQuota?: Record<string, unknown> | null }>("GET", `/v2/profiles/${encodeURIComponent(profile)}/quota`);
+      const r = await this.requireClient().request<{ source?: string | null; gauges?: QuotaGauge[]; nativeQuota?: Record<string, unknown> | null }>("GET", `/v2/profiles/${encodeURIComponent(profile)}/quota`, {
+        query: cacheOnly ? { cacheOnly: "true" } : undefined,
+      });
       return { source: r.source ?? null, gauges: r.gauges ?? [], nativeQuota: r.nativeQuota ?? null };
     } catch (error) {
+      if (cacheOnly && error instanceof CutexApiError && error.status === 422 && error.code === "quota_cache_unsupported") return { source: null, gauges: [], nativeQuota: null, cacheUnsupported: true };
       if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
       throw error;
     }
@@ -1676,10 +1844,15 @@ export class DaemonService implements DaemonApi {
     if (typeof profile !== "string" || !profile || profile.length > 200) throw new Error("bad profile");
     if (!body || typeof body.idempotencyKey !== "string" || !validIdempotencyKey(body.idempotencyKey)) throw new Error("bad idempotency key");
     const creditId = typeof body.creditId === "string" && body.creditId.length > 0 && body.creditId.length <= 200 ? body.creditId : undefined;
-    const raw = await this.requireClient().request<unknown>("POST", `/v2/profiles/${encodeURIComponent(profile)}/reset-credits/consume`, {
-      body: { idempotencyKey: body.idempotencyKey, ...(creditId ? { creditId } : {}) },
-    });
-    return consumeResultOf(raw);
+    try {
+      const raw = await this.requireClient().request<unknown>("POST", `/v2/profiles/${encodeURIComponent(profile)}/reset-credits/consume`, {
+        body: { idempotencyKey: body.idempotencyKey, ...(creditId ? { creditId } : {}) },
+      });
+      return consumeResultOf(raw);
+    } catch (error) {
+      if (error instanceof CutexApiError) return consumeErrorOf(error.status, error.code);
+      throw error;
+    }
   }
 
   /** `GET /v2/profiles/{p}/reset-credits/schedule` (cutex `profile-reset-credit-schedule`, Root only); null when the route is missing. */
@@ -1707,7 +1880,7 @@ export class DaemonService implements DaemonApi {
   mentionGrantList(query: { parentId?: string; state?: GrantState; cursor?: string }) { return this.grantsApi.mentionGrantList(query); }
   mentionGrantGet(grantId: string) { return this.grantsApi.mentionGrantGet(grantId); }
   mentionGrantRevoke(grantId: string, body: { actionId: string; expectedRevision: number }) { return this.grantsApi.mentionGrantRevoke(grantId, body); }
-  mentionGrantSubmission(messageId: string) { return this.grantsApi.mentionGrantSubmission(messageId); }
+  mentionGrantSubmission(messageId: string, recipientSessionId?: string) { return this.grantsApi.mentionGrantSubmission(messageId, recipientSessionId); }
 
   async readRateLimits(sessionId: string): Promise<Record<string, unknown> | null> {
     try {
@@ -1772,6 +1945,16 @@ export class DaemonService implements DaemonApi {
     const blobs = raw?.eventMediaBlobs === true || raw?.featureList?.some(feature => feature === EVENT_MEDIA_BLOBS_FEATURE || feature === "eventMediaBlobs");
     let caps = blobs && !raw?.featureList?.includes(EVENT_MEDIA_BLOBS_FEATURE)
       ? { ...raw!, featureList: [...(raw?.featureList ?? []), EVENT_MEDIA_BLOBS_FEATURE] } : raw;
+    if (caps?.features?.paParityV1 === true && !caps.featureList?.includes(PA_PARITY_FEATURE))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), PA_PARITY_FEATURE] };
+    if (caps?.features?.profileLoginHints === true && !caps.featureList?.includes(LOGIN_HINTS))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), LOGIN_HINTS] };
+    if (caps?.features?.profileKeyCheckV2 === true && !caps.featureList?.includes(CHECK_KEY))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), CHECK_KEY] };
+    if (caps?.features?.sameServiceProfileSwitchV1 === true && !caps.featureList?.includes(SAME_SERVICE_FEATURE))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), SAME_SERVICE_FEATURE] };
+    if (caps?.features?.profileAccountCleanup === true && !caps.featureList?.includes(ACCOUNT_CLEANUP_FEATURE))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), ACCOUNT_CLEANUP_FEATURE] };
     if (caps?.features?.runtimePruneV1 === true && !caps.featureList?.includes("runtime-prune-v1"))
       caps = { ...caps, featureList: [...(caps.featureList ?? []), "runtime-prune-v1"] };
     if (caps?.features?.profileAvatarStyleTheme32 === true && !caps.featureList?.includes(PROFILE_PORTRAIT_THEME_32_FEATURE))
@@ -1781,6 +1964,10 @@ export class DaemonService implements DaemonApi {
       caps = { ...caps, featureList: [...(caps.featureList ?? []), "profile-model-visibility"] };
     if (caps?.features?.liveTextDeltas === true && !caps.featureList?.includes(LIVE_DELTAS_FEATURE))
       caps = { ...caps, featureList: [...(caps.featureList ?? []), LIVE_DELTAS_FEATURE] };
+    if (caps?.features?.ownerIngressAllV1 === true && !caps.featureList?.includes(OWNER_INGRESS_ALL))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), OWNER_INGRESS_ALL] };
+    if (caps?.features?.ownerIngressV1 === true && !caps.featureList?.includes(OWNER_INGRESS))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), OWNER_INGRESS] };
     if (caps?.features?.ownerAdmissionHeldV1 === true && !caps.featureList?.includes("owner-admission-held-v1"))
       caps = { ...caps, featureList: [...(caps.featureList ?? []), "owner-admission-held-v1"] };
     if (caps?.features?.[FORMAL_RENAME_FLAG] === true && !caps.featureList?.includes(FORMAL_RENAME_FEATURE))
@@ -1799,6 +1986,11 @@ export class DaemonService implements DaemonApi {
     // `stopAnswerAdmissionV1`, …) also read as their kebab names.
     const dispositions = ownerDispositionFeatureList(caps).filter(feature => !caps?.featureList?.includes(feature));
     if (caps && dispositions.length) caps = { ...caps, featureList: [...(caps.featureList ?? []), ...dispositions] };
+    // 构筑 (G management v1): only the reserved boolean `workModesV1` === true (under features, or top level) opens it;
+    // a `work-modes-v1` string the host listed itself is dropped, so the renderer and the methods below see one answer.
+    if (caps) caps = { ...caps, featureList: [...(caps.featureList ?? []).filter((f) => f !== WORK_MODES_FEATURE), ...(workModesOn(caps) ? [WORK_MODES_FEATURE] : [])] };
+    if (caps?.features?.projectIconPictures === true && !caps.featureList?.includes("project-icon-pictures"))
+      caps = { ...caps, featureList: [...(caps.featureList ?? []), "project-icon-pictures"] };
     // session-avatar-pictures (also `features.sessionAvatarPictures`): direct session reads opt in to picture avatars.
     if (caps?.features?.sessionAvatarPictures === true && !caps.featureList?.includes(SESSION_AVATAR_PICTURES_FEATURE))
       caps = { ...caps, featureList: [...(caps.featureList ?? []), SESSION_AVATAR_PICTURES_FEATURE] };
@@ -1855,6 +2047,17 @@ export class DaemonService implements DaemonApi {
   async quotaAttribution(query: { profile: string; window: string }): Promise<QuotaAttribution | null> {
     try {
       return await this.requireClient().request<QuotaAttribution>("GET", "/v2/usage/quota-attribution", { query: { profile: query.profile, window: query.window } });
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** cutex `usage-price-periods`: the provider's price period now for one profile / model; null on hosts without it. */
+  async usagePricePeriods(query: { profile?: string | null; model?: string | null }): Promise<PricePeriods | null> {
+    try {
+      const r = await this.requireClient().request<PricePeriods>("GET", "/v2/usage/price-periods", { query: { profile: pricePeriodParam(query?.profile), model: pricePeriodParam(query?.model) } });
+      return r && Array.isArray(r.providers) ? r : null;
     } catch (error) {
       if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
       throw error;
@@ -1948,20 +2151,23 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().request<FsDir>("GET", `${this.scopePath(scope)}/fs/dir`, { query: { path } });
   }
 
-  fsFile(scope: WorkspaceScope, path: string, maxBytes?: number): Promise<FsFile> {
+  fsFile(scope: WorkspaceScope, path: string, maxBytes?: number, offset?: number): Promise<FsFile> {
+    if (offset !== undefined) return this.fileWindow(scope, path, offset, maxBytes);
     return this.cachedImageFile(`${this.scopePath(scope)}/fs/file`, path, maxBytes);
   }
 
   /** Owner-only host file read (cutex fs-file-read): previews a file outside every workspace root. */
-  hostFile(path: string, maxBytes?: number): Promise<FsFile> {
+  hostFile(path: string, maxBytes?: number, offset?: number): Promise<FsFile> {
+    if (offset !== undefined) return this.fileWindow(undefined, path, offset, maxBytes);
     return this.cachedImageFile("/v2/fs/file", path, maxBytes);
   }
 
   /**
-   * Main-only (file pages, main/frames.ts): one window of a file — the workspace route with `scope`, else
+   * File pages and preview navigation: one window of a file — the workspace route with `scope`, else
    * fs-file-read. `offset` is always sent; a cutex with fs-file-window echoes it in the body.
    */
-  fileWindow(scope: WorkspaceScope | undefined, path: string, offset: number, maxBytes: number): Promise<FsFile & { offset?: number; revision?: string }> {
+  fileWindow(scope: WorkspaceScope | undefined, path: string, offset: number, maxBytes?: number): Promise<FsFile> {
+    if (!Number.isSafeInteger(offset) || offset < 0) return Promise.reject(new Error("invalid file offset"));
     const route = scope ? `${this.scopePath(scope)}/fs/file` : "/v2/fs/file";
     return this.requireClient().request<FsFile & { offset?: number; revision?: string }>("GET", route, { query: { path, maxBytes, offset } });
   }
@@ -1993,16 +2199,29 @@ export class DaemonService implements DaemonApi {
     return image ? { ...meta, content: Buffer.from(image.bytes).toString("base64"), encoding: "base64", truncated: false, mime: image.mime } : original ?? await read();
   }
 
+  /** Main-only: this host's client for plain file uploads (session-file-attachments-v1 over file-transfer-binary-v1). */
+  async fileTransferClient(check: () => void): Promise<CutexClient> {
+    const client = this.requireClient();
+    const caps = await this.capabilities();
+    check();
+    if (!caps?.featureList?.includes(FILE_TRANSFER_BINARY) || !caps.featureList.includes(SESSION_FILE_ATTACHMENTS)) throw new Error("file attachments are unavailable on this host");
+    return client;
+  }
+
   /** Main-only byte transport; never exposed through DaemonApi or the renderer. */
   async copyTransport(source: CopySource, check: () => void) {
     const client = this.requireClient(), generation = this.generation;
     const caps = await this.capabilities();
     check();
     // A pinned artifact version is read through the artifact store; only a plain file needs the file transfer.
-    if (source.artifact ? !caps?.featureList?.includes("artifacts") : !caps?.featureList?.includes("fs-file-transfer-v1")) throw new Error(source.artifact ? "artifact reads are unavailable on this host" : "file transfer is unavailable on this host");
+    if (source.file && (!caps?.featureList?.includes(FILE_TRANSFER_BINARY) || !caps.featureList.includes(SESSION_FILE_ATTACHMENTS))) throw new Error("file attachments are unavailable on this host");
+    if (!source.file && (source.artifact ? !caps?.featureList?.includes("artifacts") : !caps?.featureList?.includes("fs-file-transfer-v1"))) throw new Error(source.artifact ? "artifact reads are unavailable on this host" : "file transfer is unavailable on this host");
     return remoteCopyTransport(client, source, () => {
       check();
       if (this.client !== client || this.generation !== generation) throw new Error("source connection changed");
+    }, {
+      artifactRaw: !!caps?.featureList?.includes(ARTIFACT_RAW_DOWNLOAD),
+      artifactBinary: !!caps?.featureList?.includes(FILE_TRANSFER_BINARY) && !!caps?.featureList?.includes(ARTIFACT_BINARY_DOWNLOAD),
     });
   }
 
@@ -2207,6 +2426,23 @@ export class DaemonService implements DaemonApi {
 
   // ---------- 转为智能体 (quick-chat-promote-v1) ----------
 
+  // ---------- managed worktree ownership (managed-worktrees-ownership-v1) ----------
+
+  async worktrees(filter: WorktreeFilter): Promise<WorktreeRow[]> {
+    const one = filter && typeof filter === "object" ? Object.keys(filter) : [];
+    const value = (filter as Record<string, unknown> | null)?.[one[0] ?? ""];
+    if (one.length !== 1 || !["projectId", "cutexSessionId"].includes(one[0]!) || typeof value !== "string" || !value || value.length > 200) throw new Error("bad worktree filter");
+    return worktreeRowsOf(await this.requireClient().request<unknown>("GET", worktreeListPath(filter)));
+  }
+
+  async registerExternalWorktree(request: ExternalWorktreeRequest): Promise<WorktreeRow> {
+    const { requestId, cutexSessionId, path } = request ?? ({} as ExternalWorktreeRequest);
+    if (typeof cutexSessionId !== "string" || !validRenameTarget(cutexSessionId) || typeof path !== "string" || !path.trim() || path.length > 4096) throw new Error("bad worktree registration");
+    const row = worktreeRowOf(await this.requireClient().request<unknown>("POST", "/v2/worktrees/external", { body: { requestId: requestIdOf(requestId) ?? randomUUID(), cutexSessionId, path } }));
+    if (!row) throw new Error("unexpected worktree registration answer");
+    return row;
+  }
+
   async promoteQuickChat(id: string, request: PromoteRequest): Promise<PromoteResult> {
     if (!validPromoteTarget(id) || !validPromoteRequest(request)) throw new Error("bad promote request");
     const body = { requestId: request.requestId, expectedRevision: request.expectedRevision, name: request.name, projectId: request.projectId };
@@ -2243,7 +2479,11 @@ export class DaemonService implements DaemonApi {
 
   async listProfiles(): Promise<{ defaultProfile: string | null; profiles: ProfileItem[] } | null> {
     try {
-      return await this.requireClient().request<{ defaultProfile: string | null; profiles: ProfileItem[] }>("GET", "/v2/profiles");
+      const client = this.requireClient();
+      return await this.sharedReads.get("profiles", async () => {
+        const reply = await client.request<{ defaultProfile: string | null; profiles: ProfileItem[] }>("GET", "/v2/profiles");
+        return Array.isArray(reply?.profiles) ? { ...reply, profiles: reply.profiles.map(publicProfileItem) } : null;
+      });
     } catch (error) {
       if (error instanceof CutexApiError && error.status === 404) return null;
       throw error;
@@ -2251,7 +2491,7 @@ export class DaemonService implements DaemonApi {
   }
 
   async getProfile(profile: string): Promise<ProfileDetail> {
-    return (await this.requireClient().request<{ profile: ProfileDetail }>("GET", this.profilePath(profile))).profile;
+    return profileOf(await this.requireClient().request<{ profile: ProfileDetail }>("GET", this.profilePath(profile)));
   }
 
   async patchProfile(profile: string, patch: ProfilePatch): Promise<ProfilePatchResult> {
@@ -2266,13 +2506,14 @@ export class DaemonService implements DaemonApi {
     }
     // Write-only fields are rebuilt here (shared/profileVariants.ts); errors never repeat a key.
     if (body.apiKey !== undefined && body.apiKey !== null) body.apiKey = profileApiKey(body.apiKey);
+    if (body.providerBaseUrl !== undefined && body.providerBaseUrl !== null) body.providerBaseUrl = variantBaseUrl(body.providerBaseUrl);
     if (body.credential !== undefined) body.credential = credentialSourceBody(body.credential);
     if (body.defaultVariant !== undefined && body.defaultVariant !== null) body.defaultVariant = variantIdOf(body.defaultVariant);
     if (body.kimiAccount !== undefined && body.kimiAccount !== null) body.kimiAccount = kimiAccountId(body.kimiAccount);
     // A style-only incompatibility has no mutation left. Return the current
     // profile with the same problem instead of sending an empty PATCH.
     const next = portraitProblem && !Object.keys(body).length ? await this.getProfile(profile)
-      : (await this.requireClient().request<{ profile: ProfileDetail }>("PATCH", this.profilePath(profile), { body })).profile;
+      : profileOf(await this.requireClient().request<{ profile: ProfileDetail }>("PATCH", this.profilePath(profile), { body }));
     return portraitProblem ? { ...next, portraitProblem } : next;
   }
 
@@ -2291,7 +2532,7 @@ export class DaemonService implements DaemonApi {
     const path = `${this.profilePath(profile)}/variants/${encodeURIComponent(variantIdOf(variantId))}`;
     try {
       const r = await this.requireClient().request<{ defaultVariant?: string | null; profile?: ProfileDetail }>("DELETE", path);
-      return { ok: true, defaultVariant: r?.defaultVariant ?? null, ...(r?.profile ? { profile: r.profile } : {}) };
+      return { ok: true, defaultVariant: r?.defaultVariant ?? null, ...(r?.profile ? { profile: profileOf(r.profile) } : {}) };
     } catch (error) {
       const refusal = refusalOf(error);
       if (refusal) return { ok: false, error: refusal };
@@ -2302,7 +2543,7 @@ export class DaemonService implements DaemonApi {
   private async variantCall(run: () => Promise<{ variant?: ProfileRuntimeVariant; profile: ProfileDetail }>): Promise<VariantResult> {
     try {
       const r = await run();
-      return { ok: true, profile: r.profile, variant: r.variant ?? null };
+      return { ok: true, profile: profileOf(r.profile), variant: r.variant ?? null };
     } catch (error) {
       const refusal = refusalOf(error);
       if (refusal) return { ok: false, error: refusal };
@@ -2328,10 +2569,11 @@ export class DaemonService implements DaemonApi {
   async createProfile(request: ProfileCreateBody): Promise<ProfileDetail> {
     // Forward only the known fields (cutex validates kind / preset / URL).
     const body: Record<string, unknown> = { name: request.name.trim(), kind: request.kind };
-    for (const k of ["preset", "baseUrl", "model"] as const) {
+    for (const k of ["preset", "model"] as const) {
       const v = request[k]?.trim();
       if (v) body[k] = v;
     }
+    if (request.baseUrl?.trim()) body.baseUrl = variantBaseUrl(request.baseUrl);
     if (request.interfaceBaseUrls !== undefined) {
       if (request.kind !== "apiKey" && request.kind !== "dsh") throw new Error("interface base URLs are only valid for API-key or DSH profiles");
       const urls = request.interfaceBaseUrls;
@@ -2378,6 +2620,54 @@ export class DaemonService implements DaemonApi {
     }
   }
 
+  private readonly localClaudeLogin = new LocalClaudeLogin();
+
+  async cancelDefaultClaudeLogin() {
+    this.localClaudeLogin.cancel();
+  }
+
+  async startDefaultClaudeLogin() {
+    const generation = this.generation;
+    const current = () => {
+      const caps = this.capabilitiesCache.peek();
+      return generation === this.generation && app.isPackaged && !this.remote && this.state.kind === "connected" &&
+        !!caps?.featureList?.includes("claude-accounts") && userAccessOf(caps).isOwner && hostUserAccessOf(caps).ownerLocal === true;
+    };
+    if (!current()) return false;
+    return this.localClaudeLogin.start(async () => {
+      const list = await this.claudeAccounts();
+      const account = list?.accounts.find(a => a.id === "default" && a.isDefault && a.kind === "subscription");
+      const dir = account?.loginCommand?.claudeConfigDir;
+      return typeof dir === "string" && account?.home === dir ? dir : null;
+    }, current, this.state.kind === "connected" ? this.state.instanceId : undefined);
+  }
+
+  async profileLoginHints() {
+    try {
+      return loginHintsOf(await this.requireClient().request("GET", "/v2/profile-login-hints"));
+    } catch { return null; } // Optional hints never prevent a manual sign-in.
+  }
+
+  async checkProfileKey(request: KeyCheckRequest) {
+    const body = checkBody(request);
+    try {
+      return checkResult(await this.requireClient().request("POST", "/v2/profile-presets/check-key", { body }));
+    } catch (error) {
+      // Never put a provider's error body on the IPC or debug error path.
+      if (body.preset === "custom" && error instanceof CutexApiError && error.status === 400) {
+        // A validated request with publicGatewayOnly is rejected by the old request parser.
+        if (error.code === "invalid_request" && error.message === "invalid_request: invalid key check request or missing confirmation") {
+          return { ...checkResult(null), gatewayUpgradeRequired: true as const };
+        }
+        if (error.code === "gateway_destination_restricted" || error.code === "invalid_request") {
+          return { ...checkResult(null), gatewayRestricted: true as const };
+        }
+      }
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      return checkResult(null);
+    }
+  }
+
   async duplicateProfile(profile: string, name: string): Promise<ProfileDetail> {
     return profileOf(await this.requireClient().request<{ profile: ProfileDetail }>("POST", this.profilePath(profile, "/duplicate"), { body: { name: name.trim() } }));
   }
@@ -2410,6 +2700,10 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().request<ImportReply>("POST", "/v2/profiles/import", { body: { bundle, name: name.trim(), onConflict: "fail" } });
   }
 
+  accountCleanup(request: CleanupRequest) {
+    return accountCleanup(this.requireClient(), request);
+  }
+
   deleteProfile(profile: string, options?: { archived?: "detach" }): Promise<MutationResult> {
     const query = options?.archived === "detach" ? "?archived=detach" : "";
     return mutation(() => this.requireClient().request("DELETE", this.profilePath(profile, query)));
@@ -2436,7 +2730,8 @@ export class DaemonService implements DaemonApi {
   }
 
   getSettings(): Promise<GlobalSettings> {
-    return this.requireClient().request<GlobalSettings>("GET", "/v2/settings");
+    const client = this.requireClient();
+    return this.sharedReads.get("settings", () => client.request<GlobalSettings>("GET", "/v2/settings"));
   }
 
   patchAgentSecurity(patch: AgentSecurityPatch): Promise<GlobalSettings> {
@@ -2464,10 +2759,35 @@ export class DaemonService implements DaemonApi {
   }
 
   private noteApprovalDuringRead(record: ApprovalRecord, client = this.client): void {
+    if (client === this.client) this.sharedReads.clear();
     for (const read of this.approvalReads) if (read.client === client) read.changes.set(record.approvalId, record);
   }
 
-  async approvals(state: "pending" | "all"): Promise<ApprovalRecord[] | null> {
+  /** An older request that finishes after the new stream opened must join the
+   * post-gap read instead of replacing its result (also for a late failure). */
+  private followedList<T>(list: "approvals" | "services", read: () => Promise<T>): Promise<T> {
+    const key = list === "approvals" ? "approvals:pending" : "services";
+    this.followedLists.add(list);
+    return this.sharedReads.get(key, async () => {
+      const revision = this.listRevision, access = this.accessRevision;
+      try {
+        const value = await read();
+        if (access !== this.accessRevision) throw new Error("access changed");
+        if (revision === this.listRevision) return value;
+      } catch (error) {
+        if (revision === this.listRevision || access !== this.accessRevision) throw error;
+      }
+      if (this.restricted) throw new Error("access changed");
+      return this.followedList(list, read);
+    });
+  }
+
+  approvals(state: "pending" | "all"): Promise<ApprovalRecord[] | null> {
+    if (state === "pending") return this.followedList("approvals", () => this.readApprovals(state));
+    return this.sharedReads.get(`approvals:${state}`, () => this.readApprovals(state));
+  }
+
+  private async readApprovals(state: "pending" | "all"): Promise<ApprovalRecord[] | null> {
     const { client, verify, paged } = await this.ownerPagesContext();
     const read = { client, changes: new Map<string, ApprovalRecord>() };
     this.approvalReads.add(read);
@@ -2522,7 +2842,7 @@ export class DaemonService implements DaemonApi {
 
   async approvalRules(): Promise<ApprovalRulesView | null> {
     try {
-      return await this.requireClient().request<ApprovalRulesView>("GET", "/v2/approval-rules");
+      return await approvalRules.read(() => this.requireClient());
     } catch (error) {
       if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
       throw error;
@@ -2530,32 +2850,28 @@ export class DaemonService implements DaemonApi {
   }
 
   confirmApprovalRule(rule: ApprovalRuleDraft, typedPhrase: string): Promise<{ confirmationToken: string; requiredPhrase: string; expiresInSeconds: number }> {
-    if (typeof typedPhrase !== "string" || typedPhrase.length > 500) throw new Error("bad approval rule confirmation");
-    return this.requireClient().request("POST", "/v2/approval-rules/confirm", { body: { rule: approvalRuleBody(rule), typedPhrase } });
+    return approvalRules.confirm(() => this.requireClient(), rule, typedPhrase);
   }
 
   createApprovalRule(expectedRevision: number, rule: ApprovalRuleDraft, confirmationToken?: string): Promise<ApprovalRuleMutation> {
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error("bad approval rule revision");
-    return this.requireClient().request("POST", "/v2/approval-rules", { body: { expectedRevision, rule: approvalRuleBody(rule), ...(confirmationToken ? { confirmationToken } : {}) } });
+    return approvalRules.create(() => this.requireClient(), expectedRevision, rule, confirmationToken);
   }
 
   patchApprovalRule(ruleId: string, expectedRevision: number, rule: ApprovalRuleDraft, confirmationToken?: string): Promise<ApprovalRuleMutation> {
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error("bad approval rule revision");
-    return this.requireClient().request("PATCH", `/v2/approval-rules/${encodeURIComponent(approvalRuleId(ruleId))}`, { body: { expectedRevision, rule: approvalRuleBody(rule), ...(confirmationToken ? { confirmationToken } : {}) } });
+    return approvalRules.patch(() => this.requireClient(), ruleId, expectedRevision, rule, confirmationToken);
   }
 
   deleteApprovalRule(ruleId: string, expectedRevision: number): Promise<ApprovalRuleMutation> {
-    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new Error("bad approval rule revision");
-    return this.requireClient().request("DELETE", `/v2/approval-rules/${encodeURIComponent(approvalRuleId(ruleId))}`, { body: { expectedRevision } });
+    return approvalRules.remove(() => this.requireClient(), ruleId, expectedRevision);
   }
 
   approvalRuleAudit(cursor = 0, limit = 100): Promise<ApprovalRuleAuditPage> {
-    if (!Number.isSafeInteger(cursor) || cursor < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 200) throw new Error("bad approval rule audit query");
-    return this.requireClient().request("GET", "/v2/approval-rules/audit", { query: { cursor, limit } });
+    return approvalRules.audit(() => this.requireClient(), cursor, limit);
   }
 
-  runtimePackages(): Promise<RuntimePackagesView | null> {
-    return this.requireClient().runtimePackages<RuntimePackagesView>();
+  runtimePackages(includeArchived?: boolean): Promise<RuntimePackagesView | null> {
+    if (includeArchived !== undefined && typeof includeArchived !== "boolean") throw new Error("bad includeArchived");
+    return this.requireClient().runtimePackages<RuntimePackagesView>({ includeArchived: includeArchived === true });
   }
 
   runtimePackageRun(runId: string): Promise<RuntimePackageRun | null> {
@@ -2563,9 +2879,10 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().runtimePackageRun<RuntimePackageRun>(runId);
   }
 
-  async startRuntimePackageRun(agentIds?: string[]): Promise<RuntimePackageRunResult> {
+  async startRuntimePackageRun(agentIds?: string[], includeArchived?: boolean): Promise<RuntimePackageRunResult> {
     checkAgentIds(agentIds);
-    return this.runtimePackageRunCall(() => this.requireClient().startRuntimePackageRun<RuntimePackageRun>(agentIds === undefined ? { all: true } : { agentIds: [...agentIds] }));
+    if (includeArchived !== undefined && typeof includeArchived !== "boolean") throw new Error("bad includeArchived");
+    return this.runtimePackageRunCall(() => this.requireClient().startRuntimePackageRun<RuntimePackageRun>(agentIds === undefined ? { all: true, includeArchived: includeArchived === true } : { agentIds: [...agentIds] }));
   }
 
   async revertRuntimePackageRun(runId: string, agentIds?: string[]): Promise<RuntimePackageRunResult> {
@@ -2783,7 +3100,8 @@ export class DaemonService implements DaemonApi {
     return parseFeatureProfileTestResult(await this.requireClient().request<unknown>("POST", "/v2/feature-profiles/test", { body }));
   }
 
-  pruneRuntimes(ids: string[]) { return this.requireClient().pruneRuntimes(ids); }
+  /** Only `discardUndo: true` passes on (the renderer's object is not forwarded). */
+  pruneRuntimes(ids: string[], options?: { discardUndo?: boolean }) { return this.requireClient().pruneRuntimes(ids, options?.discardUndo === true ? { discardUndo: true } : {}); }
 
   runtimes(): Promise<RuntimesWire | null> {
     return this.requireClient().runtimes<RuntimesWire>();
@@ -2798,8 +3116,11 @@ export class DaemonService implements DaemonApi {
   createClaudeAccount(request: ClaudeAccountCreate): Promise<ClaudeAccountResult> {
     const body = claudeAccountCreateBody(request);
     // cutex-client's createClaudeAccount refuses `apiKey` (its keyless contract); the inline key goes
-    // through the plain request with the same route and refusal handling.
-    if (body.apiKey !== undefined) return this.claudeAccountCall(() => this.requireClient().request<ClaudeAccount>("POST", "/v2/claude/accounts", { body: { ...body } }));
+    // through the plain request. Retain the known conflict without forwarding backend text to diagnostics.
+    if (body.apiKey !== undefined) return this.claudeAccountCall(
+      () => this.requireClient().request<ClaudeAccount>("POST", "/v2/claude/accounts", { body }),
+      CLAUDE_CREATE_CODES,
+    );
     return this.claudeAccountCall(() => this.requireClient().createClaudeAccount<ClaudeAccount>(body));
   }
 
@@ -2813,7 +3134,7 @@ export class DaemonService implements DaemonApi {
   setClaudeAccountKey(id: string, apiKey: string): Promise<ClaudeAccountResult> {
     const accountId = claudeAccountId(id);
     const patch = claudeAccountKeyBody(apiKey);
-    return this.claudeAccountCall(() => this.requireClient().updateClaudeAccount<ClaudeAccount>(accountId, patch));
+    return this.claudeAccountCall(() => this.requireClient().updateClaudeAccount<ClaudeAccount>(accountId, patch), CLAUDE_KEY_CODES);
   }
 
   async deleteClaudeAccount(id: string): Promise<ClaudeAccountRemoveResult> {
@@ -2898,7 +3219,7 @@ export class DaemonService implements DaemonApi {
   async refreshAntigravityStatus(): Promise<AntigravityRefreshResult> {
     try {
       const status = antigravityStatusOf(await this.requireClient().request<unknown>("POST", "/v2/antigravity/status/refresh", { body: {} }));
-      return status ? { ok: true, status } : { ok: false, error: { code: "invalid_response", message: "cutex sent no Antigravity status" } };
+      return status ? { ok: true, status } : { ok: false, error: { code: "invalid_response", message: `${CORE_NAME} sent no Antigravity status` } };
     } catch (error) {
       const refusal = refusalOf(error);
       if (refusal) return { ok: false, error: refusal };
@@ -2920,11 +3241,11 @@ export class DaemonService implements DaemonApi {
     }
   }
 
-  private async claudeAccountCall(call: () => Promise<ClaudeAccount>): Promise<ClaudeAccountResult> {
+  private async claudeAccountCall(call: () => Promise<ClaudeAccount>, credentialCodes?: readonly string[]): Promise<ClaudeAccountResult> {
     try {
       return { ok: true, account: await call() };
     } catch (error) {
-      const refusal = refusalOf(error);
+      const refusal = credentialCodes ? credentialRefusal(error, credentialCodes) : refusalOf(error);
       if (refusal) return { ok: false, error: refusal };
       throw error;
     }
@@ -2940,10 +3261,10 @@ export class DaemonService implements DaemonApi {
     }
   }
 
-  async createPairingCode(label?: string, userId?: string, scope?: DeviceScope): Promise<PairingCodeView> {
+  async createPairingCode(label?: string, userId?: string, scope?: DeviceScope, includeTailnet?: boolean): Promise<PairingCodeView> {
     if (scope !== undefined && scope !== null && !DEVICE_SCOPES.includes(scope)) throw new Error("bad scope");
     // The reply carries a one-time code: returned to the renderer only, never logged here.
-    const r = await this.requireClient().createPairingCode(typeof label === "string" ? label : undefined, { ...(typeof userId === "string" ? { userId } : {}), ...(scope ? { scope } : {}) });
+    const r = await this.requireClient().createPairingCode(typeof label === "string" ? label : undefined, { ...(typeof userId === "string" ? { userId } : {}), ...(scope ? { scope } : {}), ...(includeTailnet === true ? { includeTailnet: true } : {}) });
     const bound = (r as { userId?: unknown }).userId;
     const ttl = r.ttlSeconds;
     const granted = readDeviceScope(r.scope);
@@ -2965,7 +3286,7 @@ export class DaemonService implements DaemonApi {
     return this.usersCall(() => this.requireClient().pairingInvites());
   }
 
-  createPairingInvite(options: { userId?: string; scope?: DeviceScope; label?: string; deviceId?: string }): Promise<UsersResult<CreatedPairingInviteView>> {
+  createPairingInvite(options: { userId?: string; scope?: DeviceScope; label?: string; deviceId?: string; includeTailnet?: boolean }): Promise<UsersResult<CreatedPairingInviteView>> {
     const o = options && typeof options === "object" ? options : {};
     // The reply carries the invite secret (in `qr`): returned to the renderer only, never logged here.
     return this.usersCall(() => this.requireClient().createPairingInvite({
@@ -2974,6 +3295,8 @@ export class DaemonService implements DaemonApi {
       ...(typeof o.label === "string" ? { label: o.label } : {}),
       // 补开中继: existing-device mode (the host takes that device's user and scope).
       ...(typeof o.deviceId === "string" ? { deviceId: o.deviceId } : {}),
+      // r327: Tailscale addresses in the QR only when the owner ticked it.
+      ...(o.includeTailnet === true ? { includeTailnet: true } : {}),
     }));
   }
 
@@ -3187,6 +3510,17 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().request<GlobalSettings>("PATCH", "/v2/settings", { body: { proxy } });
   }
 
+  /** Feature project-workspace-root: where new projects go on this host. */
+  projectWorkspaceRoot(): Promise<ProjectWorkspaceRootView> {
+    return this.requireClient().request<ProjectWorkspaceRootView>("GET", "/v2/settings/project-workspace-root");
+  }
+
+  /** Owner only; null = back to the default. cutex checks the path (absolute, outside .cutex). */
+  setProjectWorkspaceRoot(root: string | null): Promise<ProjectWorkspaceRootView> {
+    if (root !== null && (typeof root !== "string" || !root.trim())) throw new Error("invalid project workspace root");
+    return this.requireClient().request<ProjectWorkspaceRootView>("PUT", "/v2/settings/project-workspace-root", { body: { root } });
+  }
+
   patchNewThreadDefaults(patch: NewThreadDefaultsPatch): Promise<GlobalSettings & { restartRequired: string[] }> {
     // Forward only the known kinds; cutex validates the field values (enums, absolute roots).
     const body: Record<string, unknown> = {};
@@ -3222,6 +3556,24 @@ export class DaemonService implements DaemonApi {
     }
   }
 
+  /** cutex r329 acp-runtime-repin: an Antigravity / Kimi / DSH agent's pin, the selected and previous components. */
+  acpRuntime(sessionId: string): Promise<AcpRuntimeView> {
+    return this.requireClient().request<AcpRuntimeView>("GET", `/v2/sessions/${encodeURIComponent(sessionId)}/acp-runtime`);
+  }
+
+  async repinAcpRuntime(sessionId: string, target: string, requestId?: string): Promise<AcpRepinResult> {
+    if (typeof target !== "string" || !target || target.length > 200) throw new Error("bad runtime target");
+    if (requestId !== undefined && (typeof requestId !== "string" || !requestId || requestId.length > 200)) throw new Error("bad request id");
+    try {
+      const done = await this.requireClient().request<AcpRepinDone>("POST", `/v2/sessions/${encodeURIComponent(sessionId)}/acp-runtime/repin`, { body: requestId ? { target, requestId } : { target } });
+      return { ok: true, done };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
   async claudeModelStatus(sessionId: string, threadId: string): Promise<unknown> {
     return this.requireClient()
       .native<unknown>(sessionId, "claude/model/status", { threadId })
@@ -3233,6 +3585,22 @@ export class DaemonService implements DaemonApi {
 
   sessionSkills(sessionId: string): Promise<unknown> {
     return this.requireClient().request<unknown>("GET", `/v2/sessions/${encodeURIComponent(sessionId)}/skills`);
+  }
+
+  /** `GET /v2/sessions/{id}/fork-reminder` (feature session-fork-reminder, owner). */
+  forkReminder(sessionId: string): Promise<unknown> {
+    return this.requireClient().request<unknown>("GET", `/v2/sessions/${encodeURIComponent(sessionId)}/fork-reminder`);
+  }
+
+  /** A toast undo can restore the remaining number of notices instead of turning them on forever. */
+  setForkReminder(sessionId: string, body: ForkReminderPut): Promise<unknown> {
+    const { actionId, reminderDismissed, reminderPolicy } = body;
+    const path = `/v2/sessions/${encodeURIComponent(sessionId)}/fork-reminder`;
+    if (reminderPolicy !== undefined) {
+      if (reminderDismissed !== undefined || reminderPolicy?.mode !== "firstN" || !validReminderLimit(reminderPolicy.limit)) throw new Error("invalid fork reminder policy");
+      return this.requireClient().request<unknown>("PUT", path, { body: { actionId, reminderPolicy: { mode: "firstN", limit: reminderPolicy.limit } } });
+    }
+    return this.requireClient().request<unknown>("PUT", path, { body: { actionId, reminderDismissed } });
   }
 
   sessionSandboxExtras(sessionId: string): Promise<SessionSandboxExtras> {
@@ -3270,7 +3638,23 @@ export class DaemonService implements DaemonApi {
   }
 
   services(): Promise<ServicesList> {
-    return this.requireClient().request<ServicesList>("GET", "/v2/services", { query: { visibility: "all" } });
+    const client = this.requireClient();
+    return this.followedList("services", async () => {
+      const changes = new Map<string, ServiceView | null>();
+      this.serviceReads.add(changes);
+      try {
+        const list = await client.request<ServicesList>("GET", "/v2/services", { query: { visibility: "all" } });
+        if (!changes.size) return list;
+        const rows = new Map(list.services.map(service => [service.slug, service]));
+        for (const [slug, service] of changes) {
+          if (service) rows.set(slug, service);
+          else rows.delete(slug);
+        }
+        return { ...list, services: [...rows.values()] };
+      } finally {
+        this.serviceReads.delete(changes);
+      }
+    });
   }
 
   serviceEligibleOwners(slug: string): Promise<import("../shared/serviceOwners").EligibleServiceOwners> {
@@ -3330,7 +3714,8 @@ export class DaemonService implements DaemonApi {
 
   async profileAccount(profile: string): Promise<ProfileAccountView | null> {
     try {
-      return await this.requireClient().request<ProfileAccountView>("GET", `${this.profilePath(profile)}/account`);
+      const view = await this.requireClient().request<ProfileAccountView>("GET", `${this.profilePath(profile)}/account`);
+      return view?.activeLogin ? { ...view, activeLogin: publicProfileLogin(view.activeLogin) } : view;
     } catch (error) {
       if (error instanceof CutexApiError && (error.status === 404 || error.code === "unsupported")) return null;
       throw error;
@@ -3339,17 +3724,17 @@ export class DaemonService implements DaemonApi {
 
   async profileLogin(profile: string, request: { type: "chatgpt" } | { type: "apiKey"; apiKey: string }): Promise<ProfileLogin> {
     const r = await this.requireClient().request<{ login: ProfileLogin }>("POST", `${this.profilePath(profile)}/login`, { body: request });
-    return r.login;
+    return publicProfileLogin(r.login, request.type === "apiKey");
   }
 
   async profileLoginStatus(profile: string, loginId: string): Promise<ProfileLogin> {
     const r = await this.requireClient().request<{ login: ProfileLogin }>("GET", `${this.profilePath(profile)}/login/${encodeURIComponent(loginId)}`);
-    return r.login;
+    return publicProfileLogin(r.login);
   }
 
   async profileLoginCancel(profile: string, loginId: string): Promise<ProfileLogin> {
     const r = await this.requireClient().request<{ login: ProfileLogin }>("POST", `${this.profilePath(profile)}/login/${encodeURIComponent(loginId)}/cancel`);
-    return r.login;
+    return publicProfileLogin(r.login);
   }
 
   profileLogout(profile: string): Promise<ProfileAccountView> {
@@ -3365,7 +3750,10 @@ export class DaemonService implements DaemonApi {
   }
 
   async createAgent(request: Parameters<DesktopApi["createAgent"]>[0]) {
-    const body: Record<string, unknown> = { requestId: randomUUID(), name: request.name, start: request.start };
+    const body: Record<string, unknown> = { requestId: requestIdOf(request.requestId) ?? randomUUID(), name: request.name, start: request.start };
+    // managed-worktrees-create-v1: only when chosen (older cutex refuses the field); the renderer checks the capability.
+    const worktree = worktreeOf(request.worktree);
+    if (worktree) body.worktree = worktree;
     if (request.projectId) body.projectId = request.projectId;
     if (request.cwd) body.cwd = request.cwd;
     if (request.profile) body.profile = request.profile;
@@ -3380,9 +3768,9 @@ export class DaemonService implements DaemonApi {
     const client = this.requireClient();
     let created: string | undefined;
     try {
-      const r = await client.request<{ cutexSessionId: string; effortFallback?: unknown; profilePick?: unknown }>("POST", "/v2/human/agents", { body });
+      const r = await client.request<{ cutexSessionId: string; effortFallback?: unknown; profilePick?: unknown; permissionFallback?: unknown }>("POST", "/v2/human/agents", { body });
       created = r.cutexSessionId;
-      return { cutexSessionId: r.cutexSessionId, effortFallback: effortFallbackOf(r.effortFallback), profilePick: profilePickOf(r.profilePick) };
+      return { cutexSessionId: r.cutexSessionId, effortFallback: effortFallbackOf(r.effortFallback), profilePick: profilePickOf(r.profilePick), permissionFallback: permissionFallbackOf(r.permissionFallback) };
     } finally {
       // Joining a project changes its summary too (the Director CAS reads its revision next).
       if (this.client === client) { this.invalidateSidebarParts(false); this.noteSidebarWrite(created); }
@@ -3422,12 +3810,15 @@ export class DaemonService implements DaemonApi {
     }
   }
 
-  async sessionAction(sessionId: string, method: SessionActionMethod, params: Record<string, unknown>) {
+  async sessionAction(sessionId: string, method: SessionActionMethod, params: Record<string, unknown>, requestId?: string) {
     if (!(SESSION_ACTION_METHODS as readonly string[]).includes(method)) throw new Error(`method not allowed: ${method}`);
     if (method === "cutex/session/defaults/update") checkDefaultsPatch(params);
+    if (method === GEMINI_AUTHORITY_METHOD) checkGeminiAuthorityParams(params);
+    if (method === AUTO_ONLINE_METHOD) checkAutoOnlineParams(params);
+    if (method === OWNER_START_LOCK_METHOD) checkOwnerStartLockParams(params);
     const client = this.requireClient();
     // A defaults save is never sent twice (Z5: the owner reviews a choice against one revision; no transport retry).
-    try { return await (method === "cutex/session/defaults/update" ? client.cutex<unknown>(sessionId, method, params, { retryable: false }) : client.cutex<unknown>(sessionId, method, params)); }
+    try { return await (method === "cutex/session/defaults/update" ? client.cutex<unknown>(sessionId, method, params, { retryable: false }) : requestId ? client.cutex<unknown>(sessionId, method, params, { requestId: requestIdOf(requestId) }) : client.cutex<unknown>(sessionId, method, params)); }
     catch (error) {
       // Restore refused because its own name is someone else's now: the renderer offers 改名 (shared/agentRename).
       const nameBlocked = method === "cutex/session/restore" ? restoreNameWire(error) : null;
@@ -3438,6 +3829,9 @@ export class DaemonService implements DaemonApi {
       // An old agent whose saved model / effort is no longer offered: the renderer offers 更换模型 (shared/pinnedModel).
       const pinned = pinnedModelWire(error);
       if (pinned) throw new Error(pinned);
+      // A registered default directory is unavailable: the renderer links to its recovery (shared/directoryRootBlock).
+      const directory = directoryRootWire(error);
+      if (directory) throw new Error(directory);
       // r295: the runtime could not be reached (classified by cutex): a fixed message, the renderer words it.
       const unreachable = method === "cutex/runtime/online" ? runtimeUnreachableWire(error) : null;
       if (unreachable) throw new Error(unreachable);
@@ -3462,13 +3856,48 @@ export class DaemonService implements DaemonApi {
 
   async forkSession(sessionId: string, request: SessionForkRequest): Promise<SessionForkResult> {
     const client = this.requireClient();
-    const result = forkResult(await this.sessionAction(sessionId, "cutex/session/fork", forkRequestParams(request)));
+    const result = forkResult(await this.sessionAction(sessionId, "cutex/session/fork", forkRequestParams(request), requestIdOf(request.requestId)));
     if (this.client === client) this.noteSidebarWrite(result.cutexSessionId);
     return result;
   }
 
   deleteSession(sessionId: string, expectedRevision?: number): Promise<MutationResult> {
     return mutation(() => this.sessionAction(sessionId, "cutex/session/delete", expectedRevision === undefined ? {} : { expectedRevision }));
+  }
+
+  incomingReview(sessionId: string, query: IncomingQuery = {}) {
+    const search = new URLSearchParams();
+    for (const key of ["cursor", "revertReviewId", "historicalCursor", "outboundCursor", "memoryCursor", "status", "limit"] as const) {
+      if (query[key] != null) search.set(key, String(query[key]));
+    }
+    if (!sessionId || sessionId === "." || sessionId === "..") throw new Error("Invalid incoming review session");
+    return this.requireClient().request<IncomingPage>("GET", `/v2/sessions/${encodeURIComponent(sessionId)}/incoming-review${search.size ? "?" + search : ""}`);
+  }
+
+  async prepareRevert(sessionId: string, params: PrepareRevert) {
+    const client = this.requireClient();
+    try { return await client.cutex<Awaited<ReturnType<IncomingReviewApi["prepareRevert"]>>>(sessionId, "cutex/session/history/prepareRevert", params); }
+    finally { if (this.client === client) this.noteSidebarWrite(sessionId); }
+  }
+
+  async confirmRevert(sessionId: string, params: ConfirmRevert) {
+    const client = this.requireClient();
+    try { return await client.cutex<Awaited<ReturnType<IncomingReviewApi["confirmRevert"]>>>(sessionId, "cutex/session/history/confirmRevert", confirmRevertBody(params)); }
+    finally { if (this.client === client) this.noteSidebarWrite(sessionId); }
+  }
+
+  async closeRevertReview(sessionId: string, params: CloseReview) {
+    const client = this.requireClient();
+    try { return await client.cutex<Awaited<ReturnType<IncomingReviewApi["closeRevertReview"]>>>(sessionId, "cutex/session/history/closeRevertReview", params); }
+    finally { if (this.client === client) this.noteSidebarWrite(sessionId); }
+  }
+
+  reviewIncoming(sessionId: string, params: ReviewIncoming) {
+    return this.requireClient().cutex<Awaited<ReturnType<IncomingReviewApi["reviewIncoming"]>>>(sessionId, "cutex/input/reviewIncoming", params);
+  }
+
+  setIncomingHold(sessionId: string, params: SetIncomingHold) {
+    return this.requireClient().cutex<Awaited<ReturnType<IncomingReviewApi["setIncomingHold"]>>>(sessionId, "cutex/input/setIncomingHold", params);
   }
 
   async revertHistory(sessionId: string, beforeTurnId: string, expectedRevision: number, options?: { rewindFiles?: boolean }) {
@@ -3480,8 +3909,8 @@ export class DaemonService implements DaemonApi {
   }
 
   /**
-   * The owner undoes a Director's member-settings change (cutex `project-member-settings-v1`): cutex puts back each
-   * setting's previous value if it still has the value that change set, and records the undo as its own event.
+   * The owner undoes a Director or assistant member-settings change: cutex restores each previous value if it
+   * still has the value set by the original change, and records the undo as its own event.
    */
   async revertMemberSettings(sessionId: string, eventId: string): Promise<MemberSettingsRevertResult> {
     if (typeof sessionId !== "string" || !sessionId || typeof eventId !== "string" || !eventId) throw new Error("Invalid member settings revert");
@@ -3505,7 +3934,7 @@ export class DaemonService implements DaemonApi {
     const params = request.dryRun ? { turnId, dryRun: true } : { turnId, dryRun: false, expectedPlanDigest: request.expectedPlanDigest };
     try {
       const plan = filesRevertPlan(await this.requireClient().cutex<unknown>(sessionId, FILES_REVERT_METHOD, params));
-      return plan ? { ok: true, plan } : { ok: false, code: "invalid_response", message: "cutex returned no revert plan", plan: null, journalPath: null };
+      return plan ? { ok: true, plan } : { ok: false, code: "invalid_response", message: `${CORE_NAME} returned no revert plan`, plan: null, journalPath: null };
     } catch (error) {
       if (error instanceof CutexApiError) return filesRevertFailure(error.code, error.message, error.details);
       if (error instanceof CutexUnreachableError) return { ok: false, code: "unreachable", message: error.message, plan: null, journalPath: null };
@@ -3598,8 +4027,9 @@ export class DaemonService implements DaemonApi {
     this.projectWatches.delete(watchId);
   }
 
-  async subAgentThread(sessionId: string, threadId: string, opts?: { includeTurns?: boolean }): Promise<unknown> {
-    return this.requireClient().native<unknown>(sessionId, "thread/read", { threadId, includeTurns: opts?.includeTurns !== false });
+  async subAgentThread(sessionId: string, threadId: string, opts?: { mode?: SubAgentReadMode }): Promise<unknown> {
+    const client = this.requireClient();
+    return readSubAgentThread((method, params) => client.native<unknown>(sessionId, method, params), threadId, opts?.mode ?? "full");
   }
 
   async searchThread(sessionId: string, threadId: string, term: string, cursor?: string | null): Promise<ThreadSearchPage> {
@@ -3619,19 +4049,82 @@ export class DaemonService implements DaemonApi {
     finally { if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); } }
   }
 
-  async projectMutation(projectId: string, expected: { authorityEpoch: number; projectRevision: number }, operation: ProjectMutationOperation) {
+  async projectMutation(projectId: string, expected: { authorityEpoch: number; projectRevision: number }, operation: ProjectMutationOperation, opts?: { actionId?: string }) {
+    // One id for an archive / restore confirm and its retries (shared/projectMutationAction); else a fresh one.
+    const actionId = projectActionIdOf(opts);
     const client = this.requireClient();
     try { return await client.request<unknown>("POST", "/v2/agent-management/project-mutations", {
       body: {
         schema: "cutex/human-management-project-mutation/v1",
-        action_id: `desktop-${randomUUID()}`,
+        action_id: actionId,
         project_id: projectId,
         expected_authority_epoch: expected.authorityEpoch,
         expected_project_revision: expected.projectRevision,
         operation,
       },
     }); }
+    catch (e) {
+      // A confirm with its own id (archive / restore) learns here, where the status is still known, whether the
+      // reply proves anything: a lost one reads `outcome_unknown: …` so the renderer can offer the same request again.
+      if (opts?.actionId !== undefined && writeErrorOutcome(e).outcome === "unknown") throw new Error(`${OUTCOME_UNKNOWN}: ${e instanceof Error ? e.message : String(e)}`);
+      throw e;
+    }
     finally { if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); } }
+  }
+
+  // ---- permanent project deletion (cutex project-permanent-delete-v1; shared/projectDelete) ----
+
+  /** `GET …/projects/{id}/delete-preview` (read-only); kept for projectDeleteAction. */
+  async projectDeletePreview(projectId: string): Promise<ProjectDeletePreviewResult> {
+    try {
+      const raw = await this.requireClient().request<unknown>("GET", `/v2/agent-management/projects/${encodeURIComponent(projectId)}/delete-preview`);
+      const preview = readPreview(raw);
+      this.projectDeletePreviews.set(projectId, preview);
+      return { ok: true, preview };
+    } catch (error) {
+      return { ok: false, error: deleteFailure(error) };
+    }
+  }
+
+  /**
+   * One remediation of the kept preview (`digest` must still be its digest): the request cutex filled in, with a fresh
+   * id; `resume_delete` continues the original delete. Paths outside the contract are refused here.
+   */
+  async projectDeleteAction(projectId: string, digest: string, blocker: number, action: number): Promise<ProjectDeleteActionResult> {
+    const preview = this.projectDeletePreviews.get(projectId);
+    const chosen = preview && preview.previewDigest === digest ? preview.blockers[blocker]?.actions[action] : undefined;
+    if (!chosen) return { ok: false, error: { code: "project_delete_preview_stale", message: "read the preview again", status: null, uncertain: false } };
+    const request = actionRequest(chosen, projectId, randomUUID());
+    if (!request) return { ok: false, error: { code: "action_not_supported", message: `${chosen.code} ${chosen.path}`, status: null, uncertain: false } };
+    if (request.kind === "resume") {
+      const result = await this.projectDelete(projectId, request.request);
+      return result.ok ? { ok: true } : result;
+    }
+    const client = this.requireClient();
+    try {
+      await client.request<unknown>("POST", request.path, { body: request.body });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: deleteFailure(error) };
+    } finally {
+      if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); }
+    }
+  }
+
+  /** `POST …/projects/{id}/delete` with `{actionId, previewDigest}`; the same request again continues it or returns its receipt. */
+  async projectDelete(projectId: string, request: ProjectDeleteRequest): Promise<ProjectDeleteResult> {
+    if (typeof request?.actionId !== "string" || typeof request.previewDigest !== "string") throw new Error("invalid_request: actionId and previewDigest");
+    const body = { actionId: request.actionId, previewDigest: request.previewDigest };
+    const client = this.requireClient();
+    try {
+      const receipt = readReceipt(await client.request<unknown>("POST", `/v2/agent-management/projects/${encodeURIComponent(projectId)}/delete`, { body }));
+      this.projectDeletePreviews.delete(projectId);
+      return { ok: true, receipt };
+    } catch (error) {
+      return { ok: false, error: deleteFailure(error, body) };
+    } finally {
+      if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); }
+    }
   }
 
   /**
@@ -3661,6 +4154,31 @@ export class DaemonService implements DaemonApi {
     } catch (e) { return writeErrorOutcome(e); }
   }
 
+  async projectIconPicture(projectId: string, version: string): Promise<{ dataUrl: string } | null> {
+    if (!projectId || typeof projectId !== "string" || typeof version !== "string" || !PICTURE_VERSION.test(version)) return null;
+    const client = this.requireClient(), generation = this.gen;
+    const picture = await readAgentPicture(currentImageCache(), this.imageCacheScope(client), version, async () => {
+      const image = await client.projectIconPicture(projectId, version);
+      this.assertInputScope(client, generation);
+      return image && { bytes: new Uint8Array(Buffer.from(image.data, "base64")), mime: image.contentType };
+    }, ["project-icon", projectId]);
+    this.assertInputScope(client, generation);
+    return picture;
+  }
+
+  async putProjectIconPicture(projectId: string, write: import("@cutex-desktop/cutex-client").ProjectPictureWrite): Promise<void> {
+    const client = this.requireClient(), generation = this.gen;
+    const caps = await this.readCapabilities(client);
+    this.assertInputScope(client, generation);
+    if (!caps?.featureList?.includes("project-icon-pictures") || !canWriteProjectPicture(hostUserAccessOf(caps))) {
+      throw new Error("project icon picture write unavailable");
+    }
+    try {
+      await client.putProjectIconPicture(projectId, write);
+      this.assertInputScope(client, generation);
+    } finally { if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); } }
+  }
+
   async projectPresentation(projectId: string, expected: { authorityEpoch: number; presentationRevision: number }, presentation: ProjectPresentationUpdate) {
     const client = this.requireClient();
     try { return await client.request<unknown>("POST", "/v2/agent-management/project-presentation", {
@@ -3673,6 +4191,19 @@ export class DaemonService implements DaemonApi {
       },
     }); }
     finally { if (this.client === client) { this.invalidateSidebarParts(); this.noteSidebarWrite(); } }
+  }
+
+  /** Members' 职责 (cutex project-member-scope-v1, owner only): the local memberships that have one. */
+  async memberScopes(): Promise<MemberScopeList> {
+    return parseMemberScopes(await this.requireClient().request<unknown>("GET", MEMBER_SCOPES_PATH));
+  }
+
+  /** Sets (or, with null / "", clears) one member's 职责; checked here, so only this field is ever sent. */
+  async memberScopeSet(projectId: string, sessionId: string, scope: string | null): Promise<MemberScopeRow> {
+    const body = memberScopeRequest(projectId, sessionId, scope);
+    const row = parseMemberScopeRow(await this.requireClient().request<unknown>("POST", MEMBER_SCOPES_PATH, { body }));
+    if (!row || row.projectId !== body.projectId || row.sessionId !== body.sessionId) throw new Error("bad member scope reply");
+    return row;
   }
 
   async projectMemory(projectId: string): Promise<ProjectMemoryView | null> {
@@ -3691,8 +4222,8 @@ export class DaemonService implements DaemonApi {
   async projectMemoryWrite(projectId: string, file: string, content: string, expectedRevision: string | null, updateIndex: boolean): Promise<ProjectMemoryMutation> {
     if (typeof content !== "string" || typeof updateIndex !== "boolean" || !(expectedRevision === null || (typeof expectedRevision === "string" && expectedRevision))) throw new Error("bad memory write");
     try {
-      const r = await this.requireClient().request<{ file: string; revision: string; indexUpdated?: boolean }>("PUT", memoryFilePath(projectId, file), { body: { content, expectedRevision, updateIndex } });
-      return { ok: true, file: r.file, revision: r.revision, indexUpdated: !!r.indexUpdated };
+      const r = await this.requireClient().request<{ file: string; revision: string; indexUpdated?: boolean; createdVersionId?: unknown }>("PUT", memoryFilePath(projectId, file), { body: { content, expectedRevision, updateIndex } });
+      return { ok: true, file: r.file, revision: r.revision, indexUpdated: !!r.indexUpdated, ...(isOpaqueId(r.createdVersionId) ? { createdVersionId: r.createdVersionId } : {}) };
     } catch (error) {
       return memoryRefusal(error);
     }
@@ -3701,10 +4232,52 @@ export class DaemonService implements DaemonApi {
   async projectMemoryDelete(projectId: string, file: string, expectedRevision: string): Promise<ProjectMemoryMutation> {
     if (typeof expectedRevision !== "string" || !expectedRevision) throw new Error("bad memory delete");
     try {
-      const r = await this.requireClient().request<{ file: string; indexUpdated?: boolean }>("DELETE", memoryFilePath(projectId, file), { query: { expectedRevision } });
-      return { ok: true, file: r.file, revision: null, indexUpdated: !!r.indexUpdated };
+      const r = await this.requireClient().request<{ file: string; indexUpdated?: boolean; createdVersionId?: unknown }>("DELETE", memoryFilePath(projectId, file), { query: { expectedRevision } });
+      return { ok: true, file: r.file, revision: null, indexUpdated: !!r.indexUpdated, ...(isOpaqueId(r.createdVersionId) ? { createdVersionId: r.createdVersionId } : {}) };
     } catch (error) {
       return memoryRefusal(error);
+    }
+  }
+
+  /** memory-revert-v1: a topic's (or the project's) recorded versions, newest first. */
+  async projectMemoryVersions(projectId: string, query: MemoryVersionQuery = {}): Promise<MemoryVersionPage> {
+    const search = memoryVersionSearch(query);
+    return this.requireClient().request<MemoryVersionPage>("GET", memoryVersionPath(projectId) + (search.size ? "?" + search : ""));
+  }
+
+  async projectMemoryVersion(projectId: string, versionId: string): Promise<MemoryVersionDetail> {
+    if (!isOpaqueId(versionId)) throw new Error("bad memory version");
+    return this.requireClient().request<MemoryVersionDetail>("GET", memoryVersionPath(projectId, versionId));
+  }
+
+  /** Undo the head version or forget the topic; the same `actionId` only for a retry of the same choice. */
+  async projectMemoryVersionAction(projectId: string, versionId: string, action: "undo" | "forget", actionId: string): Promise<MemoryVersionResult> {
+    if ((action !== "undo" && action !== "forget") || !isMemoryActionId(actionId)) throw new Error("bad memory action");
+    try {
+      const receipt = await this.requireClient().request<MemoryReceipt>("POST", memoryVersionPath(projectId, versionId, action), { body: { actionId } });
+      return { ok: true, receipt };
+    } catch (error) {
+      return memoryVersionRefusal(error);
+    }
+  }
+
+  /**
+   * Root releases a Claude file rewind's memory write protection (memory-rewind-release-v1): the owner confirmed the
+   * original SDK and its child processes stopped writing; cutex still requires its own evidence that the recorded
+   * process exited (409 memory_rewind_busy otherwise). Only the action id and one flag cross: the body is fixed, plus
+   * `acknowledgeUnverifiedWriter` when the owner acknowledged a writer cutex cannot verify (a held rewind with no
+   * executor record; cutex still checks a recorded executor).
+   */
+  async projectMemoryRewindRelease(projectId: string, actionId: string, acknowledgeUnverifiedWriter = false): Promise<MemoryRewindRelease> {
+    if (!isOpaqueId(actionId)) throw new Error("bad memory rewind action");
+    if (typeof acknowledgeUnverifiedWriter !== "boolean") throw new Error("bad memory rewind acknowledgement");
+    try {
+      const result = await this.requireClient().request<Extract<MemoryRewindRelease, { ok: true }>["result"]>("POST", memoryVersionPath(projectId, actionId, "release-rewind"), { body: acknowledgeUnverifiedWriter ? { confirmSdkStopped: true, acknowledgeUnverifiedWriter: true } : { confirmSdkStopped: true } });
+      return { ok: true, result };
+    } catch (error) {
+      const refusal = memoryVersionRefusal(error);
+      if (refusal.ok) throw error;
+      return refusal;
     }
   }
 
@@ -3717,11 +4290,35 @@ export class DaemonService implements DaemonApi {
     }
   }
 
+  /**
+   * Replace the project layer's MCP servers (项目 › 设置 › MCP). `servers` is the whole layer: a secret the owner left
+   * as it was goes back as `<redacted>`, which cutex swaps for the stored value. A change since `expectedRevision`
+   * answers `revision_conflict` with cutex's current revision.
+   */
+  async setProjectMcp(projectId: string, servers: Record<string, unknown>, expectedRevision: number): Promise<ProjectMcpResult> {
+    const plain = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v);
+    if (typeof projectId !== "string" || !projectId || !plain(servers) || Object.values(servers).some((c) => !plain(c)) || !Number.isInteger(expectedRevision) || expectedRevision < 0) throw new Error("Invalid project MCP request");
+    try {
+      const body = await this.requireClient().request<unknown>("PUT", `/v2/projects/${encodeURIComponent(projectId)}/mcp`, { body: { servers, expectedRevision } });
+      const view = projectMcpView(body);
+      return view ? { ok: true, view } : { ok: false, code: "invalid_response", message: `${CORE_NAME} returned no project MCP view` };
+    } catch (error) {
+      if (error instanceof CutexApiError) {
+        const missing = (error.status === 404 || error.status === 405) && !["project_not_found", "scoped_mcp_store_unavailable"].includes(error.code);
+        const message = error.message.startsWith(`${error.code}: `) ? error.message.slice(error.code.length + 2) : error.message;
+        const current = (error.details as { currentRevision?: unknown } | null | undefined)?.currentRevision;
+        return { ok: false, code: missing ? "unsupported" : error.code, message, ...(typeof current === "number" ? { currentRevision: current } : {}) };
+      }
+      if (error instanceof CutexUnreachableError) return { ok: false, code: "unreachable", message: error.message };
+      throw error;
+    }
+  }
+
   /** A scoped-MCP call's outcome: a router 404 / 405 without a scoped-MCP code is a cutex without the route. */
   private async agentMcpCall(run: (client: CutexClient) => Promise<AgentMcpView | null>): Promise<AgentMcpResult> {
     try {
       const view = await run(this.requireClient());
-      return view ? { ok: true, view } : { ok: false, code: "invalid_response", message: "cutex returned no MCP view" };
+      return view ? { ok: true, view } : { ok: false, code: "invalid_response", message: `${CORE_NAME} returned no MCP view` };
     } catch (error) {
       if (error instanceof CutexApiError) {
         const missing = (error.status === 404 || error.status === 405) && !["session_not_found", "scoped_mcp_store_unavailable"].includes(error.code);
@@ -3765,7 +4362,7 @@ export class DaemonService implements DaemonApi {
   private async registeredCall<T>(run: (client: CutexClient) => Promise<T | null>): Promise<RegisteredMcpResult<T>> {
     try {
       const value = await run(this.requireClient());
-      return value === null ? { ok: false, code: "invalid_response", message: "cutex returned no registered MCP data" } : { ok: true, value };
+      return value === null ? { ok: false, code: "invalid_response", message: `${CORE_NAME} returned no registered MCP data` } : { ok: true, value };
     } catch (error) {
       if (error instanceof CutexApiError) {
         const refusal = (error.details as { refusalCode?: unknown } | null | undefined)?.refusalCode;
@@ -3853,12 +4450,6 @@ export class DaemonService implements DaemonApi {
   asks(filter: AskFilter): Promise<AskSummary[] | null> {
     const { background, ...query } = filter;
     return this.requireClient().asks<AskSummary>(query, { background });
-  }
-
-  /** 项目看板 G1 (cutex `project-board-summary-v1`, r290 draft): one owner-only summary of every project on this host.
-   *  Parsed by shared/boardBackend parseBoardSummary; only main/board.ts calls it, only while the board is shown. */
-  projectBoard(): Promise<unknown> {
-    return this.requireClient().request<unknown>("GET", "/v2/board", { background: true });
   }
 
   ask(askId: string): Promise<AskDetail | null> {
@@ -3955,7 +4546,7 @@ export class DaemonService implements DaemonApi {
   testInboundMail(input: InboundMailInput | null) { return remoteJobsApi(this.requireClient()).testInboundMail(input); }
   deleteInboundMail() { return remoteJobsApi(this.requireClient()).deleteInboundMail(); }
   nciVerification() { return remoteJobsApi(this.requireClient()).nciVerification(); }
-  putNciVerification(input: NciVerificationInput) { return remoteJobsApi(this.requireClient()).putNciVerification(input); }
+  putNciVerification(input: NciVerificationInput, locale?: string) { return remoteJobsApi(this.requireClient(), locale).putNciVerification(input); }
   deleteNciVerification() { return remoteJobsApi(this.requireClient()).deleteNciVerification(); }
   generateNciKey(replace: boolean) { return remoteJobsApi(this.requireClient()).generateNciKey(replace); }
   nciHelper() { return remoteJobsApi(this.requireClient()).nciHelper(); }
@@ -4035,7 +4626,6 @@ export class DaemonService implements DaemonApi {
     if (this.uncachedArtifacts.has(pinned)) return this.artifactRead<ArtifactContent>(route, { query });
     const window = { offset: query.offset ?? 0, maxBytes: query.maxBytes ?? 262144 };
     let externalImage: import("./imageCache").CachedImage | null = null;
-    let sha: string | null = null;
     const image = await cache.read([this.imageCacheScope(client), "artifact", id, version], async () => {
       this.assertInputScope(client, generation);
       const detail = await this.artifactStoreGet(id); this.assertInputScope(client, generation);
@@ -4043,19 +4633,20 @@ export class DaemonService implements DaemonApi {
       if (v && (!v.mediaType.startsWith("image/") || v.bytes > ARTIFACT_CACHE_MAX_BYTES)) { if (this.uncachedArtifacts.size >= 4096) this.uncachedArtifacts.clear(); this.uncachedArtifacts.add(pinned); }
       if (!v || !v.mediaType.startsWith("image/") || v.bytes > ARTIFACT_CACHE_MAX_BYTES || (!opts?.imagePreview && v.bytes > (opts?.maxBytes ?? 262144))) return null;
       const assemble = async () => {
-        const parts: Buffer[] = []; let offset = 0;
+        if (!Number.isSafeInteger(v.bytes) || v.bytes <= 0) throw Error("invalid artifact image size");
+        const bytes = new Uint8Array(v.bytes);
+        let offset = 0;
         do {
           const page = await raw(offset, 4 * 1024 * 1024); this.assertInputScope(client, generation);
-          if (!page || page.externalChanged || page.offset !== offset || page.totalBytes !== v.bytes) throw Error("artifact content unavailable");
-          const bytes = Buffer.from(page.content, page.encoding === "base64" ? "base64" : "utf8");
-          if (!bytes.length || offset + bytes.length > v.bytes) throw Error("invalid artifact image window");
-          parts.push(bytes); offset += bytes.length;
+          if (!page || page.externalChanged || page.version !== version || page.offset !== offset || page.totalBytes !== v.bytes) throw Error("artifact content unavailable");
+          const part = Buffer.from(page.content, page.encoding === "base64" ? "base64" : "utf8");
+          if (!part.length || part.length > 4 * 1024 * 1024 || offset + part.length > v.bytes) throw Error("invalid artifact image window");
+          bytes.set(part, offset);
+          offset += part.length;
           if (!page.truncated && offset !== v.bytes) throw Error("partial artifact image");
         } while (offset < v.bytes);
-        const bytes = Buffer.concat(parts);
-        if (v.sha256 && createHash("sha256").update(bytes).digest("hex") !== v.sha256) throw Error("image sha256 mismatch");
-        sha = v.sha256;
-        return { bytes: new Uint8Array(bytes), mime: v.mediaType };
+        // The cache verifies this expected digest before exposing even the first window.
+        return { bytes, mime: v.mediaType, digest: v.sha256 ?? undefined };
       };
       if (v.storage === "external") {
         // The artifact content route checks its registered source size/mtime/hash. Never serve
@@ -4072,11 +4663,27 @@ export class DaemonService implements DaemonApi {
     if (!shown) return this.artifactRead<ArtifactContent>(route, { query });
     const offset = typeof query.offset === "number" ? query.offset : 0;
     const bytes = shown.bytes, total = shown.size ?? bytes.length;
-    return { version, encoding: "base64", content: Buffer.from(bytes).toString("base64"), offset, totalBytes: total, truncated: offset + bytes.length < total, mediaType: shown.mime, sha256: sha ?? shown.digest ?? null, externalChanged: null };
+    return { version, encoding: "base64", content: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64"), offset, totalBytes: total, truncated: offset + bytes.length < total, mediaType: shown.mime, sha256: shown.digest ?? null, externalChanged: null };
   }
 
   artifactStoreDiff(id: string, from: number, to: number): Promise<ArtifactDiff | null> {
     return this.artifactRead<ArtifactDiff>(`/v2/artifact-store/${artifactId(id)}/diff`, { query: artifactDiffQuery(from, to) });
+  }
+
+  artifactStoreReaders(id: string, cursor?: number | null): Promise<ArtifactReadersPage | null> {
+    return this.artifactRead<ArtifactReadersPage>(`/v2/artifact-store/${artifactId(id)}/readers`, { query: artifactReadersQuery(cursor) });
+  }
+
+  async artifactStoreNotifyReaders(id: string, version: number): Promise<ArtifactNotifyReadersResult> {
+    const path = `/v2/artifact-store/${artifactId(id)}/versions/${artifactNotifyVersion(version)}/notify-readers`;
+    try {
+      const r = await this.requireClient().request<{ ref?: unknown; enqueued?: unknown; pending?: unknown; notifiedAt?: unknown }>("POST", path, { body: {} });
+      return { ok: true, ref: typeof r?.ref === "string" ? r.ref : `${id}@${version}`, enqueued: r?.enqueued === true, pending: r?.pending === true, notifiedAt: typeof r?.notifiedAt === "string" ? r.notifiedAt : null };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
   }
 
   async artifactStoreResolve(refs: string[]): Promise<ArtifactResolveItem[] | null> {
@@ -4093,7 +4700,7 @@ export class DaemonService implements DaemonApi {
     try {
       return { ok: true, published: await this.requireClient().request<ArtifactPublished>("POST", "/v2/artifact-store", { body }) };
     } catch (error) {
-      const refusal = refusalOf(error);
+      const refusal = artifactPublishRefusalOf(error);
       if (refusal) return { ok: false, error: refusal };
       throw error;
     }
@@ -4159,6 +4766,29 @@ export class DaemonService implements DaemonApi {
         return { ok: true, pin: null };
       }
       const r = await this.requireClient().request<{ pin: unknown }>("PATCH", `/v2/owner-pins/${pinId}`, { body: { state, ...(revision !== undefined ? { expectedRevision: revision } : {}) } });
+      return { ok: true, pin: asOwnerPin(r?.pin) };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
+  /** `POST /v2/owner-pins/{id}/answer` (r336 owner-pin-answers): the owner answers a decision pin with an option or own text. */
+  async ownerPinAnswer(pinId: string, req: OwnerPinAnswerRequest): Promise<OwnerPinUpdateResult> {
+    if (typeof pinId !== "string" || !OWNER_PIN_ID.test(pinId)) throw new Error("bad pin id");
+    const revision = req?.expectedRevision;
+    if (typeof revision !== "number" || !Number.isSafeInteger(revision) || revision < 0) throw new Error("bad pin revision");
+    const index = req && "optionIndex" in req ? req.optionIndex : undefined;
+    const text = req && "text" in req ? req.text : undefined;
+    if ((index === undefined) === (text === undefined)) throw new Error("bad pin answer");
+    if (index !== undefined && (typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 || index > 5)) throw new Error("bad pin answer");
+    if (text !== undefined && (typeof text !== "string" || !text.trim() || text.length > OWNER_PIN_ANSWER_TEXT_MAX)) throw new Error("bad pin answer");
+    const note = req.note;
+    if (note !== undefined && (typeof note !== "string" || note.length > OWNER_PIN_ANSWER_NOTE_MAX)) throw new Error("bad pin note");
+    const body = { expectedRevision: revision, ...(index !== undefined ? { optionIndex: index } : { text }), ...(note?.trim() ? { note } : {}) };
+    try {
+      const r = await this.requireClient().request<{ pin: unknown }>("POST", `/v2/owner-pins/${pinId}/answer`, { body });
       return { ok: true, pin: asOwnerPin(r?.pin) };
     } catch (error) {
       const refusal = refusalOf(error);
@@ -4259,6 +4889,73 @@ export class DaemonService implements DaemonApi {
     }
   }
 
+  // Layered defaults (cutex quota-auto-continue-layers-v1). Settings are checked against the three known values.
+  async setQuotaAutoContinueSetting(sessionId: string, setting: QuotaSetting): Promise<QuotaContinueResult> {
+    if (typeof sessionId !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(sessionId)) throw new Error("bad session id");
+    if (setting !== "inherit" && setting !== "on" && setting !== "off") throw new Error("bad setting");
+    try {
+      return { ok: true, view: await this.requireClient().setQuotaAutoContinueSetting<QuotaContinueView>(sessionId, setting) };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
+  quotaAutoContinueDefaults(): Promise<QuotaDefaults | null> {
+    return this.requireClient().quotaAutoContinueDefaults<QuotaDefaults>();
+  }
+
+  async setQuotaAutoContinueGlobal(global: boolean): Promise<QuotaDefaultsResult> {
+    try {
+      return { ok: true, defaults: await this.requireClient().setQuotaAutoContinueGlobal<QuotaDefaults>(global === true) };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
+  async setQuotaAutoContinueAccount(accountId: string, setting: QuotaSetting): Promise<QuotaDefaultsResult> {
+    if (typeof accountId !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(accountId)) throw new Error("bad account id");
+    if (setting !== "inherit" && setting !== "on" && setting !== "off") throw new Error("bad setting");
+    try {
+      return { ok: true, defaults: await this.requireClient().setQuotaAutoContinueAccount<QuotaDefaults>(accountId, setting) };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
+  // Quota guard (cutex quota-guard, shared/quotaGuard.ts). Bodies are rebuilt from known fields; refusals
+  // (quota_guard_unsupported, quota_guard_not_paused, invalid_arguments) come back as values.
+  async quotaGuards(sessionId?: string): Promise<QuotaGuardView[] | null> {
+    if (sessionId !== undefined && (typeof sessionId !== "string" || !/^(?!\.+$)[A-Za-z0-9._:-]{1,200}$/.test(sessionId))) throw new Error("bad session id");
+    const rows = await this.requireClient().quotaGuards<unknown>(sessionId);
+    return rows === null ? null : rows.flatMap((row) => parseQuotaGuardView(row) ?? []);
+  }
+
+  async changeQuotaGuard(sessionId: string, change: QuotaGuardChange): Promise<QuotaGuardResult> {
+    if (typeof sessionId !== "string" || !/^(?!\.+$)[A-Za-z0-9._:-]{1,200}$/.test(sessionId)) throw new Error("bad session id");
+    const client = this.requireClient();
+    const action = change?.action;
+    const run = action === "set" ? () => client.setQuotaGuard<unknown>(sessionId, quotaGuardBody(change.patch ?? {}))
+      : action === "clear" ? () => client.clearQuotaGuard<unknown>(sessionId)
+      : action === "resume" ? () => client.resumeQuotaGuard<unknown>(sessionId)
+      : null;
+    if (!run) throw new Error("invalid quota guard action");
+    try {
+      const view = parseQuotaGuardView(await run());
+      if (!view) throw new Error("malformed quota guard answer");
+      return { ok: true, view };
+    } catch (error) {
+      const refusal = refusalOf(error);
+      if (refusal) return { ok: false, error: refusal };
+      throw error;
+    }
+  }
+
   // ---------- cross-host peers (cutex peers-v2, shared/peers.ts) ----------
   // Bodies are rebuilt from known fields; refusals (loopback_only, invalid_pairing_code, …) come back
   // as values so the renderer can explain them. No peer credential ever passes this bridge.
@@ -4267,7 +4964,7 @@ export class DaemonService implements DaemonApi {
     try {
       return await this.requireClient().request<PeerList>("GET", "/v2/peers");
     } catch (error) {
-      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      if (peersApiAbsent(error)) return null;
       throw error;
     }
   }
@@ -4293,14 +4990,66 @@ export class DaemonService implements DaemonApi {
     return `/v2/peers/${peerId}${tail}`;
   }
 
-  createPeerInvite(request: { label?: string }): Promise<PeerResult<PeerInvite>> {
+  createPeerInvite(request: { label?: string; sameOwnerInstanceId?: string }): Promise<PeerResult<PeerInvite>> {
     const body = peerInviteBody(request);
     return this.peerCall(() => this.requireClient().request<PeerInvite>("POST", "/v2/peers/invites", { body }));
   }
 
-  addPeer(request: { url: string; code: string; label?: string }): Promise<PeerResult<PeerView>> {
+  addPeer(request: { url: string; code: string; label?: string; sameOwnerInstanceId?: string }): Promise<PeerResult<PeerView>> {
     const body = peerAddBody(request);
     return this.peerCall(async () => (await this.requireClient().request<{ peer: PeerView }>("POST", "/v2/peers", { body })).peer);
+  }
+
+  /**
+   * The own-host preset; a full owner device off the host answers cutex's 428 once (action peerOwnHost, r337). R6:
+   * `source: "ownerPair"` is the one-gesture link (exports, wake, visibility only); omitted = the manual preset. Nothing
+   * else is ever sent as a source (cutex refuses it, 400 own_host_source_unknown).
+   */
+  applyPeerOwnHost(peerId: string, source?: OwnHostSource): Promise<PeerResult<{ peer: PeerView; ownHost: OwnHostApplied }>> {
+    if (source !== undefined && source !== "ownerPair") throw new Error("bad own-host source");
+    return this.ownerConfirmedPost(this.peerPath(peerId, "/own-host"), source ? { source } : {});
+  }
+
+  /**
+   * POST a same-owner widening action under the owner's click. A full owner device that is not owner-local gets 428
+   * owner_confirm_required with a single-use token bound to this exact request; the same request is repeated once with
+   * `?ownerConfirm=` (cutex tells every owner device). A relayed peer refusal keeps the other host's code
+   * (`details.remoteCode`).
+   */
+  private async ownerConfirmedPost<T>(path: string, body: unknown): Promise<PeerResult<T>> {
+    const send = (query?: Record<string, string>) => this.requireClient().request<T>("POST", path, { body, ...(query ? { query } : {}) });
+    let failed: unknown = null;
+    const result = await this.peerCall(async () => {
+      try {
+        return await send();
+      } catch (error) {
+        const token = error instanceof CutexApiError && error.status === 428 && error.code === "owner_confirm_required" ? (error.details as { confirmToken?: unknown } | null | undefined)?.confirmToken : undefined;
+        if (typeof token !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(token)) throw (failed = error);
+        try {
+          return await send({ ownerConfirm: token });
+        } catch (again) {
+          throw (failed = again);
+        }
+      }
+    });
+    const remote = failed instanceof CutexApiError ? (failed.details as { remoteCode?: unknown } | null | undefined)?.remoteCode : undefined;
+    return !result.ok && typeof remote === "string" && /^[a-z][a-z0-9_]{1,63}$/.test(remote) ? { ok: false, error: { ...result.error, remoteCode: remote } } : result;
+  }
+
+  /** cutex r338 `revert-own-host`: the host compares and writes in one transaction; 428 answered once (action peerOwnHostRevert). */
+  revertPeerOwnHost(peerId: string, request: unknown): Promise<PeerResult<{ peer: PeerView; revert: OwnHostRevert }>> {
+    return this.ownerConfirmedPost(this.peerPath(peerId, "/revert-own-host"), ownHostRevertBody(request));
+  }
+
+  confirmOwnerPair(peerId: string, epoch: string): Promise<PeerResult<{ confirmed: boolean; epoch: string }>> {
+    const path = this.peerPath(peerId, "/confirm-owner-pair");
+    const body = ownerPairEpochBody(epoch);
+    return this.peerCall(() => this.requireClient().request<{ confirmed: boolean; epoch: string }>("POST", path, { body }));
+  }
+
+  /** cutex r337 `upgrade-owner-pair` (prepare on B, commit on A); 428 answered once (action peerOwnerPairUpgrade). */
+  upgradeOwnerPair(peerId: string, request: unknown): Promise<PeerResult<{ epoch: string; upgradeToken?: string; confirmed?: boolean }>> {
+    return this.ownerConfirmedPost(this.peerPath(peerId, "/upgrade-owner-pair"), ownerPairUpgradeBody(request));
   }
 
   patchPeer(peerId: string, patch: PeerPatch): Promise<PeerResult<PeerView>> {
@@ -4317,6 +5066,17 @@ export class DaemonService implements DaemonApi {
   async peerInflight(peerId: string): Promise<AskDetail[]> {
     const r = await this.requireClient().request<{ asks?: AskDetail[] }>("GET", this.peerPath(peerId, "/inflight"));
     return Array.isArray(r?.asks) ? r.asks : [];
+  }
+
+  async peerTellUsage(peerId: string, query?: PeerUsageQuery): Promise<PeerUsage | PeerUsagePage | null> {
+    const path = this.peerPath(peerId, "/tell-rate-limit");
+    const filter = peerUsageQuery(query);
+    try {
+      return await this.requireClient().request<PeerUsage | PeerUsagePage>("GET", path, { query: filter });
+    } catch (error) {
+      if (peersApiAbsent(error)) return null;
+      throw error;
+    }
   }
 
   peerAgents(peerId: string): Promise<PeerAgents> {
@@ -4338,7 +5098,8 @@ export class DaemonService implements DaemonApi {
   // Owner only; refusals (owner_required, user_in_use, owner_immutable, …) come back as values.
 
   async users(): Promise<UsersList | null> {
-    return this.requireClient().users();
+    const client = this.requireClient();
+    return this.sharedReads.get("users", () => client.users());
   }
 
   private async usersCall<T>(run: () => Promise<T>): Promise<UsersResult<T>> {
@@ -4477,6 +5238,108 @@ export class DaemonService implements DaemonApi {
   // ---------- optional components (cutex `components`, shared/components.ts) ----------
   // Owner only. The desktop only asks cutex to install / remove; cutex downloads, verifies, starts.
 
+  // ---------- host maintenance (cutex maintenance-mode-v1, shared/hostMaintenance.ts) ----------
+  // Bodies are rebuilt from checked fields only (no free path or field from the renderer); refusals come back as values.
+
+  /** `GET /v2/host/maintenance`; null on a cutex without the route. */
+  async hostMaintenance(): Promise<HostMaintenance | null> {
+    try {
+      return readHostMaintenance(await this.requireClient().request<unknown>("GET", MAINTENANCE_PATH));
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405) && (error.code.startsWith("http_") || error.code === "not_found")) return null;
+      throw error;
+    }
+  }
+
+  /** `POST /v2/host/maintenance/operations` (owner; a verified plan only). */
+  hostMaintenanceStart(request: unknown): Promise<MaintenanceResult<MaintenanceReceipt>> {
+    const body = checkMaintenanceStart(request);
+    if (!body) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "start" } });
+    return this.maintenanceCall(async () => readMaintenanceReceipt(await this.requireClient().request<unknown>("POST", `${MAINTENANCE_PATH}/operations`, { body: { ...body } }), body.requestId));
+  }
+
+  /** `POST /v2/host/maintenance/operations/{operationId}/commands`: extendWait / interruptAgent / cancel. */
+  hostMaintenanceCommand(operationId: unknown, command: unknown): Promise<MaintenanceResult<MaintenanceReceipt>> {
+    const body = checkMaintenanceCommand(command);
+    if (!isMaintenanceId(operationId) || !body) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "command" } });
+    const route = body.action === "abort" ? "abort" : body.action === "forceRelease" ? "force-release" : "commands";
+    const payload = route === "commands" ? { ...body } : {};
+    return this.maintenanceCall(async () => readMaintenanceReceipt(await this.requireClient().request<unknown>("POST", `${MAINTENANCE_PATH}/operations/${encodeURIComponent(operationId)}/${route}`, { body: payload }), body.requestId));
+  }
+
+  /** `PUT /v2/host/maintenance/grants/{sessionId}` (owner; an empty list revokes). */
+  hostMaintenanceGrant(sessionId: unknown, change: unknown): Promise<MaintenanceResult<MaintenanceGrant>> {
+    const body = checkMaintenanceGrant(change);
+    if (!isMaintenanceId(sessionId) || !body) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "grant" } });
+    return this.maintenanceCall(async () => {
+      const grant = readMaintenanceGrant(await this.requireClient().request<unknown>("PUT", `${MAINTENANCE_PATH}/grants/${encodeURIComponent(sessionId)}`, { body: { ...body } }));
+      return grant ?? { hostId: null, sessionId, revision: body.expectedRevision + 1, permissions: body.permissions };
+    });
+  }
+
+  // ---------- 升级主机 (cutex host-upgrade-v1 DRAFT, shared/hostUpgrade.ts) ----------
+  // Same rules as maintenance: bodies rebuilt from checked fields, refusals as values, a lost answer is thrown (the
+  // renderer then looks the request up by its id instead of sending it again).
+
+  /** `GET /v2/host/upgrade`; null on a cutex without the route. */
+  async hostUpgrade(): Promise<HostUpgradeView | null> {
+    try {
+      return readHostUpgrade(await this.requireClient().request<unknown>("GET", HOST_UPGRADE_PATH));
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405) && (error.code.startsWith("http_") || error.code === "not_found")) return null;
+      throw error;
+    }
+  }
+
+  /** `POST /v2/host/upgrade/check`. */
+  hostUpgradeCheck(): Promise<MaintenanceResult<HostUpgradeView>> {
+    return this.maintenanceCall(async () => readHostUpgrade(await this.requireClient().request<unknown>("POST", `${HOST_UPGRADE_PATH}/check`, { body: {} })));
+  }
+
+  /** `POST /v2/host/upgrade/operations` (owner; the shown plan only). */
+  hostUpgradeStart(request: unknown): Promise<MaintenanceResult<HostUpgradeReceipt>> {
+    const body = checkHostUpgradeStart(request);
+    if (!body) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "start" } });
+    return this.maintenanceCall(async () => readHostUpgradeReceipt(await this.requireClient().request<unknown>("POST", `${HOST_UPGRADE_PATH}/operations`, { body: { ...body } }), body.requestId));
+  }
+
+  /** `GET /v2/host/upgrade/operations/{id}` or `…/operations?requestId=` (404 `operation_not_found` as a value). */
+  hostUpgradeOperation(lookup: unknown): Promise<MaintenanceResult<HostUpgradeOperation>> {
+    const q = checkHostUpgradeLookup(lookup);
+    if (!q) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "lookup" } });
+    const path = "operationId" in q ? `${HOST_UPGRADE_PATH}/operations/${encodeURIComponent(q.operationId)}` : `${HOST_UPGRADE_PATH}/operations?requestId=${encodeURIComponent(q.requestId)}`;
+    return this.maintenanceCall(async () => {
+      const raw = await this.requireClient().request<unknown>("GET", path);
+      // 202 operation_pending: the host is still deciding this request; returned as a value (keep looking).
+      if (isHostUpgradePending(raw)) throw new CutexApiError(202, "operation_pending", "pending");
+      const op = readHostUpgradeOperation(raw);
+      if (!op) throw new CutexApiError(502, "invalid_response", "operation");
+      return op;
+    });
+  }
+
+  /** `POST /v2/host/upgrade/operations/{id}/cancel` (before the switch). */
+  hostUpgradeCancel(operationId: unknown, requestId: unknown): Promise<MaintenanceResult<HostUpgradeOperation>> {
+    if (!isHostUpgradeId(operationId) || !isHostUpgradeRequestId(requestId)) return Promise.resolve({ ok: false, error: { status: 400, code: "invalid_request", message: "cancel" } });
+    return this.maintenanceCall(async () => {
+      const op = readHostUpgradeOperation(await this.requireClient().request<unknown>("POST", `${HOST_UPGRADE_PATH}/operations/${encodeURIComponent(operationId)}/cancel`, { body: { requestId } }));
+      if (!op) throw new CutexApiError(502, "invalid_response", "operation");
+      return op;
+    });
+  }
+
+  private async maintenanceCall<T>(run: () => Promise<T>): Promise<MaintenanceResult<T>> {
+    try {
+      return { ok: true, value: await run() };
+    } catch (error) {
+      if (!(error instanceof CutexApiError) || (error.code.startsWith("http_") && error.status !== 403 && error.status !== 409 && error.status !== 503)) throw error;
+      const message = error.message.startsWith(`${error.code}: `) ? error.message.slice(error.code.length + 2) : error.message;
+      const details = error.details as { operationId?: unknown } | null | undefined;
+      const operationId = typeof details?.operationId === "string" ? details.operationId : undefined;
+      return { ok: false, error: { status: error.status, code: error.code, message, ...(operationId ? { operationId } : {}) } };
+    }
+  }
+
   /** `GET /v2/components` (null on a cutex without the route), read raw so the r269 `external` / `index` / `indexOperation` / `result` fields survive (shared/componentIndex.ts). */
   async components(): Promise<ComponentsList | null> {
     try {
@@ -4507,13 +5370,44 @@ export class DaemonService implements DaemonApi {
     return this.componentCall(COMPONENT_INDEX_CHECK_PATH, {});
   }
 
+  // ---- runtime setup (cutex runtime-setup-v1 + onboarding extension; shared/runtimeSetup) ----
+
+  async runtimeSetup(query?: SetupQuery | null): Promise<RuntimeSetup | null> {
+    const path = setupPath(query);
+    if (!path) throw new Error("invalid_request: runtime setup query");
+    try {
+      return readRuntimeSetup(await this.requireClient().request<unknown>("GET", path));
+    } catch (error) {
+      if (error instanceof CutexApiError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** Only the contract routes, with only their own fields (names and versions checked here). */
+  runtimeSetupAction(action: "refresh" | "install" | "uninstall" | "detect", body: SetupRequest = {}): Promise<ComponentResult> {
+    if (body?.paths !== undefined && (action !== "detect" || body.name !== "antigravity-runtime" || !validSetupPaths(body.paths))) {
+      throw new Error("invalid_request: runtime setup paths");
+    }
+    if (action === "refresh") return this.componentCall(`${RUNTIME_SETUP_PATH}/refresh`, {});
+    const name = body?.name;
+    if (typeof name !== "string" || !COMPONENT_NAME_RE.test(name)) throw new Error("invalid_request: component name");
+    if (action === "detect") return this.componentCall(`${RUNTIME_SETUP_PATH}/detect`, { name, ...(body.paths !== undefined && { paths: body.paths }) });
+    if (action === "install" || action === "uninstall") {
+      const version = body.version;
+      if (typeof version !== "string" || !VERSION_RE.test(version)) throw new Error("invalid_request: component version");
+      // runtime-setup-uninstall-v1: a 409 names who keeps the version (references) or what the host has instead.
+      return this.componentCall(`${RUNTIME_SETUP_PATH}/${action}`, { name, version }, action === "uninstall" ? readUninstallBlock : undefined);
+    }
+    throw new Error("invalid_request: runtime setup action");
+  }
+
   private componentName(name: string): string {
     if (typeof name !== "string" || !COMPONENT_NAME.test(name)) throw new Error("bad component name");
     return encodeURIComponent(name);
   }
 
   /** `POST` a component route → `{operation}` (with its r269 `result`); coded refusals as values (like the client's componentAction). */
-  private async componentCall(path: string, body: Record<string, unknown>): Promise<ComponentResult> {
+  private async componentCall(path: string, body: Record<string, unknown>, uninstallDetails?: (details: unknown) => import("../shared/runtimeSetup").UninstallBlock | null): Promise<ComponentResult> {
     try {
       const r = await this.requireClient().request<{ operation?: unknown } | null>("POST", path, { body });
       return { ok: true, value: readComponentOperation(r?.operation) };
@@ -4523,6 +5417,8 @@ export class DaemonService implements DaemonApi {
       const refusal: ComponentRefusal = upgradeRefusalOf(error.status, error.code, message, error.details);
       const offered = sourceOnlyOffer(error.code, error.details);
       if (offered) refusal.offeredVersion = offered;
+      const block = uninstallDetails?.(error.details);
+      if (block) refusal.uninstall = block;
       return { ok: false, error: refusal };
     }
   }
@@ -4579,6 +5475,69 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().putSessionAvatar(sessionId, upload);
   }
 
+  // 项目议程 (cutex project-agendas-v1; main/agendasApi.ts).
+  agendaSettings(projectId: string) { return agendasApi(this.requireClient()).agendaSettings(projectId); }
+  setAgendaSettings(projectId: string, patch: Parameters<DaemonApi["setAgendaSettings"]>[1]) { return agendasApi(this.requireClient()).setAgendaSettings(projectId, patch); }
+  agendas(projectId: string, query?: Parameters<DaemonApi["agendas"]>[1]) { return agendasApi(this.requireClient()).agendas(projectId, query); }
+  agenda(projectId: string, agendaId: string) { return agendasApi(this.requireClient()).agenda(projectId, agendaId); }
+  agendaEvents(projectId: string, agendaId: string, cursor?: string | null) { return agendasApi(this.requireClient()).agendaEvents(projectId, agendaId, cursor); }
+  agendaAction(projectId: string, action: Parameters<DaemonApi["agendaAction"]>[1]) { return agendasApi(this.requireClient()).agendaAction(projectId, action); }
+  agendaLookup(projectId: string, askRefs: Parameters<DaemonApi["agendaLookup"]>[1]) { return agendasApi(this.requireClient()).agendaLookup(projectId, askRefs); }
+  // 成员请示 (cutex project-member-requests; main/memberRequestsApi.ts).
+  memberRequests(projectId: string, query?: Parameters<DaemonApi["memberRequests"]>[1]) { return memberRequestsApi(this.requireClient()).memberRequests(projectId, query); }
+  setMemberRequestsEnabled(projectId: string, patch: Parameters<DaemonApi["setMemberRequestsEnabled"]>[1]) { return memberRequestsApi(this.requireClient()).setMemberRequestsEnabled(projectId, patch); }
+  // 构筑 (cutex workModesV1; main/workModesApi.ts). Nothing is sent to a host that does not advertise the capability.
+  private async workModes<M extends WorkModeMethods>(method: M, ...args: Parameters<DaemonApi[M]>): Promise<Awaited<ReturnType<DaemonApi[M]>>> {
+    const client = this.requireClient();
+    const caps = await this.capabilities();
+    if (!caps || !workModesOn(caps)) return { ok: false, code: "work_modes_unsupported", message: "this host does not offer loadouts" } as Awaited<ReturnType<DaemonApi[M]>>;
+    return (workModesApi(client)[method] as (...a: Parameters<DaemonApi[M]>) => ReturnType<DaemonApi[M]>)(...args) as Promise<Awaited<ReturnType<DaemonApi[M]>>>;
+  }
+  workModesList(...a: Parameters<DaemonApi["workModesList"]>) { return this.workModes("workModesList", ...a); }
+  workModesHistory(...a: Parameters<DaemonApi["workModesHistory"]>) { return this.workModes("workModesHistory", ...a); }
+  workModesDetail(...a: Parameters<DaemonApi["workModesDetail"]>) { return this.workModes("workModesDetail", ...a); }
+  workModesChange(...a: Parameters<DaemonApi["workModesChange"]>) { return this.workModes("workModesChange", ...a); }
+  workModesPreview(...a: Parameters<DaemonApi["workModesPreview"]>) { return this.workModes("workModesPreview", ...a); }
+  workModesIsolation(...a: Parameters<DaemonApi["workModesIsolation"]>) { return this.workModes("workModesIsolation", ...a); }
+  workModesResolve(...a: Parameters<DaemonApi["workModesResolve"]>) { return this.workModes("workModesResolve", ...a); }
+  workModesTraffic(...a: Parameters<DaemonApi["workModesTraffic"]>) { return this.workModes("workModesTraffic", ...a); }
+  workModesReason(...a: Parameters<DaemonApi["workModesReason"]>) { return this.workModes("workModesReason", ...a); }
+  workModesCards(...a: Parameters<DaemonApi["workModesCards"]>) { return this.workModes("workModesCards", ...a); }
+  workModesAct(...a: Parameters<DaemonApi["workModesAct"]>) { return this.workModes("workModesAct", ...a); }
+  // 额度提醒发送方式 (cutex profile-quota-alert-mode-v1; main/quotaAlertsApi.ts).
+  quotaAlertMode() { return quotaAlertsApi(this.requireClient()).quotaAlertMode(); }
+  setQuotaAlertMode(mode: Parameters<DaemonApi["setQuotaAlertMode"]>[0]) { return quotaAlertsApi(this.requireClient()).setQuotaAlertMode(mode); }
+  profileQuotaAlerts(profile: string) { return quotaAlertsApi(this.requireClient()).profileQuotaAlerts(profile); }
+  setProfileQuotaAlert(profile: string, patch: Parameters<DaemonApi["setProfileQuotaAlert"]>[1]) { return quotaAlertsApi(this.requireClient()).setProfileQuotaAlert(profile, patch); }
+  // 项目可用 Profile (cutex project-profile-scope-v1; main/profileScopeApi.ts).
+  projectProfileScope(projectId: string) { return profileScopeApi(this.requireClient()).projectProfileScope(projectId); }
+  setProjectProfileScope(projectId: string, write: Parameters<DaemonApi["setProjectProfileScope"]>[1]) { return profileScopeApi(this.requireClient()).setProjectProfileScope(projectId, write); }
+  externalSubagent(request: Parameters<DaemonApi["externalSubagent"]>[0]) {
+    return externalSubagent(this.remote || this.restricted ? null : this.client, request,
+      e => e instanceof CutexApiError ? e.code : "unreachable");
+  }
+
+  // 主人变量 (cutex ownerVariables; main/ownerVariablesApi.ts).
+  ownerVariables() { return ownerVariablesApi(this.requireClient()).ownerVariables(); }
+  ownerVariablesSettings(patch: Parameters<DaemonApi["ownerVariablesSettings"]>[0]) { return ownerVariablesApi(this.requireClient()).ownerVariablesSettings(patch); }
+  ownerVariableDefine(def: Parameters<DaemonApi["ownerVariableDefine"]>[0]) { return ownerVariablesApi(this.requireClient()).ownerVariableDefine(def); }
+  ownerVariableEdit(key: string, edit: Parameters<DaemonApi["ownerVariableEdit"]>[1]) { return ownerVariablesApi(this.requireClient()).ownerVariableEdit(key, edit); }
+  ownerVariableDelete(key: string, expectedRevision: number) { return ownerVariablesApi(this.requireClient()).ownerVariableDelete(key, expectedRevision); }
+  ownerVariableRestore(key: string, restore: Parameters<DaemonApi["ownerVariableRestore"]>[1]) { return ownerVariablesApi(this.requireClient()).ownerVariableRestore(key, restore); }
+  ownerVariableWrite(write: Parameters<DaemonApi["ownerVariableWrite"]>[0]) { return ownerVariablesApi(this.requireClient()).ownerVariableWrite(write); }
+  ownerVariableNotices(sessionId: string, before?: string | null) { return ownerVariablesApi(this.requireClient()).ownerVariableNotices(sessionId, before); }
+  // 聊天气泡 (cutex chat-bubbles-v1; main/chatBubblesApi.ts).
+  chatBubbles() { return chatBubblesApi(this.requireClient()).chatBubbles(); }
+  chatBubbleBytes(sha256: string) { return chatBubblesApi(this.requireClient()).chatBubbleBytes(sha256); }
+  importChatBubble() { return chatBubblesApi(this.requireClient()).importChatBubble(); }
+  pickChatBubbleFiles() { return chatBubblesApi(this.requireClient()).pickChatBubbleFiles(); }
+  importChatBubbleFile(token: string) { return chatBubblesApi(this.requireClient()).importChatBubbleFile(token); }
+  deleteChatBubble(sha256: string) { return chatBubblesApi(this.requireClient()).deleteChatBubble(sha256); }
+  userAppearance(user: AppearanceUser) { return chatBubblesApi(this.requireClient()).userAppearance(user); }
+  setUserAppearance(user: AppearanceUser, patch: UserAppearancePatch) { return chatBubblesApi(this.requireClient()).setUserAppearance(user, patch); }
+  bubbleColors(sha256: string) { return chatBubblesApi(this.requireClient()).bubbleColors(sha256); }
+  setBubbleColors(sha256: string, patch: BubbleColorsPatch) { return chatBubblesApi(this.requireClient()).setBubbleColors(sha256, patch); }
+
   async userAvatar(userId: string): Promise<{ dataUrl: string; etag: string | null } | null> {
     const avatar = await this.requireClient().userAvatar(userId);
     return avatar ? { dataUrl: `data:${avatar.contentType};base64,${avatar.data}`, etag: avatar.etag } : null;
@@ -4603,7 +5562,8 @@ export class DaemonService implements DaemonApi {
   putLayoutPointer(pointer: import("@cutex-desktop/cutex-client").MemoryHost) { return this.homeCall(() => this.requireClient().putLayoutPointer(pointer)); }
 
   userHome(): Promise<HomeResult<HomeView | null>> {
-    return this.homeCall(() => this.requireClient().userHome());
+    const client = this.requireClient();
+    return this.sharedReads.get("userHome", () => this.homeCall(() => client.userHome()));
   }
 
   putUserHome(revision: number, home: HomeDoc | null): Promise<HomeResult<HomeView>> {
@@ -4707,9 +5667,34 @@ export class DaemonService implements DaemonApi {
   }
 
   async openExternal(url: string) {
-    if (!/^https?:\/\//.test(url)) throw new Error("only http(s) URLs can be opened externally");
+    if (!externalUrlAllowed(url)) throw new Error("only http(s) URLs that are not service proxy addresses can be opened externally");
     await shell.openExternal(url);
   }
+
+  /**
+   * 在系统浏览器打开 for a service tab (owner 2026-12-11): main looks the service up on this host and opens its own
+   * loopback port with the tab's path, only when the service runs on this machine. Never the ticketed proxy URL.
+   */
+  async openServiceExternal(slug: string, path: string): Promise<void> {
+    if (this.remote) throw new Error("service_remote: the service runs on another host");
+    if (typeof slug !== "string" || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) throw new Error("bad service slug");
+    const found = (await this.services()).services.find((s) => s.slug === slug);
+    if (!found) throw new Error("service_not_found");
+    const url = serviceDirectUrl(found.port, path);
+    if (!url) throw new Error("service_no_port: the service has no direct port");
+    await shell.openExternal(url);
+  }
+
+  profileSwitchGroups() { return sameServiceApi(this.requireClient()).profileSwitchGroups(); }
+  changeProfileSwitchGroup(write: SwitchGroupWrite) { return sameServiceApi(this.requireClient()).changeProfileSwitchGroup(write); }
+  sameServiceTargets(sessionId: string) { return sameServiceApi(this.requireClient()).sameServiceTargets(sessionId); }
+  previewSameServiceSwitch(sessionId: string, targetProfileId: string, expectedRevision: number) {
+    return sameServiceApi(this.requireClient()).previewSameServiceSwitch(sessionId, targetProfileId, expectedRevision);
+  }
+  submitSameServiceSwitch(sessionId: string, actionId: string, previewId: string) {
+    return sameServiceApi(this.requireClient()).submitSameServiceSwitch(sessionId, actionId, previewId);
+  }
+  sameServiceReceipt(sessionId: string, actionId: string) { return sameServiceApi(this.requireClient()).sameServiceReceipt(sessionId, actionId); }
 
   async switchProfile(sessionId: string, profile: string, when: "now" | "afterTurn", expectedRevision: number) {
     return this.requireClient().cutex<{ status: "switched" | "scheduled"; from: string; to: string }>(sessionId, "cutex/session/profile/switch", { profile, when, expectedRevision });
@@ -4730,8 +5715,22 @@ export class DaemonService implements DaemonApi {
 
   inputGet(sessionId: string, inputIds: readonly string[]) { return this.requireClient().inputGet(sessionId, inputIds); }
   inputList(sessionId: string, query: import("@cutex-desktop/protocol").InputListParams = {}) { return this.requireClient().inputList(sessionId, query); }
-  inputInterruptSend(sessionId: string, params: import("@cutex-desktop/protocol").InputInterruptSendParams) { return this.requireClient().inputInterruptSend(sessionId, params); }
+  private interruptIngressClient(requestId: string) {
+    const caps = this.capabilitiesCache.peek();
+    if (typeof requestId !== "string" || !requestId.trim() || requestId.length > 256 || !userAccessOf(caps).isOwner
+      || !(caps?.featureList?.includes(OWNER_INGRESS_ALL) || caps?.features?.ownerIngressAllV1 === true))
+      throw new Error("interrupt_ingress_unavailable");
+    return this.requireClient();
+  }
+  inputInterruptSend(sessionId: string, params: import("@cutex-desktop/protocol").InputInterruptSendParams, requestId?: string) {
+    return requestId === undefined ? this.requireClient().inputInterruptSend(sessionId, params)
+      : this.interruptIngressClient(requestId).inputInterruptIngress(sessionId, params, requestId);
+  }
+  inputInterruptStatus(sessionId: string, requestId: string) {
+    return this.interruptIngressClient(requestId).inputInterruptStatus(sessionId, requestId);
+  }
   inputHold(sessionId: string, params: import("@cutex-desktop/protocol").InputHoldParams) { return this.requireClient().inputHold(sessionId, params); }
+  inputSkipWait(sessionId: string, params: import("@cutex-desktop/protocol").InputSkipWaitParams) { return this.requireClient().inputSkipWait(sessionId, params); }
   inputRetry(sessionId: string, inputId: string, expectedRev: number) { return this.requireClient().inputRetry(sessionId, inputId, expectedRev); }
   queueMerge(sessionId: string, params: import("@cutex-desktop/protocol").UserInputQueueMergeParams) { return this.requireClient().queueMerge(sessionId, params); }
   inputDismiss(sessionId: string, inputId: string, expectedRev: number) { return this.requireClient().inputDismiss(sessionId, inputId, expectedRev); }
@@ -4824,7 +5823,7 @@ export class DaemonService implements DaemonApi {
         return { result: { ...(r.input ? { input: r.input } : {}), disposition: r.disposition, turnId: r.turnId, ...(imageDelivery ? { imageDelivery } : {}) }, clientUserMessageId: r.clientUserMessageId };
       } catch (error) {
         logSteerFailure("queuePromote", sessionId, error);
-        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerErrorKind(error.code, error.details) : null;
+        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerShownKind(queueSteerErrorKind(error.code, error.details), error.retryable) : null;
         if (kind === null) throw error;
         // A definite pre-send busy refusal names its wait: the renderer asks again quietly (shared/queueSteer queueSteerBusyWait).
         const detail = kind === "hostBusy" && retryableHostBusy(error) ? queueSteerBusyDetail(hostBusyRetryDelay(error, 0)) : steerErrorDetail(kind, error as CutexApiError);
@@ -4897,7 +5896,7 @@ export class DaemonService implements DaemonApi {
       } catch (error) {
         this.assertInputScope(client, generation);
         logSteerFailure("queueMergeInsert", sessionId, error);
-        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerErrorKind(error.code, error.details) : null;
+        const kind = error instanceof CutexApiError ? retryableHostBusy(error) ? "hostBusy" : retryableSteerPreflight(error) ? "runtimeNotReady" : queueSteerShownKind(queueSteerErrorKind(error.code, error.details), error.retryable) : null;
         // May have reached the native: never moved or re-sent from here.
         if (kind === "outcomeUnknown" || kind === "unrecognized" || kind === null) throw new Error(queueSteerErrorMessage("outcomeUnknown", kind ? steerErrorDetail(kind, error as CutexApiError) : error instanceof Error ? error.message : String(error)));
         await this.moveToFront(sessionId, carrier.queueId, () => this.assertInputScope(client, generation));
@@ -4975,7 +5974,7 @@ export class DaemonService implements DaemonApi {
     try {
       return await this.requireClient().native<R>(sessionId, method, params);
     } catch (e) {
-      if (e instanceof CutexApiError && e.code === "native_method_denied") throw new Error(`cutex does not forward \`${method}\` yet (native request allowlist)`);
+      if (e instanceof CutexApiError && e.code === "native_method_denied") throw new Error(`${CORE_NAME} does not forward \`${method}\` yet (native request allowlist)`);
       throw e;
     }
   }
@@ -5142,6 +6141,18 @@ export class DaemonService implements DaemonApi {
     return this.requireClient().request<GlobalSettings>("PATCH", "/v2/settings", { body: { ownerNotify: sanitizeOwnerNotifyPatch(patch) } });
   }
 
+  /** cutex owner-notify-agent-allowlist: one agent's 可以通知你 and delivery override. */
+  ownerNotifyAgent(cutexSessionId: string): Promise<OwnerNotifyAgentView> {
+    if (!validAgentId(cutexSessionId)) throw new Error("bad agent id");
+    return this.requireClient().request<OwnerNotifyAgentView>("GET", `/v2/settings/owner-notify/agents/${encodeURIComponent(cutexSessionId)}`);
+  }
+
+  /** Never retried: the write is fenced by the revision the owner saw. */
+  patchOwnerNotifyAgent(cutexSessionId: string, patch: OwnerNotifyAgentPatch): Promise<OwnerNotifyAgentView> {
+    if (!validAgentId(cutexSessionId)) throw new Error("bad agent id");
+    return this.requireClient().request<OwnerNotifyAgentView>("PATCH", `/v2/settings/owner-notify/agents/${encodeURIComponent(cutexSessionId)}`, { body: sanitizeOwnerNotifyAgentPatch(patch), retryable: false });
+  }
+
   // ---------- notification levels (capability notification-levels) ----------
 
   async notificationLevels(): Promise<NotificationLevelsView | null> {
@@ -5176,9 +6187,3 @@ export class DaemonService implements DaemonApi {
     return r.filePath;
   }
 }
-
-function changedOf(v: unknown): { changed: number } {
-  const n = (v as { changed?: unknown } | null)?.changed;
-  return { changed: typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : 0 };
-}
-

@@ -8,10 +8,10 @@
 // width scrolls sideways and the flexible column (the name) stays visible. Where even that row leaves the flexible
 // column less than `fit`, the `narrow: "tight"` columns (a status) lead the second line too. Measured with lib/sizeFlags.
 import { Fragment, useMemo, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown } from "lucide-react";
 import { toggleFolded, useUiPrefs } from "../lib/prefs";
 import { VirtualTableBody } from "./VirtualTableBody";
-import { Icon } from "@cutex-desktop/ui-icons";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 import { useSizeFlags, type SizeTest } from "../lib/sizeFlags";
 
 export interface Column<T> {
@@ -161,7 +161,7 @@ export function DataTable<T>({
     const title = c.headerTitle ?? (typeof c.header === "string" && c.header ? c.header : undefined);
     if (!sort || !c.sortable) return <span className="block truncate" title={title}>{c.header}</span>;
     const on = sort.key === c.key;
-    const Arrow = sort.desc ? ArrowDown : ArrowUp;
+    const Arrow = sort.desc ? ArrowDown : ICONS.send;
     return (
       <button type="button" onClick={() => sort.onSort(c.key)} className={`inline-flex max-w-full items-center gap-0.5 rounded hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-accent ${c.align === "right" ? "flex-row-reverse" : ""} ${on ? "text-foreground" : ""}`}>
         <span className="truncate" title={title}>{c.header}</span>

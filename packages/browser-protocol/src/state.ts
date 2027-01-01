@@ -3,6 +3,7 @@ import { MAX_MESSAGE_BYTES } from './types';
 import { parseBrowserHello, parseBrowserRequest, ProtocolError } from './validation';
 
 export function hasSideEffects(operation: BrowserOperation): boolean {
+  if (operation.kind === 'tab.files') return operation.mode === 'cancelDownload' || operation.mode === 'set' && !operation.checkOnly;
   if (operation.kind === 'tab.act') return operation.action?.kind !== 'wait';
   return operation.kind !== 'tab.snapshot' && operation.kind !== 'tab.find' && operation.kind !== 'tab.screenshot' && operation.kind !== 'tabs.list'
     && operation.kind !== 'identities.list';

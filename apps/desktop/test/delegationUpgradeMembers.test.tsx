@@ -8,7 +8,7 @@ import { en } from "../src/renderer/src/modules/delegations/upgradeMemberMessage
 import type { PermanentRetirementReview, UpgradeMember, UpgradeSectionProps, UpgradePanelSnapshot as UpgradeSnapshot } from "../src/renderer/src/modules/delegations/upgradeTypes";
 
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({
-  t: (key: keyof typeof zhCN, params: Record<string, string | number> = {}) => zhCN[key].replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? "")),
+  t: (key: keyof typeof zhCN, params: Record<string, string | number> = {}) => (key === ("unknownCode.with" as never) ? "{words}（{code}）" : zhCN[key]).replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? "")),
 }) }));
 
 const member = (overrides: Partial<UpgradeMember> = {}): UpgradeMember => ({
@@ -124,12 +124,12 @@ describe("delegation upgrade members", () => {
       member({ id: "denied", archiveKind: "soft", allowedActions: [] }),
       member({ id: "not-restorable", archiveKind: "soft", restorable: false }),
     ]);
-    expect(buttons("恢复", document.querySelector('section[aria-label="永久退休 · 不能恢复"]')!)).toHaveLength(0);
+    expect(buttons("恢复", document.querySelector('section[aria-label="永久退役 · 不能恢复"]')!)).toHaveLength(0);
     expect(buttons("恢复", document.querySelector('section[aria-label="归档类型未知 · 恢复能力未确认"]')!)).toHaveLength(0);
     expect(buttons("恢复")).toHaveLength(1);
     expect(host.textContent).toContain("恢复受阻：运行环境暂不可用，请检查后刷新 · 恢复条件尚未满足，请刷新核对或查看主机诊断");
     expect(host.textContent).not.toContain("preview_runtime_unavailable");
-    expect(host.textContent).not.toContain("unrecognized_backend_code");
+    expect(host.textContent).toContain("unrecognized_backend_code"); // an unknown code stays visible (owner 2026-12-06)
     click(button("恢复")); await flush();
     expect(onAction).toHaveBeenCalledWith({ kind: "restore", memberId: "soft" });
   });
@@ -139,9 +139,9 @@ describe("delegation upgrade members", () => {
     expect(document.querySelector("dialog")!.open).toBe(true);
     expect(input("软归档（默认，可恢复）").checked).toBe(true);
     expect(document.querySelectorAll('dialog input:not([type="radio"])')).toHaveLength(0);
-    click(input("永久退休（不能恢复）"));
+    click(input("永久退役（不能恢复）"));
     await flush();
-    const submit = button("确认永久退休");
+    const submit = button("确认永久退役");
     const nameInput = input("确认名字：Wren（eva）");
     paste(nameInput, " Wren"); expect(submit.disabled).toBe(true);
     paste(nameInput, "wren"); expect(submit.disabled).toBe(true);
@@ -156,7 +156,7 @@ describe("delegation upgrade members", () => {
   it("never offers permanent retirement without retire permission", () => {
     const value = member({ allowedActions: ["archive"] });
     mount([value]); open();
-    expect(input("永久退休（不能恢复）").disabled).toBe(true);
+    expect(input("永久退役（不能恢复）").disabled).toBe(true);
   });
 
   it("submits a soft archive batch without name entry after review", async () => {
@@ -175,11 +175,11 @@ describe("delegation upgrade members", () => {
 
   it("invalidates a name confirmation when member information changes", async () => {
     const { onAction } = mount([member()]); open();
-    click(input("永久退休（不能恢复）"));
+    click(input("永久退役（不能恢复）"));
     await flush();
     paste(input("确认名字：Wren（eva）"), "Wren");
     mount([member({ name: "Renamed" })], onAction);
-    expect(button("确认永久退休").disabled).toBe(true);
+    expect(button("确认永久退役").disabled).toBe(true);
     expect(document.querySelector('[role="status"]')!.textContent).toContain("成员信息或权限已变化");
   });
 
@@ -187,12 +187,12 @@ describe("delegation upgrade members", () => {
     const { onAction } = mount([member(), member({ id: "second", name: "Astra" })]);
     for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) click(checkbox);
     click(button("归档所选成员（2）…"));
-    click(input("永久退休（不能恢复）"));
+    click(input("永久退役（不能恢复）"));
     await flush();
     paste(input("确认名字：Wren（eva）"), "Wren");
-    expect(button("确认永久退休").disabled).toBe(true);
+    expect(button("确认永久退役").disabled).toBe(true);
     paste(input("确认名字：Astra（eva）"), "Astra");
-    click(button("确认永久退休")); await flush();
+    click(button("确认永久退役")); await flush();
     expect(onAction.mock.calls.map(call => call[0])).toEqual([
       { kind: "retire", payload: { cutex_session_id: "wren", confirmed_name: "Wren", confirmation_token: "token-wren", expected_revision: 42 } },
       { kind: "retire", payload: { cutex_session_id: "second", confirmed_name: "Astra", confirmation_token: "token-second", expected_revision: 42 } },
@@ -240,6 +240,89 @@ describe("delegation upgrade members", () => {
     expect(document.body.textContent).not.toContain("effect_state_partial_backend_code");
   });
 
+  // Owner 2026-12-06: after 确定 the dialog stayed up, every control greyed and Esc ignored, until the host answered.
+  describe("the way out never waits", () => {
+    const pending = () => {
+      let finish: () => void = () => {};
+      const onAction = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+      return { onAction, finish: () => finish() };
+    };
+    const dialog = () => document.querySelector<HTMLDialogElement>("dialog[data-archive-dialog]");
+    const escape = () => act(() => { dialog()!.dispatchEvent(new Event("cancel", { cancelable: true })); });
+
+    it("has a visible close control next to the title", () => {
+      mount([member()]); open();
+      const x = dialog()!.querySelector<HTMLButtonElement>("[data-dialog-close]")!;
+      expect(x.getAttribute("aria-label")).toBe("关闭");
+      click(x);
+      expect(dialog()).toBeNull();
+    });
+
+    it.each([
+      ["✕", () => click(dialog()!.querySelector<HTMLButtonElement>("[data-dialog-close]")!)],
+      ["关闭", () => click(button("关闭"))],
+      ["Esc", escape],
+    ] as const)("closes with %s while the request is still in flight", async (_, leave) => {
+      const { onAction, finish } = pending();
+      mount([member()], onAction); open();
+      click(button("确认软归档"));
+      expect(onAction).toHaveBeenCalledTimes(1);
+      expect(dialog()!.querySelector("[data-archive-sending]")!.textContent).toContain("现在关闭不会撤回");
+      expect(button("关闭").disabled).toBe(false);
+      leave();
+      expect(dialog()).toBeNull();
+      await act(async () => finish());
+      expect(dialog()).toBeNull();
+      expect(onAction).toHaveBeenCalledTimes(1);
+    });
+
+    it("closes while the panel is busy or read-only", () => {
+      mount([member()]); open();
+      mount([member()], undefined, { busy: true });
+      expect(button("取消").disabled).toBe(false);
+      escape();
+      expect(dialog()).toBeNull();
+    });
+
+    it("a batch closed mid-flight sends no further member", async () => {
+      const { onAction, finish } = pending();
+      mount([member(), member({ id: "second", name: "Astra" })], onAction);
+      for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) click(checkbox);
+      click(button("归档所选成员（2）…"));
+      click(button("确认软归档"));
+      escape();
+      await act(async () => finish()); await flush();
+      expect(onAction).toHaveBeenCalledTimes(1);
+      expect(dialog()).toBeNull();
+    });
+
+    it("closes itself once a refresh shows every target archived (an unconfirmed result that did go through)", async () => {
+      const onAction = vi.fn().mockRejectedValue(new Error("partial_result"));
+      mount([member()], onAction); open();
+      click(button("确认软归档")); await flush();
+      expect(dialog()!.open).toBe(true);
+      mount([member({ archiveKind: "soft" })], onAction);
+      expect(dialog()).toBeNull();
+    });
+
+    it("a member that disappears keeps the dialog with the changed notice and a working 取消", () => {
+      mount([member()]); open();
+      mount([member({ id: "other", name: "Other" })]);
+      expect(dialog()!.open).toBe(true);
+      expect(dialog()!.querySelector('[role="status"]')!.textContent).toContain("成员信息或权限已变化");
+      expect(button("确认软归档").disabled).toBe(true);
+      click(button("取消"));
+      expect(dialog()).toBeNull();
+    });
+
+    it("retiring a member that was already soft-archived still asks (no self-close)", async () => {
+      mount([member({ archiveKind: "soft" })]); open();
+      expect(dialog()!.open).toBe(true);
+      click(input("永久退役（不能恢复）")); await flush();
+      expect(dialog()!.open).toBe(true);
+    });
+  });
+
   it("shows a plain refresh hint for failed restore without leaking backend errors", async () => {
     const onAction = vi.fn().mockRejectedValue(new Error("restore_refused_backend_code"));
     mount([member({ archiveKind: "soft" })], onAction);
@@ -279,13 +362,13 @@ describe("delegation upgrade members", () => {
     expect(buttons("归档…")).toHaveLength(0);
     const archivable = [member()];
     mount(archivable, undefined, { snapshot: { ...snapshot(archivable), caller } }); open();
-    expect([...document.querySelectorAll("label")].some(label => label.textContent === "永久退休（不能恢复）")).toBe(false);
+    expect([...document.querySelectorAll("label")].some(label => label.textContent === "永久退役（不能恢复）")).toBe(false);
     expect(reviewRetirement).not.toHaveBeenCalled();
   });
 
   it("requires the supplied review callback before allowing retirement", () => {
     mount([member()], undefined, { reviewRetirement: undefined }); open();
-    expect(input("永久退休（不能恢复）").disabled).toBe(true);
+    expect(input("永久退役（不能恢复）").disabled).toBe(true);
     expect(reviewRetirement).not.toHaveBeenCalled();
   });
 
@@ -293,7 +376,7 @@ describe("delegation upgrade members", () => {
     ["agent_name_taken", "原来的名字已被占用，请先处理重名"],
     ["restore_project_first", "请先恢复所属项目"],
     ["archive_state_unavailable", "暂时无法确认归档状态，请刷新核对"],
-    ["permanently_closed", "成员已永久关闭，不能恢复"],
+    ["permanently_closed", "成员已永久退役，无法恢复"],
     ["runtime_not_offline", "运行环境尚未下线，请先核对运行状态"],
     ["not_archived", "成员尚未归档，无需恢复"],
     ["future_unknown_reason", "恢复条件尚未满足，请刷新核对或查看主机诊断"],
@@ -301,7 +384,8 @@ describe("delegation upgrade members", () => {
     mount([member({ archiveKind: "soft", restorable: true, allowedActions: ["restore"], restoreBlockers: [code] })]);
     expect(buttons("恢复")).toHaveLength(0);
     expect(host.textContent).toContain(message);
-    expect(host.textContent).not.toContain(code);
+    if (code === "future_unknown_reason") expect(host.textContent).toContain(code); // shown inline (owner 2026-12-06)
+    else expect(host.textContent).not.toContain(code);
   });
 
   it("uses the server formal name, preserves whitespace and keeps the token out of storage and markup", async () => {
@@ -309,14 +393,14 @@ describe("delegation upgrade members", () => {
     reviewRetirement.mockResolvedValue(review("wren", { formal_name: " Wren 正式名 " }));
     const { onAction } = mount([member()]); open();
     expect(reviewRetirement).not.toHaveBeenCalled();
-    click(input("永久退休（不能恢复）")); await flush();
+    click(input("永久退役（不能恢复）")); await flush();
     const nameInput = input("确认名字： Wren 正式名 （eva）");
-    paste(nameInput, "Wren"); expect(button("确认永久退休").disabled).toBe(true);
-    paste(nameInput, "Wren 正式名"); expect(button("确认永久退休").disabled).toBe(true);
-    paste(nameInput, " Wren 正式名 "); expect(button("确认永久退休").disabled).toBe(false);
+    paste(nameInput, "Wren"); expect(button("确认永久退役").disabled).toBe(true);
+    paste(nameInput, "Wren 正式名"); expect(button("确认永久退役").disabled).toBe(true);
+    paste(nameInput, " Wren 正式名 "); expect(button("确认永久退役").disabled).toBe(false);
     expect(document.body.innerHTML).not.toContain("token-wren");
     expect(persist).not.toHaveBeenCalled();
-    click(button("确认永久退休")); await flush();
+    click(button("确认永久退役")); await flush();
     expect(onAction).toHaveBeenCalledWith({ kind: "retire", payload: {
       cutex_session_id: "wren", confirmed_name: " Wren 正式名 ", confirmation_token: "token-wren", expected_revision: 42,
     } });
@@ -326,9 +410,9 @@ describe("delegation upgrade members", () => {
     let finish: (value: PermanentRetirementReview) => void = () => {};
     reviewRetirement.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     const { onAction } = mount([member()]); open();
-    click(input("永久退休（不能恢复）"));
-    expect(button("确认永久退休").disabled).toBe(true);
-    click(button("确认永久退休"));
+    click(input("永久退役（不能恢复）"));
+    expect(button("确认永久退役").disabled).toBe(true);
+    click(button("确认永久退役"));
     expect(onAction).not.toHaveBeenCalled();
     await act(async () => finish(review()));
     expect(input("确认名字：Wren（eva）").disabled).toBe(false);
@@ -340,8 +424,8 @@ describe("delegation upgrade members", () => {
   ])("rejects an unusable review response: %j", async fields => {
     reviewRetirement.mockResolvedValue(review("wren", fields));
     const { onAction } = mount([member()]); open();
-    click(input("永久退休（不能恢复）")); await flush();
-    expect(button("确认永久退休").disabled).toBe(true);
+    click(input("永久退役（不能恢复）")); await flush();
+    expect(button("确认永久退役").disabled).toBe(true);
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("重新复核");
     expect(onAction).not.toHaveBeenCalled();
   });
@@ -349,27 +433,27 @@ describe("delegation upgrade members", () => {
   it("expires a review after 300 seconds and asks for a new review", async () => {
     vi.useFakeTimers();
     const { onAction } = mount([member()]); open();
-    click(input("永久退休（不能恢复）")); await flush();
+    click(input("永久退役（不能恢复）")); await flush();
     paste(input("确认名字：Wren（eva）"), "Wren");
-    expect(button("确认永久退休").disabled).toBe(false);
+    expect(button("确认永久退役").disabled).toBe(false);
     await act(async () => { vi.advanceTimersByTime(300_000); });
-    expect(button("确认永久退休").disabled).toBe(true);
+    expect(button("确认永久退役").disabled).toBe(true);
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("重新复核");
-    click(button("确认永久退休")); expect(onAction).not.toHaveBeenCalled();
+    click(button("确认永久退役")); expect(onAction).not.toHaveBeenCalled();
   });
 
   it.each(["archive_confirmation_expired", "archive_confirmation_stale", "archive_confirmation_occurrence_changed"])("discards a rejected token (%s) and reviews again only after reopening", async code => {
     const onAction = vi.fn().mockRejectedValue(Object.assign(new Error("request refused"), { code }));
     mount([member()], onAction); open();
-    click(input("永久退休（不能恢复）")); await flush();
+    click(input("永久退役（不能恢复）")); await flush();
     paste(input("确认名字：Wren（eva）"), "Wren");
-    click(button("确认永久退休")); await flush();
-    expect(button("确认永久退休").disabled).toBe(true);
+    click(button("确认永久退役")); await flush();
+    expect(button("确认永久退役").disabled).toBe(true);
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("重新复核");
     expect(document.body.textContent).not.toContain(code);
     expect(reviewRetirement).toHaveBeenCalledTimes(1);
     click(button("取消")); open();
-    click(input("永久退休（不能恢复）")); await flush();
+    click(input("永久退役（不能恢复）")); await flush();
     expect(reviewRetirement).toHaveBeenCalledTimes(2);
     expect(input("确认名字：Wren（eva）").value).toBe("");
   });
@@ -377,9 +461,9 @@ describe("delegation upgrade members", () => {
   it("asks to check the original receipt when review rejects a pending retirement", async () => {
     reviewRetirement.mockRejectedValue(new Error("permanent_retirement_pending"));
     const { onAction } = mount([member()]); open();
-    click(input("永久退休（不能恢复）")); await flush();
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("退休结果尚未确认。请先核对原操作回执，不要重新发起退休。");
-    expect(button("确认永久退休").disabled).toBe(true);
+    click(input("永久退役（不能恢复）")); await flush();
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("退役结果尚未确认。请先核对原操作回执，不要重新发起退役。");
+    expect(button("确认永久退役").disabled).toBe(true);
     expect(onAction).not.toHaveBeenCalled();
   });
 
@@ -388,9 +472,9 @@ describe("delegation upgrade members", () => {
     const { onAction } = mount([member(), member({ id: "second", name: "Astra" })]);
     for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) click(checkbox);
     click(button("归档所选成员（2）…"));
-    click(input("永久退休（不能恢复）")); await flush();
+    click(input("永久退役（不能恢复）")); await flush();
     expect(reviewRetirement).toHaveBeenCalledTimes(1);
-    expect(button("确认永久退休").disabled).toBe(true);
+    expect(button("确认永久退役").disabled).toBe(true);
     expect(onAction).not.toHaveBeenCalled();
   });
 
@@ -399,24 +483,24 @@ describe("delegation upgrade members", () => {
     mount([member(), member({ id: "second", name: "Astra" })], onAction);
     for (const checkbox of document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) click(checkbox);
     click(button("归档所选成员（2）…"));
-    click(input("永久退休（不能恢复）")); await flush();
+    click(input("永久退役（不能恢复）")); await flush();
     expect(reviewRetirement.mock.calls).toEqual([[{ cutex_session_id: "wren" }], [{ cutex_session_id: "second" }]]);
     paste(input("确认名字：Wren（eva）"), "Wren");
     paste(input("确认名字：Astra（eva）"), "Astra");
-    click(button("确认永久退休")); await flush();
+    click(button("确认永久退役")); await flush();
     expect(onAction).toHaveBeenCalledTimes(1);
-    expect(button("确认永久退休").disabled).toBe(true);
-    expect(document.querySelector('[role="alert"]')!.textContent).toBe("退休结果尚未确认。请先核对原操作回执，不要重新发起退休。");
+    expect(button("确认永久退役").disabled).toBe(true);
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("退役结果尚未确认。请先核对原操作回执，不要重新发起退役。");
   });
 
   it("rechecks owner permission if it changes while reviewing", async () => {
     let finish: (value: PermanentRetirementReview) => void = () => {};
     reviewRetirement.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     const members = [member()]; const { onAction } = mount(members); open();
-    click(input("永久退休（不能恢复）"));
+    click(input("永久退役（不能恢复）"));
     mount(members, onAction, { snapshot: { ...snapshot(members), caller: { isOwner: false, canManageMembers: true, canOfflineMembers: true } } });
     await act(async () => finish(review()));
-    expect(button("确认永久退休").disabled).toBe(true);
+    expect(button("确认永久退役").disabled).toBe(true);
     expect(onAction).not.toHaveBeenCalled();
     expect(document.querySelector('[role="alert"]')!.textContent).toContain("重新复核");
   });

@@ -35,7 +35,7 @@ describe("PageBody width", () => {
     const src = (p: string) => readFileSync(join(__dirname, "../src/renderer/src", p), "utf8");
     for (const p of ["modules/delegations/DelegationsPage.tsx", "modules/services/ServicesPage.tsx", "modules/jobs/JobsPage.tsx", "modules/workflows/WorkflowsPage.tsx", "modules/approvals/ApprovalsPage.tsx"])
       expect(src(p), p).toContain('<PageBody width="wide">');
-    expect(src("modules/projects/ProjectsPage.tsx")).toContain('<PageBody width={page === "settings" ? "reading" : "wide"}>');
+    expect(src("modules/projects/ProjectsPage.tsx")).toContain('<PageBody width={page === "settings" ? "reading" : "wide"} shell={page === "settings"}>');
     expect(src("modules/projects/pages/Delegations.tsx")).not.toContain("w-80");
   });
 });

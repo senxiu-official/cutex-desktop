@@ -4,8 +4,10 @@
 // and the built-in preview beside (wide) or below (narrow). All data from cutex workspace routes (fs/dir,
 // fs/file, fs/search, git/status, the watch), so remote hosts work the same; the only local action is
 // 在系统文件管理器中显示 (local host). Pure rules: ./model.ts; remembered state: ./store.ts.
+import { sessionCwd } from "../../../lib/sessionCwd";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
-import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, LayoutGrid, List, LocateFixed, MoreHorizontal, PanelBottom, PanelRight } from "lucide-react";
+import { PANE_ICON_GHOST } from "../../../components/Button";
 import type { FsEntry, WorkspaceScope } from "../../../../../shared/ipc";
 import { useI18n } from "../../../i18n";
 import { contextMenu, openMenuAt, openMenuFrom, type MenuEntry } from "../../../lib/contextMenu";
@@ -90,7 +92,8 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
   const cwd = useMemo(() => {
     if (!ws.scope || ws.scope.kind !== "project" || !sessionId || !sidebar) return null;
     const s = [...sidebar.active, ...sidebar.retired].find((x) => x.cutexSessionId === sessionId);
-    return s?.cwd && (!defaultAbs || norm(s.cwd) !== norm(defaultAbs)) ? s.cwd : null;
+    const own = sessionCwd(s);
+    return own && (!defaultAbs || norm(own) !== norm(defaultAbs)) ? own : null;
   }, [ws.scope, sessionId, sidebar, defaultAbs]);
   const cwdScope = useMemo<WorkspaceScope | null>(() => (cwd && sessionId ? { kind: "session", id: sessionId } : null), [cwd, sessionId]);
   const rootId: Root["id"] = instance.state.root === "cwd" && cwdScope ? "cwd" : "default";
@@ -618,7 +621,7 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
     const sessionOf = useApp.getState().selectedId;
     const own: MenuEntry[] = [
       many && { label: t("workspace.fx.selected", { n: paths.length }), note: true, disabled: true, onSelect: () => {} },
-      !many && dir && { label: t("workspace.fx.enter"), hint: t("workspace.fx.enterHint"), icon: <ChevronRight size={14} />, onSelect: () => navigate(path) },
+      !many && dir && { label: t("workspace.fx.enter"), hint: t("workspace.fx.enterHint"), icon: <Icon name="collapsed" />, onSelect: () => navigate(path) },
       !many && !dir && { label: t("workspace.fx.openOwn"), hint: "Enter", onSelect: () => openKept(path) },
       !many && !dir && { label: t("workspace.fx.openBeside"), hint: "Ctrl+Enter", onSelect: () => openKept(path, { newInstance: true, focus: true }) },
     ];
@@ -636,9 +639,7 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
       ];
     }
     const d = defaults[0];
-    const base = d && "rel" in d ? fileMenu(d.rel, defaultAbs, t, { isDir: dir, changed, inTree: true, hostId }) : [];
-    // The shared menu's 预览 is the click here; keep the rest (diff, copy, mention, show in folder).
-    const rest = base.filter((x) => !(x && typeof x === "object" && x.label === t("menu.preview")));
+    const rest = d && "rel" in d ? fileMenu(d.rel, defaultAbs, t, { isDir: dir, changed, inTree: true, hostId }) : [];
     if (!(d && "rel" in d) && rootAbs) {
       const abs = absoluteOf(rootAbs, path);
       rest.push("separator", ...fileActions({ hostId, path: abs, isDir: dir }, t));
@@ -652,7 +653,7 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
   const filterInput = useRef<HTMLInputElement>(null);
 
   const optionsMenu = (el: HTMLElement) => {
-    const check = (on: boolean) => (on ? <Check size={14} /> : <span className="inline-block w-3.5" />);
+    const check = (on: boolean) => (on ? <Icon name="checked" /> : <span className="inline-block w-3.5" />);
     const set = (patch: Partial<ExplorerOptions>) => () => setExplorerOptions(patch);
     openMenuFrom(el, [
       { label: t("workspace.fx.follow"), icon: check(options.follow), onSelect: set({ follow: !options.follow }) },
@@ -689,7 +690,7 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
       .reverse()
       .map(({ h, i }) => ({
         label: `${roots.find((r) => r.id === h.root)?.label ?? ""}${h.loc ? `/${h.loc}` : ""}`,
-        icon: i === history.index ? <Check size={14} /> : <span className="inline-block w-3.5" />,
+        icon: i === history.index ? <Icon name="checked" /> : <span className="inline-block w-3.5" />,
         onSelect: () => step(i - history.index),
       }));
     openMenuAt(e.clientX, e.clientY, items);
@@ -705,7 +706,7 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
     openMenuFrom(
       el,
       kids.length
-        ? kids.slice(0, 300).map((k) => ({ label: k.name, icon: current === k.path ? <Check size={14} /> : <span className="inline-block w-3.5" />, onSelect: () => navigate(k.path) }))
+        ? kids.slice(0, 300).map((k) => ({ label: k.name, icon: current === k.path ? <Icon name="checked" /> : <span className="inline-block w-3.5" />, onSelect: () => navigate(k.path) }))
         : [{ label: t("workspace.fx.noFolders"), disabled: true, onSelect: () => {} }],
     );
   };
@@ -713,7 +714,7 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
     const entries: MenuEntry[] = roots.map((r) => ({
       label: r.label,
       hint: t(r.id === "default" ? (r.scope.kind === "project" ? "workspace.fx.rootProject" : "workspace.fx.rootCwd") : "workspace.fx.rootCwd"),
-      icon: r.id === rootId ? <Check size={14} /> : <span className="inline-block w-3.5" />,
+      icon: r.id === rootId ? <Icon name="checked" /> : <span className="inline-block w-3.5" />,
       onSelect: () => (r.id === rootId ? navigate("") : navigate(rootView(r) ?? "", { root: r.id })),
     }));
     openMenuFrom(el, entries);
@@ -739,7 +740,8 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
 
   // ---------- render ----------
   if (!ws.scope || !scope || !root) return <p className="p-3 text-xs text-subtle">{t("workspace.noScope")}</p>;
-  const button = "press-icon grid size-[26px] shrink-0 place-items-center rounded-md text-muted hover:bg-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-35";
+  // A pane header's icon button (24 px, 14 px icon; components/Button), the label as an app tip (UI audit P1-10).
+  const button = PANE_ICON_GHOST;
   const thumbKey = `${hostId}|${scopeKey(scope)}`;
   const target: PreviewTarget | null = (() => {
     if (search !== null) {
@@ -803,14 +805,14 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
     <div ref={box} className="flex h-full min-h-0 flex-col" data-explorer="">
       {/* Address bar */}
       <div className="flex shrink-0 items-center gap-0.5 border-b border-border/60 px-1.5 py-1">
-        <button className={button} disabled={history.index <= 0} onClick={() => step(-1)} onContextMenu={historyMenu} title={t("workspace.fx.back")} aria-label={t("workspace.fx.back")}>
-          <ArrowLeft size={15} />
+        <button className={button} disabled={history.index <= 0} onClick={() => step(-1)} onContextMenu={historyMenu} data-tip={t("workspace.fx.back")} aria-label={t("workspace.fx.back")}>
+          <Icon name="back" size="sm" />
         </button>
-        <button className={button} disabled={history.index >= history.entries.length - 1} onClick={() => step(1)} title={t("workspace.fx.forward")} aria-label={t("workspace.fx.forward")}>
-          <ArrowRight size={15} />
+        <button className={button} disabled={history.index >= history.entries.length - 1} onClick={() => step(1)} data-tip={t("workspace.fx.forward")} aria-label={t("workspace.fx.forward")}>
+          <Icon name="go" size="sm" />
         </button>
-        <button className={button} disabled={!view.loc} onClick={up} title={t("workspace.fx.up")} aria-label={t("workspace.fx.up")}>
-          <ArrowUp size={15} />
+        <button className={button} disabled={!view.loc} onClick={up} data-tip={t("workspace.fx.up")} aria-label={t("workspace.fx.up")}>
+          <Icon name="send" size="sm" />
         </button>
         <span className="mx-1 h-4 w-px shrink-0 bg-border" />
         {editing ? (
@@ -827,22 +829,22 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
               } else if (e.key === "Enter") void goToTyped(e.currentTarget.value);
             }}
             aria-label={t("workspace.fx.address")}
-            className="h-[26px] min-w-0 flex-1 rounded-md border border-accent bg-background px-2 font-mono text-xs outline-none"
+            className="h-6 min-w-0 flex-1 rounded-md border border-accent bg-background px-2 font-mono text-xs outline-none"
           />
         ) : (
-          <div className="flex h-[26px] min-w-0 flex-1 items-center rounded-md hover:bg-surface-2" onClick={(e) => e.target === e.currentTarget && setEditing(true)} title={t("workspace.fx.addressHint")}>
-            <button onClick={() => navigate("")} className={`press shrink-0 truncate rounded px-1.5 py-0.5 text-ui/[inherit] hover:bg-hover ${view.loc ? "text-muted" : "font-semibold"}`} title={root.abs ?? undefined} style={{ maxWidth: 140 }}>
+          <div className="flex h-6 min-w-0 flex-1 items-center rounded-md hover:bg-surface-2" onClick={(e) => e.target === e.currentTarget && setEditing(true)} data-tip={t("workspace.fx.addressHint")}>
+            <button onClick={() => navigate("")} className={`press shrink-0 truncate rounded px-1.5 py-0.5 text-ui/[inherit] hover:bg-hover ${view.loc ? "text-muted" : "font-semibold"}`} data-tip={root.abs ?? undefined} style={{ maxWidth: 140 }}>
               {root.label}
             </button>
-            <button onClick={(e) => (roots.length > 1 ? rootMenu(e.currentTarget) : void folderMenu(e.currentTarget, "", segments[0]?.path ?? null))} className="press shrink-0 rounded px-0.5 text-subtle hover:bg-hover hover:text-foreground" title={t("workspace.fx.rootMenu")} aria-label={t("workspace.fx.rootMenu")}>
-              <ChevronDown size={12} />
+            <button onClick={(e) => (roots.length > 1 ? rootMenu(e.currentTarget) : void folderMenu(e.currentTarget, "", segments[0]?.path ?? null))} className="press shrink-0 rounded px-0.5 text-subtle hover:bg-hover hover:text-foreground" data-tip={t("workspace.fx.rootMenu")} aria-label={t("workspace.fx.rootMenu")}>
+              <Icon name="expand" size="xs" />
             </button>
             <div className="flex min-w-0 flex-1 items-center justify-end overflow-hidden" onClick={(e) => e.target === e.currentTarget && setEditing(true)}>
               <div className="mr-auto flex min-w-0 items-center">
                 {segments.map((s, i) => (
                   <span key={s.path} className="flex shrink-0 items-center">
-                    <button onClick={(e) => void folderMenu(e.currentTarget, parentOf(s.path), s.path)} className="press rounded px-px text-subtle hover:bg-hover hover:text-foreground" title={t("workspace.fx.siblings")} aria-label={t("workspace.fx.siblings")}>
-                      <ChevronRight size={12} />
+                    <button onClick={(e) => void folderMenu(e.currentTarget, parentOf(s.path), s.path)} className="press rounded px-px text-subtle hover:bg-hover hover:text-foreground" data-tip={t("workspace.fx.siblings")} aria-label={t("workspace.fx.siblings")}>
+                      <Icon name="collapsed" size="xs" />
                     </button>
                     <button onClick={() => navigate(s.path)} className={`press max-w-[160px] truncate rounded px-1 py-0.5 text-ui/[inherit] hover:bg-hover ${i === segments.length - 1 ? "font-semibold" : "text-muted"}`}>
                       {s.name}
@@ -858,20 +860,20 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
           className={`${button} relative`}
           disabled={currentRel === null}
           onClick={() => currentRel !== null && current !== null && applyPlan(currentRel, false)}
-          title={currentOutside ? t("workspace.fx.locateOutside") : withKey(t("workspace.revealInTreeKey"), bindingLabel("revealInTree"))}
+          data-tip={currentOutside ? t("workspace.fx.locateOutside") : withKey(t("workspace.revealInTreeKey"), bindingLabel("revealInTree"))}
           aria-label={t("workspace.revealInTree")}
         >
-          <LocateFixed size={15} />
+          <Icon name="locate" size="sm" />
           {currentOutside && <span className="absolute right-1 top-1 size-1.5 rounded-full bg-warn" />}
         </button>
-        <button className={button} onClick={() => patchView((v) => ({ views: { ...v.views, [view.loc]: mode === "gallery" ? "list" : "gallery" } }))} title={t(mode === "gallery" ? "workspace.fx.viewList" : "workspace.fx.viewGallery")} aria-label={t(mode === "gallery" ? "workspace.fx.viewList" : "workspace.fx.viewGallery")}>
-          {mode === "gallery" ? <List size={15} /> : <LayoutGrid size={15} />}
+        <button className={button} onClick={() => patchView((v) => ({ views: { ...v.views, [view.loc]: mode === "gallery" ? "list" : "gallery" } }))} data-tip={t(mode === "gallery" ? "workspace.fx.viewList" : "workspace.fx.viewGallery")} aria-label={t(mode === "gallery" ? "workspace.fx.viewList" : "workspace.fx.viewGallery")}>
+          {mode === "gallery" ? <Icon name="listView" size="sm" /> : <Icon name="overview" size="sm" />}
         </button>
-        <button className={`${button} ${previewShown ? "bg-accent/15 text-accent" : ""}`} onClick={togglePreview} title={t("workspace.fx.previewToggle")} aria-label={t("workspace.fx.previewToggle")} aria-pressed={previewShown}>
-          {beside ? <PanelRight size={15} /> : <PanelBottom size={15} />}
+        <button className={`${button} aria-pressed:bg-accent/15 aria-pressed:text-accent`} onClick={togglePreview} data-tip={t("workspace.fx.previewToggle")} aria-label={t("workspace.fx.previewToggle")} aria-pressed={previewShown}>
+          {beside ? <Icon name="openSide" size="sm" /> : <Icon name="previewBelow" size="sm" />}
         </button>
-        <button className={button} onClick={(e) => optionsMenu(e.currentTarget)} title={t("workspace.fx.options")} aria-label={t("workspace.fx.options")}>
-          <MoreHorizontal size={15} />
+        <button className={button} onClick={(e) => optionsMenu(e.currentTarget)} data-tip={t("workspace.fx.options")} aria-label={t("workspace.fx.options")}>
+          <Icon name="more" size="sm" />
         </button>
       </div>
       {/* A re-read failed while the last listing stays on screen. */}
@@ -906,9 +908,9 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
           }}
           placeholder={search !== null ? t("workspace.fx.searchPlaceholder") : t("workspace.fx.filterPlaceholder")}
           aria-label={search !== null ? t("workspace.fx.searchAll") : t("workspace.fx.filter")}
-          className="h-[26px] min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs outline-none focus:border-accent"
+          className="h-6 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-xs outline-none focus:border-accent"
         />
-        <button onClick={() => (search !== null ? (setSearch(null), listRef.current?.focus()) : startSearch(filter))} className={`press h-[26px] shrink-0 rounded-md border px-2 text-xs hover:bg-hover ${search !== null ? "border-accent text-accent" : "border-border"}`} title={t("workspace.fx.searchAllHint")}>
+        <button onClick={() => (search !== null ? (setSearch(null), listRef.current?.focus()) : startSearch(filter))} className={`press h-6 shrink-0 rounded-md border px-2 text-xs hover:bg-hover ${search !== null ? "border-accent text-accent" : "border-border"}`} data-tip={t("workspace.fx.searchAllHint")}>
           {search !== null ? t("workspace.fx.backToTree") : t("workspace.fx.searchAll")}
         </button>
       </div>
@@ -923,7 +925,7 @@ export function FilesBody({ instance, setState, sessionId, visible }: SideBodyPr
               marks={marks.files}
               onSelect={setSearchSel}
               onOpen={(p) => openKept(p)}
-              onMenu={(e, p) => contextMenu(() => [{ label: t("workspace.revealInTree"), hint: "Alt+Enter", icon: <LocateFixed size={14} />, onSelect: () => applyPlan(p, false) }, "separator", ...menuFor(p, false, marks.files.has(p))])(e)}
+              onMenu={(e, p) => contextMenu(() => [{ label: t("workspace.revealInTree"), hint: "Alt+Enter", icon: <Icon name="locate" />, onSelect: () => applyPlan(p, false) }, "separator", ...menuFor(p, false, marks.files.has(p))])(e)}
               onEnterDir={(d) => navigate(d)}
               onDragStart={(e, p) => dragPaths(e, p)}
             />

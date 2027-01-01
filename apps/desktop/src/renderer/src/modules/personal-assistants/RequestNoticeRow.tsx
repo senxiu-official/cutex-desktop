@@ -48,7 +48,8 @@ export function RequestNoticeView({ notice, sessionId, fallback }: { notice: PaR
   const { t } = useI18n();
   const fold = useMessageFold(sessionId, `pa-request:${notice.requestId}:${notice.revision}`, "user");
   // The assistant's configured name (its PA data, else the view's copy); the session's name only when neither is known.
-  const configured = usePaAssistantName(notice.assistantId);
+  const hostId = useConvHost();
+  const configured = usePaAssistantName(hostId, notice.assistantId);
   const s = notice.sections;
   const empty = !s.outcome.trim() && !s.constraints.trim() && !s.acceptanceCriteria.trim() && !s.evidenceToReturn.trim();
   if (empty && fallback) return <>{fallback}</>;
@@ -58,7 +59,7 @@ export function RequestNoticeView({ notice, sessionId, fallback }: { notice: PaR
   return (
     <div className="group mt-3 flex flex-col items-start gap-1" data-pa-request={notice.requestId} onContextMenu={menu}>
       <BubbleHead
-        name={<Who id={notice.senderSessionId} name={notice.assistantName} label={configured ?? notice.assistantName} size={16} quiet />}
+        name={<Who hostId={hostId} id={notice.senderSessionId} name={notice.assistantName} label={configured ?? notice.assistantName} size={16} quiet />}
         labels={[
           notice.confirmedVia && (
             <Tag tone="accent" title={t(rule ? "personal-assistants.notice.forYouRuleTip" : "personal-assistants.notice.forYouTip")} data-notice-via={notice.confirmedVia}>

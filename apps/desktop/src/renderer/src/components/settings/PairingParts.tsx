@@ -2,7 +2,7 @@
 // fallback) and an older host's 配对设备 card (RemoteAccess.tsx PairingSection): the QR, the v1 code card,
 // whose device it is, its scope, and the warning before a full-control owner device.
 import { useMemo } from "react";
-import { ShieldAlert } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { PairingCodeView } from "../../../../shared/ipc";
 import type { DeviceScope } from "../../../../shared/users";
 import { useI18n } from "../../i18n";
@@ -70,7 +70,7 @@ export function OwnerCodeWarning({ host, title, once }: { host: string; /** Defa
   return (
     <div className="my-2 rounded-lg border border-warn/40 bg-warn/10 px-3 py-2.5 text-xs text-warn-text" data-testid="owner-code-warning">
       <div className="mb-1 flex items-center gap-1.5 text-sm font-medium">
-        <ShieldAlert size={14} className="shrink-0" />
+        <Icon name="insecure" className="shrink-0" />
         {title ?? t("ownerDev.code.title", { host })}
       </div>
       <ul className="list-disc space-y-0.5 pl-5">
@@ -91,9 +91,12 @@ export function PairingCard({ code, onClose, onRenew, busy, compact }: { code: P
   return (
     <div className={compact ? "py-2" : "-mx-4 border-b border-border px-4 py-3"} data-testid="pairing-code-v1">
       <div className="flex flex-wrap items-start gap-5">
-        <div className={expired ? "opacity-30" : ""}>
-          <QrCode text={code.qr} label={t("remote.pair.qr")} />
-        </div>
+        {/* No address in the code: a QR the phone cannot use is not shown (r327 leaves Tailscale addresses out). */}
+        {code.urls.length > 0 && (
+          <div className={expired ? "opacity-30" : ""}>
+            <QrCode text={code.qr} label={t("remote.pair.qr")} />
+          </div>
+        )}
         <div className="min-w-0 flex-1 space-y-2">
           <p className="text-xs text-subtle">{t("remote.pair.scanHint")}</p>
           <div className={`font-mono text-3xl font-semibold tracking-[0.2em] select-all ${expired ? "text-subtle line-through" : ""}`}>{code.code}</div>

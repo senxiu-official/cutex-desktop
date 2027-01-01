@@ -9,7 +9,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  state: { entries: new Map<string, any>(), hosts: { active: "local", hosts: [{ id: "local", label: "HOST-A" }, { id: "ws", label: "workstation" }] }, sidebars: {} as Record<string, any> },
+  state: { entries: new Map<string, any>(), daemon: { kind: "connected", instanceId: `ci-${"b".repeat(32)}` }, hosts: { active: "local", hosts: [{ id: "local", label: "HOST-A" }, { id: "ws", label: "workstation", conn: { epoch: "ws-1", daemon: { kind: "connected", instanceId: `ci-${"a".repeat(32)}` } } }] }, byHost: {}, sidebars: {} as Record<string, any> },
   avatars: [] as { seed: string; size: number }[],
 }));
 vi.mock("../src/renderer/src/store", () => ({
@@ -28,19 +28,23 @@ vi.mock("../src/renderer/src/components/Avatar", () => ({
 }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { mentionWireText, mentionPlainText, mentionRichText, noteMentionWire, wireForSend, resetMentionWireForTest } = await import("../src/renderer/src/lib/mentionWire");
+const { copyMentionText, mentionWireText, mentionPlainText, mentionRichText, noteMentionWire, wireForSend, resetMentionWireForTest } = await import("../src/renderer/src/lib/mentionWire");
 const { agentMentionMarkdown, profileMentionText, profileMentionTokens, MENTION_WIRE_KEY } = await import("@cutex-desktop/cutex-client/mentions");
 const { MentionText } = await import("../src/renderer/src/components/MentionText");
 
 const ASTRA = "cutex.00000000-0010-7000-8000-000000000001";
 const TWIN = "cutex.ag-astra-twin";
 const FAR = "cutex.ag-far";
+const INSTANCE = `ci-${"a".repeat(32)}`;
 const OTHER = "cutex.ag-other";
 const OLD = "cutex.ag-old";
 const ME = "cutex.ag-me";
 
 function agent(id: string, displayName: string, formalAgentName: string | null, hostId = "local", projectId: string | null = "p1") {
-  mocks.state.entries.set(id, { hostId, row: { projectId }, session: { cutexSessionId: id, displayName, formalAgentName, lifecycle: "active", runtime: { status: "online" } } });
+  const session = { cutexSessionId: id, displayName, formalAgentName, lifecycle: "active", runtime: { status: "online" } };
+  mocks.state.entries.set(id, { hostId, row: { projectId }, session });
+  const sidebar = mocks.state.sidebars[hostId] ??= {};
+  sidebar.active = [...(sidebar.active ?? []).filter((row: { cutexSessionId: string }) => row.cutexSessionId !== id), session];
 }
 
 it("review: sending a profile name with a nested agent link preserves its JSON atom", () => {
@@ -52,6 +56,7 @@ it("review: sending a profile name with a nested agent link preserves its JSON a
   expect(profileMentionTokens(wire)).toHaveLength(1);
   expect(profileMentionTokens(wire)[0]!.name).toBe(name);
   expect(wire).toBe(text);
+  expect(copyMentionText(text, "local")).toBe(text);
 });
 const chip = (name: string, id: string) => agentMentionMarkdown(name, id);
 
@@ -80,16 +85,17 @@ describe("the wire text", () => {
     Object.assign(mocks.state.entries.get(ASTRA).session, { displayName: "小星", displayNameOverride: "小星" });
     expect(mentionWireText(chip("小星", ASTRA), "local", ME)).toBe(`[@astra-composer](cutex:agent/${ASTRA})`);
     Object.assign(mocks.state.entries.get(FAR).session, { displayName: "远方", displayNameOverride: "远方" });
-    expect(mentionWireText(chip("远方", FAR), "local", ME)).toBe(`[@far-agent@workstation](cutex:agent/${FAR}@workstation)`);
+    const remote = agentMentionMarkdown("远方", FAR, "workstation", INSTANCE);
+    expect(mentionWireText(remote, "local", ME)).toBe(`[@far-agent@workstation](cutex:agent/${FAR}@workstation/${INSTANCE})`);
     // The owner still reads the 显示名称 on the chip of a sent message; a copy carries the own name like the wire.
     act(() => root.render(h(MentionText, { text: `[@astra-composer](cutex:agent/${ASTRA}) 看看`, hostId: "local", sessionId: ME })));
     expect(div.querySelector("[data-agent-mention-name]")?.textContent).toBe("@小星");
-    expect(div.querySelector<HTMLElement>("[data-agent-mention]")?.dataset.agentMentionWire).toBe(`[@astra-composer](cutex:agent/${ASTRA})`);
+    expect(div.querySelector<HTMLElement>("[data-agent-mention]")?.dataset.agentMentionWire).toBe(agentMentionMarkdown("astra-composer", ASTRA, "HOST-A", mocks.state.daemon.instanceId));
     // Not in the current lists: the name it was written with.
     expect(mentionWireText(chip("Gone", "cutex.ag-gone"), "local", ME)).toBe("[@Gone](cutex:agent/cutex.ag-gone)");
   });
-  it("another host: [@name@host](cutex:agent/<id>@host); from that host itself, no suffix", () => {
-    expect(mentionWireText(chip("Far", FAR), "local", ME)).toBe(`[@Far@workstation](cutex:agent/${FAR}@workstation)`);
+  it("an unqualified reference resolves only on the conversation host", () => {
+    expect(mentionWireText(chip("Far", FAR), "local", ME)).toBe(chip("Far", FAR));
     expect(mentionWireText(chip("Far", FAR), "ws", ME)).toBe(`[@Far](cutex:agent/${FAR})`);
   });
   it("duplicate or missing names still go out by their full id; an unseen agent keeps its written name and host", () => {
@@ -126,7 +132,7 @@ describe("user bubble", () => {
     expect(div.textContent).toBe("@Astra 和 @next-strip-linger 看看");
     expect(div.textContent).not.toContain("cutex:agent");
   });
-  it("renders a sent message as chips, under the current display name; another host's link shows the name only", () => {
+  it("renders a sent message as chips under the current display names", () => {
     const wire = wireForSend("local", ME, `${chip("Astra", ASTRA)} 你好 ${agentMentionMarkdown("Far", FAR, "workstation")}`);
     mocks.state.entries.get(ASTRA).session.displayName = "Astra Prime";
     act(() => root.render(h(MentionText, { text: wire, hostId: "local", sessionId: ME })));

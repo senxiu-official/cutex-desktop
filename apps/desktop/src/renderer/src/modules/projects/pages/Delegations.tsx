@@ -11,12 +11,17 @@ import { FAMILIES, Icon } from "@cutex-desktop/ui-icons";
 import type { AskSummary } from "../../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../../i18n";
 import { Avatar } from "../../../components/Avatar";
-import { DelegationStatusMark, DelegationTag } from "../../../components/DelegationParts";
+import { PeerParty } from "../../../components/PeerParty";
+import { DelegationTag } from "../../../components/DelegationParts";
+import { DelegationContextLines } from "../../../components/DelegationContext";
+import { DelegationStatusMarkFor } from "../../../components/DelegationStatusMarkFor";
 import { contextMenu } from "../../../lib/contextMenu";
 import { delegationMenu } from "../../../lib/delegationMenu";
-import { ASKS_FEATURE, delegationBucket, delegationStatus, formatSpan, requesterName, rowSeconds } from "../../../lib/delegations";
+import { openDelegationDetail } from "../../../lib/delegationOpen";
+import { ASKS_FEATURE, delegationBucket, delegationStatus, formatSpan, peerPartyText, peerSideOf, requesterName, rowSeconds } from "../../../lib/delegations";
 import { hasDelegationViews, loadClosedDelegations, useHostDelegations } from "../../../lib/delegationStore";
 import { useDelegationContext } from "../../../lib/delegationsView";
+import { useCachedRowFacts } from "../../../lib/continuationReads";
 import { useProjectTabs } from "../../../lib/projectTabsView";
 import { taskTag } from "../../../lib/tasks";
 import { formatWhen, useClock } from "../../../lib/time";
@@ -28,16 +33,18 @@ import { useSizeFlags, widthAtLeast, widthBelow } from "../../../lib/sizeFlags";
 import { Tag } from "../../../components/Tag";
 import { ModuleTabBody } from "./ModuleTabBody";
 import type { ProjectPageProps } from "./types";
+import { delegationDisplayId } from "../../../lib/shortIds";
 
 /** The page's own width (owner 2026-12-03, not the 720 px column any more): the detail beside the list once both fit. */
 const PAGE_FLAGS = { split: widthAtLeast(50) };
+const NO_FOLDS: ReadonlySet<string> = new Set();
 /**
  * The tree's width: it never scrolls sideways. Tight rows indent less, the status word gives way first and the signal
  * tags drop (they stay in the row's tooltip); roomy rows also show the delegation's tag.
  */
 const TREE_FLAGS = { tight: widthBelow(28), roomy: widthAtLeast(40) };
 
-const PARTS = [{ focus: "requests", tab: "assistant-requests" }] as const;
+const PARTS = [{ focus: "requests", tab: "assistant-requests" }, { focus: "member-requests", tab: "member-requests" }] as const;
 const chipClass = (on: boolean) => `press shrink-0 rounded-md px-2 py-1 text-xs ${on ? "bg-surface-2 font-medium text-foreground" : "text-muted hover:bg-surface-2/60"}`;
 const FILTER_KEY: Record<DelegationFilter, MessageKey> = {
   open: "projects.delegations.filter.open", needs: "projects.delegations.filter.needs", issues: "projects.delegations.filter.issues", done: "projects.delegations.filter.done", all: "projects.delegations.filter.all",
@@ -46,7 +53,7 @@ const FILTER_KEY: Record<DelegationFilter, MessageKey> = {
 export function DelegationsPage({ hostId, projectId, focus, open }: ProjectPageProps) {
   const { t } = useI18n();
   const enabled = useApp((s) => featuresOf(s, hostId).has(ASKS_FEATURE));
-  const moduleTabs = useProjectTabs(hostId);
+  const moduleTabs = useProjectTabs(hostId, projectId);
   const parts = PARTS.flatMap((p) => {
     const slot = moduleTabs.find((x) => x.tab === p.tab && x.entry);
     return slot?.entry ? [{ ...p, slot, entry: slot.entry }] : [];
@@ -59,7 +66,7 @@ export function DelegationsPage({ hostId, projectId, focus, open }: ProjectPageP
   ));
   if (part) return (
     <div data-project-page="delegations">
-      <div className="mb-2 flex items-center gap-1" role="tablist">
+      <div className="mb-4 flex min-h-7 items-center gap-2" role="tablist">
         <button type="button" role="tab" aria-selected={false} onClick={() => open("delegations")} className={chipClass(false)}>{t("projects.page.delegations")}</button>
         {partChips}
       </div>
@@ -89,6 +96,8 @@ function Page({ hostId, projectId, extra }: { hostId: string; projectId: string;
   }, [snapshot, hostId, clock]);
   const byId = useHostDelegations(hostId);
   const ctxOf = useDelegationContext();
+  // r357: a row's facts when its tree node was already read elsewhere (no read for the list).
+  const cached = useCachedRowFacts(hostId);
   const sidebar = useApp((s) => sidebarOf(s, hostId));
   const party = useMemo(() => {
     const m = new Map([...(sidebar?.active ?? []), ...(sidebar?.retired ?? [])].map((s) => [s.cutexSessionId, s]));
@@ -106,25 +115,31 @@ function Page({ hostId, projectId, extra }: { hostId: string; projectId: string;
   const scoped = useMemo(() => Object.values(byId).filter((d) => d.projectId === projectId), [byId, projectId]);
   const bucketOf = (d: AskSummary) => delegationBucket(d, ctxOf(d));
   const q = query.trim().toLowerCase();
-  const searchHit = (d: AskSummary) => !q || `${taskTag(d.askId).label} ${d.title} ${d.targetName ?? nameOf(d.target)} ${requesterName(d.requester) ?? ""}`.toLowerCase().includes(q);
-  const rows = delegationTreeRows(scoped, parentOf, bucketOf, (d) => inFilter(filter, bucketOf(d), signalsOf.get(d.askId)) && searchHit(d), collapsed);
+  const targetName = (d: AskSummary) => d.remote ? peerPartyText(d.remote.targetName || d.targetName, d.target, d.remote.label) : d.targetName ?? nameOf(d.target);
+  const searchHit = (d: AskSummary) => !q || `${taskTag(d.askId).label} ${d.title} ${targetName(d)} ${requesterName(d.requester) ?? ""}`.toLowerCase().includes(q);
+  // The filtered tree already contains only matches and their visible paths. Reveal those paths
+  // in 需要你 without changing the folds the owner chose for ordinary browsing.
+  const reveal = filter === "needs";
+  const rows = delegationTreeRows(scoped, parentOf, bucketOf, (d) => inFilter(filter, bucketOf(d), signalsOf.get(d.askId)) && searchHit(d), reveal ? NO_FOLDS : collapsed);
   const counts = Object.fromEntries(DELEGATION_FILTERS.map((f) => [f, scoped.filter((d) => inFilter(f, bucketOf(d), signalsOf.get(d.askId))).length])) as Record<DelegationFilter, number>;
   // The picked one, else the first that needs the user, else the first row.
-  const shown = (picked && byId[picked] ? picked : null) ?? rows.find((r) => bucketOf(r.d) === "needsYou")?.d.askId ?? rows[0]?.d.askId ?? null;
+  const selection = picked && byId[picked]?.projectId === projectId && (!reveal || rows.some(r => r.d.askId === picked)) ? picked : null;
+  const shown = selection ?? rows.find((r) => bucketOf(r.d) === "needsYou")?.d.askId ?? rows[0]?.d.askId ?? null;
   const toggle = (id: string) => setCollapsed((prev) => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   const detail = shown && (
     <aside className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface ${wide ? "max-h-[70vh] self-start" : ""}`} data-delegations-page-detail="">
-      <DelegationDetail hostId={hostId} askId={shown} />
+      <DelegationDetail hostId={hostId} askId={shown} onOpenDelegation={(id) => (byId[id]?.projectId === projectId ? setPicked(id) : openDelegationDetail(hostId, id))} />
       <div className="shrink-0 border-t border-border px-3 py-2 empty:hidden"><NodeActions key={shown} work={work} hostId={hostId} askId={shown} /></div>
     </aside>
   );
   return (
     // Side by side: the list leads, the detail about 2/5 (22–32rem).
-    <div ref={pageRef} className={`min-w-0 gap-4 ${wide ? "grid grid-cols-[minmax(0,1fr)_clamp(22rem,40%,32rem)] items-start" : "flex flex-col"}`} data-delegations-layout={wide ? "split" : "stacked"} data-project-page="delegations" data-delegations-page="" data-project-id={projectId}>
+    <div ref={pageRef} className={`min-w-0 gap-6 ${wide ? "grid grid-cols-[minmax(0,1fr)_clamp(22rem,40%,32rem)] items-start" : "flex flex-col"}`} data-delegations-layout={wide ? "split" : "stacked"} data-project-page="delegations" data-delegations-page="" data-project-id={projectId}>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="mb-3 space-y-3 empty:hidden" data-delegations-requests=""><UpgradeNotices work={work} panel={work.panel} /><UpgradeApprovals work={work} /></div>
-        <div className="mb-2 flex min-w-0 items-center gap-1" role="tablist" aria-label={t("delegations.nav")}>
+        <div className="mb-4 space-y-3 empty:hidden" data-delegations-requests=""><UpgradeNotices work={work} panel={work.panel} /><UpgradeApprovals work={work} /></div>
+        {/* The page's toolbar row (PageToolbar's spacing, docs/ui/page-layout.md), a tab list of its own. */}
+        <div className="mb-4 flex min-h-7 min-w-0 items-center gap-2" role="tablist" aria-label={t("delegations.nav")}>
           {DELEGATION_FILTERS.map((f) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)} data-delegations-filter={f}
               className={`press shrink-0 rounded-md px-2 py-1 text-xs ${filter === f ? "bg-surface-2 font-medium text-foreground" : "text-muted hover:bg-surface-2/60"}`}>
@@ -141,9 +156,9 @@ function Page({ hostId, projectId, extra }: { hostId: string; projectId: string;
           {rows.length === 0 ? (
             <p className="flex items-center gap-2 px-2 py-6 text-sm text-subtle"><FAMILIES.delegation.all size={16} aria-hidden />{t(scoped.length ? "projects.delegations.noMatch" : "delegations.none")}</p>
           ) : rows.map(({ d, depth, hasChildren, open }) => (
-            <Row key={d.askId} d={d} depth={depth} hasChildren={hasChildren} open={open} picked={d.askId === shown} tight={fit.tight} roomy={fit.roomy}
-              status={<DelegationStatusMark status={delegationStatus(d, ctxOf(d))} name={d.targetName ?? nameOf(d.target)} error={d.attempt?.lastError ?? d.remote?.lastError ?? null} className="max-w-full text-xs" />}
-              target={party(d.target)} bucket={bucketOf(d)} signals={signalsOf.get(d.askId)}
+            <Row key={d.askId} hostId={hostId} d={d} depth={depth} hasChildren={hasChildren && !reveal} open={open} picked={d.askId === shown} tight={fit.tight} roomy={fit.roomy}
+              status={<DelegationStatusMarkFor status={delegationStatus(cached(d), ctxOf(d))} name={targetName(d)} error={d.attempt?.lastError ?? d.remote?.lastError ?? null} ask={{ hostId, askId: d.askId }} className="max-w-full text-xs" />}
+              target={d.remote ? undefined : party(d.target)} bucket={bucketOf(d)} signals={signalsOf.get(d.askId)}
               onPick={() => setPicked(d.askId)} onToggle={() => toggle(d.askId)}
               onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host: hostId, views }))} />
           ))}
@@ -154,12 +169,13 @@ function Page({ hostId, projectId, extra }: { hostId: string; projectId: string;
   );
 }
 
-function Row({ d, depth, hasChildren, open, picked, tight, roomy, status, target, bucket, signals, onPick, onToggle, onContextMenu }: {
-  d: AskSummary; depth: number; hasChildren: boolean; open: boolean; picked: boolean; tight: boolean; roomy: boolean; status: React.ReactNode;
+function Row({ hostId, d, depth, hasChildren, open, picked, tight, roomy, status, target, bucket, signals, onPick, onToggle, onContextMenu }: {
+  hostId: string; d: AskSummary; depth: number; hasChildren: boolean; open: boolean; picked: boolean; tight: boolean; roomy: boolean; status: React.ReactNode;
   target: { displayName: string; avatar?: import("@cutex-desktop/protocol").SessionAvatar | null } | undefined;
   bucket: ReturnType<typeof delegationBucket>; signals?: DelegationSignals; onPick(): void; onToggle(): void; onContextMenu(e: React.MouseEvent): void;
 }) {
   const { t } = useI18n();
+  const peer = peerSideOf(d);
   const name = d.targetName ?? target?.displayName ?? d.target;
   const quiet = signals && signals.quietMinutes !== null ? t("delegations.upgrade.tree.quiet", { n: signals.quietMinutes }) : null;
   const recovered = signals?.recovered ? t("delegations.upgrade.tree.recovered") : null;
@@ -174,12 +190,14 @@ function Row({ d, depth, hasChildren, open, picked, tight, roomy, status, target
       ) : <span className="w-3.5 shrink-0" />}
       {/* The status gives way before the title (a long 「等 … 结束当前回合」 truncates); the title always keeps 4rem. */}
       <span className={`flex min-w-0 shrink overflow-hidden ${tight ? "max-w-[35%]" : "max-w-[45%]"}`} data-delegation-row-status="">{status}</span>
-      <span className="min-w-16 flex-1 truncate" title={[d.title, recovered, quiet].filter(Boolean).join(" · ")} data-delegation-row-title="">{d.title || d.askId}</span>
+      <span className="min-w-16 flex-1 truncate" title={[d.title, recovered, quiet].filter(Boolean).join(" · ")} data-delegation-row-title="">{d.title || delegationDisplayId(d.askId)}</span>
       {!tight && recovered && <Tag tone="attention">{recovered}</Tag>}
       {!tight && quiet && <Tag tone="attention">{quiet}</Tag>}
+      {!tight && <DelegationContextLines hostId={hostId} askId={d.askId} projectId={d.projectId ?? null} place="row" />}
       {roomy && <DelegationTag askId={d.askId} />}
-      <span className="flex shrink-0 items-center gap-1.5 text-xs text-subtle">
-        <span title={name}><Avatar name={name} avatar={target?.avatar} seed={d.target} size={16} /></span>
+      <span className={`flex items-center gap-1.5 text-xs text-subtle ${peer?.side === "target" ? "min-w-0 max-w-[40%]" : "shrink-0"}`}>
+        {peer?.side === "target" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={hostId} />
+          : <span title={name}><Avatar name={name} avatar={target?.avatar} seed={d.target} size={16} /></span>}
         <When d={d} bucket={bucket} />
       </span>
     </div>

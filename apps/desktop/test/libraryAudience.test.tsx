@@ -11,6 +11,7 @@ vi.mock("../src/renderer/src/modules/app", () => ({ services: { daemonFor: () =>
 vi.mock("../src/renderer/src/modules/artifacts/store", () => ({ useEpoch: () => 0, invalidateArtifact: vi.fn(), loadContent: vi.fn() }));
 vi.mock("../src/renderer/src/modules/artifacts/View", () => ({ ViewBody: () => null }));
 vi.mock("../src/renderer/src/modules/artifacts/ViewActions", () => ({ ViewActions: () => null }));
+vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
 vi.mock("../src/renderer/src/modules/artifacts/actions", () => ({ artifactMenu: vi.fn(), openDelegation: vi.fn(), openVersion: vi.fn(), refusalText: vi.fn(), toggleStar: env.star }));
 vi.mock("../src/renderer/src/lib/time", () => ({ useClock: () => 1, formatAbsolute: () => "", formatWhen: () => "" }));
 vi.mock("../src/renderer/src/lib/fileThumbnails", () => ({ useThumbnail: () => ({ ref: null, state: { status: "idle" } }) }));
@@ -45,9 +46,9 @@ afterEach(() => {
   node.remove();
 });
 
-function Harness() {
+function Harness({ hostId = "local" }: { hostId?: string }) {
   const [state, setState] = useState<LibraryState>(DEFAULT_LIBRARY);
-  return h(LibraryBody, { instance: { id: "library", state }, hostId: "local", sessionId: "session", visible: true, setState, open: vi.fn() } as any);
+  return h(LibraryBody, { instance: { id: "library", state }, hostId, sessionId: "session", visible: true, setState, open: vi.fn() } as any);
 }
 const click = async (el: Element | null | undefined) => {
   expect(el).toBeTruthy();
@@ -93,6 +94,22 @@ it("the star toggles in place without opening the artifact", async () => {
   expect(env.star).toHaveBeenCalledWith("local", expect.objectContaining({ artifactId: TEAM_ITEM.artifactId }));
   // Without services the link is not offered.
   expect(node.querySelector("[data-artifacts-services]")).toBeNull();
+});
+
+it("uses the library's host for the producer in the result and filter", async () => {
+  env.features = new Set();
+  const producer = { ...TEAM_ITEM.latest.producer, kind: "agent", sessionId: "cutex.ag-remote", displayName: "Writer" };
+  const item = { ...TEAM_ITEM, latest: { ...TEAM_ITEM.latest, producer } };
+  env.read.mockResolvedValue({ scope: SCOPE, items: [item], nextCursor: null });
+  await act(async () => root.render(h(Harness, { hostId: "remote" })));
+  const iconSelector = '[data-entity-id="cutex.ag-remote"][data-entity-host="remote"]';
+  expect(node.querySelector(iconSelector)).not.toBeNull();
+  await click(node.querySelector('button[title="artifacts.layout.grid"]'));
+  expect(node.querySelector(iconSelector)).not.toBeNull();
+  const picker = node.querySelector('[role="combobox"][aria-label="artifacts.src.producer"]');
+  await click(picker);
+  const option = [...document.querySelectorAll('[role="option"]')].find((el) => el.textContent === "Writer");
+  expect(option?.querySelector(iconSelector)).not.toBeNull();
 });
 
 it("an older host keeps today's full library: no 呈阅, no chips, no audience parameters", async () => {

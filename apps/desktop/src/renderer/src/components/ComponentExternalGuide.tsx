@@ -8,8 +8,8 @@
 // is one short line and its `diagnostics` sit in a collapsed area. r269 daemons (none of these fields): as before.
 // Once cutex reports the adapter ready, the same form stays reachable in a collapsed 「路径设置」 (ComponentPathSettings).
 // The desktop never installs or probes anything itself: the owner runs the commands on the host, cutex judges the result.
-import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { componentClearCli, type ComponentExternal, type ComponentIndexRelease } from "../../../shared/components";
 import { useI18n, type MessageKey } from "../i18n";
 import { configureFields, configureFormState, configurePathOk, externalGuides, type CommandBlock, type IssueGuide } from "../lib/componentExternal";
@@ -111,7 +111,7 @@ function CopyBlock({ label, text, data }: { label: string; text: string; data: R
       <div className="flex items-center justify-between gap-2 text-xs text-subtle">
         <span>{label}</span>
         <button type="button" className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-hover hover:text-foreground" onClick={() => void navigator.clipboard.writeText(text).then(() => setCopied(true))}>
-          {copied ? <Check size={12} aria-hidden /> : <Copy size={12} aria-hidden />}
+          {copied ? <Icon name="checked" size="xs" /> : <Icon name="copy" size="xs" />}
           {t(copied ? "modules.component.external.copied" : "modules.component.copy")}
         </button>
       </div>

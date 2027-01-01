@@ -71,8 +71,8 @@ export function cancelFontPackDownload(): void {
   void bridge.fontPack?.cancelDownload().catch(() => {});
 }
 
-export function openFontPackFolder(): void {
-  void bridge.fontPack?.openFolder().catch(() => {});
+export function openFontPackFolder(): Promise<unknown> | undefined {
+  return bridge.fontPack?.openFolder();
 }
 
 // ---- Picking a 中文字体包 font that is not downloaded yet (owner 2026-11-28) ----

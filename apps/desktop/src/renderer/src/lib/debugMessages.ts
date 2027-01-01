@@ -36,23 +36,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "debug.reloadHint": "Frames and long animation frames are recording. Reload for React commit attribution (unsaved edits may be lost).",
   "debug.reload": "Reload window",
 };
-
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "debug.title": "調試模式",
-  "debug.saved": "調試片段已保存",
-  "debug.hint": "用於排查短暫閃爍和錯誤。開啓後會暫存界面畫面和原始錯誤；保存的文件只留在桌面應用裏。",
-  "debug.offHint": "默認關閉；關閉後停止錄製並清空內存中的畫面",
-  "debug.recording": "閃爍錄製",
-  "debug.recordingHint": "保留最近 30 秒，上限 48 MiB；內存上限或靜止畫面可能縮短片段。按 {shortcut} 保存（應用內所有窗口）",
-  "debug.save": "保存最近 30 秒",
-  "debug.devtools": "開發者工具",
-  "debug.open": "打開",
-  "debug.rawError": "原始錯誤",
-  "debug.copyError": "複製錯誤詳情",
-  "debug.copyPath": "複製保存路徑",
-  "debug.finder": "在 Finder 中顯示",
-  "debug.explorer": "在資源管理器中顯示",
-  "debug.reveal": "在文件管理器中顯示",
-  "debug.reloadHint": "長動畫幀和畫面已開始錄製。要記錄 React 提交歸屬，請重載窗口（未保存的編輯可能丟失）。",
-  "debug.reload": "重載窗口"
-};

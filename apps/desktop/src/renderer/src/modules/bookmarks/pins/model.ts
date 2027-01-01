@@ -1,6 +1,7 @@
 // 备忘 · 要处理: lists, pure: one row per pin across the hosts in view; open ones by kind (要你定 → 要你做 → 记一下, newest first
 // within a kind), resolved ones newest first. Unit-tested.
 import type { OwnerPin, OwnerPinKind } from "../../../../../shared/ownerPins";
+import type { AgentAddress } from "../../../store";
 
 export const KINDS: readonly OwnerPinKind[] = ["decide", "todo", "note"];
 export interface PinRow { hostId: string; pin: OwnerPin }
@@ -9,9 +10,20 @@ export interface HostPins { pins: readonly OwnerPin[] }
 export const rowKey = (r: PinRow): string => `${r.hostId}\n${r.pin.pinId}`;
 const newest = (a: string, b: string) => Date.parse(b) - Date.parse(a);
 
-export function pinRows(byHost: Readonly<Record<string, HostPins>>, agentId?: string | null): PinRow[] {
+/** The resolution actor shown beside the state. Answers with content have their own attribution. */
+export function pinResolutionBy(pin: OwnerPin) {
+  if (pin.state === "open") return null;
+  if (pin.resolvedBy === "agent") return "bookmarks.memo.by.agent";
+  if (pin.resolvedBy === "personalAssistant" && (!pin.answer || pin.answer.kind === "none")) return "bookmarks.memo.by.assistant";
+  return null;
+}
+
+export function pinRows(byHost: Readonly<Record<string, HostPins>>, agent?: AgentAddress | null): PinRow[] {
   const out: PinRow[] = [];
-  for (const [hostId, entry] of Object.entries(byHost)) for (const pin of entry.pins) if (!agentId || pin.agentId === agentId) out.push({ hostId, pin });
+  for (const [hostId, entry] of Object.entries(byHost)) {
+    if (agent && hostId !== agent.hostId) continue;
+    for (const pin of entry.pins) if (!agent || pin.agentId === agent.sessionId) out.push({ hostId, pin });
+  }
   return out;
 }
 

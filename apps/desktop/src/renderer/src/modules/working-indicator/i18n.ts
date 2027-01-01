@@ -1,0 +1,47 @@
+// Module `working-indicator` (工作中提示): the look of the timeline's working line.
+export const zhCN = {
+  "working-indicator.title": "工作中提示",
+  "working-indicator.description": "{{agent}}工作时，对话底部的「工作中」提示改为你设定的文字和动画，像游戏的读取提示。关闭后恢复原样。",
+  "working-indicator.pageHint": "{{agent}}工作时对话底部显示的文字和动画，只在这台电脑上生效。",
+  "working-indicator.text": "显示的文字",
+  "working-indicator.textInfo": "{{agent}}工作时显示其中一条，代替原来的跳动圆点和「工作中」「运行命令」等字样。等待你审批或回答、长时间没有进展、已暂停和正在重试时，仍按原样显示。",
+  "working-indicator.lines": "文字（每行一条）",
+  "working-indicator.linesInfo": "每行一条，最多 50 条，每条最多 40 个字。留空时使用内置的预设文字。",
+  "working-indicator.count": "共 {n} 条",
+  "working-indicator.usingPresets": "未填写，使用内置预设",
+  "working-indicator.addPresets": "加入内置预设",
+  "working-indicator.order": "顺序",
+  "working-indicator.change": "换文字的时机",
+  "working-indicator.changeInfo": "每个回合一条：回合开始时随机选一条，到回合结束不变。每步换一条：{{agent}}每开始一个新工具调用或换一个状态，就换下一条（按顺序或随机），两次之间至少隔 1.5 秒，按顺序时下个回合接着往下。",
+  "working-indicator.change.turn": "每个回合一条",
+  "working-indicator.change.step": "每步换一条",
+  "working-indicator.order.random": "随机",
+  "working-indicator.order.sequential": "按顺序",
+  "working-indicator.look": "样式",
+  "working-indicator.lookInfo": "流光是一道高光从左到右扫过文字。系统开启「减少动态效果」时不播放动画：没有流光，点点和旋转符静止显示，文字不闪烁。",
+  "working-indicator.style": "动画",
+  "working-indicator.style.shimmer": "流光",
+  "working-indicator.style.dots": "末尾点点",
+  "working-indicator.style.blink": "逐字闪烁",
+  "working-indicator.style.spinner": "旋转符",
+  "working-indicator.subtitle": "保留当前状态",
+  "working-indicator.subtitleInfo": "在文字旁边显示{{agent}}正在做什么，例如「星尘编织中… · 运行命令」。关闭后只显示文字。",
+  "working-indicator.position": "状态位置",
+  "working-indicator.positionInfo": "在后：「星尘编织中… · 运行命令」。在前：「运行命令 · 星尘编织中…」。",
+  "working-indicator.position.after": "在后",
+  "working-indicator.position.before": "在前",
+  "working-indicator.showGeneric": "显示「工作中」",
+  "working-indicator.showGenericInfo": "没有更具体的状态时，是否显示「工作中」。关闭时只在有具体状态（如「运行命令」「推理中」）时显示状态。",
+  "working-indicator.preview": "预览",
+  "working-indicator.preset.pray": "少女祈祷中…",
+  "working-indicator.preset.scroll": "正在翻阅卷轴…",
+  "working-indicator.preset.gears": "齿轮转动中…",
+  "working-indicator.preset.stars": "校准星图中…",
+  "working-indicator.preset.tea": "泡一壶茶的工夫…",
+  "working-indicator.preset.sprites": "小精灵搬运中…",
+};
+
+declare module "../i18nCatalog" {
+  interface ModuleMessages extends Messages {}
+}
+type Messages = typeof zhCN;

@@ -2,16 +2,20 @@
 // owner turns it off once the devices are set and on again to add one while away. A row at the bottom of the 设备
 // card, and the same switch offered inline in 添加设备 when the entry is off. Low risk (paired devices, work TLS and
 // LAN / Tailscale pairing do not change), so no confirm. Hosts without `relay-pairing-switch-v1` show nothing.
-import { Lock } from "lucide-react";
 import { accessRefusalOf, type UsersRefusal } from "../../../../shared/users";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { Button, ErrorNote, SettingRow, SettingsGroup, Toggle } from "../../components/settings/Form";
 import { accessRefusalText, useOwnerLocalLock } from "../../components/settings/OwnerDevices";
 import { useI18n } from "../../i18n";
-import { offerInAddDevice, RELAY_PAIRING_SWITCH_FEATURE, relayPairingKind, relayPairingReasonKey, useRelayPairing, type RelayPairingState } from "../../lib/relayPairing";
+import { offerInAddDevice, RELAY_PAIRING_SWITCH_FEATURE, relayPairingKind, relayPairingReasonWords, useRelayPairing, type RelayPairingState } from "../../lib/relayPairing";
 import { useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
 import { useHostScope } from "../../lib/useHostScope";
+import { settingsAnchorId } from "../../lib/settingsNav";
 
 type T = ReturnType<typeof useI18n>["t"];
+
+/** Settings anchor of the 公网扫码配对 row (添加设备's 去开启中继 scrolls here). */
+export const RELAY_PAIRING_ANCHOR = "relay-pairing";
 
 /** The host's switch, or null when it has none (older cutex) or this connection may not touch it. */
 export function useHostRelayPairing(): { state: RelayPairingState; locked: boolean; lockHint: string | null; host: string } | null {
@@ -26,7 +30,7 @@ export function useHostRelayPairing(): { state: RelayPairingState; locked: boole
 function stateText(t: T, state: RelayPairingState): string | null {
   if (!state.status) return null;
   const kind = relayPairingKind(state.status);
-  return kind === "failed" ? t("users.relayPairing.state.failed", { reason: t(relayPairingReasonKey(state.status.reason)) }) : t(`users.relayPairing.state.${kind}`);
+  return kind === "failed" ? t("users.relayPairing.state.failed", { reason: relayPairingReasonWords(t, state.status.reason) }) : t(`users.relayPairing.state.${kind}`);
 }
 
 function errorText(t: T, error: UsersRefusal, host: string): string {
@@ -52,7 +56,7 @@ export function RelayPairingRow() {
   const kind = status ? relayPairingKind(status) : null;
   const text = stateText(t, state);
   return (
-    <div className="-mx-4 border-t border-border px-4" data-testid="relay-pairing-row" data-relay-pairing={kind ?? (locked ? "locked" : "loading")}>
+    <div id={settingsAnchorId(RELAY_PAIRING_ANCHOR)} className="-mx-4 border-t border-border px-4" data-testid="relay-pairing-row" data-relay-pairing={kind ?? (locked ? "locked" : "loading")}>
       <SettingRow
         agents="access"
         source="host"
@@ -64,7 +68,7 @@ export function RelayPairingRow() {
           </>
         }
       >
-        {locked && <Lock size={12} className="text-subtle" />}
+        {locked && <Icon name="lock" size="xs" className="text-subtle" />}
         <Toggle checked={!!status?.enabled} disabled={locked || !status || state.busy || (!status.configured && !status.enabled)} label={t("users.relayPairing.title")} onChange={(next) => void state.set(next)} />
       </SettingRow>
       {state.error && state.error.code !== "unreachable" && <ErrorNote>{errorText(t, state.error, host)}</ErrorNote>}
@@ -82,7 +86,7 @@ export function RelayPairingOffer() {
   return (
     <div className="mb-2 rounded-md border border-warn/30 bg-warn/5 px-3 py-2" data-testid="relay-pairing-offer">
       <p className="text-xs text-warn">
-        {failed ? t("users.relayPairing.offerFailed", { reason: t(relayPairingReasonKey(state.status!.reason)) }) : t("users.relayPairing.offer")}
+        {failed ? t("users.relayPairing.offerFailed", { reason: relayPairingReasonWords(t, state.status!.reason) }) : t("users.relayPairing.offer")}
       </p>
       <div className="mt-1.5">
         <SettingsGroup agents="access" source="host">

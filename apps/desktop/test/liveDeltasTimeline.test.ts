@@ -25,6 +25,21 @@ function fixture(live = true, type = "agentMessage") {
 }
 
 describe("r260 timeline live text", () => {
+  it("does not visit earlier turns for a live tail, and still checks an out-of-order turn", () => {
+    const f = fixture();
+    const active = f.state.turns[0]!;
+    let reads = 0;
+    f.state.turns.unshift({ ...active, get id() { reads++; return "past"; }, entryIds: [], status: "completed" });
+    expect(f.append(f.frame("a"))).toBe(true);
+    expect(reads).toBe(0);
+    f.state.turns.push({ ...active, id: "other", entryIds: [] });
+    expect(f.append(f.frame("b", 1, 2))).toBe(true);
+    expect(reads).toBe(1);
+    active.status = "completed";
+    expect(f.append(f.frame("c", 2, 3))).toBe(false);
+    expect(f.entry()).toMatchObject({ text: "ab" });
+  });
+
   it("uses UTF-8 offsets, accepts coalesced revision jumps, and replaces with authoritative completion", () => {
     const f = fixture();
     expect(f.append(f.frame("你好", 0, 2))).toBe(true);
@@ -170,6 +185,30 @@ describe("r260 timeline live text", () => {
     expect(f.state.liveDeltas!.items.size).toBeLessThanOrEqual(64);
   });
 
+
+  it("a referenced completion with nothing before it is an empty placeholder that knows when it started waiting", () => {
+    const f = fixture();
+    const event = {
+      contractVersion: 2, sequence: 4, eventId: "big", cursor: "c4", streamId: "stream", hostId: "host", cutexSessionId: "session",
+      correlation: { runtimeGeneration: 3 }, native: { kind: "notification", message: {
+        method: "item/completed", _cutexFullText: { type: "cutexBlob" }, _cutexTruncated: { reason: "event_size_limit", resyncRequired: true },
+        params: { threadId: "thread", turnId: "turn", item: { id: "big", type: "agentMessage", text: "short preview" } },
+      } },
+    } as unknown as EventEnvelope;
+    const before = Date.now();
+    applyEvent(f.state, event, true);
+    const placeholder = f.state.entries.get("big") as { text: string; streaming: boolean; fullTextPending?: { eventId: string; at?: number } };
+    expect(placeholder).toMatchObject({ text: "", streaming: false, liveIncomplete: true, fullTextPending: { streamId: "stream", sequence: 4, eventId: "big" } });
+    expect(placeholder.fullTextPending!.at).toBeGreaterThanOrEqual(before);
+  });
+
+  it("a completed message moderation withheld is marked; an ordinary one is not", () => {
+    const f = fixture();
+    f.durable("item/completed", { threadId: "thread", turnId: "turn", item: { id: "item", type: "agentMessage", text: "", moderation: { moderated: true, display: null } } });
+    expect(f.entry()).toMatchObject({ text: "", moderated: true });
+    f.durable("item/completed", { threadId: "thread", turnId: "turn", item: { id: "other", type: "agentMessage", text: "ok", moderation: { moderated: false, display: { mode: "show", version: 1, trustedContacts: {} } } } });
+    expect("moderated" in f.state.entries.get("other")!).toBe(false);
+  });
   it("fences a referenced/truncated completion before asynchronous full-item repair", () => {
     const f = fixture(); f.append(f.frame("verified prefix"));
     const marker = { reason: "event_size_limit", resyncRequired: true };

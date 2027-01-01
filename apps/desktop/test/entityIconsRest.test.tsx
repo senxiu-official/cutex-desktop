@@ -1,21 +1,18 @@
 // @vitest-environment jsdom
 // Entity icons, second pass (owner 2026-11-25): selects that name projects / agents / Profiles are the searchable
 // picker with icons (components/EntitySelect, keeping a select's keys); names in running text carry an inline icon
-// (EntityMention via lib/textNodes); long lists mount their icons in steps (lib/useStagger); the board window draws
-// the project's own icon (shared/boardModel badge + icon, components/ProjectBadgeView).
+// (EntityMention via lib/textNodes); long lists mount their icons in steps (lib/useStagger); ProjectBadgeView draws
+// the project's own icon without the app's prefs.
 import { act, createElement as h, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectSummary } from "@cutex-desktop/protocol";
 import { EntitySelect } from "../src/renderer/src/components/EntitySelect";
 import { SearchablePickerBody } from "../src/renderer/src/components/SearchablePicker";
 import { ProjectBadgeView } from "../src/renderer/src/components/ProjectBadgeView";
 import { tNodes } from "../src/renderer/src/lib/textNodes";
 import { EAGER_ICONS, ICON_CHUNK, useStaggeredCount } from "../src/renderer/src/lib/useStagger";
 import type { EntitySelectOption } from "../src/renderer/src/lib/entityIcon";
-import { buildBoard, type BoardHostInput } from "../src/shared/boardModel";
-import { demoBoardProjects } from "../src/main/boardDemo";
 
 // The icon itself (agent looks, Profile pictures) is covered elsewhere; here it is a marked span.
 vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
@@ -305,23 +302,7 @@ describe("useStaggeredCount", () => {
   });
 });
 
-describe("board window project icon", () => {
-  const summary = (id: string, presentation: ProjectSummary["presentation"]): ProjectSummary => ({ project_id: id, authority_epoch: 1, director_cutex_session_id: null, presentation, active_member_count: 0, lifecycle: "active" });
-  const input = (projects: ProjectSummary[]): BoardHostInput => ({
-    hostId: "eva", label: "EVA", state: "connected", readAt: 0, features: null,
-    sidebar: { active: [], retired: [], projects: { schema: "x", projects }, hostRows: {} },
-    openAsks: [], closedAsks: [], notifications: [], approvals: [], services: [], quotaOut: [],
-  });
-  it("carries the badge (label, else the name's first letter) and the host-stored icon", () => {
-    const board = buildBoard([input([
-      summary("p1", { display_name: "Waveline", badge_label: "WV", color: "green", icon: { kind: "emoji", value: "🌊" } }),
-      summary("p2", { display_name: "storm", badge_label: "", color: "cyan" }),
-    ])], 0);
-    const byName = new Map(board.map((p) => [p.name, p]));
-    expect(byName.get("Waveline")).toMatchObject({ badge: "WV", icon: { kind: "emoji", value: "🌊" } });
-    expect(byName.get("storm")).toMatchObject({ badge: "s", icon: null });
-    expect(demoBoardProjects().find((p) => p.name === "STORM II 美术")?.icon).toEqual({ kind: "icon", value: "palette" });
-  });
+describe("project badge without the app's prefs", () => {
   it("ProjectBadgeView draws without the app's prefs: emoji, lucide icon, or the letters in the project tone", () => {
     expect(renderToStaticMarkup(h(ProjectBadgeView, { icon: { kind: "emoji", value: "🌊" }, badge: "W", hex: "#22c55e" }))).toContain("🌊");
     expect(renderToStaticMarkup(h(ProjectBadgeView, { icon: { kind: "icon", value: "palette" }, badge: "S", hex: "#06b6d4" }))).toContain("<svg");
@@ -346,5 +327,32 @@ describe("settings Select", () => {
     act(() => root.render(h(Select, { value: "a", label: "Mode", onChange, options: [{ value: "a", label: "Alpha" }, { value: "b", label: "Beta" }] })));
     expect(host.querySelector("[data-entity-select]")).toBeNull();
     expect(host.querySelector("select")?.getAttribute("aria-label")).toBe("Mode");
+  });
+});
+
+describe("EntitySelect for a choice that acts at once (composer 切换账号, owner 2026-12-16)", () => {
+  const options: EntitySelectOption[] = [
+    { value: "pheobe", label: "Pheobe", detail: "Opus 5.5", entity: { kind: "agent", id: "p", name: "Pheobe" } },
+    { value: "ceobe", label: "Ceobe", detail: "Opus 5.5", entity: { kind: "agent", id: "c", name: "Ceobe" } },
+    { value: "amber", label: "Amber", detail: "Opus 5.5", entity: { kind: "agent", id: "a", name: "Amber" }, disabled: true, disabledReason: "This account doesn't allow switching in" },
+  ];
+  it("pickInList: keys on the closed trigger open the list and never change the value", () => {
+    const changes: string[] = [];
+    act(() => root.render(h(EntitySelect, { value: "pheobe", options, label: "Switch", testId: "member", pickInList: true, onChange: (v: string) => changes.push(v) })));
+    key("End");
+    key("c");
+    expect(changes).toEqual([]);
+    key("ArrowDown");
+    expect(changes).toEqual([]);
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+  });
+  it("rows show the detail; a disabled row carries its reason on hover and to assistive tech", () => {
+    act(() => root.render(h(EntitySelect, { value: "pheobe", options, label: "Switch", testId: "member", pickInList: true, onChange() {} })));
+    act(() => trigger().click());
+    const amber = rows().find((r) => r.dataset.value === "amber")!;
+    expect(amber.disabled).toBe(true);
+    expect(amber.getAttribute("aria-description")).toBe("This account doesn't allow switching in");
+    expect(amber.closest("[data-tip]")?.getAttribute("data-tip")).toBe("This account doesn't allow switching in");
+    expect(rows().find((r) => r.dataset.value === "ceobe")!.textContent).toContain("Opus 5.5");
   });
 });

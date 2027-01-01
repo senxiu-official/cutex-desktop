@@ -23,17 +23,25 @@
 //   {{shelf}} {{shelves}} {{Shelf}} …  the container left / right of the conversations (canvas principles
 //                  §6, owner 2026-10-20: "Shelf", untranslated in every language, plural the same word;
 //                  renamable like the others; the wording presets leave it as it is — lib/termPresets).
+//   {{frontpage}}  the first tab of the 个人助理 page: what matters most today, named as a newspaper names its front
+//                  page in each language (owner 2026-12-30; before that 「À LA UNE」 everywhere). A label, so it is
+//                  stored and shown as written; it has no plural, and neither the wording presets nor 「默认术语用英文」
+//                  change it.
 // Unknown placeholders stay as they are (test/terms.test.ts catches typos).
 import { useSyncExternalStore } from "react";
-import { APP_LOCALES, type AppLocale } from "../../../shared/locales";
-import { migrateAssistantTerm, migrateMaidTerms } from "./termPresetMigration";
+import { brandName } from "../../../shared/brand";
+import { APP_LOCALES, isTraditionalLocale, type AppLocale } from "../../../shared/locales";
+import { migrateAssistantTerm, migrateDeputyTerm, migrateMaidTerms } from "./termPresetMigration";
 
 export type TermLocale = AppLocale;
-export type TermId = "agent" | "subagent" | "parentagent" | "director" | "operator" | "assistant" | "owner" | "shelf";
-export const TERM_IDS: readonly TermId[] = ["agent", "subagent", "parentagent", "director", "operator", "assistant", "owner", "shelf"];
+export type TermId = "agent" | "subagent" | "parentagent" | "director" | "operator" | "assistant" | "owner" | "shelf" | "frontpage";
+export const TERM_IDS: readonly TermId[] = ["agent", "subagent", "parentagent", "director", "operator", "assistant", "owner", "shelf", "frontpage"];
 
 /** The Shelf's word: the same in every language until the owner names it (canvas principles §6). */
 const SHELF: TermForms = { one: "Shelf", many: "Shelf" };
+const label = (word: string): TermForms => ({ one: word, many: word });
+/** The front page's name in every language until 2026-12-30: searches still find it by this (with and without accents). */
+export const FRONT_PAGE_FORMER_NAMES: readonly string[] = ["À LA UNE", "A LA UNE"];
 export const TERM_LOCALES: readonly TermLocale[] = APP_LOCALES;
 
 /** One term in one language: singular and plural (zh: the same word). */
@@ -46,7 +54,7 @@ export type TermSet = Record<TermId, TermForms>;
 const TW_TERMS: TermSet = {
   agent: { one: "智慧體", many: "智慧體" }, subagent: { one: "子智慧體", many: "子智慧體" },
   parentagent: { one: "父智慧體", many: "父智慧體" }, director: { one: "主管", many: "主管" },
-  operator: { one: "副主管", many: "副主管" }, assistant: { one: "個人助理", many: "個人助理" }, owner: { one: "主人", many: "主人" }, shelf: SHELF,
+  operator: { one: "副主管", many: "副主管" }, assistant: { one: "個人助理", many: "個人助理" }, owner: { one: "主人", many: "主人" }, shelf: SHELF, frontpage: label("要聞"),
 };
 const HK_TERMS: TermSet = { ...TW_TERMS, agent: { one: "智能體", many: "智能體" },
   subagent: { one: "子智能體", many: "子智能體" }, parentagent: { one: "父智能體", many: "父智能體" } };
@@ -55,18 +63,18 @@ export const DEFAULT_TERMS: Record<TermLocale, TermSet> = {
   "zh-Hant-TW": TW_TERMS,
   "zh-Hant-HK": HK_TERMS,
   "zh-Hant-MO": { ...HK_TERMS },
-  "zh-CN": { agent: { one: "智能体", many: "智能体" }, subagent: { one: "子智能体", many: "子智能体" }, parentagent: { one: "父智能体", many: "父智能体" }, director: { one: "主管", many: "主管" }, operator: { one: "副主管", many: "副主管" }, assistant: { one: "个人助理", many: "个人助理" }, owner: { one: "主人", many: "主人" }, shelf: SHELF },
-  en: { agent: { one: "agent", many: "agents" }, subagent: { one: "subagent", many: "subagents" }, parentagent: { one: "parent agent", many: "parent agents" }, director: { one: "director", many: "directors" }, operator: { one: "operator", many: "operators" }, assistant: { one: "personal assistant", many: "personal assistants" }, owner: { one: "owner", many: "owners" }, shelf: SHELF },
-  "zh-Hant-CN": { agent: { one: "智能體", many: "智能體" }, subagent: { one: "子智能體", many: "子智能體" }, parentagent: { one: "父智能體", many: "父智能體" }, director: { one: "主管", many: "主管" }, operator: { one: "副主管", many: "副主管" }, assistant: { one: "個人助理", many: "個人助理" }, owner: { one: "主人", many: "主人" }, shelf: SHELF },
-  "en-AU": { agent: { one: "agent", many: "agents" }, subagent: { one: "subagent", many: "subagents" }, parentagent: { one: "parent agent", many: "parent agents" }, director: { one: "director", many: "directors" }, operator: { one: "operator", many: "operators" }, assistant: { one: "personal assistant", many: "personal assistants" }, owner: { one: "owner", many: "owners" }, shelf: SHELF },
-  "ru-RU": { agent: { one: "агент", many: "агенты" }, subagent: { one: "субагент", many: "субагенты" }, parentagent: { one: "родительский агент", many: "родительские агенты" }, director: { one: "директор", many: "директоры" }, operator: { one: "заместитель директора", many: "заместители директора" }, assistant: { one: "личный помощник", many: "личные помощники" }, owner: { one: "владелец", many: "владельцы" }, shelf: SHELF },
-  "fr-FR": { agent: { one: "agent", many: "agents" }, subagent: { one: "sous-agent", many: "sous-agents" }, parentagent: { one: "agent parent", many: "agents parents" }, director: { one: "directeur", many: "directeurs" }, operator: { one: "directeur adjoint", many: "directeurs adjoints" }, assistant: { one: "assistant personnel", many: "assistants personnels" }, owner: { one: "propriétaire", many: "propriétaires" }, shelf: SHELF },
-  "es-ES": { agent: { one: "agente", many: "agentes" }, subagent: { one: "subagente", many: "subagentes" }, parentagent: { one: "agente padre", many: "agentes padre" }, director: { one: "director", many: "directores" }, operator: { one: "director adjunto", many: "directores adjuntos" }, assistant: { one: "asistente personal", many: "asistentes personales" }, owner: { one: "propietario", many: "propietarios" }, shelf: SHELF },
-  "pt-BR": { agent: { one: "agente", many: "agentes" }, subagent: { one: "subagente", many: "subagentes" }, parentagent: { one: "agente pai", many: "agentes pai" }, director: { one: "diretor", many: "diretores" }, operator: { one: "diretor adjunto", many: "diretores adjuntos" }, assistant: { one: "assistente pessoal", many: "assistentes pessoais" }, owner: { one: "proprietário", many: "proprietários" }, shelf: SHELF },
-  "it-IT": { agent: { one: "agente", many: "agenti" }, subagent: { one: "sottoagente", many: "sottoagenti" }, parentagent: { one: "agente padre", many: "agenti padre" }, director: { one: "direttore", many: "direttori" }, operator: { one: "vicedirettore", many: "vicedirettori" }, assistant: { one: "assistente personale", many: "assistenti personali" }, owner: { one: "proprietario", many: "proprietari" }, shelf: SHELF },
-  "de-DE": { agent: { one: "Agent", many: "Agenten" }, subagent: { one: "Sub-Agent", many: "Sub-Agenten" }, parentagent: { one: "übergeordneter Agent", many: "übergeordnete Agenten" }, director: { one: "Leiter", many: "Leiter" }, operator: { one: "stellvertretender Leiter", many: "stellvertretende Leiter" }, assistant: { one: "persönlicher Assistent", many: "persönliche Assistenten" }, owner: { one: "Besitzer", many: "Besitzer" }, shelf: SHELF },
-  "ja-JP": { agent: { one: "エージェント", many: "エージェント" }, subagent: { one: "サブエージェント", many: "サブエージェント" }, parentagent: { one: "親エージェント", many: "親エージェント" }, director: { one: "ディレクター", many: "ディレクター" }, operator: { one: "副ディレクター", many: "副ディレクター" }, assistant: { one: "パーソナルアシスタント", many: "パーソナルアシスタント" }, owner: { one: "オーナー", many: "オーナー" }, shelf: SHELF },
-  "ko-KR": { agent: { one: "에이전트", many: "에이전트" }, subagent: { one: "하위 에이전트", many: "하위 에이전트" }, parentagent: { one: "상위 에이전트", many: "상위 에이전트" }, director: { one: "디렉터", many: "디렉터" }, operator: { one: "부디렉터", many: "부디렉터" }, assistant: { one: "개인 비서", many: "개인 비서" }, owner: { one: "소유자", many: "소유자" }, shelf: SHELF },
+  "zh-CN": { agent: { one: "智能体", many: "智能体" }, subagent: { one: "子智能体", many: "子智能体" }, parentagent: { one: "父智能体", many: "父智能体" }, director: { one: "主管", many: "主管" }, operator: { one: "副主管", many: "副主管" }, assistant: { one: "个人助理", many: "个人助理" }, owner: { one: "主人", many: "主人" }, shelf: SHELF, frontpage: label("要闻") },
+  en: { agent: { one: "agent", many: "agents" }, subagent: { one: "subagent", many: "subagents" }, parentagent: { one: "parent agent", many: "parent agents" }, director: { one: "director", many: "directors" }, operator: { one: "deputy", many: "deputies" }, assistant: { one: "personal assistant", many: "personal assistants" }, owner: { one: "owner", many: "owners" }, shelf: SHELF, frontpage: label("Front page") },
+  "zh-Hant-CN": { agent: { one: "智能體", many: "智能體" }, subagent: { one: "子智能體", many: "子智能體" }, parentagent: { one: "父智能體", many: "父智能體" }, director: { one: "主管", many: "主管" }, operator: { one: "副主管", many: "副主管" }, assistant: { one: "個人助理", many: "個人助理" }, owner: { one: "主人", many: "主人" }, shelf: SHELF, frontpage: label("要聞") },
+  "en-AU": { agent: { one: "agent", many: "agents" }, subagent: { one: "subagent", many: "subagents" }, parentagent: { one: "parent agent", many: "parent agents" }, director: { one: "director", many: "directors" }, operator: { one: "deputy", many: "deputies" }, assistant: { one: "personal assistant", many: "personal assistants" }, owner: { one: "owner", many: "owners" }, shelf: SHELF, frontpage: label("Front page") },
+  "ru-RU": { agent: { one: "агент", many: "агенты" }, subagent: { one: "субагент", many: "субагенты" }, parentagent: { one: "родительский агент", many: "родительские агенты" }, director: { one: "директор", many: "директоры" }, operator: { one: "заместитель директора", many: "заместители директора" }, assistant: { one: "личный помощник", many: "личные помощники" }, owner: { one: "владелец", many: "владельцы" }, shelf: SHELF, frontpage: label("Главное") },
+  "fr-FR": { agent: { one: "agent", many: "agents" }, subagent: { one: "sous-agent", many: "sous-agents" }, parentagent: { one: "agent parent", many: "agents parents" }, director: { one: "directeur", many: "directeurs" }, operator: { one: "directeur adjoint", many: "directeurs adjoints" }, assistant: { one: "assistant personnel", many: "assistants personnels" }, owner: { one: "propriétaire", many: "propriétaires" }, shelf: SHELF, frontpage: label("À la une") },
+  "es-ES": { agent: { one: "agente", many: "agentes" }, subagent: { one: "subagente", many: "subagentes" }, parentagent: { one: "agente padre", many: "agentes padre" }, director: { one: "director", many: "directores" }, operator: { one: "director adjunto", many: "directores adjuntos" }, assistant: { one: "asistente personal", many: "asistentes personales" }, owner: { one: "propietario", many: "propietarios" }, shelf: SHELF, frontpage: label("Portada") },
+  "pt-BR": { agent: { one: "agente", many: "agentes" }, subagent: { one: "subagente", many: "subagentes" }, parentagent: { one: "agente pai", many: "agentes pai" }, director: { one: "diretor", many: "diretores" }, operator: { one: "diretor adjunto", many: "diretores adjuntos" }, assistant: { one: "assistente pessoal", many: "assistentes pessoais" }, owner: { one: "proprietário", many: "proprietários" }, shelf: SHELF, frontpage: label("Primeira página") },
+  "it-IT": { agent: { one: "agente", many: "agenti" }, subagent: { one: "sottoagente", many: "sottoagenti" }, parentagent: { one: "agente padre", many: "agenti padre" }, director: { one: "direttore", many: "direttori" }, operator: { one: "vicedirettore", many: "vicedirettori" }, assistant: { one: "assistente personale", many: "assistenti personali" }, owner: { one: "proprietario", many: "proprietari" }, shelf: SHELF, frontpage: label("Prima pagina") },
+  "de-DE": { agent: { one: "Agent", many: "Agenten" }, subagent: { one: "Sub-Agent", many: "Sub-Agenten" }, parentagent: { one: "übergeordneter Agent", many: "übergeordnete Agenten" }, director: { one: "Leiter", many: "Leiter" }, operator: { one: "stellvertretender Leiter", many: "stellvertretende Leiter" }, assistant: { one: "persönlicher Assistent", many: "persönliche Assistenten" }, owner: { one: "Besitzer", many: "Besitzer" }, shelf: SHELF, frontpage: label("Titelseite") },
+  "ja-JP": { agent: { one: "エージェント", many: "エージェント" }, subagent: { one: "サブエージェント", many: "サブエージェント" }, parentagent: { one: "親エージェント", many: "親エージェント" }, director: { one: "ディレクター", many: "ディレクター" }, operator: { one: "副ディレクター", many: "副ディレクター" }, assistant: { one: "パーソナルアシスタント", many: "パーソナルアシスタント" }, owner: { one: "オーナー", many: "オーナー" }, shelf: SHELF, frontpage: label("トップ") },
+  "ko-KR": { agent: { one: "에이전트", many: "에이전트" }, subagent: { one: "하위 에이전트", many: "하위 에이전트" }, parentagent: { one: "상위 에이전트", many: "상위 에이전트" }, director: { one: "디렉터", many: "디렉터" }, operator: { one: "부디렉터", many: "부디렉터" }, assistant: { one: "개인 비서", many: "개인 비서" }, owner: { one: "소유자", many: "소유자" }, shelf: SHELF, frontpage: label("헤드라인") },
 };
 
 /** Saved forms: absent/empty = default. Role sidebar labels: absent = derived default, empty = hidden. */
@@ -89,19 +97,38 @@ const isZhLocale = (locale: TermLocale) => locale === "zh-CN" || locale === "zh-
  * hidden, and it must never outlive an edited singular (owner 2026-11-29: the 个人助理 group read 「Lady's Maid」 in zh).
  */
 export const termHasPlural = (locale: TermLocale): boolean => !locale.startsWith("zh") && !locale.startsWith("ja") && !locale.startsWith("ko");
+/** Whether a term has a plural of its own in a language (the front page's name is a label: never). */
+export const termTakesPlural = (locale: TermLocale, id: TermId): boolean => id !== "frontpage" && termHasPlural(locale);
 const isEnLocale = (locale: TermLocale) => locale === "en" || locale === "en-AU";
+
+export function offersEnglishTerms(locale: TermLocale): boolean {
+  return locale === "ja-JP" || locale === "ko-KR" || locale === "zh-CN" || isTraditionalLocale(locale);
+}
+
+export function termDefaultLocale(locale: TermLocale): TermLocale {
+  return englishTerms.has(locale) ? "en" : locale;
+}
+
+/** The language a term's default comes from: 「默认术语用英文」 is about the role words, so the front page keeps its own. */
+const defaultLocaleOf = (locale: TermLocale, id: TermId): TermLocale => (id === "frontpage" ? locale : termDefaultLocale(locale));
+
+/** The word a term shows while it is not set (`agent`: the agent word in use, which the sub-agent word follows). */
+export function termDefault(locale: TermLocale, id: TermId, agent: TermForms): TermForms {
+  const from = defaultLocaleOf(locale, id);
+  return id === "subagent" ? subagentDefault(agent, from) : DEFAULT_TERMS[from][id];
+}
 
 /** The effective terms for a locale: overrides over defaults; en plural derived from a custom singular. */
 export function resolveTerms(overrides: TermOverrides, locale: TermLocale): TermSet {
   const out = {} as TermSet;
   for (const id of TERM_IDS) {
     // TERM_IDS lists agent before subagent, so the derived sub word sees the resolved agent.
-    const base = id === "subagent" ? subagentDefault(out.agent, locale) : DEFAULT_TERMS[locale][id];
+    const base = termDefault(locale, id, out.agent);
     const o = overrides[locale]?.[id] ?? {};
     const one = clean(o.one) ?? base.one;
-    // zh / ja / ko have no plural (termHasPlural): the singular; en derives one; the other languages reuse a custom
+    // zh / ja / ko and the front page have no plural (termTakesPlural): the singular; en derives one; the other languages reuse a custom
     // singular as the plural unless the plural field is set too (each default carries its own real plural).
-    const many = !termHasPlural(locale) ? one : clean(o.many) ?? (isEnLocale(locale) ? (clean(o.one) ? autoPlural(one) : base.many) : clean(o.one) ?? base.many);
+    const many = !termTakesPlural(locale, id) ? one : clean(o.many) ?? (isEnLocale(locale) ? (clean(o.one) ? autoPlural(one) : base.many) : clean(o.one) ?? base.many);
     out[id] = { one, many };
   }
   return out;
@@ -150,16 +177,16 @@ function clean(v: string | undefined): string | null {
   return s ? s : null;
 }
 
-const TOKEN = /\{\{(an? |An? )?([A-Za-z]+)\}\}/g;
-const FORMS: Record<string, [TermId, keyof TermForms]> = { agent: ["agent", "one"], agents: ["agent", "many"], subagent: ["subagent", "one"], subagents: ["subagent", "many"], parentagent: ["parentagent", "one"], parentagents: ["parentagent", "many"], director: ["director", "one"], directors: ["director", "many"], operator: ["operator", "one"], operators: ["operator", "many"], assistant: ["assistant", "one"], assistants: ["assistant", "many"], owner: ["owner", "one"], owners: ["owner", "many"], shelf: ["shelf", "one"], shelves: ["shelf", "many"] };
+// Match variables in the same pass as terms so substitutions never become new templates.
+const TOKEN = /\{\{([^{}]*)\}\}|(?<!\{)\{(\w+)\}(?!\})/g;
+const FORMS: Record<string, [TermId, keyof TermForms]> = { agent: ["agent", "one"], agents: ["agent", "many"], subagent: ["subagent", "one"], subagents: ["subagent", "many"], parentagent: ["parentagent", "one"], parentagents: ["parentagent", "many"], director: ["director", "one"], directors: ["director", "many"], operator: ["operator", "one"], operators: ["operator", "many"], assistant: ["assistant", "one"], assistants: ["assistant", "many"], owner: ["owner", "one"], owners: ["owner", "many"], shelf: ["shelf", "one"], shelves: ["shelf", "many"], frontpage: ["frontpage", "one"] };
 
 const upperFirst = (s: string) => (s ? s[0]!.toLocaleUpperCase() + s.slice(1) : s);
 const article = (word: string) => (/^[aeiou]/i.test(word) ? "an" : "a");
 
-/** Replaces the `{{…}}` term placeholders of one i18n template. */
 /** Han / kana: a Latin term next to one gets a space in Chinese text (owner 2026-10-26: 「是 Chief Maid」, not 「是Chief Maid」). */
 const CJK = /[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff]/;
-const LATIN = /[A-Za-z0-9]/;
+const LATIN = /[A-Za-z0-9\u00c0-\u024f]/;
 
 /** `word` as it sits between `before` and `after` in Chinese text: a space wherever a Latin edge meets Han. */
 export function spacedTerm(word: string, before: string | undefined, after: string | undefined, locale: TermLocale): string {
@@ -169,33 +196,54 @@ export function spacedTerm(word: string, before: string | undefined, after: stri
   return lead + word + tail;
 }
 
-export function applyTerms(template: string, terms: TermSet, locale: TermLocale): string {
-  if (!template.includes("{{")) return template;
-  return template.replace(TOKEN, (whole, art: string | undefined, name: string, at: number) => {
-    const form = FORMS[name.toLowerCase()];
-    if (!form) return whole;
-    const raw = terms[form[0]][form[1]];
-    const word = name[0] === name[0]!.toUpperCase() ? upperFirst(raw) : raw;
-    if (!art || !isEnLocale(locale)) return spacedTerm(word, template[at - 1], template[at + whole.length], locale);
-    const a = article(word);
-    return `${art[0] === "A" ? upperFirst(a) : a} ${word}`;
+function parseToken(body: string) {
+  const brand = brandName(body);
+  if (brand) return brand;
+  const match = /^(an? |An? )?([A-Za-z]+)$/.exec(body);
+  if (!match) return;
+  const name = match[2]!;
+  const key = name.toLowerCase();
+  if (!Object.hasOwn(FORMS, key)) return;
+  const [id, form] = FORMS[key]!;
+  return { id, form, name, art: match[1] };
+}
+
+type TermPart = string | { id: TermId; text: string };
+
+function renderToken(body: string, terms: TermSet, locale: TermLocale, before?: string, after?: string): TermPart | undefined {
+  const token = parseToken(body);
+  if (token === undefined) return;
+  if (typeof token === "string") return spacedTerm(token, before, after, locale);
+  const { id, form, name, art } = token;
+  const raw = terms[id][form];
+  const word = name[0] === name[0]!.toUpperCase() ? upperFirst(raw) : raw;
+  if (!art || !isEnLocale(locale)) return { id, text: spacedTerm(word, before, after, locale) };
+  const a = article(word);
+  return { id, text: `${art[0] === "A" ? upperFirst(a) : a} ${word}` };
+}
+
+/** Only the original catalog template is parsed. Names, role overrides and server data stay literal. */
+export function applyTerms(template: string, terms: TermSet, locale: TermLocale, vars?: Record<string, string | number>): string {
+  if (!template.includes(vars ? "{" : "{{")) return template;
+  return template.replace(TOKEN, (whole, body: string | undefined, variable: string, at: number) => {
+    if (body === undefined) return vars && Object.hasOwn(vars, variable) ? String(vars[variable] ?? whole) : whole;
+    const part = renderToken(body, terms, locale, template[at - 1], template[at + whole.length]);
+    return typeof part === "string" ? part : part?.text ?? whole;
   });
 }
 
-/**
- * applyTerms in pieces: the words a placeholder became carry their term id, so a preview can mark them
- * (通用 → 术语). Joining the texts gives applyTerms' result.
- */
-export function splitTerms(template: string, terms: TermSet, locale: TermLocale): (string | { id: TermId; text: string })[] {
-  const out: (string | { id: TermId; text: string })[] = [];
+/** Mark editable terms in previews. Fixed names are ordinary text. */
+export function splitTerms(template: string, terms: TermSet, locale: TermLocale): TermPart[] {
+  const out: TermPart[] = [];
   let last = 0;
   for (const m of template.matchAll(TOKEN)) {
-    const form = FORMS[m[2]!.toLowerCase()];
-    if (!form) continue;
+    if (m[1] === undefined) continue;
+    const end = m.index + m[0].length;
+    const part = renderToken(m[1], terms, locale, template[m.index - 1], template[end]);
+    if (part === undefined) continue;
     if (m.index > last) out.push(template.slice(last, m.index));
-    // The neighbours decide the spacing (applyTerms on the token alone has none).
-    out.push({ id: form[0], text: applyTerms(template.slice(Math.max(0, m.index - 1), m.index + m[0].length + 1), terms, locale).slice(m.index > 0 ? 1 : 0, m.index + m[0].length < template.length ? -1 : undefined) });
-    last = m.index + m[0].length;
+    out.push(part);
+    last = end;
   }
   if (last < template.length) out.push(template.slice(last));
   return out;
@@ -218,23 +266,54 @@ export function retermDaemonText(text: string, terms: TermSet, locale: TermLocal
 
 /** Placeholder names a template uses that are not terms (for tests). */
 export function unknownTermTokens(template: string): string[] {
-  return [...template.matchAll(/\{\{([^}]*)\}\}/g)].map((m) => m[1]!).filter((body) => {
-    const m = /^(an? |An? )?([A-Za-z]+)$/.exec(body);
-    return !m || !FORMS[m[2]!.toLowerCase()];
-  });
+  return [...template.matchAll(/\{\{([^}]*)\}\}/g)].map((m) => m[1]!).filter((body) => parseToken(body) === undefined);
 }
 
 // ---- store (localStorage; desktop-local like the other UI prefs) ----
 
 const KEY = "cutex-desktop.terms";
+const ENGLISH_KEY = "cutex-desktop.terms.englishLocales";
 const listeners = new Set<() => void>();
+const englishListeners = new Set<() => void>();
 let current: TermOverrides = load();
+let englishTerms = readEnglishTerms();
+
+function readEnglishTerms(): Set<TermLocale> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(ENGLISH_KEY) ?? "[]");
+    if (Array.isArray(raw)) return new Set(APP_LOCALES.filter((locale) => offersEnglishTerms(locale) && raw.includes(locale)));
+  } catch { /* Storage may be unavailable. */ }
+  return new Set();
+}
+
+function updateEnglishTerms(next: Set<TermLocale>): void {
+  englishTerms = next;
+  // Refresh the term snapshot so all consumers resolve the new defaults.
+  current = { ...current };
+  for (const listener of englishListeners) listener();
+}
+
+export function setEnglishTerms(locale: TermLocale, enabled: boolean): void {
+  if (!offersEnglishTerms(locale) || englishTerms.has(locale) === enabled) return;
+  const next = new Set(englishTerms);
+  if (enabled) next.add(locale);
+  else next.delete(locale);
+  try { localStorage.setItem(ENGLISH_KEY, JSON.stringify([...next])); }
+  catch { /* Keep the live setting when storage is unavailable. */ }
+  updateEnglishTerms(next);
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === ENGLISH_KEY || event.key === null) updateEnglishTerms(readEnglishTerms());
+  });
+}
 
 function load(): TermOverrides {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? "{}") as unknown;
     const parsed = parseOverrides(raw);
-    const migrated = migrateAssistantTerm(migrateMaidTerms(parsed));
+    const migrated = migrateDeputyTerm(migrateAssistantTerm(migrateMaidTerms(parsed)));
     if (migrated !== parsed) {
       try { localStorage.setItem(KEY, JSON.stringify(migrated)); } catch { /* Memory still uses the migrated terms. */ }
     }
@@ -313,7 +392,11 @@ export function useTermOverrides(): TermOverrides {
   return useSyncExternalStore(
     (l) => {
       listeners.add(l);
-      return () => listeners.delete(l);
+      englishListeners.add(l);
+      return () => {
+        listeners.delete(l);
+        englishListeners.delete(l);
+      };
     },
     () => current,
     // Server snapshot (static rendering in tests): the same overrides.

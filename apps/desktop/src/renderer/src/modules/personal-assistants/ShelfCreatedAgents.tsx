@@ -2,7 +2,8 @@
 // name, status and last activity; a row opens its conversation. Newest activity first, CREATED_PAGE at a time (再显示),
 // with a name search once there are more than a page.
 import { useCallback, useMemo, useState } from "react";
-import { Bot, Search } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { AgentIcon } from "../../components/AgentIcons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { InfoTip } from "../../components/settings/Form";
 import { StatusAvatar } from "../../components/AgentStatus";
@@ -44,14 +45,14 @@ export function ShelfCreatedAgents({ hostId, assistant, wide = false }: { hostId
         <span className="flex-1" />
         {all.length > CREATED_PAGE && (
           <label className="flex h-6 w-44 min-w-0 shrink items-center gap-1 rounded-ctl border border-border bg-background px-1.5 focus-within:border-accent">
-            <Search size={12} className="shrink-0 text-subtle" aria-hidden />
+            <Icon name="search" size="xs" className="shrink-0 text-subtle" />
             <input value={query} onChange={(e) => { setQuery(e.target.value); setShown(CREATED_PAGE); }} placeholder={searchLabel} aria-label={searchLabel} className="min-w-0 flex-1 bg-transparent text-meta outline-none placeholder:text-subtle" data-pa-created-search="" />
           </label>
         )}
       </div>
       {all.length === 0 ? (
         <div className="flex items-center gap-1.5 px-3 pb-2 text-caption/[inherit] text-subtle" data-pa-created-none="">
-          <Bot size={13} aria-hidden />
+          <AgentIcon size={14} aria-hidden />
           {t("personal-assistants.shelf.created.none")}
         </div>
       ) : rows.length === 0 ? (
@@ -76,7 +77,7 @@ function CreatedRow({ hostId, row, last }: { hostId: string; row: AgentRow; last
   return (
     <li>
       <button type="button" className="press flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-hover" onClick={() => void openHostAgent(hostId, row.id)} data-tip={t("personal-assistants.shelf.created.open", { name })} data-pa-created-row={row.id}>
-        <StatusAvatar name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={28} signal={row.status === "running" ? "running" : "idle"} />
+        <StatusAvatar hostId={hostId} name={row.name} initial={row.initial} color={row.color} avatar={row.session.avatar} seed={row.session.cutexSessionId} size={28} signal={row.status === "running" ? "running" : "idle"} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-ui/[inherit] font-medium">{name}</span>
           <span className="flex min-w-0 items-center gap-1 text-caption/[inherit] text-subtle">

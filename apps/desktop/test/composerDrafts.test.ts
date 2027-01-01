@@ -60,6 +60,8 @@ describe("window-local composer drafts", () => {
     const outbox = store.read(key);
     const pending = store.capture(key);
     store.clear(key);
+    expect(pending.signal.aborted).toBe(true);
+    expect(store.capture(key).signal.aborted).toBe(false);
     expect(store.read(key)).toEqual({ text: "", images: [], pickedSkills: [] });
     store.update(key, "text", "next unsent draft");
     pending.setText("late old queue edit");

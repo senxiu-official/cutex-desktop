@@ -2,8 +2,12 @@
 import { describe, expect, it } from "vitest";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SidebarSnapshot } from "../src/shared/ipc";
-import { mergeHostSidebars, scopedSignals } from "../src/renderer/src/lib/scopedSidebar";
-import { buildSidebar, groupKey, liveStatusOf, onlineCount, rowKey } from "../src/renderer/src/lib/sidebar";
+import { mergeHostSidebars, scopedSignals, scopedSlices, type HostSidebarPart } from "../src/renderer/src/lib/scopedSidebar";
+import type { HostSlice } from "../src/renderer/src/store/types";
+import { composerKeyAction } from "../src/renderer/src/lib/sendKeys";
+import { composerWork, generationDelta, projectWork, sessionBusy, workHeld } from "../src/renderer/src/lib/workState";
+import { delivery } from "../src/renderer/src/lib/inputLedger/testkit";
+import { agentStatus, buildSidebar, groupKey, liveStatusOf, onlineCount, rowKey } from "../src/renderer/src/lib/sidebar";
 import { agentSignal, showsRunningRing } from "../src/renderer/src/lib/agentAttention";
 import { layoutGroup, type LayoutContext } from "../src/renderer/src/lib/sidebarLayout";
 import { hostKey } from "../src/renderer/src/lib/hostKeys";
@@ -31,6 +35,62 @@ function snapshot(agents: [id: string, projectId: string | null, over?: Paramete
   } as unknown as SidebarSnapshot;
 }
 
+describe("composer work evidence", () => {
+  const turn = { turnId: "t", kind: "owner" as const, startedAt: "2026-12-27T00:00:00Z", inputIds: [], askId: null };
+  const row = session("agent", { workState: "unknown", activeTurnId: "t" });
+  const active = delivery("turn", 2, { turn, observedAt: "2026-12-27T00:00:01Z" });
+  const pause = delivery("held", 3, { turn, reason: "paused", observedAt: "2026-12-27T00:00:02Z" });
+  it("accepts newer paused evidence, but never supersedes later confirmed work or another runtime", () => {
+    const busy = { ...row, workState: "generating" as const, observedAt: active.observedAt };
+    expect(composerWork(busy, pause, true)).toEqual({ busy: false, held: true });
+    const newer = { ...busy, observedAt: "2026-12-27T00:00:03Z" };
+    expect(composerWork(newer, pause, true)).toEqual({ busy: true, held: false });
+    expect(projectWork(newer, { ...active, turn: { ...turn, turnId: "past" } })).toBe(newer);
+    expect(projectWork(row, { ...pause, runtimeGeneration: 2 })).toBe(row);
+    expect(projectWork(row, active, { generation: 2, turnId: "t", workState: "generating" })).toBe(row);
+    expect(projectWork(row, active, { generation: 1, turnId: "past", workState: "generating" })).toBe(row);
+  });
+  it("respects runtime-held and disconnect even when the ledger has a routable turn", () => {
+    const runtime = { ...row.runtime, workState: "held" as const };
+    expect(composerWork({ ...row, runtime }, active, true)).toEqual({ busy: false, held: true });
+    expect(composerWork({ ...row, runtime: { ...runtime, appServerConnected: false } }, pause, true)).toEqual({ busy: false, held: false });
+    expect(composerWork(row, active, false)).toEqual({ busy: true, held: false });
+    expect(composerWork(row, null, true)).toEqual({ busy: false, held: false });
+  });
+  it("rejects empty, child and foreign-thread deltas", () => {
+    const delta = (params: object) => generationDelta({ native: { kind: "notification", message: {
+      method: "item/agentMessage/delta", params: { threadId: "main", turnId: "t", delta: "abc", ...params },
+    } }, correlation: { runtimeGeneration: 1 } } as never, "main");
+    expect(delta({})).toMatchObject({ turnId: "t", generation: 1 });
+    expect(delta({ threadId: "child" })).toBeUndefined();
+    expect(delta({ agentId: "child" })).toBeUndefined();
+    expect(delta({ delta: "" })).toBeUndefined();
+  });
+});
+
+describe("workState is authoritative even with a stale turn id (unknown falls back to the turn)", () => {
+  it.each(["generating", "toolExecuting", "held", "idle", "unknown", undefined] as const)("uses %s for status and rings", workState => {
+    for (const activeTurnId of [null, "t"]) {
+      const s = session("agent", { workState, activeTurnId });
+      // No verdict (unknown) on an open turn is still running (owner 2026-12-28); without a turn it is unconfirmed.
+      const busy = workState === undefined || workState === "unknown" ? !!activeTurnId : workState === "generating" || workState === "toolExecuting";
+      expect(agentStatus(s, false)).toBe(workState === "unknown" && !activeTurnId ? "unknown" : busy ? "running" : "idle");
+      expect(showsRunningRing("idle", s)).toBe(busy);
+      expect(showsRunningRing("offline", s)).toBe(false);
+      expect(sessionBusy(s)).toBe(busy);
+      expect(workHeld(s)).toBe(workState === "held");
+      const context = { busy, held: workHeld(s), hasContent: true, pendingSteers: 1, collapsedSelection: true };
+      const press = (key: string) => composerKeyAction("cli", { key, ctrl: false, shift: false }, context);
+      if (workState === "held") {
+        expect(press("Escape")).toBe("interrupt");
+        expect(press("Tab")).toBeNull();
+      }
+      if (workState === "unknown" && !activeTurnId) expect(press("Escape")).toBeNull();
+      expect(agentStatus(s, true)).toBe("needsInput");
+    }
+  });
+});
+
 const local = snapshot(
   [["lead", "p1"], ["w", "p1"], ["solo", null], ["chat-l", null, { registrationClass: "local_only", formalAgentName: null, createdAt: "2026-10-05T10:00:00Z" }]],
   [project("p1", "Bravo", "lead")],
@@ -41,6 +101,57 @@ const workstation = snapshot(
 );
 
 describe("mergeHostSidebars", () => {
+  it("skips service and out-of-scope traffic, following approvals and pending requests only for attention", () => {
+    const roster = scopedSlices(["h"], false);
+    const attention = scopedSlices(["h"], true);
+    const host = { epoch: "1", sidebar: local, features: new Set<string>(), waiting: {}, approvals: [] } as unknown as HostSlice;
+    const source = { byHost: { h: host } };
+    const first = roster(source), firstAttention = attention(source);
+    const noise = { byHost: { h: { ...host, services: [] }, other: { ...host, sidebar: workstation } } };
+    expect(roster(noise)).toBe(first);
+    expect(attention(noise)).toBe(firstAttention);
+    const waiting = { byHost: { h: { ...host, waiting: { lead: ["req"] } } } };
+    expect(roster(waiting)).toBe(first);
+    expect(attention(waiting).h?.waiting).toEqual({ lead: ["req"] });
+    const approvals = { byHost: { h: { ...waiting.byHost.h, approvals: null } } };
+    expect(attention(approvals).h?.approvals).toBeNull();
+    const next = { byHost: { h: { ...host, sidebar: workstation } } };
+    expect(roster(next).h?.sidebar).toBe(workstation);
+    expect(roster({ byHost: {} }).h).toBeUndefined();
+    expect(attention({ byHost: {} }).h).toBeUndefined();
+  });
+
+  it("shares unchanged host rows across independent consumers and updates only hosts with new inputs", () => {
+    const first = { hostId: "local", snapshot: local, pinned: new Set(["w"]), needsInput: new Set<string>() };
+    const second = { hostId: "workstation", snapshot: workstation, chats: true };
+    const a = mergeHostSidebars([first, second], "name-order-1");
+    const b = mergeHostSidebars([{ ...first, pinned: new Set(["w"]), needsInput: new Set() }, second], "name-order-1");
+    expect(b.groups.map((g, i) => g === a.groups[i])).toEqual(a.groups.map(() => true));
+    expect(b.chats[0]).toBe(a.chats[0]);
+    const visible = mergeHostSidebars([first], "name-order-1");
+    expect(visible.groups[0]).toBe(a.groups.find(g => g.hostId === "local" && g.kind === "project"));
+    const changed = mergeHostSidebars([{ ...first, snapshot: { ...local } }, second], "name-order-1");
+    expect(changed.groups.find(g => g.hostId === "local")).not.toBe(visible.groups[0]);
+    expect(changed.chats[0]).toBe(a.chats[0]);
+    expect(mergeHostSidebars([second], "name-order-2").chats[0]).not.toBe(a.chats[0]);
+  });
+
+  it("invalidates the host model for pins, waiting agents, loading/live transitions, chat support and host identity", () => {
+    const snap = snapshot([["one", null]], []);
+    const base = { hostId: "local", snapshot: snap };
+    const read = (extra: Partial<HostSidebarPart>) =>
+      mergeHostSidebars([{ ...base, ...extra }], "order").groups[0]!.online[0]!;
+    expect(read({}).pinned).toBe(false);
+    expect(read({ pinned: new Set(["one"]) }).pinned).toBe(true);
+    expect(read({ needsInput: new Set(["one"]) }).status).toBe("needsInput");
+    expect(read({ statusUnknown: true }).status).toBe("unknown");
+    expect(read({ statusUnknown: true, liveStatus: new Map([["one", "running"]]) }).status).toBe("running");
+    expect(read({ hostId: "other" }).hostId).toBe("other");
+    const chats = { hostId: "local", snapshot: local };
+    expect(mergeHostSidebars([chats], "order").chats).toHaveLength(0);
+    expect(mergeHostSidebars([{ ...chats, chats: true }], "order").chats).toHaveLength(1);
+  });
+
   it("one host gives today's sidebar, rows and groups keyed by that host", () => {
     const merged = mergeHostSidebars([{ hostId: "local", snapshot: local, chats: true }]);
     const plain = buildSidebar(local, { chats: true });
@@ -88,14 +199,14 @@ describe("mergeHostSidebars", () => {
     expect(live.groups.flatMap((g) => g.online.map((r) => r.status))).toEqual(["idle", "running"]);
   });
 
-  it("while unknown, a status known live this run (session view / needs input) wins", () => {
+  it("while unknown, a live view cannot make an offline snapshot busy", () => {
     const last = snapshot([["a", null], ["b", null, { status: "offline" }], ["c", null], ["d", null]], []);
-    const liveStatus = new Map([["b", "running" as const], ["c", "offline" as const]]);
+    const liveStatus = new Map([["b", "running" as const], ["c", "offline" as const], ["a", "idle" as const]]);
     const stale = mergeHostSidebars([{ hostId: "workstation", snapshot: last, statusUnknown: true, liveStatus, needsInput: new Set(["d"]) }]);
     const status = Object.fromEntries(stale.groups.flatMap((g) => [...g.online, ...g.offline]).map((r) => [r.id, r.status]));
-    expect(status).toEqual({ a: "unknown", b: "running", c: "offline", d: "needsInput" });
-    expect(stale.groups.flatMap((g) => g.online.map((r) => r.id)).sort()).toEqual(["a", "b", "d"]);
-    expect(stale.groups.flatMap((g) => g.offline.map((r) => r.id))).toEqual(["c"]);
+    expect(status).toEqual({ a: "idle", b: "unknown", c: "offline", d: "needsInput" });
+    expect(stale.groups.flatMap((g) => g.online.map((r) => r.id)).sort()).toEqual(["a", "d"]);
+    expect(stale.groups.flatMap((g) => g.offline.map((r) => r.id)).sort()).toEqual(["b", "c"]);
   });
 });
 

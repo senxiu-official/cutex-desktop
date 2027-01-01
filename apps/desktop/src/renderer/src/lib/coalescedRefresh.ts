@@ -4,6 +4,7 @@
 // gap, i.e. several daemon session reads per second (measured on a Linux host, 2026-10-09).
 
 import type { EventEnvelope } from "@cutex-desktop/protocol";
+import { resumeKey, settle } from "./resumeGate";
 
 export interface CoalescedRefresh {
   /** Ask for a refresh: runs `delayMs` after the first request, then at most every `minIntervalMs`. */
@@ -22,7 +23,9 @@ export interface CoalescedRefreshOptions {
 
 export function coalescedRefresh(run: () => void, options: CoalescedRefreshOptions): CoalescedRefresh {
   const now = options.now ?? Date.now;
-  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  // A timer that came due while the window was covered runs after the first frame back (lib/resumeGate).
+  const key = resumeKey("coalescedRefresh");
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(() => settle(key, fn), ms));
   const clearTimer = options.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   let timer: unknown = null;
   let lastRun = Number.NEGATIVE_INFINITY;

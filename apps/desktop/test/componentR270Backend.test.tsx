@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ae from "./fixtures/component-external-ui-v1.ae9cced9.json";
 import { COMPONENT_INDEX_FEATURE, COMPONENTS_FEATURE, EXTERNAL_RUNTIME_ROOT_FEATURE, readComponentExternal, readComponentsList, sourceOnlyOffer, type ComponentIndexState, type ComponentStatus } from "../src/shared/components";
 import { componentBlocks, componentCardState, isBanner, sourceOnlyVersion, type ComponentCardState } from "../src/renderer/src/lib/componentCard";
-import { formatNodeRange, nodeRequirement } from "../src/renderer/src/lib/componentExternal";
+import { componentIndexView, formatNodeRange, nodeRequirement } from "../src/renderer/src/lib/componentExternal";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 import { en } from "../src/renderer/src/i18n/en";
 
@@ -107,7 +107,9 @@ describe("(a) source-only kit base: explicit index version stays installable", (
   });
 
   it("a failed update with a working version: the banner (not the blocking CLI card); retry is explicit or absent", async () => {
-    const withOffer = state(dsh({ state: "degraded", selected: "dsh-r2", error: "boom" }));
+    const working = dsh({ state: "degraded", selected: "dsh-r2", origin: "signed", error: "boom" });
+    expect(componentIndexView(working)?.offer.kind).toBe("channelVersion");
+    const withOffer = state(working);
     expect(withOffer).toEqual({ kind: "degraded", error: "boom", working: true, retryVersion: "dsh-r3" });
     expect(isBanner(withOffer)).toBe(true);
     render(withOffer);
@@ -184,8 +186,8 @@ describe("(d) issues: missing package.json is external_root_invalid; compact act
     expect(item.textContent).toContain(issue.steps[0]!);
     expect(item.textContent).not.toContain("upstream_version_mismatch");
     // The copy covers broken / missing metadata, not only a missing entry file.
-    expect(zhCN["modules.component.external.external_root_invalid.what"]).toContain("package.json");
-    expect(en["modules.component.external.external_root_invalid.what"]).toContain("package.json");
+    expect(zhCN["modules.component.external.external_root_invalid.what"]).toBe("无法在此目录中验证 {component} 所需的文件。请核对下方路径和安装步骤，或重新安装到新的版本目录。");
+    expect(en["modules.component.external.external_root_invalid.what"]).toBe("The files required by {component} could not be verified in this directory. Check the path and installation steps below, or reinstall in a new versioned directory.");
   });
 
   it("display-form actual (cutex shortens embedded paths now) is shown unchanged; verbatim forms are not rewritten either", () => {

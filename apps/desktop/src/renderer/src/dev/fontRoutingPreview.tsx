@@ -1,4 +1,5 @@
 // Standalone Vite preview of the real renderer components. Uses the mock bridge only.
+import { APP_NAME } from "../../../shared/brand";
 import { createRoot } from "react-dom/client";
 import { Markdown } from "../components/Markdown";
 import { ScriptText } from "../components/ScriptText";
@@ -26,7 +27,7 @@ setAppearance(initial, false);
 function Preview() {
   const status = useFontStatus();
   return <I18nProvider><main style={{ maxWidth: 1000, margin: "32px auto", padding: "0 28px 40px" }}>
-    <h1 style={{ fontSize: 26, fontWeight: 600 }}>Cutex 中英文混排 · 研发预览</h1>
+    <h1 style={{ fontSize: 26, fontWeight: 600 }}>{APP_NAME} 中英文混排 · 研发预览</h1>
     <p className="my-3 text-sm text-muted">使用正式正文、纯文本及设置预览组件。引号按外层叙述语境分配，词内撇号保持英文。</p>
     <p id="font-status" className="text-xs text-subtle">{status.phase === "loading" ? "正在加载…" : status.failedFamilies.length ? `回退字体：${status.failedFamilies.join(", ")}` : "Segoe UI + KingHwa_OldSong"}</p>
     <div className="my-5 flex gap-2 text-sm">

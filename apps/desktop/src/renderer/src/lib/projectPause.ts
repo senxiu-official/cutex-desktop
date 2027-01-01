@@ -30,7 +30,7 @@ type Source = Parameters<typeof sidebarOf>[0];
 export function projectPauseOf(s: Source, hostId: string | null | undefined, sessionId: string | null | undefined): ProjectPauseView | null {
   if (!hostId || !sessionId) return null;
   const snapshot = sidebarOf(s, hostId);
-  const resource = snapshot?.active.find((r) => r.cutexSessionId === sessionId);
+  const resource = snapshot?.active?.find((r) => r.cutexSessionId === sessionId);
   const reasons = projectPauseReasons(resource);
   const first = reasons[0];
   if (!first) return null;
@@ -58,13 +58,15 @@ export function useProjectPauseBlock(hostId: string | null | undefined, sessionI
   return v ? translate("projectPause.blocked", { project: v.name }) : null;
 }
 
-export type ProjectResumeResult = "done" | "settling" | "notPaused" | "notAllowed" | "refused" | "unknown";
+export type ProjectResumeResult = "done" | "settling" | "notPaused" | "changed" | "notAllowed" | "refused" | "unknown";
 
 /**
  * 恢复项目: reads the project's run control (its current pauseId and epoch) and resumes that pause — every member goes
  * on; agent-level pauses and other projects' pauses stay. Says what happened (never silent); refreshes the sidebar.
+ * `seenPauseId`: the pause the owner saw when choosing it (a menu row); another pause made since (another window lifted
+ * that one and paused again) is not lifted by it — nothing is sent, the sidebar is read again (`changed`).
  */
-export async function resumeProject(hostId: string, projectId: string, name: string): Promise<ProjectResumeResult> {
+export async function resumeProject(hostId: string, projectId: string, name: string, seenPauseId?: string): Promise<ProjectResumeResult> {
   const app = useApp.getState();
   const say = (key: Parameters<typeof translate>[0], tone: "info" | "error") => app.notify(translate(key, { project: name }), tone);
   const api = hostApi(hostId);
@@ -72,6 +74,7 @@ export async function resumeProject(hostId: string, projectId: string, name: str
   try {
     const control = await api.projectBatchRunControl(projectId);
     if (!control.pauseId || control.phase === "running") result = "notPaused";
+    else if (seenPauseId && control.pauseId !== seenPauseId) result = "changed";
     else if (!control.allowedActions.resume) result = "notAllowed";
     else {
       const outcome = await api.projectBatchControl(projectId, { kind: "resume", actionId: crypto.randomUUID(), pauseId: control.pauseId, expectedEpoch: control.epoch });
@@ -83,7 +86,41 @@ export async function resumeProject(hostId: string, projectId: string, name: str
   if (result === "notAllowed") say("projectPause.resumeNotAllowed", "error");
   else if (result === "refused") say("projectPause.resumeRefused", "error");
   else if (result === "unknown") say("projectPause.resumeUnknown", "error");
+  else if (result === "changed") say("projectRun.changed", "error");
   else say("projectPause.resumed", "info");
+  await app.refreshHostSidebar(hostId).catch(() => {});
+  return result;
+}
+
+export type ProjectPauseResult = "done" | "settling" | "alreadyPaused" | "notAllowed" | "refused" | "unknown";
+
+/**
+ * 运行 › 暂停成员 / 暂停全部 / 中断并暂停 (the project menu): reads the run control again just before the write (its epoch
+ * and allowedActions, never the menu's cached view) and sends one pause of `scope` in `mode`. A project already
+ * paused is not widened or replaced (cutex allows one project pause at a time): it says so and sends nothing.
+ */
+export async function pauseProject(hostId: string, projectId: string, name: string, mode: "afterTurn" | "interrupt", scope: "members" | "all"): Promise<ProjectPauseResult> {
+  const app = useApp.getState();
+  const say = (key: Parameters<typeof translate>[0], tone: "info" | "error") => app.notify(translate(key, { project: name }), tone);
+  const api = hostApi(hostId);
+  let result: ProjectPauseResult;
+  try {
+    const control = await api.projectBatchRunControl(projectId);
+    if (control.pauseId && control.phase !== "running") result = "alreadyPaused";
+    else if (!(scope === "all" ? control.allowedActions.pauseAll : control.allowedActions.pause)) result = "notAllowed";
+    else {
+      const outcome = await api.projectBatchControl(projectId, { kind: "pause", actionId: crypto.randomUUID(), mode, scope, expectedEpoch: control.epoch });
+      result = outcome.outcome;
+    }
+  } catch {
+    result = "unknown";
+  }
+  if (result === "alreadyPaused") say("projectRun.alreadyPaused", "error");
+  else if (result === "notAllowed") say("projectRun.notAllowed", "error");
+  else if (result === "refused") say("projectRun.refused", "error");
+  else if (result === "unknown") say("projectRun.unknown", "error");
+  else if (result === "settling") say("projectRun.settling", "info");
+  else say("projectRun.paused", "info");
   await app.refreshHostSidebar(hostId).catch(() => {});
   return result;
 }
@@ -96,7 +133,7 @@ export type ProjectPauser = { kind: "owner" } | { kind: "director"; name: string
 /** The run control of one pause, as read: absent (the host has no run control), loading, unreadable, or read. */
 export type RunControlView =
   | { state: "absent" | "loading" | "error" }
-  | { state: "ok"; resume: boolean; by: ProjectPauser | null };
+  | { state: "ok"; resume: boolean; by: ProjectPauser | null; /** Who the pause holds: members only, or everyone. */ scope?: "members" | "all" };
 
 export const useRunControls = create<{ byKey: Readonly<Record<string, RunControlView>> }>(() => ({ byKey: {} }));
 const reading = new Set<string>();
@@ -123,7 +160,7 @@ export function readRunControl(hostId: string, projectId: string, pauseId: strin
   hostApi(hostId)
     .projectBatchRunControl(projectId)
     .then(
-      (c) => put({ state: "ok", resume: !!c.allowedActions?.resume, by: pauserOf(c, nameOf) }),
+      (c) => put({ state: "ok", resume: !!c.allowedActions?.resume, by: pauserOf(c, nameOf), scope: c.scope === "members" || c.scope === "all" ? c.scope : undefined }),
       () => put({ state: "error" }),
     )
     .finally(() => reading.delete(key));

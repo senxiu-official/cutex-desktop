@@ -16,13 +16,13 @@ export default defineModule({
   descriptionKey: "agent-bus.description",
   contributes: {
     "settings.section": [
-      { id: "agent-bus.delivery", page: "collab", order: 350, titleKey: "agent-bus.delivery", keywords: ["agent-bus.wakeBusyWait"], Section: DeliverySection },
+      { id: "agent-bus.delivery", page: "collab", order: 350, titleKey: "agent-bus.delivery", keywords: ["agent-bus.wakeBusyWait", "agent-bus.wakeChainLimit", "agent-bus.wakeChainLimitNone"], Section: DeliverySection },
       {
         id: ADVANCED_SECTION,
         page: "collab",
         order: 900,
         titleKey: "agent-bus.advanced",
-        keywords: ["agent-bus.page", "agent-bus.enabled", "agent-bus.port", "agent-bus.token", "agent-bus.cleanup.title", "agent-bus.cleanup.delegations", "agent-bus.cleanup.receipts", "agent-bus.stuck.title", "agent-bus.stuck.hint", "agent-bus.stuck.discardAll", "agent-bus.stuck.minAge"],
+        keywords: ["agent-bus.operationNotices", "agent-bus.operationNotices.memberLifecycle", "agent-bus.operationNotices.runtimeSettings", "agent-bus.operationNotices.serviceChanges", "agent-bus.externalCommandLimits", "agent-bus.externalCommandLimits.perAgent", "agent-bus.externalCommandLimits.perHost", "agent-bus.externalCommandLimits.timeoutSeconds", "agent-bus.page", "agent-bus.enabled", "agent-bus.port", "agent-bus.token", "agent-bus.cleanup.title", "agent-bus.cleanup.delegations", "agent-bus.cleanup.receipts", "agent-bus.stuck.title", "agent-bus.stuck.hint", "agent-bus.stuck.discardAll", "agent-bus.stuck.minAge"],
         Section: AdvancedSection,
       },
     ],

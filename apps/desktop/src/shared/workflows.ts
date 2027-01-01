@@ -111,6 +111,10 @@ export interface WorkflowRunSummary {
   resultPreview?: string | null;
   resumedFrom?: string | null;
   draftPath?: string | null;
+  /** cutex workflow-agent-proposal: why the run was asked for (≤ 300 chars; required for an agent's proposal). */
+  reason?: string | null;
+  /** cutex workflow-agent-proposal: `agent_proposal` | `owner_request` (lib/workflowProposal). */
+  initiated?: string | null;
   warnings: string[];
   createdAt: string;
   startedAt?: string | null;

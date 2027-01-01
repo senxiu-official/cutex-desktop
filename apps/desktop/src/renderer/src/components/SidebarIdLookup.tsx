@@ -1,7 +1,8 @@
 // The sidebar search's delegation-id results (lib/delegationIdSearch): each delegation of that id on the hosts in view,
 // with its status. The row opens its detail on the right side; the parties open their agents and 跳到委托卡片 goes to
 // the card in the requesting agent's conversation. Always the record's host and ask id, never a match by title.
-import { ArrowLeftRight, ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { useApp } from "../store";
 import type { HostLook } from "../lib/hostScope";
@@ -10,6 +11,7 @@ import { openDelegationDetail } from "../lib/delegationOpen";
 import { focusDelegation } from "../lib/focusRequest";
 import { LIST_LIMIT, useDelegationIdSearch, type DelegationIdHit } from "../lib/delegationIdSearch";
 import { DelegationStatusMark, DelegationTag } from "./DelegationParts";
+import { delegationDisplayId } from "../lib/shortIds";
 
 /** The id lookup results in the sidebar (components/Sidebar names no feature). */
 export function IdLookupResults({ lookOf, multi }: { lookOf: (hostId: string) => HostLook | undefined; multi: boolean }) {
@@ -28,7 +30,7 @@ export function IdLookupResults({ lookOf, multi }: { lookOf: (hostId: string) =>
         {hits.map((hit) => <DelegationIdRow key={`${hit.hostId}\n${hit.d.askId}`} hit={hit} host={multi ? lookOf(hit.hostId) : undefined} />)}
       </ul>
       <div data-delegation-id-status="" className="flex flex-col gap-0.5 px-2 pb-1 text-caption text-subtle" aria-live="polite">
-        {pending && <span className="inline-flex items-center gap-1"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("sidebar.delegationId.searching")}</span>}
+        {pending && <span className="inline-flex items-center gap-1"><Icon name="loading" size="xs" className="animate-spin" />{t("sidebar.delegationId.searching")}</span>}
         {!pending && hits.length === 0 && run.failed.length === 0 && <span data-delegation-id-none="">{t("sidebar.delegationId.none")}</span>}
         {!pending && run.truncated && <span data-delegation-id-truncated="">{t("sidebar.delegationId.truncated", { n: LIST_LIMIT })}</span>}
         {/* r296: a host cut its short-id candidates — a longer id narrows them (shown while others still answer too). */}
@@ -52,10 +54,10 @@ function DelegationIdRow({ hit, host }: { hit: DelegationIdHit; host: HostLook |
   return (
     <li className="flex min-w-0 flex-col gap-0.5 rounded-ctl px-2 py-1 hover:bg-hover" data-delegation-id-hit={d.askId}>
       <div className="flex min-w-0 items-center gap-1.5">
-        <ArrowLeftRight size={13} className="shrink-0 text-accent" aria-hidden />
+        <Icon name="delegation" className="shrink-0 text-accent" />
         <button type="button" onClick={openDetail} data-tip={t("sidebar.delegationId.openDetail")} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-ui">
           <DelegationTag askId={d.askId} />
-          <span className="min-w-0 truncate font-medium">{d.title || d.askId}</span>
+          <span className="min-w-0 truncate font-medium">{d.title || delegationDisplayId(d.askId)}</span>
         </button>
         <DelegationStatusMark status={delegationStatus(d)} name={targetName} className="shrink-0" />
       </div>

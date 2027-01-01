@@ -56,6 +56,44 @@ describe("modelLabel", () => {
   });
 });
 
+describe("GPT family labels", () => {
+  it.each([
+    ["gpt-6.3-astra", "GPT-6.3-Astra", "Astra 6.3"],
+    ["gpt-6.2-sol", null, "Sol 6.2"],
+    ["gpt-6-astra", "gpt-6-astra", "Astra 6"],
+    ["gpt-7.10-luna", "GPT-7.10-Luna", "Luna 7.10"],
+    ["gpt-6.3-astra-400k", "GPT-6.3-Astra", "Astra 6.3 · 400K"],
+    ["gpt-6.3-astra[1m]", null, "Astra 6.3 · 1M"],
+    ["gpt-6.3-astra", "GPT-6.3-Astra [400K]", "Astra 6.3 · 400K"],
+    ["gpt-6.3-astra", "GPT-6.3-Astra · 1M", "Astra 6.3 · 1M"],
+    ["gpt-6.3-astra", "GPT-6.3-Astra (256k)", "Astra 6.3 · 256K"],
+  ])("formats %s (%s) for both catalog and id-only views", (id, catalog, label) => {
+    expect(modelLabel(id, catalog)).toBe(label);
+    expect(modelName(id)).toBe(label);
+    expect(rawIdTitle(id, label)).toBe(id);
+    expect(modelMatchesQuery(id, label, id)).toBe(true);
+    expect(modelMatchesQuery(id, label, label.toLowerCase())).toBe(true);
+  });
+
+  it("preserves nonmatching ids, explicit names, and per-account entries even if they look like raw ids", () => {
+    const id = "gpt-6.3-astra";
+    for (const raw of ["gpt-6.3", "gpt-6.3-astra-latest", "gpt-6.3-astra-20261201", "gpt-6.3-astra[400k", "relay/gpt-6-astra", "Astra [400K]", "other-6-astra"])
+      expect(modelLabel(raw, null)).toBe(raw);
+    expect(modelLabel("other", "GPT-6.3-Astra")).toBe("GPT-6.3-Astra");
+    expect(modelLabel(id, "GPT-6.3 Astra")).toBe("GPT-6.3 Astra");
+    expect(modelLabel(id, "Studio · 1M")).toBe("Studio · 1M");
+    expect(modelLabel(id, "GPT-6.3-Astra", "GPT-6.3-Astra")).toBe("GPT-6.3-Astra");
+    setProfileModelNames([{ id: "a", name: "Ada", modelDisplayNames: { [id]: "Astra 400K" } }]);
+    try {
+      noteCatalogNames([{ id, displayName: "Studio" }]);
+      expect(modelName(id, null, "b")).toBe("Studio");
+      expect(modelName(id, "GPT-6.3-Astra", "a")).toBe("Astra 400K");
+      expect(modelName(id, "Studio", "Ada")).toBe("Astra 400K");
+      expect(modelName(id, "GPT-6.3-Astra", "b")).toBe("Astra 6.3");
+    } finally { setProfileModelNames([]); }
+  });
+});
+
 describe("profile entry names", () => {
   beforeEach(() => setProfileModelNames([gamma, glm]));
 

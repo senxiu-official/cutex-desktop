@@ -1,6 +1,7 @@
 // Variants topic 「通知页结构」 (owner 2026-10-18): device card first, the long event table last and not
 // folded (N1b), or the table as a sub-page (N4); and the wording of the two mappings (L1–L3).
 // 单个智能体 and 按项目通知 are hidden for now (sub-pages later). Mock rows only.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { ChevronRight, Lock, Monitor, Server } from "lucide-react";
 import { Section, Segmented, Select, SettingRow, Toggle } from "../components/settings/Form";
@@ -20,7 +21,7 @@ const WORDS: Record<Words, { name: string; note: string; ways: string; waysHint:
 
 const tag = "inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-caption/[inherit] whitespace-nowrap";
 const localTag = <span className={`${tag} bg-surface-2 text-muted`}><Monitor size={11} />本机</span>;
-const hostTag = <span className={`${tag} bg-accent/12 text-accent`}><Server size={11} />cutex 后端 · HOST-A</span>;
+const hostTag = <span className={`${tag} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME} · HOST-A</span>;
 const LV = ["紧急", "需要你", "告知", "记录"];
 
 function PartHead({ title, hint, chip }: { title: string; hint: string; chip: ReactNode }) {
@@ -69,7 +70,7 @@ function Matrix({ w }: { w: (typeof WORDS)[Words] }) {
 
 const EVENTS = (w: (typeof WORDS)[Words]): [string, [string, string][]][] => [
   ["智能体消息", [[w.msg("告知"), "记录"], [w.msg("需要你"), "告知"], [w.msg("紧急"), "紧急"], [w.reply, "需要你"]]],
-  ["Cutex 系统", [["智能体消息被隔离", "记录"], ["委托或结果投递不了", "记录"], ["委托长期无变化", "记录"]]],
+  [`${CORE_NAME} 系统`, [["智能体消息被隔离", "记录"], ["委托或结果投递不了", "记录"], ["委托长期无变化", "记录"]]],
   ["审批与提问", [["审批请求", "需要你"], ["智能体提问", "需要你"], ["主人审批", "需要你"]]],
   ["委托", [["委托等主人审阅", "需要你"], ["主人的委托失败", "需要你"], ["委托发送失败", "记录"]]],
   ["消息总线", [["智能体消息发送失败", "记录"]]],
@@ -164,7 +165,7 @@ export function NotifyTopic() {
           {head}
           <PartHead title="这台设备" hint="只作用于这台设备。" chip={localTag} />
           <DeviceCard />
-          <PartHead title="主机规则" hint="存在主机的 cutex 后端里，连这台主机的每台设备都一样。" chip={hostTag} />
+          <PartHead title="主机规则" hint={`存在主机的 ${CORE_NAME} 里，连这台主机的每台设备都一样。`} chip={hostTag} />
           <Matrix w={w} />
           <OtherHost />
           {v === "N1b" ? (

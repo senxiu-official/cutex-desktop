@@ -2,12 +2,15 @@
 // approval_required, an action_status receipt in awaitingApproval). The transcript keeps that first reply; the host's
 // delegation list and approvals list say what happened since, so the row follows them instead of saying 等待授权 for
 // good. Works with every host that has those lists (asks / owner-approvals): nothing new is read.
+import { useShallow } from "zustand/react/shallow";
 import type { AskExecution, ApprovalRecord } from "../../../shared/ipc";
 import { LOCAL_HOST_ID } from "../../../shared/hosts";
 import { hostDelegations, useDelegations } from "./delegationStore";
 import { APPROVALS_LIVE_FEATURE, approvalOfTool, knownApprovalState } from "./approvals";
 import { resultDelegationId, toolResult, type TaskRowOutcome } from "./taskRows";
 import type { RawItem } from "./timeline";
+import { agentActionHistory } from "./agentActionHistory";
+import { reviewedToolHistory } from "./reviewedToolHistory";
 import { resolveId } from "./shortIds";
 import { featuresOf, useApp } from "../store";
 
@@ -48,22 +51,29 @@ export function delegationRecordId(delegationId: string | null | undefined, reco
 
 /** The live state of `subject` on `hostId` (null: unknown, show the reply as it was). */
 export function useLiveApproval(hostId: string, subject: ApprovalSubject | null): LiveApproval | null {
-  // The host's pending list (lib/hostScope hostData), read narrowly: every task row calls this.
-  const pending = useApp((s) => (hostId === (s.hosts?.active ?? LOCAL_HOST_ID) ? s.approvals : s.byHost?.[hostId]?.approvals) ?? null);
-  const live = useApp((s) => featuresOf(s, hostId).has(APPROVALS_LIVE_FEATURE));
-  // Only this subject's execution (a string), not the host's whole table: an unrelated delegation update re-renders no row.
-  const delegationId = subject?.delegationId ?? null;
-  const execution = useDelegations((s) => {
-    if (!delegationId) return undefined;
+  return useLiveApprovals(hostId, subject ? [subject] : [])[0] ?? null;
+}
+
+/** Resolve multiple approval replies against the same host, in subject order. */
+export function useLiveApprovals(hostId: string, subjects: readonly ApprovalSubject[]): (LiveApproval | null)[] {
+  const hasApproval = subjects.some((subject) => subject.approvalId);
+  const hasDelegation = subjects.some((subject) => subject.delegationId);
+  const ownerStates = useApp(useShallow((s) => {
+    if (!hasApproval) return [];
+    const pending = hostId === (s.hosts?.active ?? LOCAL_HOST_ID) ? s.approvals : s.byHost?.[hostId]?.approvals;
+    const live = featuresOf(s, hostId).has(APPROVALS_LIVE_FEATURE);
+    return subjects.map(({ approvalId }) => ownerApproval(approvalId, pending, approvalId ? knownApprovalState(approvalId) : undefined, live));
+  }));
+  // Select only matching executions, so other delegations don't repaint a work group.
+  const executions = useDelegations(useShallow((s) => {
+    if (!hasDelegation) return [];
     const records = hostDelegations(s.byKey, hostId);
-    const askId = delegationRecordId(delegationId, records);
-    return askId ? records[askId]?.execution : undefined;
-  });
-  if (!subject) return null;
-  const fromDelegation = delegationApproval(execution);
-  if (fromDelegation) return fromDelegation;
-  const approvalId = subject.approvalId ?? null;
-  return ownerApproval(approvalId, pending, approvalId ? knownApprovalState(approvalId) : undefined, live);
+    return subjects.map(({ delegationId }) => {
+      const askId = delegationRecordId(delegationId, records);
+      return askId ? records[askId]?.execution : undefined;
+    });
+  }));
+  return subjects.map((_, index) => delegationApproval(executions[index]) ?? ownerStates[index] ?? null);
 }
 
 /** What the row says: the reply's outcome, or what became of the approval it waited for. */
@@ -78,6 +88,10 @@ export function liveOutcome(outcome: TaskRowOutcome | null, live: LiveApproval |
 
 /** What a cutex call that waits for the owner names: the delegation it created, the approval (agent_create, services, …). */
 export function approvalSubject(item: RawItem): ApprovalSubject {
+  const history = agentActionHistory(item);
+  if (history) return { delegationId: history.delegationId, approvalId: history.approvalId };
+  const reviewed = reviewedToolHistory(item);
+  if (reviewed) return { approvalId: reviewed.approvalId };
   const r = toolResult(item);
   const inner = r && typeof r.result === "object" && r.result !== null && !Array.isArray(r.result) ? r.result as Record<string, unknown> : null;
   const id = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);

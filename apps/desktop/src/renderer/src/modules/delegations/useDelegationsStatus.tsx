@@ -1,6 +1,6 @@
 // useStatus of the 委托 category: present while the agent has unfinished delegations (either side).
-import { ArrowLeftRight } from "lucide-react";
 import { StatusMore } from "../../components/StatusChip";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useAgentDelegations } from "../../lib/delegationsView";
 import type { StatusLine } from "../slots";
 import { DelegationLine } from "./DelegationStatus";
@@ -15,7 +15,7 @@ export function useDelegationsStatus(sessionId: string): { data: AgentDelegation
   return {
     data,
     line: {
-      icon: <ArrowLeftRight size={14} className="shrink-0 text-subtle" />,
+      icon: <Icon name="delegation" className="shrink-0 text-subtle" />,
       text: <DelegationLine data={data} />,
       title: [...data.mine, ...data.toMe].map((d) => d.title).join("\n"),
       trailing: <StatusMore n={n} />,

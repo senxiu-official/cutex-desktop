@@ -2,6 +2,7 @@
 // where (cutex 后端 · HOST), whether agents feel it, [MCP工具], later [第三方模块] — next to the
 // 「只看你修改过的设置」 switch on the right. A: under the hint (like the page header); B: under the
 // title, hint last; C: the where tag stays in the title row, the rest on a second line.
+import { APP_NAME, CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { Blocks, Bot, Server, Wrench } from "lucide-react";
 import { SettingRow, Toggle } from "../components/settings/Form";
@@ -10,14 +11,14 @@ type Layout = "A" | "B" | "C";
 const NOTES: Record<Layout, string> = {
   A: "A：标题行只有标题和右边的开关；说明在第二行；标签在说明下面一行（和页头一样：说明在上，标签在下）。",
   B: "B：标签紧贴在标题下面一行，说明放最后。",
-  C: "C：位置标签（cutex 后端 · HOST）留在标题行，其余标签放第二行，说明在最后。",
+  C: `C：位置标签（${CORE_NAME} · HOST）留在标题行，其余标签放第二行，说明在最后。`,
 };
 
 const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-caption/[inherit] whitespace-nowrap";
-const host = <span key="h" className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />cutex 后端 · <span className="size-1.5 rounded-full bg-ok" />HOST-A</span>;
+const host = <span key="h" className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME} · <span className="size-1.5 rounded-full bg-ok" />HOST-A</span>;
 const agents = <span key="a" className={`${CHIP} bg-warn/15 text-warn-text`}><Bot size={11} />新启动的智能体</span>;
 const mcp = <span key="m" className={`${CHIP} bg-surface-2 text-muted`} title="MCP 工具 · owner_notify：智能体调用它主动给你发消息"><Wrench size={11} />MCP工具</span>;
-const third = <span key="t" className={`${CHIP} border border-dashed border-border text-muted`} title="第三方模块 · Example Pack 1.2：不是 Cutex 官方模块提供的设置"><Blocks size={11} />第三方模块</span>;
+const third = <span key="t" className={`${CHIP} border border-dashed border-border text-muted`} title={`第三方模块 · Example Pack 1.2：不是 ${APP_NAME} 官方模块提供的设置`}><Blocks size={11} />第三方模块</span>;
 
 interface CardSpec { title: string; hint: string; where?: ReactNode; others: ReactNode[]; filter?: boolean; rows: [string, string?][] }
 

@@ -3,7 +3,7 @@
 // content really is taller than the clamp (measured, re-measured on resize / content change).
 // `.wrap-all` (styles.css) also makes Markdown code blocks and tables inside wrap.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { sharedResizeObserver } from "../lib/resizeHub";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
@@ -65,7 +65,7 @@ export function ClampBox({ lines, className, children, resetKey }: { lines: numb
           aria-expanded={expanded}
           className="mt-0.5 flex items-center gap-0.5 rounded text-xs text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
         >
-          {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          {expanded ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}
           {t(expanded ? "clamp.collapse" : "clamp.expand")}
         </button>
       )}

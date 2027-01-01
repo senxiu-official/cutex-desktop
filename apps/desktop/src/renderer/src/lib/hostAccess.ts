@@ -16,13 +16,32 @@ onHostReset((hostId) => useAccess.setState((s) => (s[hostId] ? Object.fromEntrie
 export function noteHostAccess(hostId: string, capabilities: { user?: unknown } | null | undefined): void {
   const next = hostUserAccessOf(capabilities);
   const before = useAccess.getState()[hostId];
-  if (before && JSON.stringify(before) === JSON.stringify(next)) return;
-  useAccess.setState({ [hostId]: next });
+  if (!before || JSON.stringify(before) !== JSON.stringify(next)) useAccess.setState({ [hostId]: next });
+  for (const listener of accessReads) listener(hostId);
+}
+
+const accessReads = new Set<(hostId: string) => void>();
+/** A host's access was read (changed or not): what waited for its rights to be confirmed may go on. */
+export function onHostAccessRead(listener: (hostId: string) => void): () => void {
+  accessReads.add(listener);
+  return () => { accessReads.delete(listener); };
+}
+
+/** The part of a host's access that decides what it may do (not its display name or avatar). */
+export function accessAuthority(access: HostUserAccess | undefined): string {
+  if (!access) return "";
+  const { displayName: _name, avatarEtag: _avatar, ...rest } = access as HostUserAccess & { displayName?: unknown; avatarEtag?: unknown };
+  return JSON.stringify(rest);
 }
 
 /** Non-React: the host's access now (unknown → owner). */
 export function hostAccessNow(hostId: string): HostUserAccess {
   return useAccess.getState()[hostId] ?? OWNER_ACCESS;
+}
+
+/** Non-React: the host's access once read, else null (a check that needs proof of the owner's rights). */
+export function hostAccessRead(hostId: string): HostUserAccess | null {
+  return useAccess.getState()[hostId] ?? null;
 }
 
 /** The host's access (unknown → owner); `known` = its capabilities have been read. */

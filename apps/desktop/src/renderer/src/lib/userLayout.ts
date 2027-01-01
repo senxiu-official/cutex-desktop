@@ -18,6 +18,12 @@ export function createUserLayout(deps: { storage: Pick<Storage, "getItem" | "set
   let cache: LayoutCache;
   try { cache = JSON.parse(deps.storage.getItem(USER_LAYOUT_KEY) ?? "null") as LayoutCache; } catch { cache = null!; }
   if (!cache || !cache.entries || !cache.hosts) cache = { memoryHost: null, hosts: {}, entries: {} };
+  // A cache written by an older build lacks fields added since (e.g. `views`); bring every stored document up to the current shape.
+  for (const e of Object.values(cache.entries)) {
+    if (!e || typeof e !== "object") continue;
+    e.confirmed = readSidebar(e.confirmed as unknown as Record<string, unknown>);
+    e.operations = Array.isArray(e.operations) ? e.operations.map(op => op?.kind === "import" ? { ...op, data: readSidebar(op.data as unknown as Record<string, unknown>) } : op) : [];
+  }
   const state = create<LayoutState>(() => ({ memoryHost: cache.memoryHost, hosts: [], doc: null, status: "local", error: null, migration: false, ownerPersonConfirmed: true, pending: 0 }));
   let running: Promise<void> | null = null;
   let generation = 0;

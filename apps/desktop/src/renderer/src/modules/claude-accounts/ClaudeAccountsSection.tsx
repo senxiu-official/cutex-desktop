@@ -5,8 +5,9 @@
 // the command, 完成 asks cutex for the status). An API key is typed here write-only or stored from a
 // terminal (owner 2026-10-27, docs/design/042); the desktop never reads one back, and nothing here moves agents or
 // profiles between accounts (decision 8). The add flow and the guides are AccountFlow.tsx.
+import { Tag } from "../../components/Tag";
 import { isImeComposing } from "../../lib/ime";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ComponentNotice } from "../../components/ComponentCard";
 import { CLAUDE_RUNTIME_COMPONENT } from "../../lib/componentCard";
 import { KeyRound, Pencil, UserRound } from "lucide-react";
@@ -18,14 +19,22 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
 import { formatTokens } from "../../lib/usage";
 import { services } from "../app";
-import { CLAUDE_ACCOUNTS_SECTION, CLAUDE_API_ACCOUNT_ADD_ANCHOR, sortClaudeAccounts } from "../../lib/claudeAccounts";
+import { CLAUDE_ACCOUNT_ROW_ANCHOR, CLAUDE_ACCOUNTS_SECTION, CLAUDE_API_ACCOUNT_ADD_ANCHOR, claudeAccountAnchor, knownLoggedIn, sortClaudeAccounts } from "../../lib/claudeAccounts";
 import { settingsAnchorId } from "../../lib/settingsNav";
-import { useOnSettingsReveal } from "../../lib/settingsSearchView";
+import { useOnSettingsReveal, useOnSettingsRevealPrefix } from "../../lib/settingsSearchView";
 import { AccountGuide, AddForm } from "./AccountFlow";
 import { accountsNeedingAttention, accountState, accountSummary, checkedAtSeconds, formatCost, needsTerminal, quotaNote, STATE_TONE, type AccountState, type StateTone } from "./accountView";
 import { errorText, useAccountTitle, useRefusalText } from "./hooks";
+import { useLongList } from "../../lib/longList";
+import { FilterNone, LongListBar } from "../../components/LongListBar";
+
+const NO_ACCOUNTS: readonly ClaudeAccount[] = [];
+/** An account's state word (its tag; the list's filter matches it too). */
+const accountStateWord = (t: ReturnType<typeof useI18n>["t"], state: AccountState): string => t(`claude-accounts.state.${state}` as MessageKey);
 import { useClaudeAccounts } from "./useClaudeAccounts";
 import { useTargetApi, useTargetHostId } from "../../lib/targetHost";
+import { EntityIcon } from "../../components/EntityIcon";
+import { ClaudeTokenHintLine } from "../../components/ClaudeTokenHint";
 import { SettingsDisclosureRow } from "../../components/settings/SettingsDisclosureRow";
 
 const TONE_TAG: Record<StateTone, string> = {
@@ -73,6 +82,12 @@ function AccountsSection({ hostId }: { hostId: string }) {
   // At most one guide open (login or key, by the account's kind).
   const [guide, setGuide] = useState<string | null>(null);
   useOnSettingsReveal(CLAUDE_API_ACCOUNT_ADD_ANCHOR, () => { setOpen(true); setAdding("api"); setGuide(null); });
+  // 检查登录 on a profile card: this account's row with its existing login guide open (nothing starts by itself).
+  // Each locate (and each new account) asks once for its row to be shown (review ebc9fe134): the body clears a query
+  // that hides it when the row is there, then the request is done — a later query or re-render is left alone.
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const revealAccount = (id: string) => setReveal((r) => ({ id, n: (r?.n ?? 0) + 1 }));
+  useOnSettingsRevealPrefix(CLAUDE_ACCOUNT_ROW_ANCHOR, (anchor) => { const id = anchor.slice(CLAUDE_ACCOUNT_ROW_ANCHOR.length); setOpen(true); setAdding(null); setGuide(id); revealAccount(id); });
   const addDisabled = adding !== null || !data.list;
   const add = (kind: ClaudeAccountKind) => (setOpen(true), setAdding(kind));
   const sorted = data.list ? sortClaudeAccounts(data.list) : null;
@@ -103,13 +118,19 @@ function AccountsSection({ hostId }: { hostId: string }) {
         open={open}
         onOpenChange={toggle}
       >
-        <AccountsBody data={data} adding={adding} setAdding={setAdding} guide={guide} setGuide={setGuide} sorted={sorted} />
+        <AccountsBody data={data} adding={adding} setAdding={setAdding} guide={guide} setGuide={setGuide} sorted={sorted} reveal={reveal} onReveal={revealAccount} onRevealed={(n) => setReveal((r) => (r && r.n === n ? null : r))} />
       </SettingsDisclosureRow>
     </Section>
   );
 }
 
-function AccountsBody({ data, adding, setAdding, guide, setGuide, sorted }: {
+/** A pending 「show this account's row」 (`n`: which request, so a newer one is not dropped). */
+interface Reveal { id: string; n: number }
+
+function AccountsBody({ data, adding, setAdding, guide, setGuide, sorted, reveal, onReveal, onRevealed }: {
+  reveal: Reveal | null;
+  onReveal(id: string): void;
+  onRevealed(n: number): void;
   data: ReturnType<typeof useClaudeAccounts>;
   adding: ClaudeAccountKind | null;
   setAdding(kind: ClaudeAccountKind | null): void;
@@ -118,6 +139,21 @@ function AccountsBody({ data, adding, setAdding, guide, setGuide, sorted }: {
   sorted: ClaudeAccount[] | null;
 }) {
   const { t } = useI18n();
+  const titleOf = useAccountTitle();
+  // 长列表 C (docs/ui/long-list.md): a filter once long on the account's name and state; order unchanged.
+  const search = useLongList(sorted ?? NO_ACCOUNTS, { page: Infinity, text: (a) => [
+    titleOf(a), a.label, a.id, accountStateWord(t, accountState(a)),
+    // The row's kind tag and its summary (email, organisation, plan; an API account's domain and key variable; review baad8760d).
+    t(a.kind === "api" ? "claude-accounts.kind.api" : "claude-accounts.kind.subscription"), ...accountSummary(a),
+  ] });
+  // An account located from a profile card, or just made, shows its row: once it is listed, a query that hides it goes
+  // (review baad8760d, ebc9fe134). Only that request clears the query; it is done once handled.
+  const { query, setQuery, matched } = search;
+  useEffect(() => {
+    if (!reveal || !sorted?.some((a) => a.id === reveal.id)) return;
+    if (query.trim() && !matched.some((a) => a.id === reveal.id)) setQuery("");
+    onRevealed(reveal.n);
+  }, [reveal, sorted]); // eslint-disable-line react-hooks/exhaustive-deps -- a pending request, checked when the list changes
   return (
     <>
       {adding && (
@@ -131,6 +167,7 @@ function AccountsBody({ data, adding, setAdding, guide, setGuide, sorted }: {
             setAdding(null);
             // A key typed in the form is already stored: no guide needed.
             if (!(account.kind === "api" && account.api?.apiKeyPresent)) setGuide(account.id);
+            onReveal(account.id);
           }}
         />
         </div>
@@ -139,7 +176,9 @@ function AccountsBody({ data, adding, setAdding, guide, setGuide, sorted }: {
       {data.unsupported && <Notice>{t("claude-accounts.unsupported")}</Notice>}
       {sorted && (
       <>
-      {sorted.map((account) => (
+      <LongListBar list={search} />
+      {search.query && sorted.length > 0 && !search.matched.length && <FilterNone />}
+      {search.matched.map((account) => (
         <SettingsGroup key={account.id} agents="next" source="host">{decoration => <AccountRow
           decoration={decoration}
           account={account}
@@ -247,7 +286,7 @@ function AccountRow({ decoration, account: a, quota, guideOpen, onGuide, onChang
   const terminalLabel: MessageKey = api_ ? (state === "keyReady" ? "claude-accounts.replaceKey" : "claude-accounts.setKey") : state === "loggedIn" ? "claude-accounts.relogin" : "claude-accounts.login";
   const detail = [...summary, ...(!summary.length && a.isDefault ? [t("claude-accounts.defaultHint")] : []), ...(checked && !api_ ? [t("claude-accounts.checkedAt", { time: formatWhen(checked, now, locale) })] : [])];
   return (
-    <div {...decoration.attributes} className="-mx-4 border-b border-border px-4 py-2.5 last:border-b-0">
+    <div {...decoration.attributes} id={settingsAnchorId(claudeAccountAnchor(a.id))} className="-mx-4 border-b border-border px-4 py-2.5 last:border-b-0">
       <div className="flex min-h-7 items-center gap-2.5">
         <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${a.isDefault ? "bg-accent/12 text-accent" : "bg-surface-2 text-muted"}`}>
           <Icon size={14} />
@@ -281,7 +320,7 @@ function AccountRow({ decoration, account: a, quota, guideOpen, onGuide, onChang
               </span>
             )}
             {decoration.marker}
-            <span className={`${TAG} bg-surface-2 text-muted`}>{t(api_ ? "claude-accounts.kind.api" : "claude-accounts.kind.subscription")}</span>
+            <Tag data-claude-account-kind={api_ ? "api" : "subscription"}>{t(api_ ? "claude-accounts.kind.api" : "claude-accounts.kind.subscription")}</Tag>
             <StateTag state={state} />
           </div>
           {detail.length > 0 && (
@@ -300,7 +339,7 @@ function AccountRow({ decoration, account: a, quota, guideOpen, onGuide, onChang
           {!a.isDefault && (
             <>
               <IconButton label={t("claude-accounts.rename")} disabled={busy !== null || renaming} onClick={() => (setDraft(a.label ?? ""), setRenaming(true), setProblem(null))}>
-                <Pencil size={13} />
+                <Pencil size={14} />
               </IconButton>
               <ArmedRemove title={a.removable ? t("claude-accounts.remove") : t("claude-accounts.removeBlocked")} disabled={busy !== null || !a.removable} onRemove={() => void remove()} />
             </>
@@ -314,7 +353,7 @@ function AccountRow({ decoration, account: a, quota, guideOpen, onGuide, onChang
           </p>
         )}
         <UsedBy account={a} />
-        <QuotaLine quota={quota} />
+        <QuotaLine quota={quota} loggedIn={knownLoggedIn(a)} />
         {guideOpen && <AccountGuide account={a} onChecked={onChanged} onClose={() => onGuide(false)} />}
         {problem && <ErrorNote>{problem}</ErrorNote>}
       </div>
@@ -324,12 +363,14 @@ function AccountRow({ decoration, account: a, quota, guideOpen, onGuide, onChang
 
 function StateTag({ state }: { state: AccountState }) {
   const { t } = useI18n();
-  return <span className={`${TAG} ${TONE_TAG[STATE_TONE[state]]}`}>{t(`claude-accounts.state.${state}` as MessageKey)}</span>;
+  return <span className={`${TAG} ${TONE_TAG[STATE_TONE[state]]}`}>{accountStateWord(t, state)}</span>;
 }
 
 /** Bound profiles (open their editor) and how many agents run on the account. */
-function UsedBy({ account: a }: { account: ClaudeAccount }) {
+export function UsedBy({ account: a }: { account: ClaudeAccount }) {
   const { t } = useI18n();
+  // A bound Profile with its own avatar on this host (docs/ui/identity.md B3): the account's key icon does not stand for it.
+  const hostId = useTargetHostId();
   return (
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
       <span className="text-subtle">{t("claude-accounts.profiles")}</span>
@@ -341,9 +382,11 @@ function UsedBy({ account: a }: { account: ClaudeAccount }) {
             key={p.id}
             title={t("claude-accounts.openProfile", { name: p.name })}
             onClick={() => services.ui.openSettings("profiles", { profile: p.name })}
-            className="max-w-40 truncate rounded bg-surface-2 px-1.5 py-px hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+            data-account-profile={p.id}
+            className="inline-flex max-w-44 min-w-0 items-center gap-1 rounded bg-surface-2 py-px pr-1.5 pl-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
           >
-            {p.name}
+            <EntityIcon entity={{ kind: "profile", ref: p.id, hostId }} />
+            <span className="min-w-0 truncate">{p.name}</span>
           </button>
         ))
       )}
@@ -354,9 +397,11 @@ function UsedBy({ account: a }: { account: ClaudeAccount }) {
 }
 
 /** 5h / 7d windows of a subscription account, or the ledger totals of an API account. */
-function QuotaLine({ quota }: { quota: ClaudeAccountQuota | null | undefined }) {
+function QuotaLine({ quota, loggedIn }: { quota: ClaudeAccountQuota | null | undefined; loggedIn: boolean | null }) {
   const { t } = useI18n();
   if (!quota) return null;
+  // The access token is missing or expired (owner 2026-12-17): one explanation instead of cutex's English error (on hover).
+  const token = quota.kind === "windows" && quota.tokenProblem ? <ClaudeTokenHintLine hint={{ problem: quota.tokenProblem, raw: quota.tokenRaw ?? "" }} loggedIn={loggedIn} /> : null;
   if (quota.kind === "apiUsage") {
     const u = quota.apiUsage;
     if (!u) return null;
@@ -383,7 +428,7 @@ function QuotaLine({ quota }: { quota: ClaudeAccountQuota | null | undefined }) 
   const noteTitle = note?.at !== undefined ? [noteText, note.at ? t("claude-accounts.loginAt", { time: formatAbsolute(note.at) }) : null, t("claude-accounts.loginHint")].filter(Boolean).join("\n") : noteText;
   const noteTone = note?.tone === "warn" ? "text-warn" : "text-subtle";
   if (!quota.gauges.length) {
-    return (
+    return token ?? (
       <p className={`truncate text-xs ${noteTone}`} title={noteTitle}>
         {noteText}
       </p>
@@ -394,7 +439,7 @@ function QuotaLine({ quota }: { quota: ClaudeAccountQuota | null | undefined }) 
       {quota.gauges.map((g) => (
         <GaugeChip key={g.id} gauge={g} />
       ))}
-      {note && (
+      {token ? <div className="basis-full">{token}</div> : note && (
         <span className={`self-center truncate text-xs ${noteTone}`} title={noteTitle}>
           {noteText}
         </span>

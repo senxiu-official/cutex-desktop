@@ -9,25 +9,31 @@
 // 「全部主机」 (header picker, lib/settingsHost useAllHostsTarget): every included host's quotas and
 // ledger merged (./merge.ts, ./allHosts.ts), with a 「主机」 split; the price table, model map and
 // 额外目录 are still edited on one host, picked in place (the edit host).
+import { runOnce, useActionLabel } from "../../lib/actionProgress";
+import { errorDetail } from "../../lib/codeAndMessage";
+import { ON_PAGE, usePagedList } from "../../lib/listPages";
+import { ListPager } from "../../components/ListPager";
 import { useSettingsCard } from "../../lib/settingsDrafts";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { TriangleAlert, ArrowRight, ArrowRightLeft, Info, X } from "lucide-react";
 import type { UsageDimension, UsagePrices, UsageReport, UsageSourceFilter } from "../../../../shared/ipc";
 import { clearUsageScope, useUsageScope, type UsageScope } from "../../lib/usageScope";
 import { scopeQuery, scopeReport } from "./scope";
 import { USAGE_SOURCES_FEATURE, type UsageSourcesView } from "../../../../shared/usageSources";
 import { useI18n, type MessageKey } from "../../i18n";
-import { AddButton, ArmedRemove, Button, ErrorNote, IconButton, Loading, PlannedCard, RefreshButton, Segmented, Section, Select, SettingsGroup } from "../../components/settings/Form";
+import { AddButton, RemoveButton, Button, ErrorNote, IconButton, Loading, PlannedCard, RefreshButton, Segmented, Section, Select, SettingsGroup } from "../../components/settings/Form";
 import { knownProfileNames, useKnownProfiles } from "../../lib/settingsView";
 import { applyProfileOrder, profileOrderOf, useProfileOrder } from "../../lib/profileOrder";
 import { useUiPrefs } from "../../lib/prefs";
-import { formatBalance, gaugeName, latestObservedAt, observedClock, resetsIn, windowName, type QuotaGauge } from "../../lib/quota";
+import { gaugeWindowName, latestObservedAt, observedClock, resetsIn, type QuotaGauge } from "../../lib/quota";
 import { formatTokens, isoDay } from "../../lib/usage";
 import { useModulePref } from "../react";
 import { buckets, buildSeries, change, claudeFiveHourGauge, CURRENCIES, listSep, remainingRatio, formatMoney, niceScale, OTHER, seriesColor, smoothPath, stack, TOKEN_TYPES, DEFAULT_USAGE_SPLIT, type ChartMode, type Metric, type Split } from "./chart";
 import { modelProvider } from "../../lib/provider";
 import { withoutDeletedProfiles, type ProfileProviders } from "./provider";
 import { rawIdsTitle, withShownModels } from "./models";
+import { withAgentNames } from "./agentNames";
+import { useArchivedForMembers, useSpendMemberResolver } from "../../lib/spendMember";
 import { useModelName } from "../../lib/modelDisplay";
 import { useCached } from "./useCached";
 import { hasDivider, statColumns, stripWidth } from "./statStrip";
@@ -51,9 +57,14 @@ import { anyScanning, billingBySeries } from "./sourceHelpers";
 import { buildModelMap, manualNames, mapDrafts, mapProblems, mapSuggestions, MODEL_MAP_FEATURE, pricedAsByName, type MapDraft, type MapProblem } from "./modelMap";
 import { turnShape } from "./shape";
 import { Tag } from "../../components/Tag";
+import { InfoMark } from "../../components/InfoMark";
+import { addOriginal, rowCost, type SpendOriginal } from "@cutex-desktop/cutex-client/spend";
+import { BalanceText, CostCell } from "./MoneyCells";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { EntityIcon } from "../../components/EntityIcon";
 import type { EntityRef } from "../../lib/entityIcon";
+import { QuotaAlertArmList } from "../../components/QuotaAlertArm";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 const ID = "usage";
 const RANGES = [7, 30, 90] as const;
@@ -69,31 +80,58 @@ const CELL_INPUT = "w-full min-w-0 rounded-md border border-border bg-background
 function GaugeLine({ g }: { g: QuotaGauge }) {
   const { t } = useI18n();
   const ratio = remainingRatio(g.remainingPercent);
-  // Model-scoped windows already carry their real name in windowLabel (e.g. "Fable 7d").
-  const win = g.windowLabel?.match(/^(?:(.+?)\s+)?(\d+)([hd])$/);
-  // A caption with a fixed meaning (`month` → 本月) names the line instead of the reader label.
-  const named = g.windowLabel && windowName(g.windowLabel) !== g.windowLabel ? windowName(g.windowLabel) : null;
-  const label = win ? [win[1], t(win[3] === "h" ? "usage.window.hours" : "usage.window.days", { n: win[2]! })].filter(Boolean).join(" · ") : named ?? (g.kind === "balance" && !g.displayLabel && g.label.length <= 3 ? t("usage.balance") : gaugeName(g));
+  // Model-scoped windows already carry their real name in windowLabel (e.g. "Fable 7d"); a caption with a fixed meaning
+  // (`month` → 本月) names the line instead of the reader label (lib/quota gaugeWindowName, also beside 本周期提醒).
+  const label = gaugeWindowName(g, { hours: (n) => t("usage.window.hours", { n }), days: (n) => t("usage.window.days", { n }), balance: () => t("usage.balance") });
   const claudeFiveHour = claudeFiveHourGauge(g);
   return (
-    <div className={`grid grid-cols-[4.5rem_minmax(0,1fr)_4rem_minmax(0,8rem)] items-center gap-3 py-1 text-sm tabular-nums ${g.stale ? "opacity-60" : ""}`}>
-      <span className="flex items-center gap-1 truncate text-xs text-muted" title={claudeFiveHour ? t("usage.claudeFiveHourHint") : undefined}>
+    <div className={`grid grid-cols-[4.5rem_minmax(5rem,1fr)_4rem_minmax(0,8rem)] items-center gap-3 py-1 text-sm tabular-nums ${g.stale ? "opacity-60" : ""}`}>
+      <span className="flex items-center gap-1 truncate text-xs text-muted">
         <span className="truncate">{label}</span>
-        {claudeFiveHour && <Info size={11} className="shrink-0" />}
+        {claudeFiveHour && <InfoMark text={t("usage.claudeFiveHourHint")} />}
       </span>
       {g.error ? (
-        <span className="col-span-3 truncate text-xs text-danger" title={g.error}>
+        <span className="col-span-3 truncate text-xs text-danger" data-tip={g.error}>
           {g.error}
         </span>
       ) : g.kind === "balance" ? (
-        <span className="col-span-3 font-medium">{formatBalance(g.balance)}</span>
+        <BalanceText g={g} />
       ) : (
         <>
           {ratio === null ? <span className="text-xs text-subtle">—</span> : <GaugeBar ratio={ratio} view="remaining" gauge={g} />}
           <span className="text-right font-medium">{ratio === null ? "" : t("usage.remaining", { n: Math.round(ratio * 100) })}</span>
-          <span className="truncate text-right text-xs text-subtle">{g.resetAt ? t("usage.resetsIn", { time: resetsIn(g.resetAt) }) : ""}</span>
+          <span className="truncate text-right text-xs text-subtle" data-tip={g.resetAt ? t("usage.resetsIn", { time: resetsIn(g.resetAt) }) : undefined}>{g.resetAt ? t("usage.resetsIn", { time: resetsIn(g.resetAt) }) : ""}</span>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * A quota card's windows; on a host with 额度提醒 (lib/quotaAlerts) in 手动开启（本周期） mode a line of 本周期提醒 under them, one
+ * per window (components/QuotaAlertArm). The card's Profiles share one pool on the host, so its first Profile stands for it.
+ */
+/** The accounts without quota info under the paged cards: named when few; else a count whose names open on demand, so
+ *  dozens of them do not make a paragraph repeated on every page (review e86a1cf04 P3). */
+function NoQuota({ names }: { names: readonly string[] }) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const all = names.join(listSep(locale));
+  if (names.length <= ON_PAGE) return <div className="py-2.5 text-xs text-subtle">{t("usage.noQuota", { names: all })}</div>;
+  return (
+    <div className="py-2.5 text-xs text-subtle" data-usage-no-quota={names.length}>
+      {t("usage.noQuotaN", { n: names.length })}{" "}
+      <button type="button" className="text-accent hover:underline" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{t(open ? "list.fold" : "usage.noQuotaShow")}</button>
+      {open && <p className="mt-1 break-words">{all}</p>}
+    </div>
+  );
+}
+
+function CardGauges({ profile, gauges }: { profile: string | null; gauges: QuotaGauge[] }) {
+  return (
+    <div>
+      {gauges.map((g) => <GaugeLine key={g.id} g={g} />)}
+      {profile && <QuotaAlertArmList profile={profile} gauges={gauges} align="start" />}
     </div>
   );
 }
@@ -101,7 +139,7 @@ function GaugeLine({ g }: { g: QuotaGauge }) {
 /** How long 额度 waits for every profile's first answer before showing what it has. */
 const QUOTA_SETTLE_MS = 2500;
 
-function Quotas({ providers, settled }: { providers: ProfileProviders; settled: boolean }) {
+export function Quotas({ providers, settled }: { providers: ProfileProviders; settled: boolean }) {
   const { t, locale } = useI18n();
   // Agents (also archived ones) remember the profile they ran on; skip the ones deleted since.
   const known = useKnownProfiles();
@@ -129,14 +167,19 @@ function Quotas({ providers, settled }: { providers: ProfileProviders; settled: 
   const cards = mergeQuotas(profiles.map((name) => ({ ...(providers?.get(name) ? identityProfile(hostId, hostLabel, providers.get(name)!) : { hostId, label: hostLabel, name, signature: null }), gauges: quotas[name] })));
   const withGauges = cards.filter((card) => card.gauges.length > 0);
   const without = cards.filter((card) => card.gauges.length === 0);
+  // Long lists batch 2 (owner 2026-12-19, docs/ui/long-list.md §3 rule 4): the page is this list — paged past 20 accounts.
+  const paged = usePagedList(withGauges, { id: "usage.quotas", text: (card) => [card.name] });
   return (
     <Section title={t("usage.quotas")} actions={<>
+      {/* The composer's quota and each account's page (feature inventory 2026-12-18, G). */}
+      <button type="button" data-quota-link="accounts" onClick={() => useApp.getState().openSettings("profiles")} className="text-xs text-accent hover:underline">{t("quota.link.accounts")}</button>
       {observed && <span className="text-xs text-subtle">{t("usage.updatedAt", { time: observedClock(observed) })}</span>}
       <RefreshButton label={t("usage.refresh")} onClick={() => Promise.all(profiles.map((p) => loadQuota(p, true)))} />
     </>}>
+      <div data-list-top="">
       <div className="divide-y divide-border">
         {!shown.current && <Loading rows={Math.min(Math.max(profiles.length, 2), 6)} />}
-        {shown.current && withGauges.map((card) => {
+        {shown.current && paged.rows.map((card) => {
           const profile = providers?.get(card.fromName ?? card.members[0]!.name);
           return (
             <div key={card.key} className="grid grid-cols-[10rem_minmax(0,1fr)] items-start gap-4 py-2.5">
@@ -147,11 +190,13 @@ function Quotas({ providers, settled }: { providers: ProfileProviders; settled: 
                   {card.accountKey && card.observedAt !== null && <span className="block text-caption/[inherit] text-subtle">{t("usage.link.observer" as MessageKey, { host: hostLabel, time: observedClock(card.observedAt) })}</span>}
                 </span>
               </span>
-              <div>{card.gauges.map((g) => <GaugeLine key={g.id} g={g} />)}</div>
+              <CardGauges profile={card.fromName ?? card.members[0]?.name ?? null} gauges={card.gauges} />
             </div>
           );
         })}
-        {shown.current && without.length > 0 && <div className="py-2.5 text-xs text-subtle">{t("usage.noQuota", { names: without.map((card) => card.name).join(listSep(locale)) })}</div>}
+        {shown.current && without.length > 0 && <NoQuota names={without.map((card) => card.name)} />}
+      </div>
+      {shown.current && <ListPager list={paged} />}
       </div>
     </Section>
   );
@@ -194,16 +239,21 @@ function AllQuotas({ view }: { view: AllView }) {
   const title = (c: (typeof cards)[number]) => (c.split ? `${c.name} · ${c.hosts.join(sep)}` : c.name);
   const withGauges = cards.filter((c) => c.gauges.length > 0);
   const without = cards.filter((c) => c.gauges.length === 0);
+  // Long lists batch 2: paged as on one host (one remembered page size for both).
+  const paged = usePagedList(withGauges, { id: "usage.quotas", text: (c) => [title(c)] });
   return (
     <Section title={t("usage.quotas")} actions={<>
+      {/* The composer's quota and each account's page (feature inventory 2026-12-18, G). */}
+      <button type="button" data-quota-link="accounts" onClick={() => useApp.getState().openSettings("profiles")} className="text-xs text-accent hover:underline">{t("quota.link.accounts")}</button>
       {observed && <span className="text-xs text-subtle">{t("usage.updatedAt", { time: observedClock(observed) })}</span>}
       {/* A refresh only re-reads the providers' quota (no setting changes): every included host. */}
       <RefreshButton label={t("usage.all.refresh")} onClick={() => Promise.all(entries.map((e) => loadHostQuota(e.hostId, e.name, true)))} />
     </>}>
+      <div data-list-top="">
       <div className="divide-y divide-border">
         {!shown.current && <Loading rows={Math.min(Math.max(cards.length, 2), 6)} />}
         {shown.current &&
-          withGauges.map((c) => {
+          paged.rows.map((c) => {
             const profile = view.providers?.get(c.fromHostId ?? c.hostIds[0]!)?.get(c.fromName ?? c.members[0]!.name) ?? c.members.map((member) => view.providers?.get(member.hostId)?.get(member.name)).find(Boolean);
             const others = c.hosts.filter((h) => h !== c.from);
             return (
@@ -211,11 +261,11 @@ function AllQuotas({ view }: { view: AllView }) {
                 <span className="flex min-w-0 items-center gap-2">
                   {profile ? <ProfileAvatar profile={profile} size={22} badge /> : <ProviderIcon provider={null} name={c.name} size={22} />}
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium" title={title(c)}>
+                    <span className="block truncate text-sm font-medium" data-tip={title(c)}>
                       {title(c)}
                     </span>
                     {c.from && (
-                      <span className="block truncate text-caption/[inherit] text-subtle" title={t("usage.all.quotaHosts", { hosts: c.hosts.join(sep) })}>
+                      <span className="block truncate text-caption/[inherit] text-subtle" data-tip={t("usage.all.quotaHosts", { hosts: c.hosts.join(sep) })}>
                         {c.accountKey && c.observedAt !== null ? t("usage.link.observer" as MessageKey, { host: c.from, time: observedClock(c.observedAt) }) : others.length ? t("usage.all.quotaFromAlso", { host: c.from, hosts: others.join(sep) }) : t("usage.all.quotaFrom", { host: c.from })}
                       </span>
                     )}
@@ -229,7 +279,9 @@ function AllQuotas({ view }: { view: AllView }) {
               </div>
             );
           })}
-        {shown.current && without.length > 0 && <div className="py-2.5 text-xs text-subtle">{t("usage.noQuota", { names: without.map(title).join(sep) })}</div>}
+        {shown.current && without.length > 0 && <NoQuota names={without.map(title)} />}
+      </div>
+      {shown.current && <ListPager list={paged} />}
       </div>
     </Section>
   );
@@ -238,11 +290,14 @@ function AllQuotas({ view }: { view: AllView }) {
 // ---------------------------------------------------------------- series labels / marks
 
 const ProfileSeriesLabels = createContext<ReadonlyMap<string, string> | null>(null);
+/** 成员 split: series that are raw session IDs no agent list knows (./agentNames), shown as 未知成员. */
+const UnknownAgentSeries = createContext<ReadonlySet<string> | null>(null);
 
 function useSeriesLabel(split: Split): (s: string) => string {
   const { t } = useI18n();
   const labels = useContext(ProfileSeriesLabels);
-  return (s) => (split === "total" ? t(`usage.type.${s}` as MessageKey) : split === "profile" ? labels?.get(s) ?? s : s);
+  const unknown = useContext(UnknownAgentSeries);
+  return (s) => (split === "total" ? t(`usage.type.${s}` as MessageKey) : split === "profile" ? labels?.get(s) ?? s : split === "agent" && unknown?.has(s) ? t("mention.agentUnknownMember") : s);
 }
 
 /** 「全部主机」: host label → host color (the 「主机」 split). */
@@ -286,11 +341,12 @@ function Stat({ item, divider }: { item: StatItem; divider: boolean }) {
   return (
     <div className={`min-w-0 pl-4 ${divider ? "border-l border-border" : ""}`} data-usage-stat={item.key} data-divider={divider ? "" : undefined}>
       <div className="w-max max-w-full" data-usage-stat-body="">
-        <div className="flex items-center gap-1 text-xs whitespace-nowrap text-subtle" title={item.hint}>
+        <div className="flex items-center gap-1 text-xs whitespace-nowrap text-subtle">
           {item.label}
-          {item.hint && <Info size={11} className="shrink-0" />}
+          {item.hint && <InfoMark text={item.hint} />}
         </div>
-        <div className="text-lg font-semibold whitespace-nowrap tabular-nums">{item.value}</div>
+        {/* The figure on the display step of the type scale (040 §1.3; UI audit P1-15), not an off-scale text-lg. */}
+        <div className="text-display whitespace-nowrap tabular-nums" data-usage-stat-value="">{item.value}</div>
         <div className="text-caption/[inherit] whitespace-nowrap text-subtle tabular-nums">{item.sub ?? "\u00a0"}</div>
       </div>
     </div>
@@ -442,7 +498,7 @@ function Chart({ report, split, days, metric, mode, focus, onFocus, providers, m
     <div className="mb-3 border-y border-border py-4">
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
         {series.map((s) => (
-          <button key={s} onMouseEnter={() => onFocus(s)} onMouseLeave={() => onFocus(null)} className="flex items-center gap-1.5 text-muted hover:text-foreground" style={{ opacity: dim(s) === 1 ? 1 : 0.5 }}>
+          <button key={s} onMouseEnter={() => onFocus(s)} onMouseLeave={() => onFocus(null)} onFocus={() => onFocus(s)} onBlur={() => onFocus(null)} data-usage-legend={s} className="flex items-center gap-1.5 text-muted hover:text-foreground" style={{ opacity: dim(s) === 1 ? 1 : 0.5 }}>
             <SeriesMark split={split} name={s} color={color(s)} providers={providers} modelIds={modelIds} entities={entities} />
             {label(s)}
           </button>
@@ -539,11 +595,19 @@ interface Row {
   output?: number;
   total: number;
   cost?: number;
+  /** Tokens of the series with no price (its cost leaves them out: 「*」). */
+  unpriced?: number;
+  /** The priced part in one non-USD currency (cutex `originalCost`, owner 2026-12-11); undefined: none / not one; null: mixed. */
+  original?: SpendOriginal | null;
 }
+
+/** Splits whose rows show the original currency (owner 2026-12-11): one agent / model / account; project and host sums stay USD. */
+const ORIGINAL_SPLITS: ReadonlySet<Split> = new Set<Split>(["agent", "model", "profile"]);
 
 function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds, entities }: { report: UsageReport; split: Split; metric: Metric; focus: string | null; onFocus(s: string | null): void; providers: ProfileProviders; modelIds: ModelIds; entities?: SeriesEntities }) {
   const { t, locale } = useI18n();
   const label = useSeriesLabel(split);
+  const unknownAgents = useContext(UnknownAgentSeries);
   const rows = useMemo<Row[]>(() => {
     if (split === "total") {
       const tt = report.totals;
@@ -563,7 +627,11 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
       cur.input += row.input;
       cur.output += row.output;
       cur.total += row.total;
-      if (row.estimatedCost !== undefined) cur.cost = (cur.cost ?? 0) + row.estimatedCost;
+      // A row with no price at all (0 beside unpriced tokens on older cutex, omitted on r331) adds no cost: 「—」, not $0.00.
+      const cost = rowCost(row);
+      if (cost !== null) cur.cost = (cur.cost ?? 0) + cost;
+      if (row.unpricedTokens) cur.unpriced = (cur.unpriced ?? 0) + row.unpricedTokens;
+      if (ORIGINAL_SPLITS.has(split)) cur.original = addOriginal(cur.original, row);
       map.set(name, cur);
     }
     return [...map.values()].sort((a, b) => (metric === "cost" ? (b.cost ?? 0) - (a.cost ?? 0) : b.total - a.total));
@@ -590,8 +658,8 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
             <th className="py-2 font-normal">{t(`usage.by.${split}` as MessageKey)}</th>
             <th className="w-[24%] py-2 font-normal">{t("usage.share")}</th>
             {detail && <th className={th}>{t("usage.turns")}</th>}
-            {detail && <th className={th} title={t("usage.perTurnHint")}>{t("usage.perTurn")}</th>}
-            {stepContext && <th className={th} title={t("usage.perStepHint")}>{t("usage.perStep")}</th>}
+            {detail && <th className={th} data-tip={t("usage.perTurnHint")}>{t("usage.perTurn")}</th>}
+            {stepContext && <th className={th} data-tip={t("usage.perStepHint")}>{t("usage.perStep")}</th>}
             {detail && <th className={th}>{t("usage.inputOutput")}</th>}
             <th className={th}>{t("usage.tokens")}</th>
             {detail && report.currency && <th className={th}>{t("usage.apiValue")}</th>}
@@ -606,16 +674,17 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
             return (
               <tr key={r.name} onMouseEnter={() => onFocus(r.name)} onMouseLeave={() => onFocus(null)} className={`border-t border-border tabular-nums transition-opacity ${focus !== null && focus !== r.name ? "opacity-50" : ""}`}>
                 <td className="py-2">
-                  <span className="flex items-center gap-2">
+                  {/* At most 12rem: a long name (「Claude Code · cutex-desktop」) widened the table past its card and clipped 「API 等价」. */}
+                  <span className="flex max-w-[12rem] items-center gap-2">
                     <SeriesMark split={split} name={r.name} color={color} providers={providers} modelIds={modelIds} entities={entities} />
-                    <span className="truncate" title={rawIdsTitle(modelIds, r.name)}>{label(r.name)}</span>
+                    <span className="min-w-0 truncate" data-tip={rawIdsTitle(modelIds, r.name) ?? (split === "agent" && unknownAgents?.has(r.name) ? t("mention.agentIdLine", { id: r.name }) : label(r.name))}>{label(r.name)}</span>
                     {pricedAs?.get(r.name) && (
-                      <Tag title={t("usage.map.pricedAsHint", { to: pricedAs.get(r.name)!.join(", ") })}>
+                      <Tag data-tip={t("usage.map.pricedAsHint", { to: pricedAs.get(r.name)!.join(", ") })}>
                         {t("usage.map.pricedAs", { to: pricedAs.get(r.name)!.map((id) => modelName(id)).join(listSep(locale)) })}
                       </Tag>
                     )}
                     {billing?.get(r.name) && (
-                      <Tag title={billing.get(r.name) === "subscription" ? t("usage.sources.subscriptionHint") : undefined}>
+                      <Tag data-tip={billing.get(r.name) === "subscription" ? t("usage.sources.subscriptionHint") : undefined}>
                         {t(billing.get(r.name) === "subscription" ? "usage.sources.tag.subscription" : "usage.sources.tag.api")}
                       </Tag>
                     )}
@@ -639,7 +708,7 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
                   <td
                     className={`whitespace-nowrap py-2 pl-3 text-right ${heavyCls}`}
                     data-testid="usage-per-step"
-                    title={shape.perStep !== null ? t("usage.perStepTitle", { steps: (shape.stepsPerTurn ?? 0).toFixed(1), peak: shape.peak !== null ? formatTokens(shape.peak) : "—" }) : undefined}
+                    data-tip={shape.perStep !== null ? t("usage.perStepTitle", { steps: (shape.stepsPerTurn ?? 0).toFixed(1), peak: shape.peak !== null ? formatTokens(shape.peak) : "—" }) : undefined}
                   >
                     {shape.perStep !== null ? formatTokens(shape.perStep) : "—"}
                   </td>
@@ -650,7 +719,7 @@ function Breakdown({ report, split, metric, focus, onFocus, providers, modelIds,
                   </td>
                 )}
                 <td className="py-2 pl-3 text-right font-medium">{formatTokens(r.total)}</td>
-                {detail && report.currency && <td className="py-2 text-right text-muted">{r.cost !== undefined ? formatMoney(r.cost, report.currency) : "—"}</td>}
+                {detail && report.currency && <td className="py-2 pl-3 text-right text-muted"><CostCell cost={r.cost} currency={report.currency} original={r.original} unpriced={(r.unpriced ?? 0) > 0} /></td>}
               </tr>
             );
           })}
@@ -771,22 +840,27 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
   const modelName = useModelName();
   const named = useMemo(() => (report && split === "model" ? withShownModels(report, (id) => modelName(id)) : null), [report, split, modelName]);
   const ledgerHost = useTargetHostId();
+  // 成员: names from the agent lists, not the ledger's keys (./agentNames; archived agents read when an ID is unknown).
+  const resolveMember = useSpendMemberResolver();
+  const agentNamed = useMemo(() => (report && split === "agent" ? withAgentNames(report, (key, name, rowHost) => resolveMember(key, name, rowHost ?? ledgerHost)) : null), [report, split, resolveMember, ledgerHost]);
+  useArchivedForMembers(agentNamed ? [...agentNamed.unknown] : [], view ? null : ledgerHost);
   const seriesEntities = useMemo<SeriesEntities>(() => {
-    if (view || !report || (split !== "agent" && split !== "project")) return null;
+    const source = agentNamed?.report ?? report;
+    if (view || !source || (split !== "agent" && split !== "project")) return null;
     const out = new Map<string, EntityRef>();
-    for (const row of report.rows) {
+    for (const row of source.rows) {
       const id = split === "agent" ? row.key.agent : row.key.project;
       if (!id) continue;
       const name = seriesName(row.key, split);
       if (!out.has(name)) out.set(name, split === "agent" ? { kind: "agent", id, name } : { kind: "project", id, hostId: ledgerHost });
     }
     return out;
-  }, [view, report, split, ledgerHost]);
+  }, [view, report, agentNamed, split, ledgerHost]);
   const shown = useMemo(() => {
-    if (!report || split !== "profile" || view) return named?.report ?? report;
+    if (!report || split !== "profile" || view) return named?.report ?? agentNamed?.report ?? report;
     const current = withoutDeletedProfiles(report, providers);
     return mergeUsageReports([{ hostId: host, label: host, report: current, profiles: providers }]).report;
-  }, [report, split, providers, named, view, host]);
+  }, [report, split, providers, named, agentNamed, view, host]);
   const profileLabels = useMemo(() => new Map((shown?.rows ?? []).flatMap((row) => { const key = row.key as import("./merge").HostRowKey; return key.profileGroup && key.profile ? [[key.profileGroup, key.profile] as const] : []; })), [shown]);
   const seriesProviders = useMemo<ProfileProviders>(() => {
     if (!providers || view) return providers;
@@ -828,6 +902,7 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
 
   return (
     <ProfileSeriesLabels.Provider value={profileLabels}>
+    <UnknownAgentSeries.Provider value={agentNamed?.unknown ?? null}>
       {/* The toolbar wraps under the title when the page is narrow (「全部主机」 adds a split). */}
       <Section title={t("usage.ledger")} actions={
           <div role="toolbar" className="flex flex-wrap justify-end gap-2">
@@ -848,10 +923,10 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
             <Breakdown report={shown ?? report} split={split} metric={shownMetric} focus={focus} onFocus={setFocus} providers={seriesProviders} modelIds={named?.ids ?? null} entities={seriesEntities} />
             {unpriced.length > 0 && (
               <div className="mb-1.5 flex items-center gap-1.5 text-xs text-warn">
-                <TriangleAlert size={12} className="shrink-0" />
+                <Icon name="warning" size="xs" className="shrink-0" />
                 {(() => {
                   const line = t("usage.unpriced", { n: unpriced.length, names: unpriced.map((id) => (unpricedTo.has(id) ? `${modelName(id)} → ${modelName(unpricedTo.get(id)!)}` : modelName(id))).join(listSep(locale)) });
-                  return <span className="min-w-0 truncate" title={line} data-usage-unpriced="">{line}</span>;
+                  return <span className="min-w-0 truncate" data-tip={line} data-usage-unpriced="">{line}</span>;
                 })()}
                 {view ? (
                   // Prices are set per host: one link per host that reported unpriced models.
@@ -898,6 +973,7 @@ function Ledger({ providers, sources, refresh }: { providers: ProfileProviders; 
           />
         )}
       </Section>
+    </UnknownAgentSeries.Provider>
     </ProfileSeriesLabels.Provider>
   );
 }
@@ -907,12 +983,13 @@ function ScopeChip({ scope }: { scope: UsageScope }) {
   const { t } = useI18n();
   const label = t(scope.kind === "project" ? "usage.scope.project" : "usage.scope.agent", { name: scope.name });
   return (
-    <span className="flex h-7 max-w-56 items-center gap-1 rounded-full border border-accent/40 bg-accent/10 pr-1 pl-2.5 text-xs text-accent" data-usage-scope={scope.kind}>
-      <span className="min-w-0 truncate" title={label}>{label}</span>
-      <button type="button" onClick={clearUsageScope} className="press-icon grid size-5 shrink-0 place-items-center rounded-full hover:bg-accent/15" title={t("usage.scope.clear")} aria-label={t("usage.scope.clear")}>
-        <X size={12} />
+    // The shared Tag (UI audit P1-9): accent, with a small clear button; tips instead of native titles.
+    <Tag tone="accent" className="max-w-56 pr-0.5" data-usage-scope={scope.kind}>
+      <span className="min-w-0 truncate" data-tip={label}>{label}</span>
+      <button type="button" onClick={clearUsageScope} className="press-icon grid size-4 shrink-0 place-items-center rounded-chip hover:bg-accent/15" data-tip={t("usage.scope.clear")} aria-label={t("usage.scope.clear")}>
+        <Icon name="close" size="xs" />
       </button>
-    </span>
+    </Tag>
   );
 }
 
@@ -921,7 +998,7 @@ function UnconvertedNote({ notes, currency }: { notes: CurrencyNote[]; currency:
   const { t, locale } = useI18n();
   return (
     <div className="mb-3 flex items-start gap-1.5 text-xs text-warn">
-      <TriangleAlert size={12} className="mt-0.5 shrink-0" />
+      <Icon name="warning" size="xs" className="mt-0.5 shrink-0" />
       <span>{t("usage.all.unconverted", { hosts: notes.map((n) => t("usage.all.hostAmount", { host: n.label, amount: formatMoney(n.cost, n.currency) })).join(listSep(locale)), currency: currency ?? "—" })}</span>
     </div>
   );
@@ -939,7 +1016,7 @@ function HostsNote({ view, parts, converted, currency }: { view: AllView; parts:
   return (
     <div className="mt-2 space-y-0.5 text-xs text-subtle">
       <div className="flex items-start gap-1.5">
-        <Info size={12} className="mt-0.5 shrink-0" />
+        <Icon name="info" size="xs" className="mt-0.5 shrink-0" />
         <span>
           {t("usage.all.included", { hosts: included.join(sep) || "—" })}
           {left.length > 0 && ` · ${t("usage.all.excluded", { hosts: left.join(sep) })}`}
@@ -974,6 +1051,8 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
   const api = useTargetApi();
   const { t } = useI18n();
   const modelName = useModelName();
+  const saveKey = JSON.stringify(["usage-prices", useTargetHostId()]);
+  const saving = useActionLabel(saveKey, t);
   const [currency, setCurrency] = useState(prices.currency);
   const [draft, setDraft] = useState<PriceDraft[]>(() => [
     ...Object.entries(prices.models).map(([model, v]) => ({ model, input: String(v.input), cachedInput: v.cachedInput === undefined ? "" : String(v.cachedInput), output: String(v.output), orig: v })),
@@ -1004,7 +1083,7 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
   const currencies = [...new Set<string>([...CURRENCIES, currency])];
   // Unsaved from the first change until 保存 succeeds, which closes it (lib/settingsDrafts).
   const card = useSettingsCard();
-  const save = async () => {
+  const save = () => runOnce(saveKey, "info.saving", async () => {
     const models: UsagePrices["models"] = {};
     for (const r of kept) {
       const { cachedInput: _cached, ...orig } = r.orig ?? {};
@@ -1018,19 +1097,19 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
       // Without usage-model-map the body has no modelMap: cutex keeps whatever map it has.
       onSaved(await api.putUsagePrices({ currency, models, ...(canMap ? { modelMap: buildModelMap(maps) } : {}) }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorDetail(e));
     }
-  };
+  });
   const cols = "grid grid-cols-[minmax(0,1fr)_5.5rem_5.5rem_5.5rem_4.5rem] items-center gap-2";
   const mapCols = "grid grid-cols-[minmax(0,1fr)_1rem_minmax(0,1fr)_4.5rem] items-center gap-2";
   return (
-    <SettingsGroup agents="none" source="host"><div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/40" onMouseDown={onClose}>
-      <div ref={card.ref} role="dialog" aria-modal="true" className="flex max-h-[85vh] w-[640px] flex-col rounded-2xl border border-border bg-surface p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+    <SettingsGroup agents="none" source="host"><div {...dialogScrim({ onDismiss: onClose })}>
+      <div ref={card.ref} role="dialog" aria-modal="true" className={dialogPanel({ width: "xl", className: "flex flex-col p-5" })}>
         <div className="mb-1 flex items-center">
           <h3 className="font-semibold">{host ? t("usage.all.pricesOn", { host }) : t("usage.prices")}</h3>
           <span className="ml-auto">
             <IconButton label={t("settings.cancel")} onClick={onClose}>
-              <X size={15} />
+              <Icon name="close" size="md" />
             </IconButton>
           </span>
         </div>
@@ -1067,10 +1146,10 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
                 <span className="flex items-center justify-end gap-0.5">
                   {canMap && !r.orig && r.model.trim() && (
                     <IconButton label={t("usage.map.convert")} onClick={() => (card.changed(), toMap(i))}>
-                      <ArrowRightLeft size={13} />
+                      <Icon name="convert" />
                     </IconButton>
                   )}
-                  <ArmedRemove title={t("usage.removePrice")} onRemove={() => (card.changed(), setDraft(draft.filter((_, j) => j !== i)))} />
+                  <RemoveButton title={t("usage.removePrice")} onRemove={() => (card.changed(), setDraft(draft.filter((_, j) => j !== i)))} />
                 </span>
               </div>
             );
@@ -1104,13 +1183,13 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
                       <ProviderIcon provider={modelProvider(r.from)} name={r.from || "?"} size={14} />
                       <input className={`${CELL_INPUT} font-mono text-xs`} list={`${ID}-map-from`} placeholder="model" aria-label={t("usage.map.from")} value={r.from} onChange={(e) => setMap(i, "from", e.target.value)} />
                     </span>
-                    <ArrowRight size={13} className="justify-self-center text-subtle" />
+                    <Icon name="go" className="justify-self-center text-subtle" />
                     <span className="flex min-w-0 items-center gap-2">
                       <ProviderIcon provider={modelProvider(r.to)} name={r.to || "?"} size={14} />
                       <input className={`${CELL_INPUT} font-mono text-xs`} list={`${ID}-map-to`} placeholder="model" aria-label={t("usage.map.to")} value={r.to} onChange={(e) => setMap(i, "to", e.target.value)} />
                     </span>
                     <span className="flex justify-end">
-                      <ArmedRemove title={t("usage.map.remove")} onRemove={() => (card.changed(), setMaps(maps.filter((_, j) => j !== i)))} />
+                      <RemoveButton title={t("usage.map.remove")} onRemove={() => (card.changed(), setMaps(maps.filter((_, j) => j !== i)))} />
                     </span>
                   </div>
                   {problems.get(i) && (tried || problems.get(i) !== "empty") && <div className="mt-1 text-xs text-warn">{t(MAP_PROBLEM_KEY[problems.get(i)!])}</div>}
@@ -1125,8 +1204,8 @@ function PricesDialog({ prices, host, add, usedModels, unpriced, canMap, onClose
           {canMap && <AddButton onClick={() => (card.changed(), setMaps([...maps, { from: "", to: "" }]))}>{t("usage.map.add")}</AddButton>}
           <span className="ml-auto" />
           <Button onClick={onClose}>{t("settings.cancel")}</Button>
-          <Button primary onClick={() => void save()}>
-            {t("settings.save")}
+          <Button primary disabled={!!saving} onClick={() => void save()}>
+            {saving ?? t("settings.save")}
           </Button>
         </div>
       </div>

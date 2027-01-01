@@ -2,11 +2,12 @@
 // (owner 2026-12-02: a capsule like the window bar's other groups, right of the Shelf group with the same gap and the
 // same edge margin as the left group — docs/design/029); macOS keeps the traffic lights on the left (callers pad by 76 px).
 import { Copy, Minus, Square, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { bridge } from "../bridge";
 import { useI18n } from "../i18n";
 import { TITLEBAR_HEIGHT } from "../../../shared/ipc";
 import { getAppearance } from "../lib/appearance";
-import { useWindowState } from "../lib/windowState";
+import { setPopoutOnTop, useWindowState } from "../lib/windowState";
 import { BAR_ICON, btnShape, PRESS_ICON } from "./Button";
 
 const win = bridge.window;
@@ -39,6 +40,35 @@ export function WindowButtons({ deskId }: { deskId?: string } = {}) {
         <X size={BAR_ICON} />
       </button>
     </div>
+  );
+}
+
+/**
+ * 置顶 for a message popout (owner 2026-12-14), left of its window buttons: a
+ * bar icon — the pin, accent-filled and pressed while the window stays on top. A toggle for screen readers
+ * (aria-pressed) with the action as its name and tip (置顶 / 取消置顶); Enter / Space as any button. Nothing in full
+ * screen, or where main cannot pin (Linux Wayland, older preload or main: no onTop in the window state).
+ */
+export function PinOnTopButton({ deskId }: { deskId: string }) {
+  const { t } = useI18n();
+  const state = useWindowState(deskId);
+  // Main says onTop only where a popout can be pinned (not Linux Wayland; not an older main).
+  if (!win?.desk?.setOnTop || state.fullscreen || state.onTop === undefined) return null;
+  const on = state.onTop === true;
+  const label = on ? t("window.unpinOnTop") : t("window.pinOnTop");
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={on}
+      data-tip={label}
+      data-window-button="pin"
+      data-on-top={on ? "" : undefined}
+      onClick={() => void setPopoutOnTop(deskId, !on)}
+      className={`${PRESS_ICON} ${btnShape({ icon: true })} [app-region:no-drag] ${on ? "bg-accent/20 text-accent hover:bg-accent/25" : `text-muted ${PLAIN}`}`}
+    >
+      <Icon name="pin" size="md" className={on ? "fill-current" : undefined} />
+    </button>
   );
 }
 

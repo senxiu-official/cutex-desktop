@@ -4,7 +4,7 @@
 // (a plain wheel keeps scrolling the pane until the image is zoomed), a drag pans, and a hover toolbar has
 // 查看大图, 100 % ⇄ 适应 and 复制图片. The zoom is components/PanZoom, the same as the enlarged view's.
 import { useState } from "react";
-import { Copy, Maximize2 } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { api } from "../bridge";
 import { contextMenu } from "../lib/contextMenu";
@@ -71,7 +71,7 @@ export function SideImage({ src, alt, hostId, className = "", center = false, im
             onContextMenu={(e) => e.stopPropagation()}
           >
             <button type="button" data-side-image-enlarge="" title={t("image.enlarge")} aria-label={t("image.enlarge")} onClick={() => setOpen(true)} className={BTN}>
-              <Maximize2 size={14} aria-hidden />
+              <Icon name="maximize" />
             </button>
             {pz.canActual && (
               <button type="button" data-side-image-actual="" title={t(pz.view ? "image.fit" : "image.actual")} aria-label={t(pz.view ? "image.fit" : "image.actual")} onClick={pz.toggleActual} className={BTN}>
@@ -79,7 +79,7 @@ export function SideImage({ src, alt, hostId, className = "", center = false, im
               </button>
             )}
             <button type="button" data-side-image-copy="" title={t("image.copy")} aria-label={t("image.copy")} onClick={() => void copy()} className={BTN}>
-              <Copy size={14} aria-hidden />
+              <Icon name="copy" />
             </button>
           </div>
         </div>

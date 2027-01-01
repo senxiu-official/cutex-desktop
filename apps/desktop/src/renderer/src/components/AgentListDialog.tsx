@@ -1,7 +1,7 @@
 // 全部 agent dialog for one sidebar group (a project or 独立 agent): opened from the sidebar's
 // 离线 divider / 还有 N 个 / the project header menu. The list itself is AgentList.
 import { useEffect, useMemo, useRef } from "react";
-import { ChevronDown, Power, Replace, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { INDEPENDENT_GROUP, type AgentListTab } from "../lib/agentList";
 import { closeAgentList, openAgentList, useAgentListDialog } from "../lib/agentListDialog";
@@ -21,6 +21,7 @@ import { HostMark } from "./HostMark";
 import { ProjectBadge } from "./ProjectBadge";
 import { AgentList } from "./AgentList";
 import { useOwnerWindow } from "../lib/ownerContext";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
 
 interface GroupChoice {
   id: string;
@@ -119,8 +120,8 @@ function Dialog({ groupId, tab, hostId }: { groupId: string; tab: AgentListTab; 
       : groups.map(choice);
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[7vh]" onMouseDown={(e) => e.target === e.currentTarget && closeAgentList()}>
-      <div role="dialog" aria-modal aria-label={t("agents.title")} className="flex h-[min(82vh,46rem)] w-[52rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+    <div {...dialogScrim({ onDismiss: () => void (closeAgentList()) })}>
+      <div role="dialog" aria-modal aria-label={t("agents.title")} className={dialogPanel({ width: null, scroll: false, className: "flex h-[min(80vh,46rem)] w-[52rem] flex-col overflow-hidden" })}>
         <AgentList
           groupId={groupId}
           initialTab={tab}
@@ -140,7 +141,7 @@ function Dialog({ groupId, tab, hostId }: { groupId: string; tab: AgentListTab; 
                 <Badge g={current} />
                 <span className="truncate text-sm font-semibold">{current.name}</span>
                 <span className="shrink-0 text-xs text-subtle">· {t("agents.title")}</span>
-                <ChevronDown size={14} className="shrink-0 text-subtle" />
+                <Icon name="expand" className="shrink-0 text-subtle" />
               </button>
               {tabs}
               <button
@@ -149,7 +150,7 @@ function Dialog({ groupId, tab, hostId }: { groupId: string; tab: AgentListTab; 
                 className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground"
                 data-testid="agent-list-batch-model-open"
               >
-                <Replace size={13} />
+                <Icon name="changeModel" />
                 {t("batchModel.button")}
               </button>
               {stopIdleAvailable(hostId) && (
@@ -160,12 +161,12 @@ function Dialog({ groupId, tab, hostId }: { groupId: string; tab: AgentListTab; 
                   className="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground"
                   data-testid="agent-list-stop-idle"
                 >
-                  <Power size={13} />
+                  <Icon name="power" />
                   {t("stopIdle.button")}
                 </button>
               )}
               <button title={t("agents.close")} onClick={closeAgentList} className={`shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground`}>
-                <X size={16} />
+                <Icon name="close" size="md" />
               </button>
             </div>
           )}

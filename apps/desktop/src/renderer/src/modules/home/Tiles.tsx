@@ -3,6 +3,7 @@
 // and it serves one), artifacts, agents and links. A click opens the pane (open.ts). 「＋ 固定」 / 添加图标 open a picker
 // over services / agents / artifacts.
 import type { ReactNode } from "react";
+import { withCode } from "../../lib/unknownCode";
 import { FileBox, Server, LayoutDashboard, Link2 } from "lucide-react";
 import { parsePagePinKey, type HomePin, type HomeTileSize } from "../../../../shared/home";
 import { pagePinKey, pagePinKindsNow, usePagePinKind, type PagePinKind, type PagePinView } from "../../lib/pagePins";
@@ -23,15 +24,17 @@ import { services } from "../app";
 import { featuresOf, homeSourceNow, useServiceTile, useServiceView } from "./hooks";
 import { pagePinsKept } from "./model";
 import { openFailedText, openTileAction } from "./open";
-import { gradientOf, tileParts } from "./tile";
+import { tileParts } from "./tile";
 import { CountBadge, Tag } from "../../components/Tag";
 import { WorkerBadge } from "../../components/WorkerBadge";
 import { EntityIcon } from "../../components/EntityIcon";
 
 
-function Icon({ bg, size, children }: { bg: string; size: number; children: ReactNode }) {
+/** A page / service / artifact icon on the desk: a neutral square with the vocabulary icon (040 §2, UI audit P1-13; no
+ *  coloured gradient squares). */
+function Icon({ size, children }: { size: number; children: ReactNode }) {
   return (
-    <span className="flex shrink-0 items-center justify-center rounded-xl text-white shadow-[0_3px_10px_rgba(0,0,0,0.15)]" style={{ width: size, height: size, background: bg }}>
+    <span data-home-tile-icon="" className="flex shrink-0 items-center justify-center rounded-xl bg-surface-2 text-muted" style={{ width: size, height: size }}>
       {children}
     </span>
   );
@@ -64,10 +67,10 @@ function ServiceTile({ pin, size, explain }: { pin: HomePin; size: HomeTileSize;
   const health = !connected ? "offline" : view ? view.health : listed ? "missing" : "unknown";
   const off = health !== "reachable" && health !== "starting" && health !== "unknown";
   const worker = view?.runtime === "worker";
-  const status = health === "offline" ? t("home.tile.offline") : health === "missing" ? t("home.tile.missing") : worker && health === "unreachable" ? t("services.worker.health.restarting") : HEALTH_KEY[health] ? t(HEALTH_KEY[health]!) : "";
+  const status = health === "offline" ? t("home.tile.offline") : health === "missing" ? t("home.tile.missing") : worker && health === "unreachable" ? t("services.worker.health.restarting") : HEALTH_KEY[health] ? t(HEALTH_KEY[health]!) : health === "unknown" ? "" : withCode(t, t("home.tile.otherHealth"), health);
   const dot = <span className={`inline-block size-[7px] shrink-0 rounded-full ${HEALTH_DOT[health] ?? "bg-subtle"}`} data-home-health={health} />;
   const icon = (px: number) => (
-    <Icon bg={gradientOf(pin.key)} size={px}>
+    <Icon size={px}>
       <Server size={Math.round(px / 2)} strokeWidth={1.7} />
     </Icon>
   );
@@ -111,7 +114,7 @@ function ServiceTile({ pin, size, explain }: { pin: HomePin; size: HomeTileSize;
       {parts.image && image && <img src={image} alt="" className="h-full max-h-[200px] w-[118px] shrink-0 rounded-lg object-cover shadow-[0_8px_20px_rgba(0,0,0,0.28)]" draggable={false} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-1.5 text-xs font-semibold">
-          <Icon bg={gradientOf(pin.key)} size={20}>
+          <Icon size={20}>
             <Server size={12} />
           </Icon>
           <span className="truncate">{name}</span>
@@ -204,7 +207,7 @@ function PlainTile({ pin, size, kind }: { pin: HomePin; size: HomeTileSize; kind
   const { t } = useI18n();
   const name = pin.title ?? (kind === "url" ? (() => { try { return new URL(pin.key).hostname; } catch { return pin.key; } })() : pin.key);
   const icon = (
-    <Icon bg={kind === "artifact" ? "linear-gradient(140deg,#10b981,#0f766e)" : "linear-gradient(140deg,#64748b,#334155)"} size={44}>
+    <Icon size={44}>
       {kind === "artifact" ? <FileBox size={22} strokeWidth={1.7} /> : <Link2 size={22} strokeWidth={1.7} />}
     </Icon>
   );
@@ -234,7 +237,7 @@ function PageTile({ pin, size }: { pin: HomePin; size: HomeTileSize }) {
   const view: PagePinView = {
     name: pin.title ?? pin.key,
     icon: (px) => (
-      <Icon bg="linear-gradient(140deg,#64748b,#334155)" size={px}>
+      <Icon size={px}>
         <LayoutDashboard size={Math.round(px / 2)} strokeWidth={1.7} />
       </Icon>
     ),
@@ -292,6 +295,9 @@ export function PinTileBody({ pin, size, bare = false }: { pin: HomePin; size: H
   return <PlainTile pin={pin} size={size} kind={pin.kind} />;
 }
 
+/** The picker's last artifact list (this window's life), keyed by the hosts' projects it asked. */
+let pickerArtifacts: { key: string; list: readonly { hostId: string; a: ArtifactSummary }[] } | null = null;
+
 /** Where the picker puts what is picked: the desktop's icons, or the tray's pins (the source host's list now). */
 export interface PinTarget {
   isPinned(pin: HomePin): boolean;
@@ -335,25 +341,34 @@ export async function pickerMenu(target: PinTarget, t: ReturnType<typeof useI18n
     closeMenu();
     target.add({ hostId, kind: "agent", key: id, title: name.slice(0, 200) });
   };
-  // Artifacts: the newest of each host's projects (artifacts need a scope).
-  const artifacts: { hostId: string; a: ArtifactSummary }[] = [];
-  await Promise.all(
-    hostIds
-      .filter((hostId) => hostData(s, hostId)?.features.has("artifacts"))
-      .flatMap((hostId) =>
-        (sidebarOf(s, hostId)?.projects?.projects ?? []).slice(0, 6).map((p) =>
-          services
-            .daemonFor(hostId)
-            .artifactStoreList({ project: p.project_id, limit: 8 })
-            .then((list) => list?.items.forEach((a) => artifacts.push({ hostId, a })))
-            .catch(() => {}),
-        ),
+  // Artifacts: the newest of each host's projects (artifacts need a scope). The menu never waits for them (owner
+  // 2026-12-16): the last list shows at once and is asked again; never listed, only this row shows 加载中….
+  const hosts = hostIds.filter((hostId) => hostData(s, hostId)?.features.has("artifacts"));
+  const projects = hosts.flatMap((hostId) => (sidebarOf(s, hostId)?.projects?.projects ?? []).slice(0, 6).map((p) => ({ hostId, project: p.project_id })));
+  const listKey = projects.map((p) => `${p.hostId}|${p.project}`).join(",");
+  const artRows = (list: readonly { hostId: string; a: ArtifactSummary }[]): MenuEntry[] => {
+    const rows = [...list]
+      .sort((x, y) => y.a.updatedAt.localeCompare(x.a.updatedAt))
+      .slice(0, 20)
+      .map(({ hostId, a }) => entry({ hostId, kind: "artifact", key: artifactRef(a.artifactId, "latest"), title: a.name.slice(0, 200) }, a.name, <FileBox size={14} />));
+    return rows.length ? rows : none;
+  };
+  const loadArts = async (): Promise<MenuEntry[]> => {
+    const found: { hostId: string; a: ArtifactSummary }[] = [];
+    await Promise.all(
+      projects.map(({ hostId, project }) =>
+        services
+          .daemonFor(hostId)
+          .artifactStoreList({ project, limit: 8 })
+          .then((list) => list?.items.forEach((a) => found.push({ hostId, a })))
+          .catch(() => {}),
       ),
-  );
-  const arts: MenuEntry[] = artifacts
-    .sort((x, y) => y.a.updatedAt.localeCompare(x.a.updatedAt))
-    .slice(0, 20)
-    .map(({ hostId, a }) => entry({ hostId, kind: "artifact", key: artifactRef(a.artifactId, "latest"), title: a.name.slice(0, 200) }, a.name, <FileBox size={14} />));
+    );
+    pickerArtifacts = { key: listKey, list: found };
+    return artRows(found);
+  };
+  const cached = pickerArtifacts?.key === listKey ? pickerArtifacts.list : null;
+  if (cached) void loadArts();
   const none: MenuEntry[] = [{ label: t("home.picker.none"), disabled: true, onSelect: () => {} }];
   // Pages (a project's Project 视图 …): only where the list's host keeps page pins.
   const pages: MenuEntry[] = pagePinsKept(featuresOf(s, homeSourceNow()))
@@ -372,7 +387,7 @@ export async function pickerMenu(target: PinTarget, t: ReturnType<typeof useI18n
     agentOptions.length
       ? { label: t("home.picker.agents"), icon: <Avatar name="A" agent={{}} size={16} />, flyout: <SearchablePickerBody options={agentOptions} placeholder={t("agentPicker.search")} emptyLabel={t("agentPicker.empty")} hiddenNote={(n) => t("agentPicker.hiddenChats", { n })} label={t("home.picker.agents")} onPick={pickAgent} />, onSelect: () => {} }
       : { label: t("home.picker.agents"), icon: <Avatar name="A" agent={{}} size={16} />, submenu: none, onSelect: () => {} },
-    { label: t("home.picker.artifacts"), icon: <FileBox size={14} />, submenu: arts.length ? arts : none, onSelect: () => {} },
+    { label: t("home.picker.artifacts"), icon: <FileBox size={14} />, submenu: !projects.length ? none : cached ? artRows(cached) : loadArts, onSelect: () => {} },
     ...pages,
   ];
 }

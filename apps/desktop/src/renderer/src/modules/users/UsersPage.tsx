@@ -9,18 +9,24 @@
 // docs/research/person-identity-p2-20261014.md §5): each user lists the person keys it is known by
 // (fingerprint, remove) and the unknown keys its devices brought (「认作此用户」).
 import { useSettingsCard } from "../../lib/settingsDrafts";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { isImeComposing } from "../../lib/ime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create as createStore } from "zustand";
-import { ChevronDown, ChevronRight, Fingerprint, MonitorSmartphone } from "lucide-react";
 import { PEERS_FEATURE } from "../../../../shared/peers";
 import { shownUserName, USERS_P2_ACCESS_FEATURE, type PersonKeyRecord, type UserGrant, type UserRecord, type UsersList } from "../../../../shared/users";
 import { ColorChoices } from "../../components/ColorChoices";
+import { ColorPopover, NO_COLOR } from "../../components/ColorPopover";
 import { projectColor } from "../../lib/sidebar";
 import { AddButton, ArmedRemove, Banner, Button, ErrorNote, FormFields, IconButton, ListRow, Loading, Notice, RefreshButton, Section, SettingRow, SettingsGroup, TextField, TextInput, Toggle } from "../../components/settings/Form";
 import { useI18n } from "../../i18n";
 import { useApp } from "../../store";
 import { settingsAnchorId } from "../../lib/settingsNav";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { ON_PAGE, usePagedList } from "../../lib/listPages";
+import { ListPreview } from "../../components/ListPreview";
+import { ListSubPage, ListSubPageEmpty } from "../../components/ListSubPage";
+import { ListPager } from "../../components/ListPager";
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar } from "../../lib/targetHost";
 import { usePersonIdentity } from "../../lib/personIdentity";
 import { Checklist } from "../../components/settings/Checklist";
@@ -28,7 +34,7 @@ import { DevicesSection, KeyPrint } from "./DevicesSection";
 import { ThisComputerBadge } from "../../components/settings/TokenName";
 import { useUsers, useUsersWrite } from "./hooks";
 import { bindingsOf, deviceName, EMPTY_GRANT, grantChoices, grantSummary, isUnassigned, personKeyOwners, rebaseGrantDraft, sameGrant, toggleAllProjects, selfKeyUnknown, sortedUsers, toggleId, unknownKeysOf, withoutPersonKey, withPersonKey, type DeviceFilter, type GrantChoice } from "./model";
-import { DEVICES_ANCHOR, nameIn, PEERS_ANCHOR, USERS_ANCHOR, useT, type Write } from "./shared";
+import { DEVICES_ANCHOR, nameIn, PEERS_ANCHOR, revealUser, USERS_ANCHOR, userOnCard, useT, useUserReveal, type Write } from "./shared";
 import { changePersonKeys } from "./personKeyWrites";
 import { PeersSection } from "./PeersSection";
 import { UserDot } from "./UserDot";
@@ -55,6 +61,11 @@ const FIRST_DEVICES = 8;
 const FRESH: SharedUsers = { list: null, load: null, filter: ALL_DEVICES, peerUser: null };
 const useShared = createStore<SharedUsers>(() => FRESH);
 const noLoad = async () => {};
+/** A user's 「N 台已配对的主机」 (the card and 全部, review e86a1cf04 P2-3): 互联主机 filtered to that user. */
+const showPeers = (userId: string) => {
+  useShared.setState({ peerUser: userId });
+  useApp.getState().openSettings("access", { anchor: PEERS_ANCHOR });
+};
 
 /** 人: the attention strip and the user list; reads the listing the other parts share. */
 export function UsersPeoplePart() {
@@ -77,15 +88,11 @@ export function UsersPeoplePart() {
     }
     win.requestAnimationFrame(() => win.document.getElementById(settingsAnchorId(DEVICES_ANCHOR))?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
-  const showPeers = (userId: string) => {
-    useShared.setState({ peerUser: userId });
-    useApp.getState().openSettings("access", { anchor: PEERS_ANCHOR });
-  };
   const waiting = list.tokens.filter(isUnassigned).length;
   return (
     <>
       {waiting > 0 && (
-        <Banner className="mb-6" attrs={{ role: "status", "data-testid": "users-attention" }} icon={<MonitorSmartphone size={16} />} actions={<Button onClick={() => showDevices({ kind: "pending" })}>{t("users.attentionView")}</Button>}>
+        <Banner className="mb-6" attrs={{ role: "status", "data-testid": "users-attention" }} icon={<Icon name="devices" size="md" />} actions={<Button onClick={() => showDevices({ kind: "pending" })}>{t("users.attentionView")}</Button>}>
           {t("users.attention", { n: waiting })}
         </Banner>
       )}
@@ -113,17 +120,46 @@ export function UsersAllDevicesPart() {
   return <div id={settingsAnchorId("users-all-devices")}><DevicesSection list={list} write={write} filter={filter} onFilter={(next) => useShared.setState({ filter: next })} /></div>;
 }
 
+/** 访问 → 用户 in full (long lists batch 2, owner 2026-12-19): every user, the owner first then by name, filtered and
+ *  paged; a row opens its editor in place as on the card. */
+export function UsersAllPart() {
+  const { list, error, load } = useUsers();
+  const write = useUsersWrite(load);
+  const withPeers = useTargetFeatures().has(PEERS_FEATURE);
+  useScrollToSettingsAnchor();
+  if (error && !list) return <Section><ErrorNote>{error}</ErrorNote></Section>;
+  if (!list) return <Section><Loading rows={3} /></Section>;
+  const showDevices = (next: DeviceFilter) => {
+    if (next.kind === "user") useShared.setState({ filter: next });
+    useApp.getState().openSettings("access", { sub: "devices" });
+  };
+  return <UsersSection list={list} write={write} reload={load} onShowDevices={showDevices} onShowPeers={withPeers ? showPeers : undefined} all />;
+}
+
 /** 跨机协作 → 互联主机: each linked host with the user it belongs to. */
 export function UsersPeersPart() {
   const { list, load } = useUsers();
-  const peerUser = useShared((s) => s.peerUser);
+  // A user's 「N 台已配对的主机」 hands their id over once: taken into this part's own state and cleared from the shared
+  // store, so a remount (React's development double mount) keeps the filter, and a later link while here replaces it
+  // (review 5e8bb1fa5 P3).
+  const [peerUser, setPeerUser] = useState(() => useShared.getState().peerUser);
   const write = useUsersWrite(load);
-  useEffect(() => () => useShared.setState({ peerUser: null }), []);
+  useEffect(() => {
+    const take = (id: string | null) => {
+      if (!id) return;
+      setPeerUser(id);
+      useShared.setState({ peerUser: null });
+    };
+    take(useShared.getState().peerUser);
+    return useShared.subscribe((s) => take(s.peerUser));
+  }, []);
   if (!list) return null;
-  return <PeersSection list={list} write={write} userId={peerUser} onAll={() => useShared.setState({ peerUser: null })} />;
+  return <PeersSection list={list} write={write} userId={peerUser} onAll={() => setPeerUser(null)} />;
 }
 
-function UsersSection({ list, write, reload, onShowDevices, onShowPeers }: { list: UsersList; write: Write; reload: () => Promise<void>; onShowDevices(filter: DeviceFilter): void; onShowPeers?(userId: string): void }) {
+/** 用户. Long lists (owner 2026-12-19, docs/ui/long-list.md §0): the card shows five (the owner first, then by name) and
+ *  「全部（M）›」; `all`: the sub-page, every user filtered and paged (adding a user stays on the card). */
+function UsersSection({ list, write, reload, onShowDevices, onShowPeers, all = false }: { list: UsersList; write: Write; reload: () => Promise<void>; onShowDevices(filter: DeviceFilter): void; onShowPeers?(userId: string): void; all?: boolean }) {
   const { t } = useI18n();
   const api = useTargetApi();
   const [open, setOpen] = useState<string | null>(null);
@@ -147,9 +183,77 @@ function UsersSection({ list, write, reload, onShowDevices, onShowPeers }: { lis
     if (!r) return;
     setAdding(false);
     setName("");
-    setOpen(r.user.id);
+    // Once the listing has them: opened on the card, or on 全部 at their page when they sort past its five (review
+    // e86a1cf04 P2-2).
+    revealUser(r.user.id);
   };
   const onlyOwner = list.users.every((u) => u.isOwner);
+  // The filter (on the sub-page) matches the name, alias, 主人 and what the user may reach.
+  const ordered = sortedUsers(list.users);
+  // A link to one user (shared.ts openUser) or one just created: on the card when among its five, else 全部 turns to the
+  // user's page; their editor opens and they are scrolled to. Waits for the listing to have them; once per link.
+  const reveal = useUserReveal();
+  const paged = usePagedList(ordered, { id: "access.users", text: (user) => [
+    shownUserName(user), user.name, user.isOwner ? t("users.ownerBadge") : grantSummary(user.grant, (k, v) => t(k as never, v), projects),
+  ], reveal: all ? (user) => user.id === reveal.id : undefined, revealKey: all && reveal.id ? `${reveal.id}#${reveal.n}` : null });
+  const win = useOwnerWindow();
+  const listed = !!reveal.id && list.users.some((u) => u.id === reveal.id);
+  const onCard = !!reveal.id && userOnCard(list.users, reveal.id);
+  useEffect(() => {
+    if (!reveal.id || !listed) return;
+    if (!all && !onCard) return void useApp.getState().openSettings("access", { sub: "users" });
+    const id = reveal.id;
+    setOpen(id);
+    const frame = win.requestAnimationFrame(() => {
+      win.document.querySelector(`[data-user-row="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
+      useUserReveal.setState({ id: null }); // once per link
+    });
+    return () => win.cancelAnimationFrame(frame);
+  }, [all, reveal.id, reveal.n, listed, onCard, win]);
+  const userRow = (user: UserRecord) => {
+    const tokens = bindings.tokens.get(user.id) ?? [];
+    const peers = bindings.peers.get(user.id) ?? [];
+    const expanded = open === user.id;
+    const showAlias = !user.isOwner && !!user.displayName && user.displayName !== user.name;
+    return (
+      <ListRow
+        key={user.id}
+        leading={<UserDot user={user} />}
+        title={
+          <span className="flex min-w-0 items-center gap-2" data-user-row={user.id}>
+            <span className="truncate">{shownUserName(user)}</span>
+            {showAlias && <span className="shrink-0 text-xs text-subtle" title={t("users.aliasHint")}>{t("users.aliasInline", { name: user.name })}</span>}
+            {user.isOwner && <Tag tone="accent">{t("users.ownerBadge")}</Tag>}
+          </span>
+        }
+        detail={
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate">{user.isOwner ? t("users.ownerHint") : grantSummary(user.grant, (k, v) => t(k as never, v), projects)}</span>
+            {tokens.length > 0 && <CountLink onClick={() => onShowDevices({ kind: "user", userId: user.id })}>{t("users.summary.devices", { n: tokens.length })}</CountLink>}
+            {peers.length > 0 && onShowPeers && <CountLink onClick={() => onShowPeers(user.id)}>{t("users.summary.peers", { n: peers.length })}</CountLink>}
+          </span>
+        }
+        actions={
+          <IconButton label={expanded ? t("users.collapse") : t("users.expand")} onClick={() => setOpen(expanded ? null : user.id)}>
+            {expanded ? <Icon name="expand" /> : <Icon name="collapsed" />}
+          </IconButton>
+        }
+        below={expanded ? <UserEditor key={user.id} user={user} list={list} write={write} onDeleted={() => setOpen(null)} /> : undefined}
+      />
+    );
+  };
+  if (all) return (
+    <div data-testid="users-all">
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <ListSubPage id={settingsAnchorId("users-all")} query={paged.query} onQuery={paged.setQuery} placeholder={t("users.filter")}
+        order={t("list.basis.ownerThenName")} view={paged.view}
+        empty={paged.matched.length ? undefined : <ListSubPageEmpty filtered={!!paged.query.trim()}>{t("users.list")}</ListSubPageEmpty>}
+        pager={<ListPager list={paged} />}>
+        {paged.rows.map(userRow)}
+      </ListSubPage>
+    </div>
+  );
+  const shown = ordered.slice(0, ON_PAGE);
   return (
     <Section
       id={settingsAnchorId(USERS_ANCHOR)}
@@ -173,38 +277,10 @@ function UsersSection({ list, write, reload, onShowDevices, onShowPeers }: { lis
         </div></SettingsGroup></FormFields>
       )}
       {error && <ErrorNote>{error}</ErrorNote>}
-      {sortedUsers(list.users).map((user) => {
-        const tokens = bindings.tokens.get(user.id) ?? [];
-        const peers = bindings.peers.get(user.id) ?? [];
-        const expanded = open === user.id;
-        const showAlias = !user.isOwner && !!user.displayName && user.displayName !== user.name;
-        return (
-          <ListRow
-            key={user.id}
-            leading={<UserDot user={user} />}
-            title={
-              <span className="flex min-w-0 items-center gap-2">
-                <span className="truncate">{shownUserName(user)}</span>
-                {showAlias && <span className="shrink-0 text-xs text-subtle" title={t("users.aliasHint")}>{t("users.aliasInline", { name: user.name })}</span>}
-                {user.isOwner && <Tag tone="accent">{t("users.ownerBadge")}</Tag>}
-              </span>
-            }
-            detail={
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="truncate">{user.isOwner ? t("users.ownerHint") : grantSummary(user.grant, (k, v) => t(k as never, v), projects)}</span>
-                {tokens.length > 0 && <CountLink onClick={() => onShowDevices({ kind: "user", userId: user.id })}>{t("users.summary.devices", { n: tokens.length })}</CountLink>}
-                {peers.length > 0 && onShowPeers && <CountLink onClick={() => onShowPeers(user.id)}>{t("users.summary.peers", { n: peers.length })}</CountLink>}
-              </span>
-            }
-            actions={
-              <IconButton label={expanded ? t("users.collapse") : t("users.expand")} onClick={() => setOpen(expanded ? null : user.id)}>
-                {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              </IconButton>
-            }
-            below={expanded ? <UserEditor key={user.id} user={user} list={list} write={write} onDeleted={() => setOpen(null)} /> : undefined}
-          />
-        );
-      })}
+      <ListPreview total={ordered.length} shown={shown.length} effect={{ agents: "access", source: "host" }} basis={t("list.basis.ownerThenName")} none={t("users.list")}
+        summary={t("users.listSummary", { n: ordered.length })} onAll={() => useApp.getState().openSettings("access", { sub: "users" })}>
+        {shown.map(userRow)}
+      </ListPreview>
       {onlyOwner && !adding && (
         <div className="-mx-4 flex flex-wrap items-center gap-2 border-t border-border px-4 py-2.5 text-xs text-subtle" data-testid="users-only-owner">
           <span className="min-w-0 flex-1">{t("users.onlyOwner")}</span>
@@ -250,7 +326,9 @@ function UserEditor({ user, list, write, onDeleted }: { user: UserRecord; list: 
       <SettingRow agents="none" source="host" label={t("users.color")}>
         {/* cutex keeps a user's colour as #rrggbb only (users.rs validate_color): the shared hex range, no named project colours.
             An older record's name (cyan…) is shown as its colour. */}
-        <ColorChoices value={user.color ? projectColor(user.color) : null} onChange={(c) => void patch({ color: c })} />
+        <ColorPopover color={user.color ? projectColor(user.color) : NO_COLOR} label={t("users.color")} data-user-color="">
+          <ColorChoices value={user.color ? projectColor(user.color) : null} onChange={(c) => void patch({ color: c })} />
+        </ColorPopover>
       </SettingRow>
       {!user.isOwner && <GrantEditor user={user} onSave={(grant) => patch({ grant })} />}
       {!user.isOwner && <IssueTokenHint userId={user.id} />}
@@ -259,6 +337,7 @@ function UserEditor({ user, list, write, onDeleted }: { user: UserRecord; list: 
         <SettingsGroup agents="access" source="host"><div className="flex items-center justify-end gap-2 pt-1">
           <span className="text-xs text-subtle">{t("users.delete")}</span>
           <ArmedRemove
+            key={user.id}
             title={t("users.delete")}
             armedLabel={t("users.deleteArmed")}
             onRemove={() =>
@@ -301,7 +380,7 @@ function PersonKeys({ user, list, write }: { user: UserRecord; list: UsersList; 
       {keys.map((key) => (
         <ListRow
           key={key.publicKey}
-          leading={<Fingerprint size={15} className="shrink-0 text-subtle" />}
+          leading={<Icon name="identityKey" size="md" className="shrink-0 text-subtle" />}
           title={
             <span className="flex items-center gap-2">
               <KeyPrint publicKey={key.publicKey} known={key.fingerprint} />
@@ -317,7 +396,7 @@ function PersonKeys({ user, list, write }: { user: UserRecord; list: UsersList; 
         <ListRow
           key={k.publicKey}
           frame="bg-warn/5"
-          leading={<Fingerprint size={15} className="shrink-0 text-subtle" />}
+          leading={<Icon name="identityKey" size="md" className="shrink-0 text-subtle" />}
           title={<KeyPrint publicKey={k.publicKey} />}
           detail={t("users.person.fromDevices", { devices: k.tokenIds.map(tokenName).join(locale.startsWith("zh") ? "、" : ", ") })}
           actions={<Button onClick={() => add(k.publicKey)}>{t("users.person.add")}</Button>}
@@ -326,7 +405,7 @@ function PersonKeys({ user, list, write }: { user: UserRecord; list: UsersList; 
       {self && (
         <ListRow
           frame="bg-warn/5"
-          leading={<Fingerprint size={15} className="shrink-0 text-subtle" />}
+          leading={<Icon name="identityKey" size="md" className="shrink-0 text-subtle" />}
           title={<KeyPrint publicKey={self} known={mine.fingerprint} />}
           detail={t("users.person.selfUnknown")}
           actions={<Button onClick={() => add(self)}>{t("users.person.add")}</Button>}

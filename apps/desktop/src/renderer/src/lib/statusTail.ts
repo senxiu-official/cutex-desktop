@@ -5,7 +5,8 @@
 //               owner messages) is muted text after a small warn dot (tone quiet);
 //   activity  — something is happening (运行中): a dot (pulsing while running) + short muted text;
 //               a bare dot only with a tooltip;
-//   passive   — nothing to do (完成, 空闲, 离线, 连接中): muted text (完成, else the last activity).
+//   passive   — nothing to do (完成, 空闲, 离线, 连接中): muted text (完成 where a site shows it, else the last activity;
+//               sidebar rows show a finished turn as the avatar's unread corner and their last activity: docs/ui/sidebar-status.md).
 // Pure, so it is unit-tested (statusTail.test.ts); components/AgentStatus renders it.
 import type { AgentSignal, NeedsYou } from "./agentAttention";
 import { chipTone } from "./statusChips";
@@ -29,7 +30,7 @@ export type StatusTail =
   | { tier: "attention"; tone: "warn" | "danger" | "quiet" }
   /** `since`: start of the running turn (ms), null when unknown (dot only, text in the tooltip). */
   | { tier: "activity"; kind: "running"; since: number | null }
-  /** `done`: the 完成 text; `lastActivity`: the relative time of the last activity. */
+  /** `done`: the 完成 text (sites that still show it; sidebar rows fall back to the relative time); `lastActivity`: the relative time of the last activity. */
   | { tier: "passive"; kind: "done" | "lastActivity" };
 
 export function statusTail(signal: AgentSignal, since: number | null = null, needs?: NeedsYou): StatusTail {

@@ -66,15 +66,15 @@ describe("mainline package adapter: actual settings modules", () => {
     expect(host.snapshot("settings.section").find(row => row.item.id === "remote-access.listen")).toMatchObject({ mode: "notice", waiting: false, missing: ["listen-settings"] });
     await host.setHost({ id: "fixture-ssh", kind: "ssh", features: new Set(ALL_FEATURES) });
     // Every page keeps its row; the capability-gated Claude 账户 joins as a section of Profile (claude-accounts), not a page.
-    // One page joins: 后端更新 (backend-upgrade, 系统 group right before 更新与诊断 since 2026-10-15). 互联 (module peers, hidden
-    // without peers-v2) is a section of 访问管理 since 2026-10-19; NCI 远程作业 (module nci) is off by default.
+    // One page joins: 后端更新 (backend-upgrade, 系统 group right before 更新与诊断 since 2026-10-15). 跨主机 (module peers, hidden
+    // without peers-v2) is a section of 协作 since 2026-12-16; NCI 远程作业 (module nci) is off by default.
     const joined = host.snapshot("settings.page");
     // 功能 Profile (feature-profiles) is a card of Profile since 2026-11-26, not a page.
-    expect(joined.filter(row => !["backend-upgrade.page", "storage.page", "mention-grants.page"].includes(row.item.id))).toEqual(allPages);
+    expect(joined.filter(row => !["backend-upgrade.page", "mention-grants.page", "owner-variables.page"].includes(row.item.id))).toEqual(allPages);
     expect(joined.some(row => row.item.id === "feature-profiles.page")).toBe(false);
     expect(host.snapshot("settings.section").find(row => row.item.id === "feature-profiles.list")).toMatchObject({ mode: "show", item: { page: "profiles" } });
     expect(joined.find(row => row.item.id === "backend-upgrade.page")).toMatchObject({ mode: "show", item: { page: "backend", group: "system" } });
-    expect(host.snapshot("settings.section").find(row => row.item.id === "peers.access")).toMatchObject({ mode: "show", item: { page: "access" } });
+    expect(host.snapshot("settings.section").find(row => row.item.id === "peers.access")).toMatchObject({ mode: "show", item: { page: "collab" } });
     expect(host.snapshot("settings.section").find(row => row.item.id === "claude-accounts.accounts")).toMatchObject({ mode: "show", item: { page: "profiles" } });
     for (const item of remote.contributes!["settings.section"]!) {
       const row = host.snapshot("settings.section").find(entry => entry.item.id === item.id)!;
@@ -82,20 +82,20 @@ describe("mainline package adapter: actual settings modules", () => {
     }
   });
 
-  it("persists toggles for real codex-config and updater modules (archive is required since module-dependencies-20261126), restores defaults, and keeps core settings locked", async () => {
+  it("persists toggles for real codex-config and usage modules (archive is required since module-dependencies-20261126; updater, backend-upgrade and runtimes since 2026-12-09), restores defaults, and keeps core settings locked", async () => {
     const saved = storage(); const host = await fixture(saved);
     const original = host.snapshot("settings.page");
-    await host.setEnabled("codex-config", false); await host.setEnabled("updater", false);
-    expect(host.snapshot("settings.page").some(row => ["codex-config", "updater"].includes(row.moduleId))).toBe(false);
-    for (const id of ["shell", "conversation", "connection", "agent-config", "notifications"]) {
+    await host.setEnabled("codex-config", false); await host.setEnabled("usage", false);
+    expect(host.snapshot("settings.page").some(row => ["codex-config", "usage"].includes(row.moduleId))).toBe(false);
+    for (const id of ["shell", "conversation", "connection", "agent-config", "notifications", "updater", "backend-upgrade", "runtimes"]) {
       await host.setEnabled(id, false);
       expect(host.isEnabled(id)).toBe(true); expect(host.statuses().get(id)?.state.kind).toBe("active");
     }
-    expect(JSON.parse(saved.data.get("cutex-desktop.modules")!).enabled).toEqual({ "codex-config": false, updater: false });
+    expect(JSON.parse(saved.data.get("cutex-desktop.modules")!).enabled).toEqual({ "codex-config": false, usage: false });
     const restarted = await fixture(saved);
     expect(restarted.statuses().get("codex-config")?.state.kind).toBe("disabled");
-    expect(restarted.statuses().get("updater")?.state.kind).toBe("disabled");
-    await restarted.setEnabled("codex-config", true); await restarted.setEnabled("updater", true);
+    expect(restarted.statuses().get("usage")?.state.kind).toBe("disabled");
+    await restarted.setEnabled("codex-config", true); await restarted.setEnabled("usage", true);
     expect(JSON.parse(saved.data.get("cutex-desktop.modules")!).enabled).toEqual({});
     expect(restarted.snapshot("settings.page").map(row => row.item.id)).toEqual(original.map(row => row.item.id));
     for (const row of restarted.snapshot("settings.page")) expect(row.item).toBe(original.find(item => item.item.id === row.item.id)!.item);
@@ -151,10 +151,10 @@ describe("mainline package adapter: actual settings modules", () => {
 });
 
 describe("mainline package adapter: actual status modules", () => {
-  it("retains all seven status definitions and component references across placement and host changes", async () => {
+  it("retains all status definitions and component references across placement and host changes", async () => {
     const host = await fixture();
     const before = host.snapshot("conversation.status");
-    expect(before.map(row => row.moduleId)).toEqual(["goal", "plan", "background-terminals", "subagents", "delegations", "jobs", "alarms"]);
+    expect(before.map(row => row.moduleId)).toEqual(["goal", "bookmarks", "plan", "background-terminals", "subagents", "delegations", "jobs", "alarms"]);
     const plan = before.find(row => row.moduleId === "plan")!.item;
     host.setPlacement("conversation.status", plan, "both");
     expect(host.placement("conversation.status", plan)).toBe("both");

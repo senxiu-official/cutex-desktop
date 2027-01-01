@@ -24,8 +24,18 @@ export interface MobileService {
   slug: string; displayName?: string; health: string; runtime: string; stopped?: boolean; archived?: boolean;
   /** null for a background service (cutex `worker`: no port, no page) and static files. */
   url?: string | null; localUrl?: string | null; projectId?: string | null; ownerCutexSessionId?: string | null; ownerScope?: "session" | "project";
+  /**
+   * Lifecycle fields of the cutex service view (as the desktop's ServiceView), each optional: an older host omits them
+   * and a newer one may send codes this client does not know. Read them defensively (cutex-mobile lib/serviceFacts).
+   */
+  lifetime?: string | null; idleStopPreset?: string | null; effectiveIdleTtlMinutes?: number | null; pinned?: boolean;
+  idleStopAt?: string | null; stoppedIdleAt?: string | null; idleWakeFailedAt?: string | null; idleReclaimAt?: string | null; expiresAt?: string | null;
+  /** Why timed sleep / reclaim is deferred (first code usage_ledger_unreadable); absent or null: nothing blocks it. */
+  idleBlockedReason?: string | null;
+  /** rssBytes / cpuPercent (100 = one logical core) / sampledAt: sampled by the host for a running process; optional. */
+  process?: { pid?: number | null; startedAt?: string | null; restarts?: number; rssBytes?: number | null; cpuPercent?: number | null; sampledAt?: string | null } | null;
 }
 export interface HumanSessionCreate {
   requestId: string; start: boolean; displayName?: string; profile?: string; cwd?: string;
 }
-export interface HumanAgentCreate { requestId: string; start: boolean; name: string; profile?: string; cwd?: string }
+export interface HumanAgentCreate { requestId: string; start: boolean; name: string; profile?: string; cwd?: string; /** managed-worktrees-create-v1 (./worktrees). */ worktree?: import("./worktrees").ManagedWorktreeOption }

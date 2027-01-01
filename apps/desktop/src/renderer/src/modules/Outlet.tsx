@@ -7,7 +7,11 @@ import { bridge } from "../bridge";
 import { useI18n } from "../i18n";
 import { ComponentGate } from "../components/ComponentCard";
 import { PageBody } from "../components/Page";
-import { Button, EmptyState, Notice, Section } from "../components/settings/Form";
+import { Button, EmptyState, NeedsHostCapability, Notice, Section } from "../components/settings/Form";
+import { ShellSection } from "../components/settings/SettingsShell";
+import { SettingsHostPart } from "../components/SettingsHostFrame";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { ModuleSourceContext } from "../lib/settingsShellContext";
 import { capabilitiesOf } from "../lib/hostGatingView";
 import { setPageContent } from "../lib/pageContent";
 import { settingsSectionGate } from "../lib/settingsGate";
@@ -71,7 +75,7 @@ function NeedsUpgrade({ id, titleKey, missing }: { id: string; titleKey: NonNull
   return (
     <div id={settingsAnchorId(id)}>
       <Section title={t(titleKey)} >
-        <Notice tone="info">{t("modules.needsUpgrade", { feature: missing.join(", ") })}</Notice>
+        <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={missing.join(", ")} /></Notice>
       </Section>
     </div>
   );
@@ -86,6 +90,7 @@ function NeedsUpgrade({ id, titleKey, missing }: { id: string; titleKey: NonNull
  * has them) and is the owner's. Without a target (app pages) the slot mode decides.
  */
 export function SettingsSections({ page, only, except }: { page: SettingsTab; /** Only these item ids (a mixed page placing its halves). */ only?: readonly string[]; /** Sections placed in another group on the same page. */ except?: readonly string[] }) {
+  const { t } = useI18n();
   const entries = useSlot("settings.section");
   const target = useSettingsGateTarget(useContext(TargetHostContext));
   return (
@@ -98,15 +103,38 @@ export function SettingsSections({ page, only, except }: { page: SettingsTab; /*
           if (gate.kind === "notice") return <NeedsUpgrade key={e.item.id} id={e.item.id} titleKey={e.item.titleKey!} missing={gate.missing} />;
           // Each section sits in an anchor (settingsAnchorId(item id)) for settings search.
           const Body = e.item.Section;
-          return (
-            <div key={e.item.id} id={settingsAnchorId(e.item.id)}>
-              <ItemBoundary moduleId={e.moduleId}>
-                <Body />
-              </ItemBoundary>
+          // An optional module's section names its module beside its title, a link to 模块 › it (settings-rules §7);
+          // a required (core) module's does not. `hostPart`: it follows the Settings host (the page header's picker).
+          const def = appModules().modules.find((m) => m.id === e.moduleId);
+          const source = def && !def.required ? <ModuleSourceTag moduleId={e.moduleId} name={def.displayName ?? t(def.titleKey)} /> : null;
+          const inner = <ItemBoundary moduleId={e.moduleId}><Body /></ItemBoundary>;
+          const body = (
+            <div key={e.item.id} id={settingsAnchorId(e.item.id)} data-settings-module={e.moduleId}>
+              <ModuleSourceContext value={source}>{e.item.hostPart ? <SettingsHostPart>{inner}</SettingsHostPart> : inner}</ModuleSourceContext>
             </div>
           );
+          // In the settings shell a module's section is one item of the page's nav row, by its own title (its cards
+          // are not items of their own).
+          return e.item.titleKey && !e.item.navByCards ? <ShellSection key={e.item.id} id={e.item.id} label={t(e.item.titleKey)}>{body}</ShellSection> : body;
         })}
     </>
+  );
+}
+
+/** 「模块 · 聊天气泡」 after an optional module's section title: opens 模块 at that module's row. */
+function ModuleSourceTag({ moduleId, name }: { moduleId: string; name: string }) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      data-module-source={moduleId}
+      title={t("modules.source.open", { name })}
+      onClick={() => services.ui.openSettings("modules", { anchor: `module-${moduleId}` })}
+      className="inline-flex h-[18px] shrink-0 items-center gap-1 rounded-chip bg-surface-2 px-1.5 text-caption leading-none font-medium whitespace-nowrap text-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+    >
+      <Icon name="plugin" size="xs" />
+      {t("modules.source", { name })}
+    </button>
   );
 }
 

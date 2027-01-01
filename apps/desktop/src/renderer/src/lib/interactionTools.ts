@@ -4,7 +4,8 @@
 // changes: cards that already stand alone (a finished delegation, a sent note, a 个人助理 request) still do.
 // The interaction stands alone from its first moment (a running delegation no longer folds first, then jumps out).
 import type { RawItem } from "./timeline";
-import { toolResultObject } from "./taskRows";
+import { agentActionHistory } from "./agentActionHistory";
+import { toolArgs, toolResultObject } from "./taskRows";
 
 /** Writes to another agent or the owner. Older names included (agent_ask, agent_reply, agent_respond, ask_close, set_alarm). */
 export const INTERACTION_TOOLS: ReadonlySet<string> = new Set([
@@ -52,13 +53,21 @@ export function isInteractionTool(item: RawItem, self?: InteractionSelf | null):
   const tool = cutexToolName(item);
   if (tool === null) return false;
   if (ALARM_TOOLS.has(tool)) return !isSelfReminder(item, self);
+  // An agent created with a task: the task goes to it (a delegation, or a first message with task_mode "message"; owner
+  // 2026-12-18: 「委托现在不会被折叠，但是创建 agent 会」). Without a task the agent starts idle: housekeeping, it folds.
+  if (tool === "agent_create") {
+    const args = agentActionHistory(item) ? toolArgs(item) : item.arguments as Record<string, unknown> | undefined;
+    return str(args?.task) !== null;
+  }
   return INTERACTION_TOOLS.has(tool);
 }
 
 /**
  * The work-group `standalone` test of a timeline (lib/workGroups segmentEntries): with the switch on, interactions
- * too; `base` is what already stands alone (modules' cards), unchanged either way.
+ * too; `base` is what already stands alone (modules' cards), unchanged either way. `drawn` (a personal assistant's
+ * chat, lib/paChat; fix 2026-12-05): an interaction stands alone only while a card draws it — a running or refused
+ * pa_request_prepare is an ordinary tool row there, and folds into the line between bubbles with the other steps.
  */
-export function splitStandalone(on: boolean, self: InteractionSelf | null, base: (item: RawItem) => boolean): (item: RawItem) => boolean {
-  return on ? (item) => isInteractionTool(item, self) || base(item) : base;
+export function splitStandalone(on: boolean, self: InteractionSelf | null, base: (item: RawItem) => boolean, drawn?: (item: RawItem) => boolean): (item: RawItem) => boolean {
+  return on ? (item) => base(item) || (isInteractionTool(item, self) && (!drawn || drawn(item))) : base;
 }

@@ -8,8 +8,11 @@ export type IdleVerdict = "stoppable" | "caution" | "blocked";
 export type IdleReason =
   | "offline" | "activeTurn" | "threadBusy" | "ownerQueue" | "handlingDelegation" | "delegationsWaiting"
   | "pendingRequest" | "openQuestion" | "backgroundWork" | "tooRecent"
-  | "awaitingDelegations" | "scheduledAlarm" | "runningJobs" | "director" | "backgroundUnknown"
-  | "ownerStartOnly" | "ownsServices"
+  | "awaitingDelegations" | "scheduledAlarm" | "scheduledServiceNotice" | "runningJobs" | "director" | "backgroundUnknown"
+  | "ownsServices"
+  // Older backends (r339 and before) only: an explicit-launch agent only the owner starts again. Newer ones send the
+  // 主人启动锁 as `ownerStartLocked` on the row instead (shared/ownerStartLock).
+  | "ownerStartOnly"
   // Desktop-local (the sidebar pin is device-local): a caution added by the desktop.
   | "pinned";
 
@@ -22,6 +25,13 @@ export interface IdleAgent {
   idleSecs: number | null;
   verdict: IdleVerdict;
   reasons: IdleReason[];
+  /** cutex runtime-owner-start-lock: only the owner starts it (absent = off, and on older backends). */
+  ownerStartLocked?: boolean;
+}
+
+/** Only the owner starts this agent again: the 主人启动锁, or an older backend's `ownerStartOnly` note. */
+export function ownerStartsOnly(row: Pick<IdleAgent, "reasons" | "ownerStartLocked">): "locked" | "legacy" | null {
+  return row.ownerStartLocked === true ? "locked" : row.reasons.includes("ownerStartOnly") ? "legacy" : null;
 }
 
 export interface IdleRuntimes {

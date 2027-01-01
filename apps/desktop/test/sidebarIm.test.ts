@@ -195,11 +195,12 @@ describe("rail toggle (Ctrl/⌘+B) and prefs", () => {
     expect(again.getUiPrefs().sidebarRail).toBe(false);
   });
 
-  it("a sidebar stored hidden comes back as the rail; 消息预览 defaults to every row", async () => {
+  it("a sidebar stored hidden comes back as the rail; 消息预览 defaults to every row but a stored value never widens", async () => {
     storage.set("cutex-desktop.ui", JSON.stringify({ sidebarOpen: false, rowPreview: "director" }));
     const prefs = await import("../src/renderer/src/lib/prefs");
-    expect(prefs.getUiPrefs()).toMatchObject({ sidebarOpen: true, sidebarRail: true, rowPreview: "all" });
+    expect(prefs.getUiPrefs()).toMatchObject({ sidebarOpen: true, sidebarRail: true, rowPreview: "director" });
     expect(prefs.migrateRowPreview("director", 1)).toBe("director");
+    expect(prefs.migrateRowPreview("director", undefined)).toBe("director");
     expect(prefs.migrateRowPreview("off", undefined)).toBe("off");
     expect(prefs.migrateRowPreview(undefined, undefined)).toBe("all");
     expect(prefs.migrateSidebarRail({ sidebarRail: true })).toEqual({ sidebarOpen: true, sidebarRail: true });

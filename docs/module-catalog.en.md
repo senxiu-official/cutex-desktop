@@ -18,7 +18,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### Subagents (`subagents`)
 
 - What it does: Working subagents, shown in the status row and capsule
-- Shows up in: Shelf tab, Status row, Timeline
+- Shows up in: Shelf tab, Status row, Timeline, Settings section
 - Default: on
 - Lean: kept
 
@@ -67,14 +67,14 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### Jobs (`jobs`)
 
 - What it does: Background jobs on the host, shown in the status row and capsule; Linux hosts only
-- Shows up in: Sidebar entry, Page, Status row
+- Shows up in: Sidebar entry, Page, Status row, Timeline
 - Default: on
 - Needed by: NCI remote jobs
 - Lean: turned off
 
 ### Workflows (`workflows`)
 
-- What it does: Orchestration scripts agents write when you ask for one: approve the run plan, follow each step's progress and result, stop or continue (needs cutex workflows)
+- What it does: Orchestration scripts agents write when you ask for one: approve the run plan, follow each step's progress and result, stop or continue (needs TethysUNE Core workflows)
 - Shows up in: Sidebar entry, Page
 - Default: off
 - Lean: turned off
@@ -100,10 +100,37 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - Default: on
 - Lean: turned off
 
-### Claude Science (`claude-science`)
+### Loadout (`work-modes`)
 
-- What it does: Run several Claude Science accounts side by side on a host: one cutex managed service per account, with its own directory and login, opened in the in-app browser
-- Shows up in: Sidebar entry, Page
+- What it does: Save and switch collaboration rules per project: who may wake or delegate to whom, how each agent receives, and isolation. A loadout can only narrow existing permissions. Kept on the project's host; shown when the host supports it.
+- Shows up in: Project tab
+- Default: on
+- Lean: turned off
+
+### Allowed accounts (`profile-scope`)
+
+- What it does: Limit which accounts a project's members may use and set the project's default account. The director and the deputy can only pick allowed accounts when they create or replace members; you can still pick another account for a single member, and that member is marked as outside the scope. Kept on the project's host.
+- Shows up in: Project tab
+- Default: on
+- Lean: turned off
+
+### Owner variables (`owner-variables`)
+
+- What it does: Values you set (such as whether to run extra checks) that agents read with the read-only owner_variable tool instead of asking you again. Off by default; turn it on for the whole host or for single projects.
+- Shows up in: Conversation toolbar, Timeline, Project tab, Settings page
+- Default: on
+- Lean: turned off
+
+### Project agendas (`agenda`)
+
+- What it does: Keep a project's directions: a goal, a dated one-line status, notes and references, and what the delegations filed under each returned. Turned on per project; the switch is saved on the project's host.
+- Shows up in: Timeline, Project tab, Project overview card, Delegation card, Routing approval, Settings page
+- Default: optional, included with the app, off
+
+### Member requests (`member-requests`)
+
+- What it does: Project members (the deputy included) ask the Director for a decision, staffing or assistance instead of sending the Director a delegation. The Director can answer, decline, ask for details or take it on to coordinate. Turned on per project; the switch is saved on the project's host.
+- Shows up in: Project tab
 - Default: optional, included with the app, off
 
 ## Browsing & files
@@ -124,7 +151,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Terminal (`terminal`)
 
-- What it does: Open a terminal for the agent workspace in the Shelf, run by cutex on the host
+- What it does: Open a terminal for the agent workspace in the Shelf, run by TethysUNE Core on the host
 - Shows up in: Shelf tab, Code block button
 - Default: on
 - Lean: kept
@@ -138,16 +165,16 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Browser (`browser`)
 
-- What it does: Browse web pages and cutex services with separate browsing environments for each host
+- What it does: Browse web pages and TethysUNE Core services with separate browsing environments for each host
 - Shows up in: Shelf tab, Timeline, Tray button, Settings page
 - Default: on
-- Needed by: Claude Science, WhatsApp
+- Needed by: WhatsApp
 - Lean: turned off
 
-### Search old tasks (`session-search`)
+### Message search (`session-search`)
 
-- What it does: Search old tasks on a page: filter, preview, then open the conversation at that turn
-- Shows up in: Page
+- What it does: Search the message history of every conversation: filter, preview, then open the conversation at that turn
+- Shows up in: Sidebar entry, Page
 - Default: on
 - Lean: turned off
 
@@ -168,7 +195,14 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### Bookmarks (`bookmarks`)
 
 - What it does: Save references to peek at content or focus existing tools; stored in the desktop app.
-- Shows up in: Shelf tab, Conversation toolbar, Timeline, Desktop widget, Tray button, Settings section
+- Shows up in: Shelf tab, Status row, Conversation toolbar, Timeline, Desktop widget, Tray button, Settings section
+- Default: on
+- Lean: turned off
+
+### Message popout (`message-popout`)
+
+- What it does: Adds “Open in popout” to a message's action bar and context menu: the message in a small window of its own, shown as in the conversation.
+- Shows up in: Settings section
 - Default: on
 - Lean: turned off
 
@@ -217,15 +251,15 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### WhatsApp (`whatsapp`)
 
-- What it does: Keeps WhatsApp Web open in this computer's Cutex browser and sends a service notification for new messages. Leave it off if you don't use WhatsApp
-- Shows up in: Settings page
+- What it does: Keeps WhatsApp Web open in this computer's TethysUNE browser and sends a service notification for new messages. Leave it off if you don't use WhatsApp
+- Shows up in: Shelf tab, Settings page
 - Default: optional, included with the app, off
 
 ## Input
 
-### Feature Profiles (`feature-profiles`)
+### Feature accounts (`feature-profiles`)
 
-- What it does: Model endpoints only app features (such as prompt enhance) use; managed in Settings → Profiles, agents can't see or use them
+- What it does: Manage model endpoints for app features such as prompt enhancement under Settings → Accounts. These endpoints are unavailable to agents.
 - Shows up in: Settings section
 - Default: on
 - Lean: turned off
@@ -239,31 +273,10 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ## Hosts & runtimes
 
-### Installed runtimes (`runtimes`)
-
-- What it does: View runtime versions and the agents using each version
-- Shows up in: Settings section
-- Default: on
-- Lean: kept
-
 ### Agent runtime upgrades (`runtime-packages`)
 
 - What it does: Upgrade idle agents to the new runtime
-- Shows up in: Settings section
-- Default: on
-- Lean: kept
-
-### Backend updates (`backend-upgrade`)
-
-- What it does: View, download, install and roll back the cutex release on a host
-- Shows up in: Settings page
-- Default: on
-- Lean: kept
-
-### Desktop updates (`updater`)
-
-- What it does: Check desktop app updates and view error logs
-- Shows up in: Settings page
+- Shows up in: nothing of its own (serves other features)
 - Default: on
 - Lean: kept
 
@@ -274,23 +287,30 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - Default: on
 - Lean: kept
 
-### Claude accounts (`claude-accounts`)
+### Quota alerts (`quota-alerts`)
 
-- What it does: Settings → Profiles → Claude accounts: independent Claude logins and API keys, login guide and quota; add a subscription right beside a profile's account select (cutex claude-accounts)
-- Shows up in: Settings section, Profile field button
-- Default: on
-- Lean: kept
-
-### Kimi accounts (`kimi-accounts`)
-
-- What it does: Manage Kimi subscription logins; each account keeps a separate login on the host for Kimi profiles
+- What it does: Whether the host sends quota alerts ("runs out around HH:MM") to the Director and agents: always, for a window turned on for this cycle, or never (the default). The usage panel and your own notices are not affected.
 - Shows up in: Settings section
 - Default: on
 - Lean: turned off
 
-### Host links (`peers`)
+### Claude subscriptions & API (`claude-accounts`)
 
-- What it does: Pair with other cutex hosts: invite / join, per-peer export and review policy, remote agents, audit; delegations show the peer origin and sync state
+- What it does: Manage separate Claude subscriptions, API accounts, sign-in and quota in Settings → Accounts. Add a subscription from the Claude account picker on an account’s page.
+- Shows up in: Settings section, Account field button
+- Default: on
+- Lean: kept
+
+### Kimi subscriptions (`kimi-accounts`)
+
+- What it does: Manage Kimi subscriptions: each keeps its own login on the host and can serve several accounts
+- Shows up in: Settings section
+- Default: on
+- Lean: turned off
+
+### Cross-host collaboration (`peers`)
+
+- What it does: Whether agents on other TethysUNE Core hosts can reach this host: invite / join, each host's export and review policy, what the other host shares, audit; delegations show where they came from and their sync state
 - Shows up in: Settings section
 - Default: on
 - Lean: turned off
@@ -304,26 +324,26 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Network proxy (`proxy`)
 
-- What it does: Set proxies for the desktop app's updates and network requests on the selected host; profiles can override the host proxy
+- What it does: Choose proxies for desktop downloads and host requests, and review account and browser routing
 - Shows up in: Settings page, Settings section
 - Default: on
 - Lean: turned off
 
 ### Users (`users`)
 
-- What it does: Settings → Hosts: this host's users and grants (which projects and agents they see, whether they may send), who each device and linked host belongs to; non-owner connections hide host pages, the timeline says who sent a message
+- What it does: Settings → Hosts: this host's users and grants (which projects and agents they see, whether they may send), who each device and paired host belongs to; non-owner connections hide host pages, the timeline says who sent a message
 - Shows up in: Project tab, Settings section
 - Default: on
 - Lean: turned off
 
 ### Import from CC Switch (`profile-import`)
 
-- What it does: Import Claude Code and Codex provider configurations from CC Switch on the host as profiles, keeping the original configurations
+- What it does: Import Claude Code and Codex provider configurations from CC Switch on the host as accounts, keeping the original configurations
 - Shows up in: Settings section
 - Default: on
 - Lean: turned off
 
-### Runtime configuration (`codex-config`)
+### MCP & skills (`codex-config`)
 
 - What it does: Plugins, MCP servers, skills and hooks of each runtime; skills can be copied between Codex and Claude
 - Shows up in: Settings page
@@ -361,10 +381,23 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Opening (`intro`)
 
-- What it does: The opening above a conversation's first turn: the profile's portrait and greeting; also the portraits on the New agent and Quick start pages
+- What it does: The opening above a conversation's first turn: the account's portrait and greeting; also the portraits on the New agent and Quick start pages
 - Shows up in: Timeline
 - Default: on
 - Lean: turned off
+
+### Working indicator (`working-indicator`)
+
+- What it does: While agents work, the "Working" line at the bottom of the conversation shows your own text and animation, like a game's loading caption. Turn it off to get the original back.
+- Shows up in: Timeline, Settings page
+- Default: off
+- Lean: turned off
+
+### Chat bubbles (`chat-bubbles`)
+
+- What it does: Choose bubble styles for the messages you send and for each personal assistant's replies. Bubble packs come from your phone or a file and are stored on the host, so your phone and desktop match.
+- Shows up in: Timeline, Personal assistant settings card, Settings page, Settings section
+- Default: optional, included with the app, off
 
 ### Desk pet (`desk-pet`)
 
@@ -383,7 +416,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Status capsule (`status-capsule`)
 
-- What it does: The floating status capsule over the conversation, optional. While it is off, items placed in the capsule show in the status row; its position, size and each item's choice are kept
+- What it does: Shows a floating status capsule above the conversation. When disabled, its items appear in the status row. Position, size, and content settings are retained.
 - Shows up in: Settings page
 - Default: off
 - Lean: turned off
@@ -394,7 +427,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 - What it does: The Projects page and its sidebar entry: overview, agents, delegations, memory, settings
 - Shows up in: Sidebar entry, Page, Timeline, Settings section
-- Default: required, always on: Project settings, members, memory and director rotation open from here
+- Default: required, always on: Project settings, members, memory and changing the director open from here
 
 ### Approvals (`approvals`)
 
@@ -414,6 +447,24 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 - Shows up in: Settings page
 - Default: required, always on: Clean-up confirmations, receipts and retries must stay in reach
 
+### Installed runtimes (`runtimes`)
+
+- What it does: View runtime versions and the agents using each version
+- Shows up in: Settings section
+- Default: required, always on: The only place that shows which runtimes a host has and which one each agent uses
+
+### Backend updates (`backend-upgrade`)
+
+- What it does: View, download, install and roll back the TethysUNE Core release on a host
+- Shows up in: Settings page
+- Default: required, always on: The only way to update or roll back TethysUNE Core on a host
+
+### Desktop updates (`updater`)
+
+- What it does: Check desktop app updates and view error logs
+- Shows up in: Settings page
+- Default: required, always on: The only way to update this desktop app; its error logs open here too
+
 ### App shell (`shell`)
 
 - What it does: Manage general settings, appearance, notifications and other desktop app preferences
@@ -423,7 +474,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 ### Conversation (`conversation`)
 
 - What it does: Timeline and composer
-- Shows up in: Shelf tab, Timeline, Settings page
+- Shows up in: Shelf tab, Status row, Conversation toolbar, Timeline, Settings page
 - Default: core, always on
 
 ### Connection (`connection`)
@@ -434,13 +485,13 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Agent config (`agent-config`)
 
-- What it does: Manage profiles, creation defaults, shared instructions and collaboration
+- What it does: Manage accounts, creation defaults, shared instructions and collaboration
 - Shows up in: Sidebar entry, Page, Settings page
 - Default: core, always on
 
 ### Notifications (`notifications`)
 
-- What it does: Set event levels, delivery methods and desktop app alerts
+- What it does: Set completed turns, owner notifications and alerts on this device, plus event levels and notification methods
 - Shows up in: Settings page, Notification method
 - Default: core, always on
 
@@ -452,7 +503,7 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### Performance log (`perf-log`)
 
-- What it does: One entry whenever the UI stalls for more than 100 ms: when, what was on screen, what you just did and which code took longest. Kept on this computer only, never sent
+- What it does: Records UI stalls longer than 100 ms, including the time, visible UI, last action, and the code that took longest. Records are stored only on this device.
 - Shows up in: Settings section
 - Default: core, always on
 
@@ -464,18 +515,24 @@ Quick setup: Lean keeps only what day-to-day work needs; Recommended is each mod
 
 ### About & known issues (`about`)
 
-- What it does: View known issues, release notes, project links and licenses
+- What it does: View known issues, release notes of earlier versions, project links and licenses
 - Shows up in: Settings section
 - Default: core, always on
 
 ### Introduction and update summaries (`onboarding`)
 
-- What it does: Get to know Cutex and see what's changed in each release.
+- What it does: Get to know TethysUNE and see what's changed in each release.
 - Shows up in: Settings page, Settings section
 - Default: core, always on
 
 ### Get started (`start`)
 
-- What it does: The first-run steps (connect a host, set up a Profile, send the first message), Try next, Customize your desktop and the sample project.
+- What it does: The Get started checklist (connect a host, set up an account, your first agent, a project team) and its sidebar bubble, Try next, Customize your desktop and the sample project.
 - Shows up in: Page, Settings section
+- Default: core, always on
+
+### Maintenance upgrade (`host-maintenance`)
+
+- What it does: Pause every agent on the host, switch to a verified backend build, then bring everything back in two stages
+- Shows up in: Timeline, Tray button, Settings section
 - Default: core, always on

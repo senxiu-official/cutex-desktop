@@ -44,6 +44,23 @@ export class BackgroundWorkProjection {
   private generations = new Map<string, number>();
   private changes = new Map<string, BackgroundWorkChange>();
   private diagnostics = new Map<string, ClaudeDiagnosticsChange>();
+  // Status patches replace rows without changing their positions. A fresh list
+  // (including a reorder or an archive) gets its own index on first use.
+  private positions = new WeakMap<Row[], Map<string, number[]>>();
+
+  private index(rows: Row[]) {
+    let index = this.positions.get(rows);
+    if (!index) {
+      index = new Map<string, number[]>();
+      for (const [i, row] of rows.entries()) {
+        const hits = index.get(row.cutexSessionId);
+        if (hits) hits.push(i);
+        else index.set(row.cutexSessionId, [i]);
+      }
+      this.positions.set(rows, index);
+    }
+    return index;
+  }
 
   /** Advance the session's fence to `generation` (dropping overlays of older generations); false = older. */
   private fence(id: string, generation: number): boolean {
@@ -65,7 +82,9 @@ export class BackgroundWorkProjection {
     if (this.fence(change.cutexSessionId, change.runtimeGeneration)) this.diagnostics.set(change.cutexSessionId, change);
   }
 
-  project<T extends Snapshot>(snapshot: T): T {
+  /** Full reads always advance every fence. A status update on the displayed
+   *  snapshot only needs the sessions whose overlays just changed. */
+  project<T extends Snapshot>(snapshot: T, changed?: ReadonlySet<string>): T {
     const patch = <R extends Row>(row: R): R => {
       // Reduced/legacy archived resources may omit runtime information entirely.
       if (!row.runtime || !Number.isSafeInteger(row.runtime.runtimeGeneration)) return row;
@@ -95,12 +114,17 @@ export class BackgroundWorkProjection {
     };
     const list = <R extends Row>(rows: R[]): R[] => {
       let result = rows;
-      rows.forEach((row, i) => {
+      const apply = (row: R, i: number) => {
         const next = patch(row);
         if (next === row) return;
         if (result === rows) result = rows.slice();
         result[i] = next;
-      });
+      };
+      if (changed) {
+        const index = this.index(rows);
+        for (const id of changed) for (const i of index.get(id) ?? []) apply(rows[i]!, i);
+        if (result !== rows) this.positions.set(result, index);
+      } else rows.forEach(apply);
       return result;
     };
     const active = list(snapshot.active), retired = list(snapshot.retired);

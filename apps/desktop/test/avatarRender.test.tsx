@@ -76,9 +76,10 @@ describe("Avatar status", () => {
     expect(badge.style.height).toBe("7px");
   });
 
-  it("presence: offline grey, unknown hollow dot with its title, online green dot", () => {
+  it("presence: offline fades the face, unknown hollow dot with its title, online green dot", () => {
     draw({ status: { presence: "offline" } });
-    expect(q("[data-avatar-status]")?.className).toContain("grayscale");
+    expect(q("[data-avatar-status]")?.className).not.toMatch(/grayscale|opacity/);
+    expect(q("[data-avatar-fade]")?.dataset.avatarFade).toBe("0.3");
     draw({ status: { presence: "unknown" } });
     expect(q("[data-status-unknown]")?.title).toBe("status.unknown");
     expect(q("[data-avatar-dot='unknown']")).not.toBeNull();
@@ -231,3 +232,42 @@ describe("StatusAvatar maps a sidebar signal", () => {
      expect(q("[data-avatar='letter']")).not.toBeNull();
    });
  });
+
+describe("option 甲 (owner 2026-12-10): the model colour stays, status is brightness, shape and motion", () => {
+  it("an offline tile keeps its model frame, drops its background and fades its letters to 30 %", () => {
+    minorDot = true;
+    draw({ size: 28, status: { presence: "offline" } });
+    const tile = q("[data-minor-tile]")!;
+    expect(tile.style.boxShadow).toBe("inset 0 0 0 1.5px var(--prov-gemini)");
+    expect(tile.style.background).toBe("transparent");
+    expect(tile.style.color).toContain("25%");
+    expect(tile.dataset.avatarFade).toBe("0.3");
+    expect(q("[data-avatar-status]")!.className).not.toMatch(/grayscale|opacity/);
+  });
+
+  it("an offline round face keeps its edge and fades only its content; unknown fades to 45 %", () => {
+    draw({ size: 38, status: { presence: "offline" } });
+    const face = q("[data-avatar='emoji']")!;
+    expect(face.style.background).toBe("transparent");
+    expect(q("[data-avatar-edge]")!.style.boxShadow).toBe("inset 0 0 0 1.5px var(--prov-gemini)");
+    expect(q("[data-avatar-content]")!.style.opacity).toBe("0.3");
+    draw({ size: 38, status: { presence: "unknown" } });
+    expect(q("[data-avatar-content]")!.style.opacity).toBe("0.45");
+    expect(q("[data-avatar-dot='unknown']")).not.toBeNull();
+    draw({ size: 38, status: { presence: "online" } });
+    expect(q("[data-avatar-content]")).toBeNull();
+  });
+
+  it("a small face keeps a 1 px frame; the running ring sits 2 px further out (1 px under 24 px)", () => {
+    draw({ size: 20, status: { running: true } });
+    expect(q("[data-avatar-edge]")!.style.boxShadow).toBe("inset 0 0 0 1px var(--prov-gemini)");
+    expect(q(".agent-ring")!.style.inset).toBe("-4px");
+    draw({ size: 38, status: { running: true } });
+    expect(q(".agent-ring")!.style.inset).toBe("-5px");
+    minorDot = true;
+    draw({ size: 28, status: { running: true } });
+    expect(q(".agent-ring-tile")!.style.inset).toBe("-4px");
+    draw({ size: 20, status: { running: true } });
+    expect(q(".agent-ring-tile")!.style.inset).toBe("-3px");
+  });
+});

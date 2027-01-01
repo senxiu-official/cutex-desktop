@@ -5,7 +5,7 @@
 
 /** Error text of a cleanup-plan read main gave up on (~20 s); the renderer shows 「暂时读不出 · 重试」 for it. */
 export const RUNTIME_PRUNE_PLAN_TIMEOUT = "runtime prune plan read timed out";
-export { RUNTIME_PRUNE_FEATURE, type RuntimePruneKind, type RuntimePruneVersion, type RuntimePruneClaudeProcesses, type RuntimePrunePlan, type RuntimePruneResult } from "@cutex-desktop/cutex-client";
+export { RUNTIME_PRUNE_FEATURE, RUNTIME_PRUNE_UNDO_FEATURE, RUNTIME_UPGRADE_ARCHIVED_FEATURE, type RuntimePruneKind, type RuntimePruneVersion, type RuntimePruneReference, type RuntimePruneClaudeProcesses, type RuntimePrunePlan, type RuntimePruneResult } from "@cutex-desktop/cutex-client";
 
 /** cutex capability of `GET /v2/runtimes`. */
 export const RUNTIMES_FEATURE = "runtimes-view";
@@ -49,8 +49,11 @@ export interface RuntimesWireEntry {
   archivedAgentCount?: number | null;
 }
 
+export type ManagedTelemetry = Partial<Record<"native" | "claude" | "antigravity" | "kimi" | "dsh", "off" | "unknown">>;
+
 /** `GET /v2/runtimes` reply. */
 export interface RuntimesWire {
+  managedTelemetry?: ManagedTelemetry;
   hostId?: string;
   native?: RuntimesWireEntry[] | null;
   claude?: RuntimesWireEntry[] | null;
@@ -84,6 +87,7 @@ export interface InstalledRuntime {
 }
 
 export interface RuntimesView {
+  managedTelemetry?: ManagedTelemetry;
   /** In cutex's order: its version sort, newest first (the release label is not a version: r260 can be 0.160.0-r52.4). */
   native: InstalledRuntime[];
   claude: InstalledRuntime[];
@@ -134,7 +138,16 @@ function adaptList(list: unknown): InstalledRuntime[] {
 export function adaptRuntimes(raw: unknown): RuntimesView | null {
   if (!raw || typeof raw !== "object") return null;
   const w = raw as RuntimesWire;
-  return { native: adaptList(w.native), claude: adaptList(w.claude) };
+  const view: RuntimesView = { native: adaptList(w.native), claude: adaptList(w.claude) };
+  const policy = w.managedTelemetry;
+  if (policy && typeof policy === "object" && !Array.isArray(policy)) {
+    const status: ManagedTelemetry = {};
+    for (const id of ["native", "claude", "antigravity", "kimi", "dsh"] as const) {
+      if (policy[id] === "off" || policy[id] === "unknown") status[id] = policy[id];
+    }
+    view.managedTelemetry = status;
+  }
+  return view;
 }
 
 /** The selected (default) entry of a list, or null. */

@@ -1,8 +1,8 @@
 // 「⋯ 更多」 in a hover bar (docs/desktop-modules.md §19.8): the `ref.action` items for what the bar is
 // about (a turn), as a menu. Only shown when some action applies to the ref kind; the ref is built when
 // the menu opens (current title / ordinal).
-import { MoreHorizontal } from "lucide-react";
 import { useI18n } from "../i18n";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import type { CutexRef } from "../modules/slots";
 import { openMenuFrom } from "../lib/contextMenu";
 import { refActionEntries, useHasRefActions } from "../lib/refActions";
@@ -47,7 +47,7 @@ export function RefMoreButton({ kind, build }: { kind: string; build(): CutexRef
       onClick={(e) => openMenuFrom(e.currentTarget, refActionEntries(build()))}
       className="flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-surface-2 hover:text-foreground"
     >
-      <MoreHorizontal size={14} />
+      <ICONS.more size={14} />
     </button>
   );
 }

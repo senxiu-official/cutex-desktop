@@ -7,8 +7,8 @@ import type { MessageKey } from "../i18n";
 import { confirmDialog } from "./contextMenu";
 import { hostApi } from "./hostLists";
 import { showShelfToast } from "./shelves";
-import { useApp } from "../store";
-import { creditToUse, hasResetCredits as hasCredits, newIdempotencyKey, soonestExpiry, usableCredits, type ResetCreditsView, type ResetOutcome } from "../../../shared/resetCredits";
+import { withCode } from "./unknownCode";
+import { creditTarget, creditsAt, hasResetCredits as hasCredits, newIdempotencyKey, readRulesOutUse, soonestExpiry, targetStillUsable, type ResetCredit, type ResetCreditsView, type ResetOutcome } from "../../../shared/resetCredits";
 import { useEffect } from "react";
 
 export { RESET_CREDITS_FEATURE, hasResetCredits } from "../../../shared/resetCredits";
@@ -88,13 +88,26 @@ export function expiryText(expiresAt: number, locale: string, now = Date.now()):
   return soon ? d.toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString(locale, { month: "short", day: "numeric" });
 }
 
-/** One line: 「重置券 2 张 · 最早 5月 3日 到期」 / 「没有重置券」 / why it is not supported. */
-export function summaryText(view: ResetCreditsView, t: T, locale: string): string {
+/** Within two days of its expiry: the popover's detail and line make it stand out (same bound as expiryText). */
+export function expiresSoon(expiresAt: number, now = Date.now()): boolean {
+  return expiresAt * 1000 - now < 2 * 86_400_000;
+}
+
+/** Local date and time, always both: 「12月27日 14:00」 (the popover's credit detail). */
+export function expiryFull(at: number, locale: string): string {
+  return new Date(at * 1000).toLocaleString(locale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/** One line at `now`: 「重置券 2 张 · 最早 5月 3日 到期」 / 「没有重置券」 / why it is not supported. Credits past their
+ *  expiry since the read are off the count; when unlisted ones may have expired too: 「重置券最多 N 张 · 待刷新」. */
+export function summaryText(view: ResetCreditsView, t: T, locale: string, now = Date.now()): string {
   if (!view.supported) return t(`resets.unsupported.${view.unsupportedReason ?? "provider"}` as MessageKey);
-  if (view.availableCount === null) return view.error ? t("resets.unknown") : t("resets.loading");
-  if (view.availableCount <= 0) return t("resets.none");
-  const soonest = soonestExpiry(view);
-  return soonest !== null ? t("resets.countExpiring", { n: view.availableCount, at: expiryText(soonest, locale) }) : t("resets.count", { n: view.availableCount });
+  const at = creditsAt(view, now);
+  if (at.count === null) return view.error ? t("resets.unknown") : t("resets.loading");
+  if (at.count <= 0) return t("resets.none");
+  if (at.pending) return t("resets.countPending", { n: at.count });
+  const soonest = soonestExpiry(view, now);
+  return soonest !== null ? t("resets.countExpiring", { n: at.count, at: expiryText(soonest, locale, now) }) : t("resets.count", { n: at.count });
 }
 
 /** Whose limits a use resets: Codex = this profile's ChatGPT login; Claude = the Claude account (shared by its profiles). */
@@ -106,14 +119,19 @@ export function accountText(view: ResetCreditsView, t: T): string {
   return t("resets.account.codex", { profile: view.profile.name });
 }
 
-/** The confirm dialog's text (cannot be undone; which account; what is left). */
-export function confirmText(view: ResetCreditsView, t: T, locale: string): string {
-  const credit = usableCredits(view)[0];
+/** The confirm dialog's text (cannot be undone; which account; what is left at `now`; when the credit it uses expires). */
+export function confirmText(view: ResetCreditsView, credit: ResetCredit | null, t: T, locale: string, now = Date.now()): string {
+  const at = creditsAt(view, now);
+  const n = at.count ?? 0;
+  const expires = credit?.expiresAt ? expiryText(credit.expiresAt, locale, now) : null;
+  const left = at.pending
+    ? expires ? t("resets.confirm.leftPendingExpiring", { n, at: expires }) : t("resets.confirm.leftPending", { n })
+    : expires ? t("resets.confirm.leftExpiring", { n, at: expires }) : t("resets.confirm.left", { n });
   const lines = [
     t("resets.confirm.title"),
     t("resets.confirm.account", { account: accountText(view, t) }),
     t(view.provider === "claude" ? "resets.confirm.effectClaude" : "resets.confirm.effectCodex"),
-    credit?.expiresAt ? t("resets.confirm.leftExpiring", { n: view.availableCount ?? 0, at: expiryText(credit.expiresAt, locale) }) : t("resets.confirm.left", { n: view.availableCount ?? 0 }),
+    left,
     t("resets.confirm.final"),
   ];
   return [lines[0], lines.slice(1).join("\n")].join("\n\n");
@@ -124,46 +142,69 @@ export function outcomeText(outcome: ResetOutcome, t: T, left: number | null): s
   return t(`resets.outcome.${outcome}` as MessageKey);
 }
 
-/** A refusal before anything ran (bad request / unsupported / one already running): certainly no credit used. */
-export function refusedBeforeUse(e: unknown): boolean {
-  return /\b(400|409)\b/.test(e instanceof Error ? e.message : String(e));
-}
-
-/**
- * The toast for a use that threw. Only a certain refusal says so, with cutex's reason. Anything else may have used the
- * credit at the provider (the retry reuses its key), so it says the result is unconfirmed and to look at the limits and
- * the credits left — not 「未能用重置券」 (audit 2026-12-01; the schedule's history says 「结果未知」 alike).
- */
-export function failureText(e: unknown, t: T): string {
-  if (refusedBeforeUse(e)) return t("resets.outcome.failed", { error: e instanceof Error ? e.message : String(e) });
-  return t("resets.outcome.unconfirmed");
-}
-
 // A click whose reply never came may still have used a credit: its retry reuses the key, so cutex /
 // the provider answer alreadyRedeemed instead of using a second one.
 const uncertainKeys = new Map<string, { key: string; at: number }>();
 const RETRY_KEY_MS = 15 * 60_000;
 
-/** The owner clicked 「用一张」: confirm, use, toast, re-read. Never called without a click. */
+/** Not used: say why and read the credits again, so the owner decides on the latest list. */
+function stopUse(hostId: string, profile: string, text: string): void {
+  showShelfToast(text);
+  void loadResetCredits(hostId, profile, true);
+}
+
+/**
+ * The owner clicked 「用一张」: confirm, use, toast, re-read. Never called without a click. The credit is chosen once, before
+ * the dialog that names its expiry, and that one is what the request asks for (review a014f1e87). Past its expiry or no
+ * longer listed by the time the owner confirms: nothing is used, the owner is told and the credits are read again;
+ * never another credit, and never the server's pick unless only the count was known when the dialog opened.
+ */
 export async function spendResetCredit(o: { hostId: string; profile: string; view: ResetCreditsView; t: T; locale: string; afterReset?: () => void }): Promise<void> {
   const { hostId, profile, view, t, locale } = o;
   const key = keyOf(hostId, profile);
   if (useResetCredits.getState().using[key]) return;
-  const ok = await confirmDialog(confirmText(view, t, locale), true, { ok: t("resets.confirm.ok"), cancel: t("dialog.cancel") });
+  const shownAt = Date.now();
+  const target = creditTarget(view, shownAt);
+  // Every listed credit has passed its expiry (the line had not caught up yet): nothing to confirm.
+  if (!target) return stopUse(hostId, profile, t("resets.stopped.gone"));
+  const ok = await confirmDialog(confirmText(view, target.credit, t, locale, shownAt), true, { ok: t("resets.confirm.ok"), cancel: t("dialog.cancel") });
   if (!ok) return;
+  if (useResetCredits.getState().using[key]) return;
+  const latest = useResetCredits.getState().views[key];
+  if (target.credit) {
+    const still = targetStillUsable(target.credit, latest, Date.now());
+    const expiresAt = target.credit.expiresAt;
+    if (still === "expired" && expiresAt !== null) return stopUse(hostId, profile, t("resets.stopped.expired", { at: expiryFull(expiresAt, locale) }));
+    if (still !== "ok") return stopUse(hostId, profile, t("resets.stopped.gone"));
+  } else if (latest && latest !== view && (readRulesOutUse(latest) || creditsAt(latest, Date.now()).count === 0)) {
+    return stopUse(hostId, profile, t("resets.stopped.gone"));
+  }
   const pending = uncertainKeys.get(key);
   const idempotencyKey = pending && Date.now() - pending.at < RETRY_KEY_MS ? pending.key : newIdempotencyKey();
   uncertainKeys.set(key, { key: idempotencyKey, at: pending?.key === idempotencyKey ? pending.at : Date.now() });
   useResetCredits.setState((s) => ({ using: { ...s.using, [key]: true } }));
   try {
-    const result = await hostApi(hostId).consumeResetCredit(profile, { idempotencyKey, creditId: creditToUse(view) });
+    const result = await hostApi(hostId).consumeResetCredit(profile, { idempotencyKey, creditId: target.credit?.id ?? null });
+    if (result.outcome === "unconfirmed" || result.outcome === "inProgress") {
+      showShelfToast(result.outcome === "inProgress"
+        ? t("resets.outcome.inProgress")
+        : withCode(t, t("resets.outcome.unconfirmed"), result.code));
+      return;
+    }
     uncertainKeys.delete(key);
-    const left = result.resetsLeft ?? (view.availableCount !== null ? Math.max(0, view.availableCount - 1) : null);
+    if (result.outcome === "invalidRequest" || result.outcome === "unsupported") {
+      const error = t(result.outcome === "unsupported" ? "resets.outcome.unsupported" : "resets.outcome.invalidRequest");
+      showShelfToast(t("resets.outcome.failed", { error }));
+      return;
+    }
+    // Only cutex's own figure, or a count that was certain: an upper bound awaiting a read (「最多 N 张」) says no
+    // number after the use (review 6cd527efa: 「最多 3 张」 became 「还剩 2 张」).
+    const counted = creditsAt(view, shownAt);
+    const left = result.resetsLeft ?? (counted.count !== null && !counted.pending ? Math.max(0, counted.count - 1) : null);
     showShelfToast(outcomeText(result.outcome, t, result.outcome === "reset" || result.outcome === "alreadyRedeemed" ? left : null));
     if (result.outcome === "reset" || result.outcome === "alreadyRedeemed") o.afterReset?.();
-  } catch (e) {
-    if (refusedBeforeUse(e)) uncertainKeys.delete(key);
-    useApp.getState().notify(failureText(e, t), "error");
+  } catch {
+    showShelfToast(t("resets.outcome.unconfirmed"));
   } finally {
     useResetCredits.setState((s) => ({ using: { ...s.using, [key]: false } }));
     void loadResetCredits(hostId, profile, true);

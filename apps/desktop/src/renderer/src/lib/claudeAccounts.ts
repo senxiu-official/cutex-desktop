@@ -20,6 +20,9 @@ import type { ProfileKind } from "./profileKind";
 export const CLAUDE_ACCOUNTS_SECTION = "claude-accounts.accounts";
 /** Opens the existing API-account form (empty Base URL means Anthropic). */
 export const CLAUDE_API_ACCOUNT_ADD_ANCHOR = "claude-accounts.add-api";
+/** One account's row: a reveal of `claudeAccountAnchor(id)` opens the section and that account's login (or key) guide. */
+export const CLAUDE_ACCOUNT_ROW_ANCHOR = "claude-accounts.account.";
+export const claudeAccountAnchor = (id: string): string => CLAUDE_ACCOUNT_ROW_ANCHOR + id;
 
 /** subscription: loggedIn / needsLogin / error (the check failed) / unchecked; api: key stored or not. */
 export type AccountState = "loggedIn" | "needsLogin" | "error" | "unchecked" | "keyReady" | "keyMissing";
@@ -31,6 +34,12 @@ export function accountState(a: Pick<ClaudeAccount, "kind" | "status" | "api">):
   if (!s) return "unchecked";
   if (s.loggedIn) return "loggedIn";
   return s.error ? "error" : "needsLogin";
+}
+
+/** What the last login check said of a subscription account: true / false, or null (never checked, or the check failed). */
+export function knownLoggedIn(a: Pick<ClaudeAccount, "kind" | "status" | "api">): boolean | null {
+  const s = accountState(a);
+  return s === "loggedIn" ? true : s === "needsLogin" ? false : null;
 }
 
 export const STATE_TONE: Record<AccountState, StateTone> = {
@@ -132,4 +141,41 @@ export function claudeAccountOptionText(o: ClaudeAccountOption, t: (key: Message
 /** cutex's 400 for an account id it does not know (removed since the list was read). */
 export function isUnknownClaudeAccountError(message: string): boolean {
   return /claudeAccount: no Claude account/.test(message);
+}
+
+/**
+ * cutex `claude-account-switch` (announced 2026-12-16, still in backend review): a Claude conversation may move to another
+ * Claude 服务商账号 when the host has it AND the session resource says `claudeAccountSwitch: true`, and only between
+ * subscription accounts (`claudeAccount.kind` of the session and the target's account both `subscription`). Such a
+ * switch is always sent `afterTurn` (cutex waits for the turn and background work). Everything else stays refused as
+ * before (409 claude_account_mismatch).
+ */
+export const CLAUDE_ACCOUNT_SWITCH_FEATURE = "claude-account-switch";
+
+/** The conversation's Claude account as the session resource reports it (absent on older hosts). */
+export interface SessionClaudeAccount { id: string | null; kind: string | null; switchable: boolean }
+
+export function sessionClaudeAccount(resource: unknown): SessionClaudeAccount {
+  const r = (resource ?? {}) as { claudeAccount?: { id?: unknown; kind?: unknown } | null; claudeAccountSwitch?: unknown };
+  return {
+    id: typeof r.claudeAccount?.id === "string" ? r.claudeAccount.id : null,
+    kind: typeof r.claudeAccount?.kind === "string" ? r.claudeAccount.kind : null,
+    switchable: r.claudeAccountSwitch === true,
+  };
+}
+
+/** Switching `current`'s Claude conversation to `target` crosses to another Claude 服务商账号. */
+export function crossesClaudeAccount(session: SessionClaudeAccount, current: Pick<ProfileItem, "cliKind" | "claudeAccount"> | undefined, target: Pick<ProfileItem, "cliKind" | "claudeAccount">): boolean {
+  if (target.cliKind !== "claude" || current?.cliKind !== "claude") return false;
+  return storedClaudeAccount(target) !== (session.id || storedClaudeAccount(current));
+}
+
+/**
+ * Whether that switch is refused (owner 2026-12-16: grey it with the reason). `targetKind`: the target account's kind
+ * from the host's account list (null = unknown, so not allowed).
+ */
+export function claudeAccountSwitchBlocked(features: ReadonlySet<string>, session: SessionClaudeAccount, current: Pick<ProfileItem, "cliKind" | "claudeAccount"> | undefined, target: Pick<ProfileItem, "cliKind" | "claudeAccount">, targetKind: string | null = null): boolean {
+  if (!features.has(CLAUDE_ACCOUNTS_FEATURE) || !crossesClaudeAccount(session, current, target)) return false;
+  const allowed = features.has(CLAUDE_ACCOUNT_SWITCH_FEATURE) && session.switchable && session.kind === "subscription" && targetKind === "subscription";
+  return !allowed;
 }

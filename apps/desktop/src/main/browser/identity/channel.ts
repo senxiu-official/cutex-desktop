@@ -20,6 +20,14 @@ export async function route(r: BrowserIdentityRequest, s: BrowserIdentityService
   const sync = () => s.sync ?? unsupported();
   const agents = () => s.agents ?? unsupported();
   switch (r.op) {
+    case "egressState": return (s.egress ?? unsupported()).state();
+    case "egressSaveExit": return (s.egress ?? unsupported()).saveExit(r);
+    case "egressRemoveExit": return (s.egress ?? unsupported()).removeExit(r.id);
+    case "egressSetExit": return (s.egress ?? unsupported()).setExit(r.identityId, r.exitId);
+    case "egressRetry": return (s.egress ?? unsupported()).retry(r.identityId);
+    case "egressImportCredentials": return (s.egress ?? unsupported()).importCredentials(r.id);
+    case "egressClearCredentials": return (s.egress ?? unsupported()).clearCredentials(r.id);
+    case "egressResetStorage": return (s.egress?.resetStorage ?? unsupported)();
     case "state": return ids().state();
     case "create": return ids().create(r.name, r.color, r.initial, r.look);
     case "update": return ids().update(r.id, r.expectedRevision, { name: r.name, color: r.color, initial: r.initial, look: r.look });

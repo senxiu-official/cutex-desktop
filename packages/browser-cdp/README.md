@@ -76,15 +76,30 @@ executor.stop(); // Terminal revocation; host detaches transport separately.
   input. Offscreen or occluded elements are rejected; there is no automatic scrolling or retry.
 - Fill supports textarea and text/search/tel/url/password/email input, checks editable state,
   focuses/selects, and sends `Input.insertText` (Backspace for empty text). No synthetic input
-  event or DOM value assignment. Contenteditable, rich editors and other input types are deferred.
+  event or DOM value assignment for ordinary text. Numeric inputs use trimmed numeric text and
+  keyboard input. Contenteditable editing hosts use selection followed by keyboard input.
+  Date, time, datetime-local, month and week controls use the native setter with synthetic
+  input/change events. Readback is the value visible synchronously after those events.
+  On mismatch the setter restores the previous field value without emitting more events.
+  Page listeners can already have reacted, and asynchronous corrections can arrive later.
   Fill accepts at most the shared `MAX_FILL_TEXT_CODE_POINTS` (65,536 Unicode code points), not
   a UTF-16 code-unit approximation. Email chooses CDP Ctrl+A before insertText because the input
   type does not support setSelectionRange. A failing text selection never triggers a fallback
   retry. Guest-local emulation cleanup remains the R1 contract below.
-- Press supports Enter/Tab/Backspace/Escape/arrows only. Enter includes `text: "\r"` and matching
-  keyup. Keyboard shortcuts, IME, clipboard and drag are carrier acceptance items, not implemented
-  as agent operations here.
-- Click/fill/press/hover/wheel require a trusted event receipt; no receipt means `outcome_unknown`, even if the CDP call
+- Press accepts Enter/Return (plain, Shift, or combinations containing Ctrl or Meta),
+  Tab, Backspace, Escape and the four arrows. Enter includes `text: "\r"` and matching keyup.
+  Main opts into `browser-edit-actions-v1` per operation after both ends negotiate it.
+  This adds Home, End, Delete, PageUp, PageDown, Space, Ctrl+A, Meta+A and one ASCII
+  letter. Delete, both select-all combinations and letters require a writable editor
+  before focus and again when dispatching to the focused ref. The two combinations
+  retain the exact modifier. Native selection behavior depends on the platform. Letters use
+  guest-only text insertion and require the matching trusted input event.
+- A negotiated `dblclick` uses native click counts 1 and 2. The first click must be trusted
+  and the control, hit leaf and approval must still match before the second down. A trusted
+  double click or main-frame navigation on the acknowledged final release completes it.
+  Never repeat a partial gesture. An interrupted down without an attempted up gets a
+  single best-effort release through the original guest binding.
+- Click, keyboard fill, press, hover and wheel require a trusted event receipt; no receipt means `outcome_unknown`, even if the CDP call
   was acknowledged. `dispatched` + `observed: true` proves observed input, **not a business result**
   (for example, a saved form). The receipt closure, listeners and DOM wrappers live in the private
   isolated world; main-world API/expando overrides cannot forge those checks. The page still owns

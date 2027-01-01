@@ -5,6 +5,10 @@
 import { useContext } from "react";
 import { ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { PlainToolRow } from "../../components/PlainToolRow";
+import { ReviewedToolRow } from "../../components/ReviewedToolRow";
+import { reviewedToolHistory } from "../../lib/reviewedToolHistory";
+import { AgentActionHistoryRow } from "../../components/AgentActionHistoryRow";
+import { agentActionHistory } from "../../lib/agentActionHistory";
 import { useI18n } from "../../i18n";
 import type { RawItem } from "../../lib/timeline";
 import { safetyNoteOfItem } from "../../lib/ownerNotify";
@@ -20,15 +24,21 @@ export function SafetyToolRow({ item, sessionId }: { item: RawItem; sessionId: s
   const note = safetyNoteOfItem(notes, sessionId, item.id);
   const state = note?.safetyBlock?.state;
   if (!note || !state) return <>{fallback}</>;
-  const open = state === "blocked";
-  const Icon = state === "dismissed" ? ShieldX : open ? ShieldAlert : ShieldCheck;
-  const tone = open ? "text-warn-text" : state === "dismissed" ? "text-subtle" : "text-ok-text";
+  // safety-block-stale: still `blocked` but no longer waiting for the owner.
+  const stale = state === "blocked" && !!note.safetyBlock?.staleAt;
+  const open = state === "blocked" && !stale;
+  const Icon = state === "dismissed" || stale ? ShieldX : open ? ShieldAlert : ShieldCheck;
+  const tone = open ? "text-warn-text" : state === "dismissed" || stale ? "text-subtle" : "text-ok-text";
+  const history = agentActionHistory(item);
+  const reviewed = reviewedToolHistory(item);
   return (
     <>
-      <PlainToolRow item={item} safetyBlock={{ reason: note.safetyBlock?.reason ?? null }} />
-      <div data-safety-line={state} className={`-mt-0.5 mb-1 ml-6 flex items-center gap-1 text-meta/[inherit] ${tone}`}>
+      {history ? <AgentActionHistoryRow item={item} history={history} safetyBlock={{ reason: null }} /> : reviewed
+        ? <ReviewedToolRow item={item} history={reviewed} hostId={host} safetyBlock={{ reason: null }} />
+        : <PlainToolRow item={item} safetyBlock={{ reason: note.safetyBlock?.reason ?? null }} />}
+      <div data-safety-line={stale ? "stale" : state} className={`-mt-0.5 mb-1 ml-6 flex items-center gap-1 text-meta/[inherit] ${tone}`}>
         <Icon size={12} aria-hidden />
-        <span>{t(open ? "safety-grants.line.blocked" : state === "dismissed" ? "safety-grants.line.dismissed" : "safety-grants.line.granted")}</span>
+        <span>{t(stale ? "safety-grants.line.stale" : open ? "safety-grants.line.blocked" : state === "dismissed" ? "safety-grants.line.dismissed" : "safety-grants.line.granted")}</span>
         {open && (
           <button onClick={() => focusOwnerNote(sessionId, note.notificationId, host)} className="ml-1 rounded px-1 text-accent hover:underline">
             {t("safety-grants.line.open")}

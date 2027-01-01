@@ -7,6 +7,7 @@
 import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { menuSnapshot } from "./menuStructure";
 
 const fx = vi.hoisted(() => ({
   opened: [] as unknown[][],
@@ -81,21 +82,24 @@ afterEach(() => forgetPaAgents("local"));
 
 const menu = (id: string) => normalizeEntries(agentMenu(useApp.getState().sidebar!.active.find((s) => s.cutexSessionId === id)! as never, t, "local"));
 const labels = (id: string) => menu(id).flatMap((e) => (e === "separator" ? [] : [e.label]));
-const row = (id: string, label: string) => menu(id).find((e) => e !== "separator" && e.label === label) as { onSelect(): unknown; icon: unknown; submenu?: unknown } | undefined;
+const row = (id: string, label: string) => menu(id).flatMap((entry) => entry === "separator" ? [] : [entry, ...Array.isArray(entry.submenu) ? normalizeEntries(entry.submenu) : []])
+  .find((entry) => entry !== "separator" && entry.label === label) as { onSelect(): unknown; icon: unknown; submenu?: unknown } | undefined;
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("a 个人助理 row's menu", () => {
   it("has the assistant's rows, in order, and none of the ones that make no sense for it", () => {
+    useApp.setState({ features: new Set(["session-delete"]) });
     const l = labels("pa-a-s");
-    const at = (k: string) => l.indexOf(k);
-    for (const k of ["personal-assistants.todayView.title", "personal-assistants.menu.setDefault", "personal-assistants.tab.templates", "personal-assistants.tab.settings", "personal-assistants.tab.grants", "menu.copy", "menu.editInfo", "menu.archive"]) expect(l).toContain(k);
-    expect(at("personal-assistants.todayView.title")).toBe(0);
-    expect(at("personal-assistants.todayView.title")).toBeLessThan(at("personal-assistants.menu.setDefault"));
-    expect(at("personal-assistants.menu.setDefault")).toBeLessThan(at("personal-assistants.tab.templates"));
-    expect(at("personal-assistants.tab.grants")).toBeLessThan(at("menu.copy"));
-    expect(at("menu.copy")).toBeLessThan(at("menu.editInfo"));
-    expect(at("menu.editInfo")).toBeLessThan(at("menu.archive"));
+    expect(menuSnapshot(menu("pa-a-s"))).toEqual([
+      "personal-assistants.menu.setDefault, personal-assistants.tab.templates",
+      "menu.open [personal-assistants.todayView.title, personal-assistants.tab.settings, personal-assistants.tab.grants, menu.openFiles, agentPage.open], menu.copy [menu.copyName, menu.copyCwd, menu.copyId]",
+      "menu.editInfo",
+      "!menu.stop, !menu.restart",
+      "!menu.archive",
+    ]);
     for (const k of ["menu.pin", "menu.unpin", "menu.forkAgent", "projects.setOperator", "menu.asksPause", "menu.openProject"]) expect(l).not.toContain(k);
+    expect(row("pa-a-s", "menu.delete")).toBeUndefined();
+    expect(labels("dev")).toContain("menu.delete");
   });
   it("other agents keep the general agent menu", () => {
     const l = labels("dev");
@@ -104,12 +108,44 @@ describe("a 个人助理 row's menu", () => {
     expect(l).not.toContain("personal-assistants.todayView.title");
   });
   it("each shortcut opens the assistant's conversation and the 今日 Shelf on its tab", async () => {
+    // Through lib/paOpen (owner 2026-12-17): beside its own conversation the module opens the 「{{agent}}」 page.
+    const { setPaOpeners } = await import("../src/renderer/src/lib/paOpen");
+    setPaOpeners({ shelf: (p) => void fx.opened.push(["shelf", p]), main: () => {} });
     for (const [label, tab] of [["personal-assistants.todayView.title", "today"], ["personal-assistants.tab.templates", "templates"], ["personal-assistants.tab.settings", "settings"], ["personal-assistants.tab.grants", "grants"]] as const) {
       fx.opened.length = 0;
       await act(async () => void (await row("pa-a-s", label)!.onSelect()));
       await flush();
       expect(useApp.getState().openAgent).toHaveBeenLastCalledWith("pa-a-s", "local");
-      expect(fx.opened).toEqual([["personal-assistants.today", { tab }, { focus: true }]]);
+      // The row names its assistant (Astra review of 1c05ebf31 §1).
+      expect(fx.opened).toEqual([["shelf", { host: "local", id: "pa-a", tab }]]);
+    }
+  });
+  // The seam the review found (Astra review of 1c05ebf31 §1): A's row asks for A's tab; the 「{{agent}}」 page beside A
+  // shows A on that tab, whatever the page showed before (following, B picked, 全部).
+  it.each([["following", null], ["B picked", { kind: "one", hostId: "local", assistantId: "pa-b" }], ["全部", { kind: "all" }]] as const)("from A's row, with %s before: A's own tab shows", async (_, before) => {
+    const { services } = await import("../src/renderer/src/modules/app");
+    // The module's own openers (the test above replaced them).
+    const { setPaOpeners } = await import("../src/renderer/src/lib/paOpen");
+    const scope = await import("../src/renderer/src/modules/personal-assistants/alauneScope");
+    setPaOpeners({ shelf: scope.openAlaUneShelf, main: scope.openAlaUneMain });
+    const open = vi.spyOn(services.panes, "open").mockImplementation(() => ({ status: "opened" }) as never);
+    const { useAlaUneScopes, resolveAlaUne, scopeFor, followTarget, convKey } = await import("../src/renderer/src/modules/personal-assistants/alauneScope");
+    useApp.setState({ selectedId: "pa-a-s", selectedHost: "local" } as never);
+    const conv = convKey("local", "pa-a-s");
+    useAlaUneScopes.setState(before ? { shelf: before as never, shelfConv: conv } : { shelf: { kind: "follow" }, shelfConv: null });
+    try {
+      for (const [label, tab] of [["personal-assistants.tab.grants", "grants"], ["personal-assistants.tab.settings", "settings"], ["personal-assistants.tab.templates", "templates"]] as const) {
+        await act(async () => void (await row("pa-a-s", label)!.onSelect()));
+        for (let i = 0; i < 5; i++) await flush();
+        expect(open).toHaveBeenLastCalledWith("conversation.agentView", {}, { focus: true });
+        const byHost = usePa.getState().byHost;
+        const shown = resolveAlaUne(scopeFor(useAlaUneScopes.getState(), "shelf", conv), followTarget("shelf", byHost, "local", "pa-a-s", null), byHost);
+        expect(shown, label).toMatchObject({ kind: "one", hostId: "local", assistant: { id: "pa-a" } });
+        expect(usePaShelf.getState().tab).toBe(tab);
+      }
+    } finally {
+      open.mockRestore();
+      useApp.setState({ selectedId: null, selectedHost: null } as never);
     }
   });
   it("the pane takes the asked tab (params → state → Shelf tab); unknown tabs are ignored", async () => {
@@ -130,13 +166,13 @@ describe("a 个人助理 row's menu", () => {
 
 describe("设为默认助理 from the row", () => {
   it("✓ on the default (the first one when none is stored); an old host keeps the choice on this device", async () => {
-    expect(row("pa-a-s", "personal-assistants.menu.setDefault")!.icon).toMatchObject({ type: { displayName: expect.stringMatching(/check/i) } });
+    expect(row("pa-a-s", "personal-assistants.menu.setDefault")!.icon).toMatchObject({ props: { name: "checked" } });
     await act(async () => void row("pa-b-s", "personal-assistants.menu.setDefault")!.onSelect());
     expect(fx.saves).toEqual([]);
     expect(JSON.parse(localStorage.getItem("cutex-desktop.personal-assistants.default") ?? "null")).toEqual({ hostId: "local", assistantId: "pa-b" });
     expect(getDefaultAssistant()).toEqual({ hostId: "local", assistantId: "pa-b" });
     expect(labels("pa-b-s")).toContain("personal-assistants.menu.setDefault");
-    expect(row("pa-b-s", "personal-assistants.menu.setDefault")!.icon).toMatchObject({ type: { displayName: expect.stringMatching(/check/i) } });
+    expect(row("pa-b-s", "personal-assistants.menu.setDefault")!.icon).toMatchObject({ props: { name: "checked" } });
   });
   it("where the settings host keeps owner settings, the choice is saved in cutex", async () => {
     fx.ownerFeature = true;

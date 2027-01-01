@@ -5,7 +5,7 @@
 // 已暂停, the last run, 运行记录. The owner can 修改 (the message and the time), 暂停 / 恢复 and 删除 (click twice). One
 // action id per change, kept across a lost reply; a change made elsewhere meanwhile (409) reads the list again.
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { ArmedButton } from "../../components/ArmedButton";
 import { btnFace, btnShape } from "../../components/Button";
@@ -146,7 +146,7 @@ function OwnScheduleRow({ s, hostId, readOnly, onSaved, onStale, onEdit }: { s: 
       </div>
       {note && <div className={`mt-1 text-caption/[inherit] ${note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status" data-pa-own-schedule-note={note.tone}>{note.text}</div>}
       <button type="button" className="press mt-1 flex items-center gap-1 rounded-sm text-caption/[inherit] text-subtle hover:text-foreground" aria-expanded={runsOpen} onClick={() => setRunsOpen(!runsOpen)} data-pa-own-schedule-runs-toggle="">
-        {runsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+        {runsOpen ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}
         {t("personal-assistants.templates.runsShow")}
         {s.lastRun && !runsOpen && <span className="ml-1"><RunTag run={s.lastRun} /></span>}
         {!s.lastRun && !runsOpen && <span className="ml-1">{t("personal-assistants.ownSchedules.notRunYet")}</span>}

@@ -1,7 +1,7 @@
 // Desktop updates: Settings → 更新与诊断, its own page in 系统 right above 关于 (owner 2026-10-10; was
 // a section of 通用). The nav dot shows when an update is ready.
-import { RefreshCw } from "lucide-react";
 import { updateButtonVisible, useUpdateStatus } from "../../lib/update";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { defineModule } from "../slots";
 import { lazyPage } from "../../lib/lazyPage";
 
@@ -16,6 +16,8 @@ export default defineModule({
   id: "updater",
   titleKey: "updater.title",
   descriptionKey: "updater.description",
+  // Required (owner 2026-12-09, with 已安装的运行时): the only way to update this desktop and reach its error logs.
+  required: true,
   contributes: {
     "settings.page": [
       {
@@ -23,7 +25,7 @@ export default defineModule({
         page: "updates",
         group: "system",
         order: 250,
-        icon: RefreshCw,
+        icon: ICONS.refresh,
         titleKey: "updater.general.updates",
         source: "local",
         // This desktop's updates, not a host's cutex (that is 主机后端更新; review UI-04).

@@ -1,6 +1,7 @@
 import type { EventEnvelope } from "@cutex-desktop/protocol";
 import type { LiveDeltaFrame } from "@cutex-desktop/cutex-client";
 import type { TimelineEntry, TimelineState } from "./timeline";
+import { turnById } from "./timelineEntries";
 
 interface Channel { end: number; revision: number }
 interface LiveItem {
@@ -93,8 +94,9 @@ export function applyLiveDelta(state: TimelineState, frame: LiveDeltaFrame, gene
   // A missing turn is never borrowed from an unrelated active turn.
   if (!item || (frame.kind !== "gap" && (!frame.anchor || frame.anchor.sequence < item.startSequence)) || !entry || item.blocked || frame.turnId === null || item.turnId !== frame.turnId || item.threadId !== frame.threadId ||
       state.threadId !== frame.threadId || entry.turnId !== frame.turnId ||
-      (entry.kind !== "agent" && entry.kind !== "reasoning") || !entry.streaming ||
-      state.turns.find(turn => turn.id === frame.turnId)?.status !== "inProgress") return false;
+      (entry.kind !== "agent" && entry.kind !== "reasoning") || !entry.streaming) return false;
+  const turn = turnById(state.turns, frame.turnId);
+  if (turn?.status !== "inProgress") return false;
   item.observed = true;
   const fail = () => { item.blocked = true; return incomplete(state, frame.itemId); };
   if (frame.kind === "gap" || (item.epoch !== null && item.epoch !== frame.producerEpoch)) return fail();
@@ -120,8 +122,7 @@ export function applyLiveDelta(state: TimelineState, frame: LiveDeltaFrame, gene
     values[Number(index)] = (values[Number(index)] ?? "") + delta;
     next = { ...entry, [field]: values };
   }
-  const turn = state.turns.find(turn => turn.id === frame.turnId);
-  if (turn) turn.retry = null;
+  turn.retry = null;
   item.channels.set(key, { end: frame.endOffset, revision: frame.revision });
   state.entries.set(entry.id, next);
   return true;

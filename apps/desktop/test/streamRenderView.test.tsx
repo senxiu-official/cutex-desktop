@@ -53,6 +53,29 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); node.remove(); vi.useRealTimers(); });
 
 describe("streamed row subscription", () => {
+  it("skips hidden reasoning updates and reads the latest version when the setting changes", () => {
+    const initial = store.state.sessions["host\na"]!;
+    const think = { kind: "reasoning" as const, id: "think", turnId: "turn", summary: [], content: [], streaming: true, startedAt: 1, completedAt: null };
+    initial.timeline.turns[0]!.entryIds.push(think.id);
+    initial.timeline.entries.set(think.id, think);
+    function Reader({ visible }: { visible: boolean }) {
+      parents++;
+      const view = useConversationStructure("host", "a", visible)!;
+      return <p>{view.version}</p>;
+    }
+    act(() => root.render(<Reader visible={false} />));
+    const renders = parents;
+    act(() => {
+      initial.timeline.entries.set(think.id, { ...think, content: ["latest"] });
+      store.state = { sessions: { ...store.state.sessions, ["host\na"]: { ...initial, version: 2, textVersion: 1 } } };
+      for (const listener of [...store.listeners]) listener();
+    });
+    expect(parents).toBe(renders);
+    expect(node.textContent).toBe("1");
+    act(() => root.render(<Reader visible />));
+    expect(node.textContent).toBe("2");
+  });
+
   it("updates only the live row and displays the complete final text immediately", () => {
     act(() => root.render(<Conversation id="a" />));
     const initialParents = parents;

@@ -8,6 +8,13 @@ import { answerGuides, skipAllGuides, useHostSkippedBefore } from "../lib/guides
 import { useTrackOverlay } from "../lib/openOverlays";
 import { Button } from "./settings/Form";
 import { LanguageStep } from "./LanguageChoice";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
+
+/** Also cover a queued skip while this host is offline or hasn't advertised sync yet. */
+export function GuideSkipScope() {
+  const { t } = useI18n();
+  return <p className="mt-1 text-meta text-muted">{t("onboarding.guide.skipScope")}</p>;
+}
 
 /** The question's two buttons (inline: inside a tip). */
 export function GuidesAskButtons({ version, onSkip }: { version: string | null; onSkip?: () => void }) {
@@ -47,14 +54,15 @@ export function GuidesAsk({ version }: { version: string | null }) {
   const skip = useCallback(() => skipAllGuides(version), [version]);
   useOnboardingInteraction(box, skip);
   return (
-    <div className="fixed inset-0 z-[150] flex items-center justify-center bg-black/35 p-4">
-      <div ref={box} tabIndex={-1} role="dialog" aria-modal aria-label={t("onboarding.guide.ask.title")} data-guides-ask="" className="flex max-h-[90vh] w-[34rem] max-w-full flex-col overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl">
+    <div {...dialogScrim()}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal aria-label={t("onboarding.guide.ask.title")} data-guides-ask="" className={dialogPanel({ width: null, className: "flex w-[34rem] flex-col p-6" })}>
         <h2 className="text-display text-foreground">{t("onboarding.guide.ask.title")}</h2>
         <p className="mt-2 whitespace-pre-line text-ui text-muted">{t("onboarding.guide.ask.body")}</p>
         <div className="mt-4 flex flex-col" data-guides-language="">
           <h3 className="text-ui font-semibold text-foreground">{t("onboarding.language.title")}</h3>
           <LanguageStep />
         </div>
+        <GuideSkipScope />
         <div className="mt-5 flex justify-end">
           <GuidesAskButtons version={version} />
         </div>

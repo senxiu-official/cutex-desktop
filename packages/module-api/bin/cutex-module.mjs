@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// cutex-module: start, build and pack a Cutex desktop module (docs/module-authoring.md).
+// Start, build and pack a TethysUNE module (docs/module-authoring.md).
 import { cpSync, existsSync, readFileSync, renameSync, watch, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

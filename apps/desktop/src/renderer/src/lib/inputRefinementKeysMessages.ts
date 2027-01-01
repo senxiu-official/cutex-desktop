@@ -9,8 +9,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "shortcuts.promptEnhance": "Input Refinement: rewrite with the last template (selection or whole draft; in the input)",
   "shortcuts.inputRefinementPick": "Input Refinement: pick a template (in the input)",
 };
-
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "shortcuts.promptEnhance": "輸入優化：用上次的模板改寫（選中部分或整段草稿；輸入框裏）",
-  "shortcuts.inputRefinementPick": "輸入優化：選模板（輸入框裏）",
-};

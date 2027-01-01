@@ -8,13 +8,13 @@
 // shell draws the background once behind the whole window ("covered": the background only, components/ChipTray
 // DesktopBackground) and the content over the work area ("empty" / "desktop": no second background).
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ChevronDown, ChevronRight, GripHorizontal, Pencil, RotateCcw, Undo2, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import type { PaneDesktopProps } from "../slots";
 import { EditPanel } from "./EditPanel";
 import { setHomeEditing, useHomeEdit } from "./store";
 import { useDeskBackdrop } from "./hooks";
-import { ArtCredit, DesktopBackdrop } from "./Parts";
+import { DesktopBackdrop } from "./Parts";
 import { deskGeometry } from "../../lib/trayModel";
 import { contextMenu } from "../../lib/contextMenu";
 import { DeskSurface, deskMenu, useDeskUi } from "./DeskSurface";
@@ -74,8 +74,6 @@ export function DesktopLayer({ reason, hostId: _focus, tray = false }: PaneDeskt
         if (build) contextMenu(() => build(e.clientX, e.clientY))(e);
       }}
     >
-      {/* The background is the window's (DesktopBackground): only the art's credit here. */}
-      <ArtCredit backdrop={backdrop} />
       <div className="relative h-full overflow-y-auto" style={{ paddingTop: geo.content.top, paddingRight: geo.content.right, paddingBottom: tray ? `calc(${geo.content.bottom}px + var(--tray-extra, 0px))` : geo.content.bottom, paddingLeft: geo.content.left }} data-home-content="">
         <DeskSurface />
       </div>
@@ -83,20 +81,20 @@ export function DesktopLayer({ reason, hostId: _focus, tray = false }: PaneDeskt
           widgets and the grid stay where they are; it fades and lets the pointer through while a widget is dragged (home.css). */}
       {editing && (
         <div className="home-editbar absolute top-2 left-1/2 z-30 flex h-9 -translate-x-1/2 items-center gap-2 py-1 pr-1 pl-3 text-xs whitespace-nowrap" data-home-editbar="">
-          <Pencil size={12} />
+          <Icon name="edit" size="xs" />
           {t("home.desk.hint")}
           <button disabled={!canUndo} onClick={() => useDeskUi.getState().undo?.()} className="inline-flex h-7 items-center gap-1 rounded-ctl bg-hover px-2.5 disabled:opacity-40" data-home-undo="">
-            <Undo2 size={12} />
+            <Icon name="undo" size="xs" />
             {t("home.desk.undo")}
           </button>
           <button onClick={() => useDeskUi.getState().reset?.()} className="inline-flex h-7 items-center gap-1 rounded-ctl bg-hover px-2.5" data-home-reset="">
-            <RotateCcw size={12} />
+            <Icon name="retry" size="xs" />
             {t("home.desk.reset")}
           </button>
           <button onClick={() => setHomeEditing(true, !panel)} aria-expanded={panel} className="inline-flex h-7 items-center gap-1 rounded-ctl bg-hover px-2.5" data-home-openpanel="">
-            <Pencil size={12} />
+            <Icon name="edit" size="xs" />
             {t("home.edit")}
-            {panel ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            {panel ? <Icon name="expand" size="xs" /> : <Icon name="collapsed" size="xs" />}
           </button>
           <button onClick={() => setHomeEditing(false)} className="h-7 rounded-ctl bg-accent px-3 font-medium text-on-accent">
             {t("home.done")}
@@ -111,10 +109,10 @@ export function DesktopLayer({ reason, hostId: _focus, tray = false }: PaneDeskt
         // header; × folds it into the bar (arranging goes on).
         <aside className="shell-card absolute isolate flex flex-col overflow-hidden" style={{ top: PANEL_TOP + drag.off.y, right: 12 - drag.off.x, maxHeight: `calc(100% - ${PANEL_TOP + drag.off.y + geo.panel.bottom + 12}px - var(--tray-extra, 0px))`, width: geo.panel.width }} aria-label={t("home.edit")} data-home-editpanel="">
           <div className="flex h-10 shrink-0 cursor-grab items-center gap-1.5 border-b border-border/60 pr-1.5 pl-3 active:cursor-grabbing" data-home-edithead="" onPointerDown={drag.begin}>
-            <GripHorizontal size={14} className="shrink-0 text-subtle" />
+            <Icon name="dragHandle" className="shrink-0 text-subtle" />
             <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">{t("home.edit")}</h3>
             <button onClick={() => setHomeEditing(true, false)} title={t("home.desk.fold")} aria-label={t("home.desk.fold")} className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted outline-none hover:bg-surface-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60">
-              <X size={15} />
+              <Icon name="close" size="md" />
             </button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-1 pb-6">

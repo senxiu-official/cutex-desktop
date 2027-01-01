@@ -59,14 +59,18 @@ export function receiptNeedsNotice(ch: CrossHost): boolean {
   return receiptTone(ch) === "warn" || receiptTone(ch) === "danger";
 }
 
-/** The connected host of this desktop whose Management instance id is `instanceId` (null: none is connected). */
-export function peerHostIn(source: ScopeSource, instanceId: string | null | undefined): { hostId: string; label: string } | null {
+/** The connected host with this Management instance id. A caller opening a new link can require one connection. */
+export function peerHostIn(source: ScopeSource, instanceId: string | null | undefined, { unique = false } = {}): { hostId: string; label: string } | null {
   if (!instanceId || !INSTANCE_ID.test(instanceId)) return null;
+  let match: { hostId: string; label: string } | null = null;
   for (const view of source.hosts?.hosts ?? []) {
     const d = hostDaemon(source, view.id);
-    if (d?.kind === "connected" && d.instanceId === instanceId) return { hostId: view.id, label: view.label };
+    if (d?.kind !== "connected" || d.instanceId !== instanceId) continue;
+    if (match) return null;
+    match = { hostId: view.id, label: view.label };
+    if (!unique) return match;
   }
-  return null;
+  return match;
 }
 
 export interface PeerHostView {

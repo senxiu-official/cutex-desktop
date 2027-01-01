@@ -8,8 +8,10 @@
 // - keys: Enter searches from the field, ↓ goes to the results; ↑↓ / Home / End select, Enter opens, Esc returns.
 // The project filter: the host applies it on v2 (`projectId`); on v1 hosts it narrows the results found so far.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { Archive, LoaderCircle, Search } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
+import { btn } from "../../components/Button";
+import { ReasonButton } from "../../components/ReasonButton";
 import { formatAbsolute } from "../../lib/time";
 import { apiFor } from "../../bridge";
 import { featuresOf, useApp } from "../../store";
@@ -26,6 +28,9 @@ import { GreyedFilter, HitBadges, HitTime, Marked, SearchFilterSelects, SenderFi
 import { SearchableSelect, type SearchablePickerOption } from "../../components/SearchablePicker";
 import { Segmented } from "../../components/settings/Form";
 import type { PageParams } from "../slots";
+import { AgentLink } from "../../components/AgentLink";
+import { Tag } from "../../components/Tag";
+import { HostPicker } from "../../components/HostPicker";
 
 type Preview = { state: "loading" } | { state: "ok"; turn: SearchTurnPreview } | { state: "missing" } | { state: "unsupported" } | { state: "error"; error: string };
 
@@ -46,7 +51,7 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
   const [host, setHost] = useState(() => searchPageParams(params).host);
   const [archived, setArchived] = useState(() => searchPageParams(params).archived);
   const [project, setProject] = useState("");
-  const [agent, setAgent] = useState("");
+  const [agent, setAgent] = useState(() => searchPageParams(params).agent);
   const [layout, setLayout] = useState<SearchLayout>("time");
   const [choice, setChoice] = useState<SearchFilterChoice>(NO_FILTERS);
   const [selected, setSelected] = useState<string | null>(null);
@@ -62,8 +67,9 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
     setText(p.q);
     setHost(p.host);
     setArchived(p.archived);
+    setAgent(p.agent);
     if (p.q) setPending(p.q);
-  }, [params.q, params.host, params.archived]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [params.q, params.host, params.archived, params.agent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The agents of the view (agent filter, project of a result).
   const agents = useMemo(() => {
@@ -82,11 +88,18 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
   }, [scoped.model, focus, t]);
 
   const capable = hosts.capable.map((h) => h.id);
+  // The host the search really goes to: a chosen host that can no longer search (lost the feature, removed) falls back to
+  // all hosts, and the picker, its 「所有主机」 mark and the agent list say so too (review P1-9 P2-1).
+  const shownHost = host && capable.includes(host) ? host : "";
+  // 只看当前{{agent}} (owner 2026-12-14, search entries design A): the agent last opened in a conversation, when it can be searched.
+  const currentKey = useApp((s) => (s.selectedId ? hostKey(s.selectedHost ?? s.hosts?.active ?? "local", s.selectedId) : null));
+  const currentAgent = currentKey ? agents.get(currentKey) : undefined;
+  const thisAgent = currentKey && currentAgent && capable.includes(currentAgent.hostId) ? { key: currentKey, name: currentAgent.name } : null;
   const lookOf = (id: string) => hosts.capable.find((h) => h.id === id);
   const agentRef = agent ? agents.get(agent) ?? null : null;
   // A project is one host's (its key is [host, project id]).
   const projectRef = project && project !== INDEPENDENT ? (JSON.parse(project) as [string, string]) : null;
-  const pool = agentRef ? [agentRef.hostId] : projectRef && capable.includes(projectRef[0]) ? [projectRef[0]] : host && capable.includes(host) ? [host] : capable;
+  const pool = agentRef ? [agentRef.hostId] : projectRef && capable.includes(projectRef[0]) ? [projectRef[0]] : shownHost ? [shownHost] : capable;
   const ownerPool = pool.filter((id) => hosts.owner.has(id));
   const canArchived = ownerPool.length > 0;
   const retired = archived && canArchived;
@@ -178,7 +191,7 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
   ];
   const agentOptions: SearchablePickerOption[] = [
     { value: "", label: t("session-search.allAgents"), group: "" },
-    ...[...agents.entries()].filter(([, a]) => capable.includes(a.hostId) && (!host || a.hostId === host) && (!project || a.project === project)).map(([key, a]) => ({ value: key, label: a.name, group: hosts.multi ? `${a.projectName} · ${lookOf(a.hostId)?.label ?? a.hostId}` : a.projectName })),
+    ...[...agents.entries()].filter(([, a]) => capable.includes(a.hostId) && (!shownHost || a.hostId === shownHost) && (!project || a.project === project)).map(([key, a]) => ({ value: key, label: a.name, group: hosts.multi ? `${a.projectName} · ${lookOf(a.hostId)?.label ?? a.hostId}` : a.projectName })),
   ];
   const noTime = visible.some((h) => hitTurnMs(h) === null);
   const skippedLabel = run ? run.skipped.map((id) => lookOf(id)?.label ?? id).join("、") : "";
@@ -213,7 +226,7 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
               <span className="truncate">{look.label}</span>
             </>
           )}
-          {hit.lifecycle === "retired" && <span className="shrink-0 rounded px-1 ring-1 ring-border">{t("sidebar.sessionSearch.archived")}</span>}
+          {hit.lifecycle === "retired" && <Tag>{t("sidebar.sessionSearch.archived")}</Tag>}
           {hit.turnStatus !== "completed" && <span className="shrink-0">{t(hit.turnStatus === "failed" ? "sidebar.sessionSearch.turnFailed" : "sidebar.sessionSearch.turnInterrupted")}</span>}
           <HitBadges hit={hit} />
           {ms !== null && <HitTime ms={ms} className="ml-auto pl-1" />}
@@ -248,17 +261,18 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
           aria-label={t("session-search.query")}
           className="h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-2.5 text-ui outline-none placeholder:text-subtle focus:border-accent"
         />
-        <button type="submit" data-search-start="" disabled={!text.trim() || targets.length === 0} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-ui text-on-accent disabled:opacity-50">
-          <Search size={14} aria-hidden />
+        <ReasonButton type="submit" data-search-start="" reason={targets.length === 0 ? t("session-search.noHosts") : !text.trim() ? t("session-search.needQuery") : null}
+          onBlocked={() => field.current?.focus()} className={btn({ variant: "primary" })}>
+          <Icon name="search" />
           {t("session-search.search")}
-        </button>
+        </ReasonButton>
       </form>
       <div data-search-filters="" className="flex flex-wrap items-center gap-1.5">
         {hosts.multi && hosts.capable.length > 1 && (
-          <select data-search-host="" aria-label={t("session-search.allHosts")} value={host} onChange={(e) => { setHost(e.target.value); setAgent(""); }} className="h-7 rounded-md border border-border bg-background px-1.5 text-caption outline-none focus:border-accent">
-            <option value="">{t("session-search.allHosts")}</option>
-            {hosts.capable.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
-          </select>
+          <span data-search-host={shownHost} className="inline-flex text-caption">
+            <HostPicker mode="picker" title={t("hostPicker.label")} value={shownHost || capable[0]!} only={capable} onChange={(id) => { setHost(id); setAgent(""); }}
+              all={{ label: t("session-search.allHosts"), selected: !shownHost, onSelect: () => { setHost(""); setAgent(""); } }} />
+          </span>
         )}
         <span data-search-project="" data-tip={t("session-search.projectHint")} className="inline-flex">
           <SearchableSelect value={project} label={t("session-search.allProjects")} width="w-40" triggerClassName="flex h-7 w-40 items-center justify-between gap-1 rounded-md border border-border bg-background px-1.5 text-caption" options={projectOptions} placeholder={t("session-search.allProjects")} emptyLabel={t("session-search.noAgents")} onChange={(v) => { setProject(v); setAgent(""); }} />
@@ -266,9 +280,16 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
         <span data-search-agent="" className="inline-flex">
           <SearchableSelect value={retired ? "" : agent} disabled={retired} label={t("session-search.allAgents")} width="w-44" triggerClassName="flex h-7 w-44 items-center justify-between gap-1 rounded-md border border-border bg-background px-1.5 text-caption disabled:opacity-50" options={agentOptions} placeholder={t("session-search.searchAgents")} emptyLabel={t("session-search.noAgents")} onChange={setAgent} />
         </span>
+        {thisAgent && !retired && (
+          <button type="button" data-search-this-agent="" aria-pressed={agent === thisAgent.key} data-tip={t("session-search.thisAgentHint", { name: thisAgent.name })}
+            onClick={() => { if (agent === thisAgent.key) setAgent(""); else { setHost(""); setProject(""); setAgent(thisAgent.key); } }}
+            className={`inline-flex h-7 items-center rounded-md px-2 text-caption ${agent === thisAgent.key ? "bg-accent/10 text-accent" : "text-subtle hover:bg-hover"}`}>
+            {t("session-search.thisAgent")}
+          </button>
+        )}
         {anyV2 ? (
           <>
-            <SearchFilterSelects choice={choice} onChange={setChoice} custom selectClass="h-7 rounded-md px-1.5" />
+            <SearchFilterSelects choice={choice} onChange={setChoice} custom />
             {choice.time === "custom" && (
               <span data-search-range="" className="inline-flex items-center gap-1 text-caption text-subtle">
                 <input type="date" data-search-from="" aria-label={t("session-search.from")} value={choice.from ?? ""} max={choice.to || undefined} onChange={(e) => setChoice({ ...choice, from: e.target.value || undefined })} className="h-7 rounded-md border border-border bg-background px-1 text-caption outline-none focus:border-accent" />
@@ -279,14 +300,14 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
           </>
         ) : (
           <>
-            <GreyedFilter data="time" label={t("session-search.anyTime")} tip={t("session-search.timeUnavailable")} options={[t("session-search.anyTime")]} className="[&>select]:h-7" />
-            <GreyedFilter data="kind" label={t("session-search.allKinds")} tip={t("session-search.kindUnavailable")} options={[t("session-search.allKinds")]} className="[&>select]:h-7" />
-            <SenderFilterSelect className="[&>select]:h-7" />
+            <GreyedFilter data="time" label={t("session-search.anyTime")} tip={t("session-search.timeUnavailable")} options={[t("session-search.anyTime")]} />
+            <GreyedFilter data="kind" label={t("session-search.allKinds")} tip={t("session-search.kindUnavailable")} options={[t("session-search.allKinds")]} />
+            <SenderFilterSelect />
           </>
         )}
         {canArchived && (
           <button type="button" data-search-archived="" aria-pressed={archived} data-tip={t("sidebar.sessionSearch.archivedHint")} onClick={() => setArchived((v) => !v)} className={`inline-flex h-7 items-center gap-1 rounded-md px-2 text-caption ${archived ? "bg-accent/10 text-accent" : "text-subtle hover:bg-hover"}`}>
-            <Archive size={12} aria-hidden />
+            <Icon name="archive" size="xs" />
             {t("sidebar.sessionSearch.archived")}
           </button>
         )}
@@ -310,7 +331,7 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
                   return (
                     <div key={g.key} role="group" aria-label={first.displayName} data-search-group={g.key} className="mb-1">
                       <div className="flex items-center gap-1.5 px-2 pt-1.5 pb-0.5 text-caption font-semibold text-muted">
-                        <span className="truncate">{first.displayName}</span>
+                        <span className="truncate"><AgentLink id={first.cutexSessionId} name={first.displayName}>{first.displayName}</AgentLink></span>
                         <span className="tabular-nums text-subtle">{g.hits.length}</span>
                       </div>
                       {g.hits.map(row)}
@@ -320,7 +341,7 @@ export function SessionSearchPage({ params }: { params: PageParams }) {
               : visible.map(row)}
           </div>
           <div data-search-status="" aria-live="polite" className="flex flex-col gap-0.5 border-t border-border px-2 py-1 text-caption text-subtle">
-            {status.pending && <span className="inline-flex items-center gap-1"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("sidebar.sessionSearch.searching")}</span>}
+            {status.pending && <span className="inline-flex items-center gap-1"><Icon name="loading" size="xs" className="animate-spin" />{t("sidebar.sessionSearch.searching")}</span>}
             {run && !status.pending && status.more && <button type="button" data-search-more="" onClick={search.more} className="self-start text-accent hover:underline">{t("sidebar.sessionSearch.more")}</button>}
             {run && status.complete && visible.length === 0 && !status.failed.length && <span>{t("sidebar.sessionSearch.none")}</span>}
             {status.partial && <span>{t("sidebar.sessionSearch.partial")}</span>}
@@ -355,7 +376,7 @@ function SearchPreview({ hit, q, preview, hostLabel, onOpen }: { hit: TaskHit | 
     <section data-search-preview={hit.key} className="flex min-h-0 flex-col rounded-md border border-border">
       <header className="flex items-center gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-ui font-semibold">{hit.displayName}</span>
+          <span className="truncate text-ui font-semibold"><AgentLink id={hit.cutexSessionId} name={hit.displayName}>{hit.displayName}</AgentLink></span>
           <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-caption text-subtle [&>span]:whitespace-nowrap">
             {hostLabel && <span className="truncate">{hostLabel}</span>}
             {hostLabel && ms !== null && <span aria-hidden>·</span>}
@@ -363,12 +384,12 @@ function SearchPreview({ hit, q, preview, hostLabel, onOpen }: { hit: TaskHit | 
             {hit.matchedIn && <><span aria-hidden>·</span><span data-search-matched={hit.matchedIn}>{t(`session-search.matched.${hit.matchedIn}` as const)}</span></>}
           </span>
         </div>
-        <button type="button" data-search-open="" data-tip={t("session-search.openHint")} onClick={() => onOpen(hit)} className="inline-flex h-7 shrink-0 items-center rounded-md bg-accent px-2.5 text-ui text-on-accent">
+        <button type="button" data-search-open="" data-tip={t("session-search.openHint")} onClick={() => onOpen(hit)} className={btn({ variant: "primary" })}>
           {t("session-search.open")}
         </button>
       </header>
       <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        {(!preview || preview.state === "loading") && <p className="inline-flex items-center gap-1 text-caption text-subtle"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("session-search.loading")}</p>}
+        {(!preview || preview.state === "loading") && <p className="inline-flex items-center gap-1 text-caption text-subtle"><Icon name="loading" size="xs" className="animate-spin" />{t("session-search.loading")}</p>}
         {preview?.state === "unsupported" && <><p className="mb-2 text-caption text-subtle">{t("session-search.excerptOnly")}</p>{excerpt}</>}
         {preview?.state === "missing" && <><p className="mb-2 text-caption text-subtle">{t("session-search.missing")}</p>{excerpt}</>}
         {preview?.state === "error" && <><p className="mb-2 text-caption text-danger">{t("session-search.failed", { error: preview.error })}</p>{excerpt}</>}

@@ -15,27 +15,27 @@ export const topAgentMentions = (text: string): AgentMentionToken[] => composerM
 export const shortAgentId = (id: string): string => (id.length > 12 ? `cutex.…${id.slice(-6)}` : id);
 
 /**
- * The draft text for the wire. `lookup(id)`: an agent in the current lists — its own name and, on another host than the
- * conversation's, that host's label (null on the same host). An unknown id keeps the name and host it was written with.
+ * The draft text for the wire. The lookup receives the whole reference so it can resolve the agent's own name
+ * on the right host. Without a resolved name, the original link stays verbatim.
  */
-export function mentionWireText(text: string, lookup: (id: string) => { name: string; host: string | null } | null): string {
+export function mentionWireText(text: string, lookup: (token: AgentMentionToken) => { name: string; host: string | null } | null): string {
   const tokens = topAgentMentions(text);
   if (!tokens.length) return text;
   let out = "", cursor = 0;
   for (const token of tokens) {
     out += text.slice(cursor, token.start);
     cursor = token.end;
-    const known = lookup(token.id);
-    out += agentMentionMarkdown(known?.name || token.name, token.id, known ? known.host : token.host);
+    const known = lookup(token);
+    out += known ? agentMentionMarkdown(known.name || token.name, token.id, known.host, token.instanceId) : token.raw;
   }
   return out + text.slice(cursor);
 }
 
-/** Copy: the names as read (no markup, no qualifiers). `shown(id)`: the name the lists show, if known. */
-export function mentionPlainText(text: string, shown: (id: string) => string | null | undefined): string {
+/** Copy: the names as read, including the address shown for instance-qualified references. */
+export function mentionPlainText(text: string, shown: (token: AgentMentionToken) => string | null | undefined): string {
   let out = "", cursor = 0;
   for (const token of topAgentMentions(text)) {
-    out += `${text.slice(cursor, token.start)}@${shown(token.id) || token.name}`;
+    out += `${text.slice(cursor, token.start)}@${shown(token) || token.name}${token.instanceId && token.host ? `@${token.host}` : ""}`;
     cursor = token.end;
   }
   return out + text.slice(cursor);

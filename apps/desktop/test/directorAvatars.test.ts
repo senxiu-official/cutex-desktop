@@ -118,6 +118,7 @@ describe("personal folder (main)", () => {
     const opened: string[] = [];
     const state = await handleDirectorAvatarsRequest(store, { op: "openFolder" }, async (d) => opened.push(d));
     expect(opened).toEqual([dir]);
+    await expect(handleDirectorAvatarsRequest(store, { op: "openFolder" }, async () => "no opener")).rejects.toThrow("no opener");
     expect(state.files).toEqual([]);
     await expect(handleDirectorAvatarsRequest(store, { op: "delete" } as never, async () => {})).rejects.toThrow();
     await expect(handleDirectorAvatarsRequest(store, { op: "list", path: "/etc" } as never, async () => {})).rejects.toThrow();

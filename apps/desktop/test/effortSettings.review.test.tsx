@@ -64,7 +64,7 @@ it("clears Profile effort to inherit while retaining a stored unlisted value for
   expect([...selects[1]!.options].map((o) => o.value)).toEqual(["", "low", "high", "custom-level"]);
   act(() => { selects[1]!.value = ""; selects[1]!.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(set).toHaveBeenCalledWith({ modelReasoningEffort: null });
-  expect(host.textContent).toContain("An explicit Profile value takes precedence");
+  expect(host.textContent).toContain("An explicit account value takes precedence");
 });
 
 it("does not invent supported effort levels when model metadata omits them", () => {
@@ -81,7 +81,7 @@ it("shows reported reasoning and effective limit sources on a read-only Codex mo
   expect(host.querySelector('[data-model-effort="api-model"]')!.textContent).toContain("high when unset"); // an explicit level, never 「default」 (owner 2026-11-20)
   // 上下文 / 自动压缩 columns carry their value source (owner 2026-11-18).
   expect(host.textContent).toContain("300k");
-  expect(host.textContent).toContain("Profile");
+  expect(host.textContent).toContain("the account value");
   expect(host.querySelector('[data-model-compact="api-model"]')!.textContent).toContain("90% of window");
   expect(host.textContent).not.toContain("agent-config.profile.vision");
   expect(host.textContent).not.toContain("agent-config.profile.edit");
@@ -116,7 +116,7 @@ it("separates API quota readings from draft setup and refreshes without saving d
   const setDraft = vi.fn();
   const draft: QuotaConfigView = { profile: { id: "p", name: "API account" }, resolvedPrimary: null, presetError: null, preset: "custom", primary: { enabled: false, url: "https://provider.test/quota", auth: "none", label: "quota", refresh_seconds: 60, mode: "balance", value_pointer: "/balance", limit_pointer: "", reset_pointer: "", reset_format: "rfc3339", window_label: null }, extras: [] };
   act(() => root.render(h(QuotaConfigSection, { profile: "p", name: "API account", draft, setDraft })));
-  expect(host.textContent).toContain("Profile “API account” on the selected host");
+  expect(host.textContent).toContain("Account “API account” on the selected host");
   expect([...host.querySelectorAll("[data-settings-row-group] > div:first-child")].map((x) => x.textContent)).toEqual(["Readings", "Sources and refresh rules"]);
   expect(host.textContent).toContain("do not set spending limits");
   const refresh = host.querySelector<HTMLButtonElement>('button[aria-label="composer.quota.refresh"]')!;
@@ -130,7 +130,7 @@ it("separates API quota readings from draft setup and refreshes without saving d
 
 it("explains ChatGPT quota without offering an API reader", () => {
   act(() => root.render(h(OfficialQuotaSection, { profile: "p", name: "Subscription", claude: false })));
-  expect(host.textContent).toContain("ChatGPT account quota for Profile “Subscription”");
+  expect(host.textContent).toContain("ChatGPT subscription quota for account “Subscription”");
   expect(host.querySelector("select")).toBeNull();
 });
 

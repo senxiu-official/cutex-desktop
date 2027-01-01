@@ -2,6 +2,7 @@
 // landing and the tab order live in lib/projectPages (shared with the project menus); this adds each page's
 // component. Adding a page: lib/projectPages (id + meta), a line here, its file in this folder.
 import type { ComponentType } from "react";
+import { CommunicationsPage } from "./Communications";
 import { OverviewPage } from "./Overview";
 import { DelegationsPage } from "./Delegations";
 import type { ProjectPageId, ProjectPageProps } from "./types";
@@ -14,5 +15,6 @@ export { FOLDED_TABS, PROJECT_PAGE_META as PROJECT_PAGES, isProjectPageId, landi
  */
 export const PAGE_COMPONENTS: Partial<Record<ProjectPageId, ComponentType<ProjectPageProps>>> = {
   overview: OverviewPage,
+  communications: CommunicationsPage,
   delegations: DelegationsPage,
 };

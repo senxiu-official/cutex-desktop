@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { InboundMailStatus } from "../src/shared/remoteJobs";
+import { markFailure } from "../src/renderer/src/modules/jobs/markFailure";
 import { jobStatus } from "../src/renderer/src/lib/jobs";
 import {
   canMarkExternal,
@@ -44,6 +45,15 @@ describe("remote jobs", () => {
     expect(canMarkExternal({ source: "nci", state: "running" }, false)).toBe(false);
     expect(canMarkExternal({ source: "nci", state: "exited", exitCode: 0 }, true)).toBe(false);
     expect(canMarkExternal({ source: "local", state: "running" }, true)).toBe(false);
+  });
+
+  it("checks the submitted UTF-8 bytes, not JS length, and rejects forbidden controls", () => {
+    const mark = (note: string) => markInput(job, { choice: "failed", exitCode: "", note });
+    for (const note of ["中".repeat(682) + "ab", "😀".repeat(512), "甲\t乙\n丙"]) {
+      expect(mark(" " + note + " ")).toMatchObject({ input: { note } });
+    }
+    for (const note of ["中".repeat(683), "😀".repeat(513)]) expect(mark(note)).toEqual({ error: "noteTooLong" });
+    expect(mark("a\u0085b")).toEqual({ error: "noteControl" });
   });
 
   it("builds the mark-external body from the dialog draft", () => {
@@ -107,4 +117,15 @@ describe("external job titles", () => {
     expect(jobTitle({ ...base, remoteName: "relax-cx0011", remoteId: "1.gadi-pbs" })).toBe("relax-cx0011");
     expect(jobTitle({ ...base })).toBe("job_x");
   });
+});
+
+it("keeps the mark context without claiming that an unconfirmed write failed", () => {
+  const t = (key: string, vars?: Record<string, string | number>) => key === "unknownCode.with"
+    ? `${vars?.words} (${vars?.code})` : vars?.error ? `${key} ${vars.error}` : key;
+  expect(markFailure(t, new Error("internal: /private"))).toBe("jobs.mark.title · actionFailure.uncertain (internal)");
+  expect(markFailure(t, { ok: false, code: "job_service_unavailable", message: "/private/secret.db" }))
+    .toBe("jobs.mark.title · actionFailure.uncertain (job_service_unavailable)");
+  expect(markFailure(t, { code: "outcome_unknown" })).toBe("jobs.mark.title · actionFailure.uncertain");
+  expect(markFailure(t, { code: "job_conflict" })).toBe("jobs.mark.conflict toolError.revision_conflict");
+  expect(markFailure(t, { code: "fixture_refusal" })).toBe("jobs.mark.failed actionFailure.reasonUnknown (fixture_refusal)");
 });

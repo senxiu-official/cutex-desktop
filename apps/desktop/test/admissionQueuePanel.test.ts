@@ -4,16 +4,35 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import type { AdmissionCurrentTurn, AdmissionItem, AdmissionNextStep, QueueItem } from "@cutex-desktop/protocol";
+import type { AdmissionCurrentTurn, AdmissionItem, AdmissionNextStep, InputRecord, QueueItem } from "@cutex-desktop/protocol";
 const retryState = vi.hoisted(() => ({ wait: null as import("@cutex-desktop/protocol").AutoRetryWait | null }));
+const ledger = vi.hoisted(() => ({ inputs: undefined as Record<string, { records: Map<string, Partial<InputRecord>> }> | undefined }));
 vi.mock("../src/renderer/src/lib/modelOverloadRetryView", () => ({ useModelOverloadRetry: () => retryState.wait }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars?.n !== undefined ? `${key}(${vars.n})` : key) }) }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ contextMenu: () => () => {}, openMenuFrom: vi.fn() }));
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, apiFor: () => ({}), bridge: {}, onEvent: () => () => {} }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (state: unknown) => unknown) => select({ hosts: { active: "local" }, byHost: {}, sidebar: null, pinned: new Set() }), { getState: () => ({}) }), sidebarOf: () => null, featuresOf: () => new Set(), selectedFeatures: () => new Set(), agentHost: () => "local", queueItemText: (item: QueueItem) => (item.input as { text: string }[]).map((p) => p.text).join("") }));
+vi.mock("../src/renderer/src/store", async () => {
+  const { agentState } = await import("../src/renderer/src/store/selectors");
+  return {
+    agentState,
+    useApp: Object.assign((select: (state: unknown) => unknown) => select({
+      hosts: { active: "local" }, byHost: {}, sidebar: null, pinned: new Set(), inputs: ledger.inputs,
+    }), { getState: () => ({}) }),
+    sidebarOf: () => null,
+    featuresOf: () => new Set(),
+    selectedFeatures: () => new Set(),
+    agentHost: () => "local",
+    queueItemText: (item: QueueItem) => (item.input as { text: string }[]).map((p) => p.text).join(""),
+  };
+});
+vi.mock("../src/renderer/src/components/PeerAvatar", () => ({
+  PeerAvatar: ({ hostId, peerId, sessionId }: { hostId: string; peerId: string; sessionId: string }) =>
+    createElement("span", { "data-peer-face": `${hostId}/${peerId}/${sessionId}` }),
+}));
 import { QueuePanel } from "../src/renderer/src/components/QueuePanel";
 import { turnGroups } from "../src/renderer/src/lib/legacyDelivery/admissionOrder";
 import { setQueueView } from "../src/renderer/src/lib/queueView";
+import { viewKey } from "../src/renderer/src/lib/viewKey";
 
 const at = "2026-10-12T00:00:00Z";
 const queued = (queueId: string): QueueItem => ({ queueId, clientUserMessageId: `cm-${queueId}`, origin: { kind: "other", clientId: "desktop" } as never, input: [{ type: "text", text: `msg-${queueId}` }], position: 0, revision: 1, state: "queued", createdAt: at, updatedAt: at });
@@ -391,6 +410,25 @@ describe("turn cards", () => {
     expect(withId).toMatch(/width:16px/);
     expect(html).toMatch(/data-testid="ride-along-from"[^>]*>Reviewer</);
     expect(html.match(/data-from-id=/g)).toHaveLength(1);
+  });
+
+  it("uses only the matching peer input on the receiving host and session for a queued sender face", () => {
+    const peerId = `ci-${"a".repeat(32)}`;
+    const remote = { host: "alpha", peerId, senderId: "cutex.shared" };
+    const row: AdmissionNextStep = { id: "p", deliveryKind: "tell", from: "worker@alpha", fromHost: "alpha", fromPeerInstanceId: peerId, preview: "see the log", enqueuedAt: at, timing: "afterTurn" };
+    const record = { inputId: row.id, cutexSessionId: "s", kind: "peerMessage", sender: { kind: "peer", id: remote.senderId, name: "worker", host: "alpha", cutexSessionId: null }, remote } as const;
+    const draw = () => render({ items: [], queue: [], running: true, nextStep: [row] });
+    try {
+      ledger.inputs = { [viewKey("other", "s")]: { records: new Map([[row.id, record]]) } };
+      expect(draw()).not.toContain("data-peer-face");
+      const records = new Map<string, Partial<InputRecord>>([[row.id, { ...record, remote: { ...remote, peerId: `ci-${"b".repeat(32)}` } }]]);
+      ledger.inputs[viewKey("local", "s")] = { records };
+      expect(draw()).not.toContain("data-peer-face");
+      records.set(row.id, record);
+      expect(draw()).toContain(`data-peer-face="local/${peerId}/${remote.senderId}"`);
+    } finally {
+      ledger.inputs = undefined;
+    }
   });
 
   it("ride-along rows: sender + first line (admission-ridealong-detail), a peer icon, and never a lone kind word on an older cutex", () => {

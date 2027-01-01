@@ -3,6 +3,7 @@ import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { I18nProvider, loadLocale, loadedCatalog, registerModuleMessages, unregisterModuleMessages, useI18n, type Locale, type MessageKey } from "../src/renderer/src/i18n";
+import { APP_NAME, coreCommand, CORE_NAME } from "../src/shared/brand";
 import { matchAppLocale } from "../src/shared/locales";
 import { traditionalLanguageLocale } from "../src/renderer/src/lib/languages";
 import { DEFAULT_TERMS, resolveTerms } from "../src/renderer/src/lib/terms";
@@ -54,6 +55,30 @@ it("uses the region chain for runtime module messages as well as bundled catalog
   const catalog=loadedCatalog("zh-Hant-MO")!;
   expect(current!.t("shell.language.traditional.MO")).toBe(catalog["shell.language.traditional.MO"]);
 });
+
+it.each(["ja-JP", "ko-KR", "zh-Hant-CN", "zh-Hant-TW", "zh-Hant-HK", "zh-Hant-MO"] as const)(
+  "%s renders app and core names while preserving commands, identifiers and user paths",
+  async (locale) => {
+    await mount(locale, locale);
+    const { t } = current!;
+    expect(t("app.name")).toBe(APP_NAME);
+    expect(t("agent-config.harness.section.cutex")).toBe(CORE_NAME);
+    const guide = t("onboarding.guide.update.text");
+    expect(guide.split("\n")[0]).toContain(APP_NAME);
+    expect(guide.split("\n")[0]).not.toContain(CORE_NAME);
+    expect(guide).toContain(CORE_NAME);
+    expect(guide).not.toMatch(/\{\{(?:app|core)\}\}/);
+    const base = "/Cutex/{{app}}";
+    const install = t("backend-upgrade.status.managedHint", { base, command: coreCommand() });
+    expect(install).toContain("cutex service install");
+    expect(install).toContain(base);
+    expect(t("projects.mcpInfo")).toMatch(/\bcutex\b.*cutex_job/);
+    expect(t("browser.invalidUrl")).toContain("cutex:service/");
+    const icon = t("appearance.appIcon.where.win32");
+    expect(icon).toContain(APP_NAME);
+    expect(icon).toContain("cutex.exe");
+  },
+);
 
 it("inherits region term defaults while keeping mainland wording separate",()=>{
   expect(DEFAULT_TERMS["zh-Hant-TW"].agent.one).toBe("智慧體");

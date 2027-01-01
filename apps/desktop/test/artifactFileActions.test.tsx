@@ -5,15 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactDetail, ArtifactSummary, ArtifactVersion } from "../src/shared/artifactStore";
 import type { MenuAction, MenuEntry } from "../src/renderer/src/lib/contextMenu";
 
-const fixture = vi.hoisted(() => ({ get: vi.fn(), notice: vi.fn(), copy: vi.fn(), shell: vi.fn(), menuAt: vi.fn(), menuFrom: vi.fn(), detail: null as ArtifactDetail | null }));
+const fixture = vi.hoisted(() => ({ get: vi.fn(), notice: vi.fn(), copy: vi.fn(), shell: vi.fn(), menuAt: vi.fn(), menuFrom: vi.fn(), detail: null as ArtifactDetail | null, cache: { details: {} as Record<string, ArtifactDetail | null> } }));
 vi.mock("../src/renderer/src/store", async () => {
   const { create } = await import("zustand");
-  return { agentHost: () => "local", useApp: create(() => ({ hosts: { active: "local", hosts: [
+  return { agentHost: () => "local", featuresOf: () => new Set(), sidebarOf: () => null, useApp: create(() => ({ hosts: { active: "local", hosts: [
     { id: "local", kind: "local", label: "This desktop" }, { id: "remote", kind: "ssh", label: "Remote host" },
   ] }, notify: fixture.notice })) };
 });
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: { platform: "win32", shell: { filePath: fixture.shell } } }));
-vi.mock("../src/renderer/src/i18n", () => ({ translate: (key: string) => key, useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock("../src/renderer/src/i18n", () => ({ translate: (key: string, vars?: { n: number }) => key === "artifacts.openPinned" ? `pin ${vars?.n}` : key, useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/modules/app", () => ({ services: {
   daemonFor: (hostId: string) => ({ artifactStoreGet: (id: string) => fixture.get(hostId, id) }),
   ui: { notice: fixture.notice }, refs: { open: vi.fn() },
@@ -24,7 +24,7 @@ vi.mock("../src/renderer/src/lib/delegationStore", () => ({ delegationOn: vi.fn(
 vi.mock("../src/renderer/src/lib/delegations", () => ({ requesterSession: vi.fn() }));
 vi.mock("../src/renderer/src/lib/focusRequest", () => ({ focusDelegation: vi.fn() }));
 vi.mock("../src/renderer/src/modules/artifacts/pageData", () => ({ clearPageData: vi.fn() }));
-vi.mock("../src/renderer/src/modules/artifacts/store", () => ({ useCachedDetail: () => fixture.detail, invalidateArtifact: vi.fn(), loadDetail: vi.fn(), startArtifactSync: vi.fn() }));
+vi.mock("../src/renderer/src/modules/artifacts/store", () => ({ useArtifactCache: { getState: () => fixture.cache, setState: (fn: (s: typeof fixture.cache) => Partial<typeof fixture.cache>) => void Object.assign(fixture.cache, fn(fixture.cache)) }, useCachedDetail: () => fixture.detail, invalidateArtifact: vi.fn(), loadDetail: vi.fn(), startArtifactSync: vi.fn() }));
 vi.mock("../src/renderer/src/modules/artifacts/refTarget", () => ({ artifactThumbnail: vi.fn(), openArtifactRef: vi.fn(), useArtifactLink: vi.fn() }));
 vi.mock("../src/renderer/src/modules/artifacts/summary", () => ({ useProjectArtifactsSummary: vi.fn() }));
 vi.mock("../src/renderer/src/modules/artifacts/live", () => ({ startAutoOpen: vi.fn() }));
@@ -54,6 +54,7 @@ const rows = (entries: MenuEntry[]) => entries.filter((entry): entry is MenuActi
 
 let clipboard: PropertyDescriptor | undefined;
 beforeEach(() => {
+  fixture.cache.details = {};
   vi.clearAllMocks(); fixture.detail = detail(); fixture.get.mockResolvedValue(fixture.detail);
   fixture.copy.mockResolvedValue(undefined); fixture.shell.mockResolvedValue(undefined);
   clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
@@ -63,6 +64,18 @@ beforeEach(() => {
 afterEach(() => { if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard"); });
 
 describe("artifact source paths", () => {
+  it("pins and copies the displayed version; only explicit latest follows updates", async () => {
+    const open = vi.fn(() => ({ status: "opened", instanceId: "view", where: "card", pageId: null, reused: true } as const));
+    const menu = rows(artifactMenu("remote", detail().artifact, open, first));
+    await menu.find(entry => entry.label === "pin 1")!.onSelect();
+    expect(open.mock.calls.at(-1)).toEqual([expect.anything(), { name: "report", ref: `${ID}@1` }, { focus: true }]);
+    await menu.find(entry => entry.label === "artifacts.copyLink")!.onSelect();
+    expect(fixture.copy).toHaveBeenCalledWith(`[report v1](cutex:artifact/${ID}@1)`);
+    await menu.find(entry => entry.label === "artifacts.openLatest")!.onSelect();
+    expect(open.mock.calls.at(-1)).toEqual([expect.anything(), { name: "report", ref: `${ID}@latest` }, { focus: true }]);
+    expect(rows(artifactMenu("remote", detail().artifact, open)).map(entry => entry.label)).toContain("pin 2");
+    expect(rows(artifactMenu("remote", detail().artifact, open, null)).map(entry => entry.label)).not.toContain("artifacts.copyLink");
+  });
   it("uses the selected pinned version and never falls back from a missing version to latest", () => {
     expect(artifactFileVersion(detail(), `${ID}@1`)).toBe(first);
     expect(artifactFileVersion(detail(), `${ID}@latest`)).toBe(latest);
@@ -73,18 +86,18 @@ describe("artifact source paths", () => {
   it("copies the exact source path, not an inferred blob location or normalized replacement", async () => {
     const path = "D:\\reports\\source with spaces.md ";
     const entries = rows(artifactSourceFileEntries("local", { ...first, sourcePath: path }));
-    await entries.find(entry => entry.label === "artifacts.copyFilePath")!.onSelect();
+    await entries.find(entry => entry.label === "menu.copyPath")!.onSelect();
     expect(fixture.copy).toHaveBeenCalledExactlyOnceWith(path);
     expect(entries.map(entry => entry.label)).toContain("menu.revealExplorer");
     expect(entries.map(entry => entry.label)).toContain("menu.openFile");
   });
   it("remote paths are labelled with their actual host and never gain local open/reveal for a matching Windows path", async () => {
     const entries = rows(artifactSourceFileEntries("remote", first));
-    expect(entries.map(entry => entry.label)).toEqual(["artifacts.copyFilePath · Remote host"]);
+    expect(entries.map(entry => entry.label)).toEqual(["menu.copyPath · Remote host"]);
     await entries[0]!.onSelect(); expect(fixture.copy).toHaveBeenCalledWith(first.sourcePath); expect(fixture.shell).not.toHaveBeenCalled();
     // A host id equal to the usual local id is insufficient without local metadata.
     useApp.setState({ hosts: { active: "local", hosts: [{ id: "local", kind: "ssh", label: "Remote alias" }] } } as never);
-    expect(rows(artifactSourceFileEntries("local", first)).map(entry => entry.label)).toEqual(["artifacts.copyFilePath · Remote alias"]);
+    expect(rows(artifactSourceFileEntries("local", first)).map(entry => entry.label)).toEqual(["menu.copyPath · Remote alias"]);
   });
   it("local reveal/open sends the exact pinned source path through the shell bridge and rechecks locality", async () => {
     const entries = rows(artifactSourceFileEntries("local", first));
@@ -98,14 +111,14 @@ describe("artifact source paths", () => {
   it("does not synthesize a path or expose shell actions for relative source paths", () => {
     expect(artifactSourceFileEntries("local", { ...first, sourcePath: "" })).toEqual([]);
     expect(artifactSourceFileEntries("local", null)).toEqual([]);
-    expect(rows(artifactSourceFileEntries("local", { ...first, sourcePath: "reports/relative.md" })).map(entry => entry.label)).toEqual(["artifacts.copyFilePath"]);
+    expect(rows(artifactSourceFileEntries("local", { ...first, sourcePath: "reports/relative.md" })).map(entry => entry.label)).toEqual(["menu.copyPath"]);
   });
   it("library menus use latest while an explicit pinned header uses its own source version", async () => {
-    await rows(artifactMenu("local", detail().artifact, null)).find(entry => entry.label === "artifacts.copyFilePath")!.onSelect();
+    await rows(artifactMenu("local", detail().artifact, null)).find(entry => entry.label === "menu.copyPath")!.onSelect();
     expect(fixture.copy).toHaveBeenLastCalledWith(latest.sourcePath);
-    await rows(artifactMenu("local", detail().artifact, null, first)).find(entry => entry.label === "artifacts.copyFilePath")!.onSelect();
+    await rows(artifactMenu("local", detail().artifact, null, first)).find(entry => entry.label === "menu.copyPath")!.onSelect();
     expect(fixture.copy).toHaveBeenLastCalledWith(first.sourcePath);
-    expect(rows(artifactMenu("local", detail().artifact, null, null)).some(entry => entry.label === "artifacts.copyFilePath")).toBe(false);
+    expect(rows(artifactMenu("local", detail().artifact, null, null)).some(entry => entry.label === "menu.copyPath")).toBe(false);
   });
   it("only asks the clicked chip's pinned host for detail, then opens that exact version's menu", async () => {
     await openArtifactSourceFileMenu("remote", `${ID}@1`);
@@ -139,6 +152,15 @@ describe("artifact source paths", () => {
     await entries[0]!.onSelect();
     expect(fixture.copy).toHaveBeenCalledExactlyOnceWith(first.sourcePath);
     expect(fixture.shell).not.toHaveBeenCalled();
+  });
+  it("a detail read before answers at once (a menu never waits on a load it has); a read keeps the detail", async () => {
+    const action = artifactsModule.contributes?.["ref.action"]?.find(item => item.id === "artifacts.sourceFileActions")!;
+    const ref = { hostId: "remote", kind: "artifact", key: `${ID}@1`, title: "report", params: {} };
+    expect(rows(await action.submenu!(ref)).length).toBeGreaterThan(0);
+    expect(fixture.get).toHaveBeenCalledOnce();
+    expect(fixture.cache.details[`remote|${ID}`]).toBeTruthy();
+    expect(rows(await action.submenu!(ref)).length).toBeGreaterThan(0);
+    expect(fixture.get).toHaveBeenCalledOnce();
   });
   it("does not fall back to latest or open a replacement menu when a lazy source is missing or stale", async () => {
     fixture.get.mockResolvedValueOnce(detail([latest]));

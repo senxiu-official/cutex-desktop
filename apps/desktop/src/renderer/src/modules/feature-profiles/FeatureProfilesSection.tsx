@@ -9,7 +9,7 @@
 // the form tests what is typed there (a draft with the typed key; nothing is saved). The result shows inline, in plain
 // words per error class.
 import { useEffect, useRef, useState } from "react";
-import { Check, KeyRound, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { gptFamilyLabel } from "../../lib/modelDisplay";
 import {
   FEATURE_PROFILE_LIMIT, FEATURE_PROFILE_MODEL_MAX, FEATURE_PROFILE_NAME_MAX, FEATURE_PROFILE_PROTOCOLS, FEATURE_PROFILE_QUOTA_TYPES,
   FEATURE_PROFILE_TEST_FEATURE,
@@ -18,6 +18,7 @@ import {
 } from "../../../../shared/featureProfiles";
 import { AddButton, ArmedRemove, Button, EmptyState, ErrorNote, IconButton, ListFilter, ListRow, Loading, RefreshButton, Section, Segmented, Select, SettingRow, SettingsGroup, SubPageRow, TextInput, type SettingsRowDecoration as RowEffect } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
+import { credentialFailureText } from "../../lib/credentialFailure";
 import { dropFeatureProfile, putFeatureProfile, useFeatureProfiles } from "../../lib/featureProfiles";
 import { matchesFilter } from "../../lib/listFilter";
 import { settingsAnchorId } from "../../lib/settingsNav";
@@ -25,7 +26,6 @@ import { FEATURE_PROFILES_ALL_SECTION, FEATURE_PROFILES_SECTION, FEATURE_PROFILE
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
 import { useApp } from "../../store";
-import { Pencil } from "lucide-react";
 import { Icon } from "@cutex-desktop/ui-icons";
 
 /** Rows on the page; all of them are on the sub-page (R6). */
@@ -50,7 +50,7 @@ function useProblemText() {
     for (const code of ["invalid_feature_profile", "feature_profile_limit", "feature_profile_not_found", "feature_profiles_unavailable"] as const) {
       if (text.includes(code)) return t(`feature-profiles.error.${code}` as MessageKey, { n: FEATURE_PROFILE_LIMIT });
     }
-    return text;
+    return credentialFailureText(e, t) ?? text;
   };
 }
 
@@ -87,24 +87,24 @@ function TestOutcome({ state }: { state: TestState }) {
   const { t } = useI18n();
   if (!state) return null;
   if (state.kind === "running") {
-    return <span className="inline-flex items-center gap-1 text-subtle" role="status" data-feature-profile-test="running"><LoaderCircle size={12} className="animate-spin" aria-hidden />{t("feature-profiles.test.running")}</span>;
+    return <span className="inline-flex items-center gap-1 text-subtle" role="status" data-feature-profile-test="running"><Icon name="loading" size="xs" className="animate-spin" />{t("feature-profiles.test.running")}</span>;
   }
   if (state.kind === "error") {
-    return <span className="inline-flex items-center gap-1 text-danger" role="status" data-feature-profile-test="error"><X size={12} className="shrink-0" aria-hidden />{state.text}</span>;
+    return <span className="inline-flex items-center gap-1 text-danger" role="status" data-feature-profile-test="error"><Icon name="close" size="xs" className="shrink-0" />{state.text}</span>;
   }
   const { ok, latencyMs, model, error } = state.result;
   if (ok) {
-    const parts = [t("feature-profiles.test.ok"), latencyMs !== null ? t("feature-profiles.test.ms", { n: latencyMs }) : null, model].filter(Boolean);
+    const parts = [t("feature-profiles.test.ok"), latencyMs !== null ? t("feature-profiles.test.ms", { n: latencyMs }) : null, model && (gptFamilyLabel(model) ?? model)].filter(Boolean);
     return (
       <span className="inline-flex min-w-0 items-center gap-1 text-ok-text" role="status" data-feature-profile-test="ok">
-        <Check size={12} className="shrink-0" aria-hidden /><span className="min-w-0 truncate">{parts.join(" · ")}</span>
+        <Icon name="checked" size="xs" className="shrink-0" /><span className="min-w-0 truncate" title={model ?? undefined}>{parts.join(" · ")}</span>
       </span>
     );
   }
   const cls = error?.class ?? "other";
   return (
     <span className="inline-flex min-w-0 items-start gap-1 text-danger" role="status" title={error?.message || undefined} data-feature-profile-test={cls}>
-      <X size={12} className="mt-0.5 shrink-0" aria-hidden />
+      <Icon name="close" size="xs" className="mt-0.5 shrink-0" />
       <span className="min-w-0">{t(`feature-profiles.test.fail.${cls}` as MessageKey)}{cls === "other" && error?.message ? `（${error.message}）` : ""}</span>
     </span>
   );
@@ -128,7 +128,7 @@ function ProfilesCard({ hostId, all }: { hostId: string; all: boolean }) {
   const [editing, setEditing] = useState<string | "new" | null>(null);
   const [filter, setFilter] = useState("");
   const full = (list?.length ?? 0) + damaged.length >= FEATURE_PROFILE_LIMIT;
-  const shown = all ? list?.filter((p) => matchesFilter(filter, p.name, p.model, p.baseUrl)) : list?.filter((p, i) => i < FEATURE_PROFILES_ON_PAGE || p.id === editing);
+  const shown = all ? list?.filter((p) => matchesFilter(filter, p.name, p.model, gptFamilyLabel(p.model) ?? "", p.baseUrl)) : list?.filter((p, i) => i < FEATURE_PROFILES_ON_PAGE || p.id === editing);
   return (
     <Section
       id={settingsAnchorId(all ? FEATURE_PROFILES_ALL_SECTION : FEATURE_PROFILES_SECTION)}
@@ -191,7 +191,7 @@ function Row({ hostId, profile: p, canTest, editing, onEdit, effect }: { hostId:
   // As a Profile card's grey line: what kind of endpoint first, then the model.
   const detail = [
     isProtocol(p.protocol) ? PROTOCOL_LABEL[p.protocol] : p.protocol,
-    p.model,
+    gptFamilyLabel(p.model) ?? p.model,
     hostOf(p.baseUrl),
     isQuota(p.quotaType) ? t(`feature-profiles.quota.${p.quotaType}` as MessageKey) : p.quotaType,
   ].filter(Boolean).join(" · ");
@@ -199,7 +199,7 @@ function Row({ hostId, profile: p, canTest, editing, onEdit, effect }: { hostId:
     <ListRow
       effect={effect}
       frame={editing ? "bg-surface-2/40" : undefined}
-      leading={<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted"><KeyRound size={14} aria-hidden /></span>}
+      leading={<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted"><Icon name="credential" /></span>}
       title={
         <>
           <span data-feature-profile={p.id}>{p.name}</span>
@@ -209,7 +209,7 @@ function Row({ hostId, profile: p, canTest, editing, onEdit, effect }: { hostId:
       }
       detail={
         <>
-          {detail}
+          <span title={p.model}>{detail}</span>
           {problem && <span className="text-danger"> · {problem}</span>}
         </>
       }
@@ -220,7 +220,7 @@ function Row({ hostId, profile: p, canTest, editing, onEdit, effect }: { hostId:
               {t("feature-profiles.test.run")}
             </Button>
           )}
-          <IconButton label={t("feature-profiles.edit")} disabled={busy} onClick={() => onEdit(true)}><Pencil size={13} /></IconButton>
+          <IconButton label={t("feature-profiles.edit")} disabled={busy} onClick={() => onEdit(true)}><Icon name="edit" /></IconButton>
           <ArmedRemove title={t("feature-profiles.remove")} disabled={busy} onRemove={() => void remove()} />
         </>
       )}
@@ -254,7 +254,7 @@ function DamagedRow({ hostId, id, effect }: { hostId: string; id: string; effect
   return (
     <ListRow
       effect={effect}
-      leading={<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-warn/15 text-warn-text"><TriangleAlert size={14} aria-hidden /></span>}
+      leading={<span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-warn/15 text-warn-text"><Icon name="warning" /></span>}
       title={<span data-feature-profile-damaged={id}>{t("feature-profiles.damaged")}</span>}
       detail={
         <>

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ImageCache } from "../src/main/imageCache";
 let root: string;
 const image = (size = 12, value = 1) => ({ bytes: new Uint8Array(size).fill(value), mime: "image/png" });
@@ -10,6 +10,77 @@ beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "cutex-image-cache-
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 const key = (name: string) => ["remote-host", name];
 describe("persistent image cache", () => {
+  it.each([["ENOSPC", "ENOSPC"], ["private-path", "IO"]])("logs only the safe staging reason for %s", async (code, reason) => {
+    const cache = new ImageCache(root);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      vi.spyOn(cache as any, "stage").mockRejectedValueOnce(Object.assign(new Error("sensitive/path/name.png"), { code }));
+      const result = await cache.read(key("secret"), async () => image());
+      expect(result?.bytes).toEqual(image().bytes);
+      expect((await cache.state()).entries).toBe(0);
+      expect(warn.mock.calls).toEqual([["[image-cache] Failed to store preview", reason]]);
+    } finally { warn.mockRestore(); }
+  });
+  it("allows other hosts to hit the cache during staging and fences a clear before publish", async () => {
+    const cache = new ImageCache(root);
+    const other = ["second-host", "warm"];
+    await cache.read(other, async () => image());
+    let started!: () => void, release!: () => void;
+    const begin = new Promise<void>(resolve => { started = resolve; });
+    const pause = new Promise<void>(resolve => { release = resolve; });
+    const original = cache["stage"].bind(cache);
+    vi.spyOn(cache as any, "stage").mockImplementationOnce(async (...args: unknown[]) => {
+      const path = await original(...args as Parameters<typeof original>);
+      started();
+      await pause;
+      return path;
+    });
+    const pending = cache.read(key("cold"), async () => image());
+    await begin;
+    let clearing: Promise<void> | undefined;
+    try {
+      const hit = await cache.read(other, async () => null);
+      expect(hit?.bytes).toEqual(image().bytes);
+      clearing = cache.clear();
+    } finally {
+      release();
+      await Promise.all([pending, clearing]);
+    }
+    expect((await cache.state()).entries).toBe(0);
+    expect(await readdir(root)).toEqual([]);
+  });
+
+  it("checks a digest supplied by the loader, yields across chunks and verifies crossing windows", async () => {
+    const cache = new ImageCache(root);
+    await cache.state();
+    const block = 4 * 1024 * 1024;
+    const value = image(block + 2);
+    value.bytes.set([2, 3], block);
+    const digest = createHash("sha256").update(value.bytes).digest("hex");
+    let tick = false;
+    await expect(cache.read(key("invalid"), async () => {
+      setImmediate(() => { tick = true; });
+      return { ...value, digest: "0".repeat(64) };
+    })).rejects.toThrow("sha256");
+    expect(tick).toBe(true);
+    expect((await cache.state()).entries).toBe(0);
+    const window = { offset: block - 1, maxBytes: 3 };
+    const cold = await cache.read(key("valid"), async () => ({ ...value, digest }), undefined, window);
+    expect(cold?.bytes).toEqual(new Uint8Array([1, 2, 3]));
+    const yieldTurn = vi.spyOn(globalThis, "setImmediate");
+    try {
+      const warm = await cache.read(key("valid"), async () => null, undefined, window);
+      expect(warm).toEqual(cold);
+      expect(yieldTurn).toHaveBeenCalledOnce();
+      yieldTurn.mockClear();
+      await cache.read(key("valid"), async () => null, undefined, { offset: 0, maxBytes: 1 });
+      expect(yieldTurn).not.toHaveBeenCalled();
+    } finally { yieldTurn.mockRestore(); }
+    const bin = (await readdir(root)).find((name) => name.endsWith(".bin"))!;
+    value.bytes[block] = 5;
+    await writeFile(join(root, bin), value.bytes);
+    expect(await cache.read(key("valid"), async () => null, undefined, window)).toBeNull();
+  });
   it("hits across repeated views, restart and host isolation; verifies source digest", async () => {
     let reads = 0; const value = image(); const load = async () => { reads++; return value; };
     const sha = createHash("sha256").update(value.bytes).digest("hex");
@@ -85,6 +156,20 @@ describe("persistent image cache", () => {
     const cache = new ImageCache(root); let reads = 0;
     await Promise.all(Array.from({ length: 10 }, () => cache.read(key("a"), async () => { reads++; return image(); })));
     expect(reads).toBe(1);
+  });
+  it("shares one cold image across disjoint windows without sharing different digest requirements", async () => {
+    const cache = new ImageCache(root);
+    const value = image(16);
+    value.bytes[8] = 2;
+    const load = vi.fn(async () => value);
+    const [a, b] = await Promise.all([0, 8].map(offset =>
+      cache.read(key("first"), load, undefined, { offset, maxBytes: 8 })));
+    expect(load).toHaveBeenCalledOnce();
+    expect(a?.bytes[0]).toBe(1);
+    expect(b?.bytes[0]).toBe(2);
+    const valid = cache.read(key("second"), load);
+    await expect(cache.read(key("second"), load, "0".repeat(64))).rejects.toThrow("sha256");
+    expect((await valid)?.bytes).toEqual(value.bytes);
   });
 });
 

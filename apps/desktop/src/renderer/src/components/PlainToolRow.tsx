@@ -2,13 +2,15 @@
 import { openModifiers } from "../lib/openModifiers";
 import { useContext, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { ChevronDown, ChevronRight, CircleQuestionMark, CircleStop, FilePen, Globe, LoaderCircle, ShieldAlert, ShieldX, SquareTerminal, Wrench, X } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleStop, LoaderCircle, ShieldAlert, ShieldX, SquareTerminal, X } from "lucide-react";
+import { toolItemKind } from "@cutex-desktop/cutex-client/toolRows";
 import { EVENT_ICONS } from "../lib/eventIcons";
+import { ICONS, TOOL_ICONS } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { contextMenu } from "../lib/contextMenu";
 import { toolMenu } from "../lib/menus";
 import type { RawItem } from "../lib/timeline";
-import { approvalOutcome, diffCounts, isFailed, isRunning, toolDetail, toolLiveness, toolOutput } from "../lib/workGroups";
+import { diffCounts, isRunning, toolDetail, toolLiveness, toolOutput, webSearchPending, workToolStatus, type approvalOutcome } from "../lib/workGroups";
 import { parseFileLink } from "../lib/workspace";
 import { agentState, useApp, viewOf } from "../store";
 import { convSignal, useConvHost, useConvScope, useConvSession, useConvWorkspace } from "../lib/conversationScope";
@@ -20,6 +22,12 @@ import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { SelectionActions } from "./SelectionActions";
 import { HoverText } from "./HoverCard";
 import { SubagentIcon } from "./AgentIcons";
+import { usePaChat } from "../lib/paChatContext";
+import { bareToolName, stepPhrase } from "../lib/paChat";
+import { useStepNames } from "../lib/stepNames";
+import { cutexToolName } from "../lib/interactionTools";
+import { ultrafastReceiptOf } from "../lib/ultrafastReceipt";
+import { UltrafastReceiptLine } from "./UltrafastReceipt";
 
 function formatMs(ms: number): string {
   const s = Math.round(ms / 1000);
@@ -27,8 +35,8 @@ function formatMs(ms: number): string {
 }
 
 function toolLabel(item: RawItem): { key: MessageKey; detail: string } {
-  const key: MessageKey =
-    item.type === "commandExecution" ? "tool.command" : item.type === "fileChange" ? "tool.fileChange" : item.type === "mcpToolCall" ? "tool.mcp" : item.type === "collabAgentToolCall" ? "tool.agent" : item.type === "webSearch" ? "tool.web" : item.type === "dynamicToolCall" ? "tool.mcp" : "tool.other";
+  // The kind's words: one table with the phone (cutex-client toolRows toolItemKind).
+  const key = `tool.${toolItemKind(item)}` as MessageKey;
   return { key, detail: toolDetail(item) };
 }
 
@@ -38,15 +46,19 @@ const NO_ITEMS: readonly string[] = [];
  * toolLiveness for a row of the conversation's timeline (lib/conversationScope; subagent rows: "running" as before).
  * A provided ToolTimelineContext (the iPad conversation, which does not fill the store) replaces the store's view.
  */
-function useToolLiveness(item: RawItem) {
+function useToolLiveness(item: RawItem): [ReturnType<typeof toolLiveness>, boolean] {
   const provided = useContext(ToolTimelineContext);
   const selectedId = useConvSession();
   const hostId = useConvHost();
   const storeRunning = useApp((s) => provided ? true : turnRunningOf(selectedId ? viewOf(s, hostId, selectedId)?.timeline : undefined, item.id));
   const storeBackground = useApp((s) => (!provided && selectedId ? agentState(s.backgroundItems, hostId, selectedId) : undefined) ?? NO_ITEMS);
-  if (provided) return toolLiveness(item, turnRunningOf(provided.timeline, item.id), provided.background ?? NO_ITEMS);
-  return toolLiveness(item, storeRunning, storeBackground);
+  if (provided) {
+    const turnRunning = turnRunningOf(provided.timeline, item.id);
+    return [toolLiveness(item, turnRunning, provided.background ?? NO_ITEMS), turnRunning];
+  }
+  return [toolLiveness(item, storeRunning, storeBackground), storeRunning];
 }
+
 
 /**
  * A tool call a runtime safety check stopped (claude-safety-grants: the row's safety-block notice).
@@ -56,42 +68,76 @@ export interface ToolSafetyBlock {
   reason: string | null;
 }
 
-function ToolIcon({ item, liveness, blocked, approval, icon, failed, uncertain }: { item: RawItem; liveness: ReturnType<typeof toolLiveness>; blocked: boolean; approval: ReturnType<typeof approvalOutcome>; icon?: LucideIcon; failed: boolean; uncertain: boolean }) {
-  if (liveness === "background") return <SquareTerminal size={13} className="text-accent" />;
-  if (liveness === "interrupted") return <CircleStop size={13} className="text-subtle" />;
-  if (isRunning(item)) return <LoaderCircle size={13} className="animate-spin text-accent" />;
-  if (blocked) return <ShieldAlert size={13} className="text-warn-text" />;
-  if (approval === "required") return <ShieldAlert size={13} className="text-warn-text" />;
-  if (approval === "denied") return <ShieldX size={13} className="text-subtle" />;
-  if (uncertain) return <CircleQuestionMark size={13} className="text-warn-text" />;
-  if (failed) return <X size={13} className="text-danger" />;
+type ToolRowIcon = LucideIcon | typeof SubagentIcon;
+
+function ToolIcon({ item, liveness, blocked, approval, icon, failed, uncertain }: { item: RawItem; liveness: ReturnType<typeof toolLiveness>; blocked: boolean; approval: ReturnType<typeof approvalOutcome>; icon?: ToolRowIcon; failed: boolean; uncertain: boolean }) {
+  if (liveness === "background") return <SquareTerminal size={14} className="text-accent" />;
+  if (liveness === "interrupted") return <CircleStop size={14} className="text-subtle" />;
+  if (isRunning(item)) return <LoaderCircle size={14} className="animate-spin text-accent" />;
+  if (blocked) return <ShieldAlert size={14} className="text-warn-text" />;
+  if (approval === "required") return <ShieldAlert size={14} className="text-warn-text" />;
+  if (approval === "denied") return <ShieldX size={14} className="text-subtle" />;
+  if (uncertain) return <ICONS.help size={14} className="text-warn-text" />;
+  if (failed) return <X size={14} className="text-danger" />;
   // cutex service_* calls: the services icon (lib/eventIcons), as on the services shelf and their notifications.
   const service = item.type === "mcpToolCall" && item.server === "cutex" && typeof item.tool === "string" && item.tool.startsWith("service_");
-  const Icon = icon ?? (service ? EVENT_ICONS.service : item.type === "commandExecution" ? SquareTerminal : item.type === "fileChange" ? FilePen : item.type === "collabAgentToolCall" ? SubagentIcon : item.type === "webSearch" ? Globe : Wrench);
+  const kind = toolItemKind(item);
+  const Icon = icon ?? (service ? EVENT_ICONS.service : kind === "agent" ? SubagentIcon : TOOL_ICONS[kind]);
   return <Icon size={13} className="text-subtle" />;
 }
 
-export interface ToolPresentation { kind: string; key: MessageKey; detail: string; icon: LucideIcon; details: ReactNode; outcome?: TaskRowOutcome | null }
+export interface ToolPresentation {
+  kind: string;
+  key: MessageKey;
+  labelNode?: ReactNode;
+  detail: string;
+  /** Rich display for `detail`, which still supplies the hover text. */
+  detailNode?: ReactNode;
+  detailStyle?: "prose";
+  icon: ToolRowIcon;
+  details: ReactNode;
+  outcome?: TaskRowOutcome | null;
+  outcomeLabel?: MessageKey;
+  outcomeText?: string;
+  uncertainLabel?: MessageKey;
+  /** Raw error text stays in the expanded details. */
+  hideCollapsedError?: boolean;
+}
 
 export function PlainToolRow({ item, safetyBlock = null, presentation }: { item: RawItem; safetyBlock?: ToolSafetyBlock | null; presentation?: ToolPresentation }) {
   const { t } = useI18n();
   const userToggle = useUserLayoutToggle();
   const conv = useConvScope();
   const [open, setOpen] = useState(false);
-  const { key, detail } = presentation ?? toolLabel(item);
+  const [liveness, turnRunning] = useToolLiveness(item);
+  const ultrafast = ultrafastReceiptOf(item);
+  const label = presentation ?? (webSearchPending(item, turnRunning) ? { key: "tool.webSearching" as MessageKey, detail: "" } : toolLabel(item));
+  const running = liveness === "running";
+  // A personal assistant's chat (lib/paChat, fix 2026-12-05): a tool step says what it did (「看了请求」), not
+  // 「调用工具 cutex.pa_request_read」; cutex's own tools need no name after it, an unknown one keeps its bare name.
+  const chat = usePaChat() && !presentation && (item.type === "mcpToolCall" || item.type === "dynamicToolCall");
+  // Any conversation: cutex's own tools say what they did too (owner 2026-12-05, gallery P7: 「调用工具
+  // cutex.pa_request_prepare」 in a normal conversation); a cutex tool without a phrase keeps 「调用工具」 + its bare name.
+  const cutexTool = !presentation && cutexToolName(item) !== null;
+  const names = useStepNames();
+  const phrase = chat || cutexTool ? stepPhrase(item, t, running, names) : null;
+  const ownTool = (chat || cutexTool) && cutexToolName(item) !== null;
+  const key = label.key;
+  const detail = !chat && !cutexTool ? label.detail : phrase && ownTool ? "" : ownTool ? bareToolName(item) : label.detail;
+  const prose = presentation?.detailStyle === "prose";
   const output = toolOutput(item);
   const { root } = useConvWorkspace();
   const files = item.type === "fileChange" ? ((item.changes as { path: string }[] | undefined) ?? []).map((c) => ({ raw: c.path, link: parseFileLink(c.path, root) })) : [];
   const linked = files.flatMap((f) => (f.link ? [{ path: f.link.path }] : []));
-  const liveness = useToolLiveness(item);
-  const running = liveness === "running";
   const blocked = safetyBlock !== null && !running;
   const outcome = !blocked && !running ? presentation?.outcome : null;
-  const uncertain = outcome?.kind === "uncertain";
-  const failed = !blocked && (isFailed(item) || outcome?.kind === "failed");
+  const status = !blocked && !running ? workToolStatus(item) : null;
+  const uncertain = outcome?.kind === "uncertain" || status === "unknown";
   // A gated cutex call that answered approval_required / approval_denied: not a failure. The row says
   // 需要审批 / 已拒绝; the approvals module's line under it carries the request (no raw refusal line).
-  const approval = blocked || running ? null : outcome?.kind === "approval" ? "required" : outcome?.kind === "declined" ? "denied" : approvalOutcome(item);
+  const approval = outcome?.kind === "approval" || status === "approvalRequired" ? "required"
+    : outcome?.kind === "declined" || status === "approvalDenied" ? "denied" : null;
+  const failed = !approval && !uncertain && (status === "failed" || outcome?.kind === "failed");
   // A failed MCP / dynamic tool call: its error text on a muted line, in full when expanded. A
   // safety-stopped call shows the check's reason there instead.
   const error = blocked ? (safetyBlock.reason?.trim() || null) : (failed || uncertain) && (item.type === "mcpToolCall" || item.type === "dynamicToolCall") ? ([outcome?.code, outcome?.detail].filter(Boolean).join(": ") || toolErrorText(item)) : null;
@@ -106,13 +152,13 @@ export function PlainToolRow({ item, safetyBlock = null, presentation }: { item:
       <div className="flex min-w-0 max-w-full items-center gap-1.5 text-muted">
         <button aria-expanded={open} onClick={() => userToggle(() => setOpen(!open))} className="flex shrink-0 items-center gap-1.5 hover:text-foreground">
           <ToolIcon item={item} liveness={liveness} blocked={blocked} approval={approval} icon={presentation?.icon} failed={failed} uncertain={uncertain} />
-          <span className="font-medium">{t(key)}</span>
-          {presentation && (open ? <ChevronDown size={13} /> : <ChevronRight size={13} />)}
+          <span className="inline-flex min-w-0 items-center gap-1 font-medium">{presentation?.labelNode ?? phrase ?? t(key)}</span>
+          {presentation && (open ? <ChevronDown size={14} /> : <ChevronRight size={14} />)}
         </button>
-        {failed && <span className="shrink-0 text-danger">· {t(item.status === "declined" ? "tool.declined" : "taskrow.outcome.failed")}</span>}
-        {uncertain && <span className="shrink-0 text-warn-text">· {t("taskrow.outcome.uncertain")}</span>}
-        {approval === "required" && <span data-tool-approval="required" className="shrink-0 text-warn-text">· {t("tool.approvalRequired")}</span>}
-        {approval === "denied" && <span data-tool-approval="denied" className="shrink-0 text-muted">· {t("tool.declined")}</span>}
+        {failed && <span className="shrink-0 text-danger">· {t(presentation?.outcomeLabel ?? (item.status === "declined" ? "tool.declined" : "taskrow.outcome.failed"))}</span>}
+        {uncertain && <span className="shrink-0 text-warn-text">· {presentation?.outcomeText ?? t(presentation?.outcomeLabel ?? presentation?.uncertainLabel ?? "taskrow.outcome.uncertain")}</span>}
+        {approval === "required" && <span data-tool-approval="required" className="shrink-0 text-warn-text">· {t(presentation?.outcomeLabel ?? "tool.approvalRequired")}</span>}
+        {approval === "denied" && <span data-tool-approval="denied" className="shrink-0 text-muted">· {t(presentation?.outcomeLabel ?? "tool.declined")}</span>}
         {blocked && <span data-tool-blocked className="shrink-0 text-muted">· {t("tool.safetyBlocked")}</span>}
         {liveness === "background" && (
           <button onClick={() => convSignal(conv, "ps")} title={t("tool.backgroundHint")} className="shrink-0 rounded bg-accent/10 px-1 text-caption/[inherit] text-accent hover:underline">
@@ -133,7 +179,8 @@ export function PlainToolRow({ item, safetyBlock = null, presentation }: { item:
             )}
           </span>
         ) : (
-          <HoverText as="code" mono className="min-w-0 truncate font-mono text-subtle" text={detail}>{detail}</HoverText>
+          <HoverText as={prose ? "span" : "code"} mono={!prose} includeDescendantClipping={prose}
+            className={`min-w-0 truncate text-subtle ${prose ? "font-sans" : "font-mono"}`} text={detail}>{presentation?.detailNode ?? detail}</HoverText>
         )}
         {counts && (
           <span data-tool-counts="" className="shrink-0 font-mono text-caption/[inherit] tabular-nums">
@@ -148,11 +195,13 @@ export function PlainToolRow({ item, safetyBlock = null, presentation }: { item:
         {failed && typeof item.exitCode === "number" && <span className="shrink-0 font-mono text-caption/[inherit] text-subtle">exit {item.exitCode}</span>}
         {typeof item.durationMs === "number" && !running && <span className="ml-auto shrink-0 text-caption/[inherit] text-subtle">{formatMs(item.durationMs)}</span>}
       </div>
-      {error && !open && (
+      {error && !open && !presentation?.hideCollapsedError && (
         <button onClick={() => userToggle(() => setOpen(true))} title={error} className="mt-0.5 ml-5 block max-w-[calc(100%-1.25rem)] truncate text-left font-mono text-caption/[inherit] text-muted hover:text-foreground">
           {error.replace(/\s+/g, " ")}
         </button>
       )}
+      {/* A member create / replace / settings / start receipt with the account's 极速 「总是」 (lib/ultrafastReceipt). */}
+      {ultrafast && <UltrafastReceiptLine receipt={ultrafast} />}
       {/* Expanded, a safety-stopped call shows what the agent was told (the reason and the hint). */}
       {open && error && !blocked && <ToolErrorText text={error} className="mt-1 ml-5" />}
       {open && presentation && !blocked && <div className="mt-1 ml-5 min-w-0">{presentation.details}</div>}

@@ -25,5 +25,5 @@ it("translate() in a zh-CN UI gives 正在关闭 / 正在倒计时, not the Trad
   expect(translate("remoteClose.state.closing")).toBe("正在关闭");
   expect(translate("remoteClose.gate.busy")).toBe("正在关闭");
   expect(translate("remoteClose.state.closeRequested")).toBe("正在倒计时");
-  expect(translate("remoteClose.closing")).toBe("正在关闭 cutex 桌面…");
+  expect(translate("remoteClose.closing")).toBe("正在关闭 TethysUNE 桌面…");
 });

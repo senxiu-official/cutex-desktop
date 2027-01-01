@@ -15,28 +15,33 @@
 // Long text (owner 2026-10-15): wraps everywhere (code blocks and paths too, never a sideways
 // scrollbar) and is cut at a few lines with 「展开」 (components/ClampBox).
 import { memo, useState } from "react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { openPaSurface } from "../lib/paOpen";
 import { EVENT_ICONS } from "../lib/eventIcons";
-import { CalendarClock, Check, CornerDownRight, MessageSquareReply, Trash2, X } from "lucide-react";
+import { CalendarClock, Check, MessageSquareReply, Trash2, X } from "lucide-react";
 import type { OwnerNotification } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../i18n";
 import { contextMenu } from "../lib/contextMenu";
 import { openDelegationDetail } from "../lib/delegationOpen";
 import { focusDelegation } from "../lib/focusRequest";
-import { ARMED_BUTTON, ARMED_FRAME, useArmed } from "../lib/armedConfirm";
+import { ARMED_FRAME } from "../lib/armedConfirm";
+import { ArmedButton } from "./ArmedButton";
+import { btn, btnFace, btnShape } from "./Button";
 import { canReply, isFinal, isSystemNotice, notePresentation, OWNER_NOTIFY_DELETE_FEATURE } from "../lib/ownerNotify";
-import { ownerNotifyAct, useHostOwnerNotes } from "../lib/ownerNotifyStore";
+import { useHostOwnerNotes } from "../lib/ownerNotifyStore";
+import { useOwnerNoteAct } from "./ownerNoteActs";
 import { ownerNotifyStateWord } from "../lib/ownerNotifyStateLabel";
 import { openJobOutput } from "../lib/jobStore";
 import { JOB_SERVICE_FEATURE } from "../lib/jobs";
 import { formatAbsolute, formatWhen, useClock } from "../lib/time";
 import { useApp } from "../store";
-import { convFeaturesOf, convNotify, convSidebarOf, useConvHost, useConvScope } from "../lib/conversationScope";
+import { convFeaturesOf, convSidebarOf, useConvHost, useConvScope } from "../lib/conversationScope";
 import { rowsOf } from "../lib/viewHost";
 import { DelegationTag } from "./DelegationParts";
 import { ClampBox } from "./ClampBox";
 import { SafetyBlockCard } from "./SafetyBlockCard";
 import { Markdown } from "./Markdown";
+import { AgentMarkdownScope } from "./AgentMarkdownScope";
 import { OwnerReplyBox } from "./OwnerReplyBox";
 import { useUserLayoutToggle } from "../lib/userLayoutToggle";
 import { SystemAvatar } from "./SystemAvatar";
@@ -46,7 +51,12 @@ import { tNodes } from "../lib/textNodes";
 import { services } from "../modules/app";
 import { noticeTextFor, PA_RECURRING_FEATURE } from "../../../shared/personalAssistants";
 import { RecurringFailedBody, recurringFailureOf } from "./RecurringFailedNotice";
-import { TEMPLATE_REVIEW_KIND } from "../../../shared/ownerNotify";
+import { TEMPLATE_REVIEW_KIND, unknownNotifyCodes } from "../../../shared/ownerNotify";
+import { knownOr, withCode } from "../lib/unknownCode";
+import { usePaChat } from "../lib/paChatContext";
+import { OwnerNotifyBubble } from "./OwnerNotifyBubble";
+import { artifactsQuotaNoticeText, isArtifactsQuotaNotice } from "../lib/artifactsQuotaNotice";
+import { openStorageAt, STORAGE_ANCHOR } from "../lib/storageLinks";
 
 const TONE: Record<OwnerNotification["level"], { frame: string; icon: string; tag: TagTone; dot: string }> = {
   info: { frame: "border-accent/30 bg-accent/5", icon: "text-accent", tag: "accent" as TagTone, dot: "bg-accent" },
@@ -54,8 +64,9 @@ const TONE: Record<OwnerNotification["level"], { frame: string; icon: string; ta
   urgent: { frame: "border-danger/45 bg-danger/5", icon: "text-danger", tag: "danger" as TagTone, dot: "bg-danger" },
 };
 /** Card buttons (bordered) vs. the quiet row's (borderless, hover-revealed). */
-const CARD_BUTTON = "press flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-xs hover:bg-surface-2 disabled:opacity-50";
-const ROW_BUTTON = "press flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-50";
+/** The shared buttons (docs/ui/button.md, audit P1-12): small secondary on the card, small ghost on the quiet row. */
+const CARD_BUTTON = btn({ size: "sm" });
+const ROW_BUTTON = btn({ variant: "ghost", size: "sm" });
 
 /**
  * `hostId`: the agent's host. Its notices are read from that host (the focus host's `byId`, another
@@ -66,9 +77,13 @@ const ROW_BUTTON = "press flex items-center gap-1 rounded-md px-1.5 py-0.5 text-
 // memo (perf §9): the timeline body re-renders on every streamed delta; the card only follows its record.
 export const OwnerNotifyCard = memo(function OwnerNotifyCard({ notificationId, sessionId, hostId }: { notificationId: string; sessionId: string; hostId: string }) {
   const record = useHostOwnerNotes(hostId)[notificationId];
+  const chat = usePaChat();
   if (!record) return null;
   // claude-safety-grants: a stopped command with 批准一次 / 不批准 instead of a message.
   if (record.safetyBlock) return <SafetyBlockCard record={record} block={record.safetyBlock} hostId={hostId} />;
+  // A personal assistant's chat (owner 2026-12-09): its own message to the owner is a bubble on its side. cutex's notices
+  // about it and a failed 定期任务 run keep the card.
+  if (chat && !isSystemNotice(record) && !recurringFailureOf(record)) return <OwnerNotifyBubble record={record} sessionId={sessionId} hostId={hostId} />;
   return <Card record={record} sessionId={sessionId} hostId={hostId} />;
 });
 
@@ -80,7 +95,6 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
   const host = useConvHost();
   const conv = useConvScope();
   const jobs = useApp((s) => convFeaturesOf(conv, s).has(JOB_SERVICE_FEATURE));
-  const notify = (text: string, tone?: "info" | "error") => convNotify(conv, text, tone);
   const deletable = useApp((s) => convFeaturesOf(conv, s).has(OWNER_NOTIFY_DELETE_FEATURE));
   const review = r.systemKind === TEMPLATE_REVIEW_KIND ? r.templateReview : undefined;
   const recurring = useApp((s) => convFeaturesOf(conv, s).has(PA_RECURRING_FEATURE));
@@ -90,36 +104,30 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
     ? () => openPaSurface("main", { host: hostId, id: review.assistantId, tab: "templates", template: review.scheduleId, review: review.reason, reviewRevision: String(review.templateRevision) })
     : null;
   const system = isSystemNotice(r);
+  const quotaFull = system && isArtifactsQuotaNotice(r);
   const agentName = useApp((s) =>
     system ? (rowsOf(s.sidebar, convSidebarOf(conv, s)).find((x) => x.cutexSessionId === r.agentId)?.displayName ?? r.agentName ?? r.agentId) : null,
   );
   const [replying, setReplying] = useState(false);
-  const [busy, setBusy] = useState<null | "ack" | "reply" | "dismiss" | "delete">(null);
-  const [deleteArmed, setDeleteArmed] = useArmed(r.state);
+  const { busy, setBusy, act } = useOwnerNoteAct(r, hostId);
+  const [deleteArmed, setDeleteArmed] = useState(false);
   const tone = TONE[r.level];
+  // A level / state a newer cutex sent that this app does not know: neutral look, the code on the card (shared/ownerNotify).
+  const unknown = unknownNotifyCodes(r);
+  const levelWords = unknown?.level !== undefined ? withCode(t, t("ownerNotify.level.other"), unknown.level) : t(`ownerNotify.level.${r.level}` as MessageKey);
+  const stateWords = unknown?.state !== undefined ? withCode(t, t("ownerNotify.state.other"), unknown.state) : t(`ownerNotify.state.${r.state}` as MessageKey);
   const created = Date.parse(r.createdAt) / 1000;
   const open = !isFinal(r.state);
   const replyable = canReply(r);
   const Icon = EVENT_ICONS[r.level === "urgent" ? "ownerNoticeUrgent" : "ownerNotice"];
   const card = notePresentation(r) === "card";
   const button = card ? CARD_BUTTON : ROW_BUTTON;
-
-  const act = async (action: "ack" | "dismiss" | "delete") => {
-    setBusy(action);
-    try {
-      const result = await ownerNotifyAct(r, action, undefined, hostId);
-      if (!result.ok) notify(result.error.code === "notification_closed" ? t("ownerNotify.closedMeanwhile") : result.error.message || result.error.code, "error");
-    } catch (e) {
-      notify(e instanceof Error ? e.message : String(e), "error");
-    } finally {
-      setBusy(null);
-    }
-  };
+  const quiet = ROW_BUTTON;
 
   const note = r.muted
     ? t("ownerNotify.mutedNote")
     : r.downgraded
-      ? t(r.downgraded.reason === "rateLimit" ? "ownerNotify.downgradedRate" : "ownerNotify.downgradedUrgent", { from: t(`ownerNotify.level.${r.downgraded.from}` as MessageKey), to: t(`ownerNotify.level.${r.level}` as MessageKey) })
+      ? t(r.downgraded.reason === "rateLimit" ? "ownerNotify.downgradedRate" : "ownerNotify.downgradedUrgent", { from: knownOr(t, "ownerNotify.level", r.downgraded.from, "ownerNotify.level.other"), to: levelWords })
       : null;
 
   return (
@@ -140,9 +148,9 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
         <span className={card ? "font-medium text-foreground" : "text-muted"}>{t(system ? "system.cutex" : "ownerNotify.toYou")}</span>
         {system && <span className="min-w-0 truncate text-muted">{tNodes(t, "ownerNotify.aboutAgent", { name: <EntityMention entity={{ kind: "agent", id: r.agentId, name: agentName ?? r.agentId }}>{agentName ?? r.agentId}</EntityMention> })}</span>}
         {card ? (
-          <Tag tone={tone.tag}>{t(`ownerNotify.level.${r.level}` as MessageKey)}</Tag>
+          <Tag tone={tone.tag}>{levelWords}</Tag>
         ) : (
-          <span className="text-subtle">· {t(`ownerNotify.level.${r.level}` as MessageKey)}</span>
+          <span className="text-subtle">· {levelWords}</span>
         )}
         {r.needsReply && open && <Tag tone="attention">{t("ownerNotify.needsReply")}</Tag>}
         <span className="text-subtle" title={Number.isFinite(created) ? formatAbsolute(created) : undefined}>
@@ -151,14 +159,14 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
         <span className="ml-auto flex shrink-0 items-center gap-1 text-subtle">
           {/* A quiet row still says it is unread: a small dot in the level's colour. */}
           {!card && r.state === "open" && <span aria-hidden className={`size-1.5 rounded-full ${tone.dot}`} />}
-          {ownerNotifyStateWord(r) === "awaitingReply" ? <span data-tip={t("ownerNotify.state.awaitingReplyHint")}>{t("ownerNotify.state.awaitingReply")}</span> : t(`ownerNotify.state.${r.state}` as MessageKey)}
+          {ownerNotifyStateWord(r) === "awaitingReply" ? <span data-tip={t("ownerNotify.state.awaitingReplyHint")}>{t("ownerNotify.state.awaitingReply")}</span> : stateWords}
         </span>
       </div>
       {failure ? (
         <RecurringFailedBody record={r} health={failure} hostId={hostId} assistantName={agentName ?? r.agentName ?? r.agentId} features={features} card={card} />
       ) : (
         <ClampBox lines={card ? 12 : 4} resetKey={r.notificationId} className={card ? "mt-1.5 text-title/[inherit]" : "mt-0.5 text-ui/[inherit] text-muted"}>
-          <Markdown text={system ? noticeTextFor(r.text, locale) : r.text} />
+          <AgentMarkdownScope paneId={`notice:${hostId}:${r.notificationId}`} hostId={hostId} sessionId={sessionId}><Markdown text={quotaFull ? artifactsQuotaNoticeText(r.text, t) : system ? noticeTextFor(r.text, locale) : r.text} /></AgentMarkdownScope>
         </ClampBox>
       )}
       {(r.delegation || r.job) && (
@@ -184,10 +192,18 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
           )}
         </div>
       )}
+      {quotaFull && (
+        <div className="mt-1.5">
+          <button type="button" onClick={() => openStorageAt(STORAGE_ANCHOR.artifacts, hostId)} className={CARD_BUTTON} data-note-artifact-quota="">
+            <ICONS.storage size={14} />
+            {t("artifactsQuota.adjust")}
+          </button>
+        </div>
+      )}
       {openTemplate && (
         <div className="mt-1.5">
           <button type="button" onClick={openTemplate} className={CARD_BUTTON} data-note-open-template={review!.scheduleId}>
-            <CalendarClock size={13} />
+            <CalendarClock size={14} />
             {t("personal-assistants.notice.openTemplate")}
           </button>
         </div>
@@ -195,7 +211,7 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
       {note && <div className="mt-1.5 text-meta/[inherit] text-subtle">{note}</div>}
       {r.reply && (
         <div className="mt-2 flex gap-1.5 rounded-lg bg-surface-2/70 px-2.5 py-1.5 text-sm">
-          <CornerDownRight size={14} className="mt-0.5 shrink-0 text-subtle" />
+          <ICONS.answer size={14} className="mt-0.5 shrink-0 text-subtle" />
           <div className="min-w-0 flex-1">
             <div className="text-caption/[inherit] text-subtle">{t("ownerNotify.yourReply")}</div>
             <ClampBox lines={6} resetKey={r.notificationId} className="selectable whitespace-pre-wrap">
@@ -209,64 +225,44 @@ function Card({ record: r, sessionId, hostId }: { record: OwnerNotification; ses
           <OwnerReplyBox record={r} hostId={hostId} onClose={(sent) => sent ? setReplying(false) : userToggle(() => setReplying(false))} onBusy={(b) => setBusy(b ? "reply" : null)} />
         </div>
       )}
-      {deleteArmed ? (
-        // Right-aligned: the confirming 删除 sits where the first 删除 was (ml-auto below).
-        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5 text-xs">
-          <span className="mr-1 text-danger">{t("ownerNotify.deleteArmed")}</span>
-          <button
-            className={ARMED_BUTTON}
-            disabled={!!busy}
-            onClick={() => {
-              setDeleteArmed(false);
-              void act("delete");
-            }}
-          >
-            {t("ownerNotify.delete")}
-          </button>
-        </div>
-      ) : (
-        ((open && !replying) || deletable) && (
+      {((open && !replying) || deletable) && (
         <div
           data-note-actions=""
           className={
             card
-              ? "mt-2 flex flex-wrap items-center gap-1.5"
+              ? // docs/ui/item-with-actions.md rule 1 (audit P1-12): the actions sit under the body at its right edge.
+                "mt-2 flex flex-wrap items-center justify-end gap-1.5"
               : // Over the state word at the header's right end; shown on hover and on keyboard focus.
                 "absolute top-0 right-0 flex items-center gap-0.5 rounded-md bg-background pl-1 opacity-0 transition-opacity group-hover/note:opacity-100 focus-within:opacity-100"
           }
         >
+          {/* The shared click-twice button (components/ArmedButton): the card's frame follows its armed state. */}
+          {deletable && !replying && (
+            <ArmedButton shape={btnShape({ size: "sm" })} idle={btnFace({ variant: "ghost", danger: "hover" })} hint={t("ownerNotify.deleteArmed")} resetKey={r.state} disabled={!!busy}
+              title={t("ownerNotify.deleteHint")} onArmedChange={setDeleteArmed} onConfirm={() => void act("delete")} testId="owner-note-delete">
+              <Trash2 size={14} />
+              {t("ownerNotify.delete")}
+            </ArmedButton>
+          )}
+          {r.needsReply && open && !replying && (
+            <button onClick={() => void act("dismiss")} disabled={!!busy} data-tip={t("ownerNotify.dismissHint")} className={quiet}>
+              <X size={14} />
+              {t("ownerNotify.dismiss")}
+            </button>
+          )}
           {open && !replying && r.state === "open" && (
             <button onClick={() => void act("ack")} disabled={!!busy} className={button}>
-              <Check size={13} />
+              <Check size={14} />
               {t("ownerNotify.ack")}
             </button>
           )}
           {replyable && !replying && (
             <button data-note-reply="" onClick={() => userToggle(() => setReplying(true))} disabled={!!busy} className={button}>
-              <MessageSquareReply size={13} />
+              <MessageSquareReply size={14} />
               {t("ownerNotify.reply")}
             </button>
           )}
-          {r.needsReply && open && !replying && (
-            <button onClick={() => void act("dismiss")} disabled={!!busy} title={t("ownerNotify.dismissHint")} className="press flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-50">
-              <X size={13} />
-              {t("ownerNotify.dismiss")}
-            </button>
-          )}
-          {deletable && !replying && (
-            <button
-              onClick={() => setDeleteArmed(true)}
-              disabled={!!busy}
-              title={t("ownerNotify.deleteHint")}
-              aria-label={t("ownerNotify.delete")}
-              className={`${card ? "ml-auto" : ""} press flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-subtle hover:bg-surface-2 hover:text-danger disabled:opacity-50`}
-            >
-              <Trash2 size={13} />
-              {t("ownerNotify.delete")}
-            </button>
-          )}
         </div>
-        )
       )}
     </div>
   );

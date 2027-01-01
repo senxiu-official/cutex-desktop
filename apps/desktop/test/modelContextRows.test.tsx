@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 // Profile → 模型与上下文 (owner 2026-11-18): one skeleton for every runtime; choices a host cannot store yet are
 // greyed with the reason; a saved value — including the earlier Claude 约 N 万 token values — shows as 自定义 and
-// is not rewritten unless the owner changes it; the catalog shows 5 rows and folds the rest into 「全部 N 个模型」.
+// is not rewritten unless the owner changes it; the catalog shows up to 5 rows and folds the rest into 「全部 N 个模型」.
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CatalogModel, ProfileDetail, ProfileModelsView } from "../src/shared/ipc";
 
-const env = vi.hoisted(() => ({ features: new Set<string>(), api: {}, shelf: vi.fn() }));
+const env = vi.hoisted(() => ({ features: new Set<string>(), api: {}, shelf: vi.fn(), undo: vi.fn() }));
+vi.mock("../src/renderer/src/lib/undoToast", () => ({ offerUndo: env.undo, deferWithUndo: vi.fn() }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string, vars?: Record<string, unknown>) => (vars && "n" in vars ? `${key}:${vars.n}` : vars && "reason" in vars ? `${key}(${vars.reason})` : key) }) }));
 vi.mock("../src/renderer/src/lib/targetHost", async (original) => ({
   ...(await original<object>()),
@@ -19,6 +20,7 @@ vi.mock("../src/renderer/src/lib/modelDisplay", async (importOriginal) => ({
 vi.mock("../src/renderer/src/lib/settingsShelf", async (importOriginal) => ({ ...(await importOriginal<object>()), openSettingsShelf: env.shelf }));
 import { ProfileContextRows, ProfileModelFields } from "../src/renderer/src/components/settings/ProfileModelFields";
 import { ModelList } from "../src/renderer/src/components/settings/ProfileModels";
+import { getUiPrefs, setUiPref } from "../src/renderer/src/lib/prefs";
 import { MODELS_ON_PAGE } from "../src/renderer/src/lib/profileModels";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -107,15 +109,16 @@ it("greys 按模型 while a percentage needs the fixed window (Codex B2)", () =>
   expect(options(W).find(([v]) => v === "unset")).toEqual(["unset", true]);
 });
 
-it("shows the first rows with 上下文 / 自动压缩 and their sources, and folds the rest into 「全部 N 个模型」", () => {
+it("shows only the default when no other model is in use, with 上下文 / 自动压缩 and their sources, and folds the rest into 「全部 N 个模型」", () => {
   const models = Array.from({ length: 7 }, (_, i) => model(`m${i}`));
   act(() => root.render(h(ModelList, { profile: "p", view: view(models), setView: vi.fn(), limit: MODELS_ON_PAGE })));
-  expect(host.querySelectorAll("[data-model-effort]")).toHaveLength(MODELS_ON_PAGE);
-  expect(host.querySelector('[data-model-compact="m0"]')!.textContent).toBe("245ksettings.modelContext.source.default90");
+  expect(host.querySelectorAll("[data-model-effort]")).toHaveLength(1);
+  expect(host.querySelector('[data-model-compact="m0"]')!.textContent).toBe("agent-config.profile.colCompact245ksettings.modelContext.source.default90");
   const all = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("settings.modelContext.allModels:7"))!;
   act(() => all.click());
   expect(env.shelf).toHaveBeenCalledWith({ tab: "profiles", profile: "p", sub: "models" });
   act(() => root.render(h(ModelList, { profile: "p", view: view(models.slice(0, 5)), setView: vi.fn(), limit: MODELS_ON_PAGE })));
+  expect(host.querySelectorAll("[data-model-effort]")).toHaveLength(MODELS_ON_PAGE);
   expect(host.textContent).not.toContain("settings.modelContext.allModels");
 });
 
@@ -199,7 +202,7 @@ it("reads a stored Claude percent-only value back unchanged", () => {
 it("marks a model's own value in the catalog with its percentage", () => {
   const own = model("gpt", { autoCompactPercent: 50, effective: { contextWindow: 128_000, contextWindowSource: "model", autoCompactTokenLimit: 64_000, autoCompactTokenLimitSource: "model", autoCompactPercent: 50, autoCompactPercentSource: "model" } });
   act(() => root.render(h(ModelList, { profile: "p", view: view([own]), setView: vi.fn() })));
-  expect(host.querySelector('[data-model-compact="gpt"]')!.textContent).toBe("64k50% · settings.modelContext.source.thisModel");
+  expect(host.querySelector('[data-model-compact="gpt"]')!.textContent).toBe("agent-config.profile.colCompact64k50% · settings.modelContext.source.thisModel");
 });
 
 it("saves a migrated model's own percentage from its dialog, exclusive with the token limit", async () => {
@@ -328,12 +331,99 @@ it("hide / show in the model menu: the eye and 已隐藏 only on a host that sto
   const v = view([model("a", { visibility: "list", revision: rev(3) }), model("b", { visibility: "hide", revision: rev(7) })], { modelVisibilitySupported: true });
   act(() => root.render(h(ModelList, { profile: "P", view: v, setView: vi.fn() })));
   expect(host.querySelector('[aria-label="agent-config.profile.hideFromPicker"]')).toBeNull();
-  // The tag still says the row is hidden.
-  expect(host.querySelector('[data-model-row="b"] [data-model-hidden]')).not.toBeNull();
+  expect(host.querySelector('[data-model-row="b"]')).toBeNull();
+  const toggle = host.querySelector<HTMLButtonElement>("[data-model-hidden-group] button")!;
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(toggle.querySelector('[data-icon="hide"]')).not.toBeNull();
+  expect(toggle.textContent).toContain("agent-config.profile.hiddenGroup:1");
+  act(() => toggle.click());
+  const badge = host.querySelector('[data-model-row="b"] [data-model-hidden]')!;
+  expect(badge.querySelector('[data-icon="hide"]')).not.toBeNull();
+  expect(badge.textContent).toBe("agent-config.profile.hidden");
+  expect(badge.parentElement!.firstElementChild).toBe(badge);
+  expect(host.querySelector('[data-model-row="a"] [data-model-hidden]')).toBeNull();
   env.features = new Set([...env.features, "profile-model-visibility"]);
   act(() => root.render(h(ModelList, { profile: "P", view: { ...v }, setView: vi.fn() })));
   const show = host.querySelector<HTMLButtonElement>('[data-model-row="b"] [aria-label="agent-config.profile.showInPicker"]')!;
   await act(async () => show.click());
   expect(patchModel).toHaveBeenCalledWith("P", "b", { visibility: "list", expectedRevision: rev(7) });
   expect(host.querySelector('[data-model-row="a"] [aria-label="agent-config.profile.hideFromPicker"]')).not.toBeNull();
+});
+
+it("leaves hidden models off a small preview, links to their group and finds hidden hits by id", () => {
+  const v = view([model("a"), model("b", { visibility: "hide" }), model("c", { hidden: true })]);
+  const props = { profile: "P", view: v, setView: vi.fn() };
+  act(() => root.render(h(ModelList, { ...props, limit: MODELS_ON_PAGE })));
+  expect(host.querySelectorAll("[data-model-row]")).toHaveLength(1);
+  expect(host.textContent).toContain("settings.modelContext.allModels:3");
+  const shortcut = [...host.querySelectorAll("button")].find(b => b.textContent === "agent-config.profile.hiddenLink:2")!;
+  expect(shortcut.querySelector('[data-icon="hide"]')).not.toBeNull();
+  act(() => shortcut.click());
+  expect(env.shelf).toHaveBeenCalledWith({ tab: "profiles", profile: "P", sub: "models", modelsGroup: "hidden" });
+  act(() => root.render(h(ModelList, { ...props, openHidden: true })));
+  expect(host.querySelectorAll("[data-model-hidden-group] [data-model-row]")).toHaveLength(2);
+  act(() => root.render(h(ModelList, { ...props, filter: "B" })));
+  expect(host.querySelectorAll("[data-model-row]")).toHaveLength(1);
+  expect(host.querySelector('[data-model-hidden-group] [data-model-row="b"]')).not.toBeNull();
+  act(() => root.render(h(ModelList, { ...props, filter: "" })));
+  expect(host.querySelector('[data-model-hidden-group] [aria-expanded="false"]')).not.toBeNull();
+});
+
+it("hides immediately and undo uses the saved revision after switching to the manager", async () => {
+  env.features.add("profile-model-visibility");
+  const before = view([model("a", { visibility: "list", revision: "first" })], { modelVisibilitySupported: true });
+  const after = view([model("a", { visibility: "hide", revision: "second" })], { modelVisibilitySupported: true });
+  const patchModel = vi.fn().mockResolvedValueOnce(after).mockResolvedValueOnce(before);
+  env.api = { patchModel };
+  const preview = vi.fn(), manager = vi.fn();
+  act(() => root.render(h(ModelList, { profile: "P", view: before, setView: preview, limit: 5 })));
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="agent-config.profile.hideFromPicker"]')!.click());
+  expect(preview).toHaveBeenCalledWith(after);
+  expect(env.undo).toHaveBeenCalledWith("agent-config.profile.modelHiddenToast", expect.any(Function));
+  act(() => root.render(h(ModelList, { key: "manager", profile: "P", view: after, setView: manager })));
+  await act(async () => env.undo.mock.calls.at(-1)![1]());
+  expect(patchModel.mock.calls).toEqual([
+    ["P", "a", { visibility: "hide", expectedRevision: "first" }],
+    ["p", "a", { visibility: "list", expectedRevision: "second" }],
+  ]);
+  expect(manager).toHaveBeenCalledWith(before);
+  expect(preview).toHaveBeenCalledTimes(1);
+});
+
+it("reorders the account by drag or keyboard, preserving old pins, hidden rows and filtered or unavailable slots", () => {
+  const { modelPins, modelOrders } = getUiPrefs();
+  const legacy = { host: { P: ["bravo", "missing", "hidden", "alpha"] } };
+  const v = view([model("alpha"), model("bravo"), model("charlie"), model("hidden", { visibility: "hide" }), model("delta")]);
+  const render = (filter?: string) => act(() => root.render(h(ModelList, { profile: "P", view: v, setView: vi.fn(), filter })));
+  const handles = () => [...host.querySelectorAll<HTMLElement>("[data-model-drag]")];
+  const ids = () => handles().map(el => el.dataset.modelDrag);
+  const key = (index: number, key: string) => act(() => { handles()[index]!.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true })); });
+  const drag = (el: Element, type: string) => act(() => {
+    const e = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(e, { clientY: -1, dataTransfer: { setData: vi.fn() } });
+    el.dispatchEvent(e);
+  });
+  try {
+    act(() => { setUiPref("modelPins", legacy); setUiPref("modelOrders", {}); });
+    render();
+    expect(ids()).toEqual(["bravo", "alpha", "charlie", "delta"]);
+    expect(host.querySelector("[data-model-hidden-group] [data-model-drag]")).toBeNull();
+    drag(handles()[3]!, "dragstart");
+    drag(handles()[0]!, "dragover");
+    drag(handles()[0]!, "drop");
+    expect(ids()).toEqual(["delta", "bravo", "alpha", "charlie"]);
+    expect(getUiPrefs().modelOrders?.host?.p).toEqual({ name: "P", ids: ["delta", "missing", "hidden", "bravo", "alpha", "charlie"], count: 5 });
+    expect(host.querySelector('[data-model-sort]')?.getAttribute("data-effect-source")).toBe("local");
+    expect([...host.querySelectorAll("[data-model-rank]")].map(el => el.textContent)).toEqual(["1", "2", "3", "4"]);
+    render("l");
+    expect(ids()).toEqual(["delta", "alpha", "charlie"]);
+    key(0, "ArrowDown");
+    render();
+    expect(ids()).toEqual(["alpha", "bravo", "delta", "charlie"]);
+    key(3, "ArrowUp");
+    expect(ids()).toEqual(["alpha", "bravo", "charlie", "delta"]);
+    act(() => host.querySelector<HTMLButtonElement>("[data-model-order-reset]")!.click());
+    expect(ids()).toEqual(["bravo", "alpha", "charlie", "delta"]);
+    expect(getUiPrefs().modelPins).toEqual(legacy);
+  } finally { act(() => { setUiPref("modelOrders", modelOrders); setUiPref("modelPins", modelPins); }); }
 });

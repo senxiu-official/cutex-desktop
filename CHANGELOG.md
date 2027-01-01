@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.3.1 "Everflow"
+
+- 0.3.1 is the first public release of the 0.3 series. Version 0.3.0 was prepared but never released, for the desktop or for TethysUNE Core; everything below is new since 0.2.12. TethysUNE Core 0.3.1 fixes upgrades, fresh installs and service commands on Linux hosts with systemd user services.
+  本版是 0.3 系列的首个公开版本（0.3.1）。桌面端和 TethysUNE Core 的 0.3.0 都已准备但从未发布；下面列出的都是 0.2.12 之后的新内容。TethysUNE Core 0.3.1 修复了使用 systemd 用户服务的 Linux 主机上的升级、全新安装和服务命令。
+
+- The first run starts with a chat. Sign in with ChatGPT, Claude, an API key or a Chinese model (DeepSeek or Kimi); when the host supports it, a key is checked on the spot. Projects and teams can wait until later.
+  首次启动直接开始聊天：用 ChatGPT、Claude、API key 或国产模型（DeepSeek、Kimi）登录，主机支持时 key 当场验证；建项目、配团队可以以后再做。
+
+- Install only what you use. Getting started offers Minimal, Standard and Custom, avatar themes and covers download separately, and a runtime installed from there can be undone. Upgrading keeps your modules, avatar and settings. The old project board is retired; its content is under Projects › All projects.
+  按需安装：「开始使用」提供精简、标准、自定三档，头像主题与封面单独下载，从这里安装的运行时可以撤销。升级后保留原有模块、头像和设置。旧看板退役，内容并入「项目 › 全部项目」。
+
+- Everyday use is smoother. Browser actions and incoming cards no longer take focus while you type, the window pauses refreshing in the background and catches up in steps when you return, and sending follows the current turn rather than the sidebar. Freezes are recorded in the local diagnostics log.
+  日常使用更顺畅：打字时焦点不再被浏览器操作或新卡片抢走；窗口在后台暂停刷新，切回后分段补上；发送按当前回合判断，不再依据侧栏状态。卡顿会记录在本机诊断日志中。
+
+- The page context menu starts with Back, Forward and Reload, and mouse side buttons work. Agents can answer page dialogs, read long pages in parts, edit fields, and upload or download files for the current task. With send approval on, an agent cannot accept a dialog directly or answer a prompt without explicit text. A named identity can use a fixed exit (HTTP or SOCKS5).
+  网页右键菜单顶部固定「后退 / 前进 / 重新加载」，支持鼠标侧键。智能体可以应答网页对话框、分段读取长页面、编辑输入框，并为当前任务上传或下载文件。开启发送确认时，智能体不能直接确认对话框，也不能不写文字就应答输入提示。具名浏览器身份可以使用固定出口（HTTP 或 SOCKS5）。
+
+- The Agent page opens on a Progress overview, with tabs for items to handle, delegations, rules, usage, info and management. Fork with a chosen name, account and model; revert is under Progress. Hover an agent in a conversation to see its model, account and status. Personal assistants use the same page.
+  智能体页以「进展」总览打开，另有要处理、委托、规则、用量、信息、管理标签。分叉时可选名字、账号和模型，回退在「进展」里。在对话中悬停智能体可查看它的模型、账号和状态。个人助理也使用同一页面。
+
+- "Profile" is now called "Account". Switch accounts from the composer, where an unusable account says why. Order or hide models per account, and preview before archiving or deleting an account. The tray has Fixed, Auto-hide and Off modes, and tapping Alt shows keyboard shortcuts.
+  「Profile」改名为「账号」。可在输入框切换账号，不能用的账号会说明原因；可按账号排序或隐藏模型，归档或删除账号前先预览。托盘分为固定、自动隐藏、关闭三档；轻点 Alt 显示快捷键。
+
+- Every Settings page has its own row in the sidebar, and single on/off options use switches. Two hosts of yours can be connected in one step. On supported hosts, maintenance mode pauses agents, upgrades the backend and shows each step, and Agent programs (formerly Runtimes) explains why a runtime is kept before cleaning up.
+  设置左栏每页单独一行，单个开关选项统一使用滑块开关。你自己的两台主机可以一步互通。在支持的主机上，维护模式会暂停智能体、升级后端并显示每一步；「智能体程序」（原「运行时」）清理前会说明保留某个运行时的原因。
+
+- Crash reports are not uploaded, and freeze and performance records stay on this device. Desktop builds are available for Windows x64, Linux x64 and macOS (Apple silicon and Intel). The backend runs on Windows x64 and Linux x64; on macOS, connect to a remote host.
+  崩溃报告不会上传，卡顿与性能记录只保存在本机。桌面端提供 Windows x64、Linux x64 和 macOS（Apple 芯片与 Intel）版本。后端支持 Windows x64 和 Linux x64；在 macOS 上请连接远程主机。
+
+## 0.2.12 "Beautiful World"
+
+- In-page navigation no longer disables the browser module. If an agent cannot open a tab, the result distinguishes an unavailable browser, a cancelled action and an unsupported operation.
+  修复页内导航导致浏览器模块被误判为关闭的问题。智能体无法打开标签页时，可区分浏览器不可用、操作取消和不支持的操作。
+- Open an individual message in a separate window. Replies continue to update as they arrive.
+  可将单条消息放入独立浮窗，回复生成时浮窗同步更新。
+- The main window automatically reloads after a renderer crash, at most twice per minute. Further crashes show a recovery page. GPU process failures and unresponsive processes are recorded for diagnostics.
+  主窗口渲染进程崩溃后会自动重载，每分钟最多两次。再次崩溃时显示恢复页。诊断日志会记录 GPU 进程异常和进程无响应事件。
+- On macOS, connect to a remote Windows or Linux host for this release. The updated local backend and Native runtime are available only on Windows x64 and Linux x64.
+  本版 macOS 客户端请连接远程 Windows 或 Linux 主机。新版后端和 Native 运行时仅提供 Windows x64 和 Linux x64 构建。
+
+
 ## 0.2.11 "Beautiful World" (2026-12-03)
 
 - Open a project in one Shelf page for its overview, members, delegations, settings, and collaboration. An automatic Shelf entry can follow the current conversation.

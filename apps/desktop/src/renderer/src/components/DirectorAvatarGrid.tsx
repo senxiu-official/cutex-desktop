@@ -1,8 +1,9 @@
 // 「Director 头像」 grid (lib/directorAvatars): bundled portraits, then the owner's personal folder, as round
 // cells like the avatars themselves. Arrow keys move, Enter / Space pick (native buttons). Below: open the
 // personal folder (created on demand) and re-scan it, or a hint when the collection is empty.
-import { FolderOpen, RefreshCw } from "lucide-react";
+import { showFolderResult } from "../lib/openFolder";
 import { useI18n } from "../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { canOpenDirectorAvatarFolder, directorAvatarIdOf, directorAvatarOf, loadDirectorAvatars, openDirectorAvatarFolder, useDirectorAvatars } from "../lib/directorAvatars";
 import type { SessionAvatar } from "@cutex-desktop/protocol";
 import { useOwnerDocument } from "../lib/ownerContext";
@@ -42,13 +43,13 @@ export function DirectorAvatarGrid({ value, onPick, columns = 6, size = 36, clas
       )}
       {canOpen && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => void openDirectorAvatarFolder()} title={dir ?? undefined}
+          <button type="button" onClick={() => showFolderResult(openDirectorAvatarFolder())} title={dir ?? undefined}
             className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption/[inherit] text-muted hover:bg-surface-2 hover:text-foreground">
-            <FolderOpen size={12} />{t("info.avatar.portraitOpenFolder")}
+            <Icon name="folderOpen" size="xs" />{t("info.avatar.portraitOpenFolder")}
           </button>
           <button type="button" onClick={() => void loadDirectorAvatars(true)}
             className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-caption/[inherit] text-muted hover:bg-surface-2 hover:text-foreground">
-            <RefreshCw size={12} />{t("info.avatar.portraitRescan")}
+            <Icon name="refresh" size="xs" />{t("info.avatar.portraitRescan")}
           </button>
           {skipped > 0 && <span className="text-caption/[inherit] text-subtle">{t("info.avatar.portraitSkipped", { n: skipped })}</span>}
         </div>

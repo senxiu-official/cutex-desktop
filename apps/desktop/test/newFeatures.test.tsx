@@ -11,6 +11,8 @@ vi.mock("../src/renderer/src/lib/update", () => ({ useUpdateStatus: () => (fx.in
 vi.mock("../src/renderer/src/components/settings/Form", () => ({
   Section: ({ title, actions, children }: { title: React.ReactNode; actions?: React.ReactNode; children?: React.ReactNode }) => h("section", null, h("h2", null, title), actions, children),
 }));
+// The page places its sections (更新摘要 first, 更早版本 last) through the host's SettingsSections.
+vi.mock("../src/renderer/src/modules/Outlet", () => ({ SettingsSections: ({ page, only }: { page: string; only?: readonly string[] }) => h("div", { "data-sections": `${page}:${(only ?? []).join(",")}` }) }));
 const { provideReleases } = await import("../src/renderer/src/lib/onboarding");
 const { featureReleases } = await import("../src/renderer/src/lib/releaseNotes");
 const { NewFeaturesPage, FIRST_ITEMS } = await import("../src/renderer/src/modules/onboarding/NewFeaturesPage");
@@ -50,6 +52,15 @@ describe("NewFeaturesPage", () => {
     expect(release("0.2.5")?.dataset.open).toBe("true");
     expect(release("0.3.0")?.dataset.open).toBe("false");
     expect(release("0.2.5")?.textContent).toContain("start.whatsNew.current");
+    act(() => root.unmount());
+  });
+
+  it("is the one place for what is new: 更新摘要 above the versions, 更早版本 (0.1.x changelog) after them", () => {
+    provideReleases(RELEASES);
+    const { node, root } = mount();
+    const order = [...node.querySelectorAll("[data-sections], [data-release]")].map((e) => e.getAttribute("data-sections") ?? e.getAttribute("data-release"));
+    expect(order[0]).toBe("whats-new:onboarding.section");
+    expect(order.at(-1)).toBe("whats-new:about.changelog");
     act(() => root.unmount());
   });
 

@@ -1,4 +1,5 @@
 // Module overrides for ko-KR. English module defaults are applied by the app catalog.
+import { hostUpgradekoKR } from "./backend-upgrade/locales.ko-KR";
 import { koKR as onboarding } from "./onboarding/locales.ko-KR";
 import type { en } from "../lib/kimiMessages";
 
@@ -119,13 +120,13 @@ const runtimes = {
   "runtimes.prune.timeout": "지금은 정리 계획을 읽을 수 없음",
   "runtimes.prune.retry": "다시 시도",
   "runtimes.verificationPending": "아직 확인 안 됨",
-  "runtimes.verificationPendingHint": "cutex가 이 버전의 파일을 백그라운드에서 확인하는 중입니다. 끝날 때까지 SHA를 표시하지 않고 등록 여부도 판단하지 않습니다.",
+  "runtimes.verificationPendingHint": "{{core}}가 이 버전의 파일을 백그라운드에서 확인하는 중입니다. 끝날 때까지 SHA를 표시하지 않고 등록 여부도 판단하지 않습니다.",
   "runtimes.prune.sizeUnknown": "계산 안 됨",
   "runtimes.prune.totalUnknown": "크기 계산 안 됨",
   "runtimes.prune.atLeast": "최소 {size}",
   "runtimes.unregistered": "등록되지 않은 빌드",
   "runtimes.unregisteredIn": "등록되지 않은 빌드({dir} 폴더)",
-  "runtimes.unregisteredHint": "cutex 버전 등록에 이 파일의 SHA-256이 없어 버전을 알 수 없습니다. 이름은 파일이 있는 폴더입니다.",
+  "runtimes.unregisteredHint": "{{core}} 버전 등록에 이 파일의 SHA-256이 없어 버전을 알 수 없습니다. 이름은 파일이 있는 폴더입니다.",
   "runtimes.prune.pending": "정리 중…",
   "runtimes.prune.confirm": "이 호스트에서 버전 {n}개({size})를 삭제할까요? 호스트가 각 버전을 다시 확인합니다.",
   "runtimes.prune.delete": "삭제",
@@ -140,7 +141,7 @@ const runtimes = {
   "runtimes.prune.pinned": "{{agent}}가 고정 사용 중",
   "runtimes.prune.rollback": "롤백용 보관",
   "runtimes.prune.running": "실행 중",
-  "runtimes.prune.unmanaged": "cutex 관리 대상 아님",
+  "runtimes.prune.unmanaged": "{{core}} 관리 대상 아님",
   "runtimes.prune.inspection_failed": "안전 검사 실패",
   "runtimes.prune.not_found": "버전을 찾을 수 없음",
   "runtimes.prune.io_error": "파일 작업 실패",
@@ -157,15 +158,15 @@ const runtimes = {
   "runtimes.cliBundledUnregistered": "런타임에 포함된 Claude CLI(버전 미등록)",
   "runtimes.bundled": "내장",
   "runtimes.system": "시스템",
-  "runtimes.dshUsage": "DSH Profile(DeepSeek)을 사용하는 {{agent}}용",
-  "runtimes.dshProfile": "설정 → Profile → 새로 만들기 → 유형에서 DSH 선택",
+  "runtimes.dshUsage": "DSH 계정(DeepSeek)을 사용하는 {{agent}}용",
+  "runtimes.dshProfile": "설정 → 계정 → 새로 만들기 → 유형에서 DSH 선택",
   "runtimes.node": "Node ≥ {minimum} · 현재 {version}",
   "runtimes.nodeUnknown": "Node 요구 사항과 감지 결과는 호스트 구성 요소에서 제공",
   };
 
 export const services = {
   "services.worker.badge": "백그라운드 앱",
-  "services.worker.hint": "백그라운드 앱: cutex가 호스트에서 실행하는 프로그램으로, 포트도 웹 페이지도 없습니다.",
+  "services.worker.hint": "백그라운드 앱: {{core}}가 호스트에서 실행하는 프로그램으로, 포트도 웹 페이지도 없습니다.",
   "services.worker.health.restarting": "재시작 대기 중",
   "services.worker.noPage": "{tag} · 웹 페이지 없음",
   "services.worker.nameHint": "백그라운드 앱에는 웹 페이지가 없습니다. 클릭하면 로그를 표시합니다",
@@ -187,7 +188,7 @@ export const services = {
   "services.idleWakeFailed": "마지막 시작에 실패했습니다. 깨우기로 다시 시도하세요",
   "services.temporary.confirm": "이 서비스를 임시로 바꾸고 이동할까요? 호스트의 유휴 시간이나 만료 규칙에 따라 삭제될 수 있습니다.",
   "services.temporary.confirmAction": "임시로 바꾸고 이동",
-  "services.organize.upgrade": "{host}에서 서비스 구역·그룹·순서를 저장하려면 cutex를 업그레이드해야 합니다",
+  "services.organize.upgrade": "{host}에서 서비스 구역·그룹·순서를 저장하려면 {{core}}를 업그레이드해야 합니다",
   "services.organize.offline": "{host}에 연결되어 있지 않습니다. 다시 연결되면 서비스를 옮길 수 있습니다",
 };
 
@@ -199,7 +200,21 @@ export const shell = {
     "shell.perf.smoothHint": "반복 애니메이션을 계속 실행해요. 자주 쓰지 않는 페이지도 시작 후 여유 시간에 미리 불러와 처음부터 기다리지 않고 열 수 있어요. CPU와 메모리를 조금 더 사용해요."
   };
 
-export const moduleLocale = { ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
+const artifactStore = {
+  "storage.artifacts.title": "산출물 저장소",
+  "storage.artifacts.info": "이 호스트의 모든 프로젝트가 산출물 저장소 하나를 함께 쓰므로, 한도는 호스트의 모든 산출물에 적용돼요. 변경은 다음 게시부터 바로 적용되며 다시 시작할 필요가 없어요. '큰 파일은 경로로 등록'보다 큰 파일은 저장소에 복사되지 않고 용량에도 포함되지 않아요.",
+  "storage.artifacts.usage": "{quota} 중 {used} 사용",
+  "storage.artifacts.usageUnknown": "지금은 사용량을 읽을 수 없어요",
+  "storage.artifacts.percent": "{n}%",
+  "storage.artifacts.counts": "산출물 {artifacts}개, 버전 {versions}개",
+  "storage.artifacts.quota": "용량 한도",
+  "storage.artifacts.quotaHint": "{min}~{max}",
+  "storage.artifacts.maxBlob": "큰 파일은 경로로 등록",
+  "storage.artifacts.maxBlobHint": "이보다 큰 파일은 경로만 기록하고 복사하지 않아요",
+  "storage.artifacts.maxBlobInfo": "경로로 기록한 파일은 저장소 용량에 포함되지 않지만, 원래 위치에 그대로 있어야 해요. 옮기거나 바꾸면 그 버전은 더 이상 열리지 않아요. 값을 크게 하면 더 많은 파일이 저장소에 복사돼요.",
+};
+
+export const moduleLocale = { ...hostUpgradekoKR, ...artifactStore, ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
 
 export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "modules.component.kimi-runtime.name": "Kimi Code 런타임",
@@ -218,17 +233,17 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.iface.kimiNative": "Kimi 네이티브",
   "variants.iface.kimiAccount": "Kimi 계정",
   "variants.credential.source.kimiAccount": "Kimi 계정",
-  "variants.credential.kimiNote": "자격 증명은 선택한 Kimi 계정(Kimi 멤버십 로그인)이며, Kimi 계정에서 로그인하고 관리합니다. 이런 프로필은 Kimi Code만 쓸 수 있습니다",
+  "variants.credential.kimiNote": "자격 증명은 선택한 Kimi 계정(Kimi 멤버십 로그인)이며, Kimi 계정에서 로그인하고 관리합니다. 이런 계정은 Kimi Code만 쓸 수 있습니다",
   "variants.credential.kimiAccount": "Kimi 계정",
   "variants.credential.kimiPick": "Kimi 계정 선택",
   "variants.credential.kimiMissing": "{id}(더 이상 호스트에 없음)",
   "variants.credential.kimiNotLoggedIn": "{label}(로그인 안 됨)",
   "variants.credential.kimiNone": "이 호스트에는 아직 Kimi 계정이 없습니다. 먼저 Kimi 계정에서 추가하고 로그인하세요",
-  "variants.credential.kimiLoginFirst": "이 계정은 로그인되어 있지 않습니다. 프로필은 지금 만들 수 있으며, 로그인하면 그 {{agents}}가 시작됩니다",
+  "variants.credential.kimiLoginFirst": "이 Kimi 계정은 로그인되어 있지 않습니다. 계정은 지금 만들 수 있으며, 로그인하면 그 {{agents}}가 시작됩니다",
   "variants.credential.kimiHint": "로그인과 로그아웃은 Kimi 계정에서 합니다. 데스크톱은 토큰을 다루지 않습니다",
   "variants.credential.kimiManage": "Kimi 계정 관리",
   "variants.credential.kimiReload": "다시 읽기",
-  "variants.credential.kimiAffects": "자격 증명은 Kimi 계정 “{account}”입니다. Kimi 계정에서 로그인하거나 로그아웃하면 이 계정을 쓰는 모든 {{agent}}에 다음 요청부터 반영됩니다. 이 계정을 함께 쓰는 다른 프로필: {profiles}",
+  "variants.credential.kimiAffects": "자격 증명은 Kimi 계정 “{account}”입니다. Kimi 계정에서 로그인하거나 로그아웃하면 이 Kimi 계정을 쓰는 모든 {{agent}}에 다음 요청부터 반영됩니다. 이 Kimi 계정을 함께 쓰는 다른 계정: {profiles}",
   "variants.credential.kimiChanged": "변경됨: 지금부터 만드는 {{agents}}는 이 계정을 쓰고, 기존 것은 원래 계정을 유지합니다",
   "variants.defaults.modelRuntimeDefault": "기본(Kimi가 결정)",
   "variants.defaults.modelKimiPlaceholder": "비우면 = 제공자 프리셋의 모델(예: kimi-for-coding)",
@@ -237,5 +252,5 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.error.step.defaults": "기본 모델 설정",
   "variants.credential.kimiSignedIn": "로그인됨",
   "variants.credential.kimiSignedOut": "로그인 안 됨",
-  "variants.kimiDefaultsAbove": "이 프로필의 기본 모델과 추론 설정은 위쪽 런타임 변형의 Kimi 행에서 정합니다",
+  "variants.kimiDefaultsAbove": "이 계정의 기본 모델과 추론 설정은 위쪽 런타임 변형의 Kimi 행에서 정합니다",
 };

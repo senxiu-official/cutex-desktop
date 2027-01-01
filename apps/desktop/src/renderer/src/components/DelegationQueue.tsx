@@ -1,17 +1,22 @@
 // Queue panel section 待处理委托 (slot 1 of QueuePanel `sections`): delegations to this agent that
-// have not started yet (owner review, queued, admitted). Row: ↙ Lead · #3 title · 排队第 1 位; one
+// have not started yet (owner review, queued, admitted), plus provider-limit waits. Row: ↙ Lead · #3 title · 排队第 1 位; one
 // waiting for the owner's review has 批准 / 拒绝 before its status (components/DelegationReview). The tag
 // opens its detail on the right side; right click = the delegation menu (跳到委托卡片). With cutex admission-order the
 // rows of delegations in the admission list are rendered in the merged queue list (QueuePanel
 // `ordered`, DelegationRow); this section keeps only the pending ones that list does not have.
-import { Hourglass } from "lucide-react";
 import { EVENT_ICONS } from "../lib/eventIcons";
+import { useRowWithFacts } from "../lib/continuationReads";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { HoverActions, Rail, RailRow } from "./QueueRail";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { rowTip, useRowTime } from "../lib/queueRowTime";
 import { RowAge } from "./RowFullText";
 import { contextMenu } from "../lib/contextMenu";
+import { DelegationQuotaRetry } from "./DelegationQuotaRetry";
+import { DelegationStallResume } from "./DelegationStallResume";
+import { useStallWords } from "../lib/useStallWords";
+import { providerLimitWait } from "../lib/continuationWait";
 import { delegationMenu } from "../lib/delegationMenu";
 import { ownStepOf } from "../lib/activityOpen";
 import { ActivityStepChip } from "./ActivityStepChip";
@@ -29,14 +34,18 @@ import { DelegationReviewActions } from "./DelegationReview";
 import { Who } from "./Parties";
 import { PeerParty } from "./PeerParty";
 import { useProjectPauseBlock } from "../lib/projectPause";
+import { requestPrefetch } from "../lib/conversationPrefetch";
+import { useEffect } from "react";
 
-export function DelegationRow({ d, sessionId, dense = false, children }: { d: AskSummary; sessionId: string; /** 24px row (turn cards). */ dense?: boolean; /** Extra parts before the status mark (e.g. the included-tells chip). */ children?: React.ReactNode }) {
+export function DelegationRow({ d: row, sessionId, dense = false, children }: { d: AskSummary; sessionId: string; /** 24px row (turn cards). */ dense?: boolean; /** Extra parts before the status mark (e.g. the included-tells chip). */ children?: React.ReactNode }) {
   const { t } = useI18n();
   const nameOf = useAgentNames();
   const conv = useConvScope();
   const views = useApp((s) => hasDelegationViews(convFeaturesOf(conv, s)));
   // The open agent's queue: `d` is its host's record.
   const host = useAgentHost();
+  // r357: the tree node's facts (the light ask row lacks them): its words, its condition, 继续 (lib/continuationReads).
+  const d = useRowWithFacts(host, row);
   const requester = requesterSession(d.requester);
   // #tag: the detail on the right side; 跳到委托卡片 is in the right-click menu.
   const show = () => openDelegationDetail(host, d.askId, { title: d.title });
@@ -44,10 +53,16 @@ export function DelegationRow({ d, sessionId, dense = false, children }: { d: As
   const time = useRowTime(d.createdAt);
   // Registry 2.10: the host's next step when it leads elsewhere (查看结果 / 查看审批 without review buttons here).
   const step = ownStepOf(d);
+  const status = nextUpDelegationStatus(delegationStatus(d));
+  const quota = providerLimitWait(status.cont);
+  // r357 (registry NEXT_UP_DELEGATION_STALL): a stall in plain words and 继续, in place of 等待中.
+  const stall = useStallWords(d);
+  // 「委托 N」 open: the requesting agent's conversation is read ahead of its open (lib/conversationPrefetch).
+  useEffect(() => { if (requester && !peer) requestPrefetch(host, requester, "link"); }, [host, requester, !!peer]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className={`flex ${dense ? "h-6 pr-1 pl-0.5" : "h-7 px-2"} min-w-0 flex-1 items-center gap-1.5 rounded-lg text-xs text-muted hover:bg-surface-2/60`} onContextMenu={contextMenu(() => delegationMenu(d, t, nameOf, { host, here: sessionId, views }))} data-testid="queue-delegation">
       <EVENT_ICONS.delegation size={13} className="shrink-0 text-accent" data-event-icon="delegation" />
-      <span className="inline-flex min-w-0 max-w-[30%] shrink-0">{peer?.side === "requester" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} hostId={host} /> : isOwnerRequest(d.requester) ? <span className="font-medium text-foreground">{t("delegation.you")}</span> : <Who id={requester} name={requesterName(d.requester) ?? (requester ? nameOf(requester) : null)} size={16} strong />}</span>
+      <span className="inline-flex min-w-0 max-w-[30%] shrink-0">{peer?.side === "requester" ? <PeerParty text={peer.name} label={peer.label} size={16} instanceId={peer.instanceId} peerId={peer.peerId} sessionId={peer.sessionId} hostId={host} /> : isOwnerRequest(d.requester) ? <span className="font-medium text-foreground">{t("delegation.you")}</span> : <Who id={requester} name={requesterName(d.requester) ?? (requester ? nameOf(requester) : null)} size={16} strong />}</span>
       <span className="shrink-0 text-subtle">·</span>
       <DelegationTag askId={d.askId} onJump={show} />
       {/* The title opens the delegation's detail (its whole title and brief), like the #tag; the tip previews it. */}
@@ -60,7 +75,11 @@ export function DelegationRow({ d, sessionId, dense = false, children }: { d: As
       <DelegationReviewActions d={d} host={host} variant="row" />
       {step && <ActivityStepChip step={step} hostId={host} askId={d.askId} title={d.title} blocker={false} className="shrink-0" />}
       {/* Registry 1.10: only registered wait words here (自动继续已到期 reads 等待中; lib/nextUpDelegation). */}
-      <DelegationStatusMark status={nextUpDelegationStatus(delegationStatus(d))} name={d.targetName ?? nameOf(d.target)} className="shrink-0" />
+      {stall
+        ? <span className="min-w-0 max-w-[45%] shrink truncate text-warn-text" data-tip={stall.tip} data-testid="stall-words">{stall.text}</span>
+        : <DelegationStatusMark status={status} name={d.targetName ?? nameOf(d.target)} className={quota ? "min-w-0" : "shrink-0"} />}
+      {quota && <DelegationQuotaRetry d={d} host={host} />}
+      {stall && <DelegationStallResume d={d} host={host} />}
     </div>
   );
 }
@@ -87,7 +106,7 @@ export function DelegationQueueSection({ rows, sessionId, pauseButton = true, ra
     return (
       <div role="group" aria-label={title} data-testid="pending-review-section">
         {rows.map((d, i) => (
-          <RailRow key={d.askId} rail={<Rail label={title} strip={{ text: t("queue.turn.stripReview"), tone: "muted" }}>{i === 0 && <Hourglass size={12} />}</Rail>}>
+          <RailRow key={d.askId} rail={<Rail label={title} strip={{ text: t("queue.turn.stripReview"), tone: "muted" }}>{i === 0 && <Icon name="waiting" size="xs" />}</Rail>}>
             <DelegationRow d={d} sessionId={sessionId} dense />
             {i === 0 && pauseButton && (
               <HoverActions>

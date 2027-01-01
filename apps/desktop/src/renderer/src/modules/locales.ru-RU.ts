@@ -1,4 +1,5 @@
 // Module overrides for ru-RU. English module defaults are applied by the app catalog.
+import { hostUpgraderuRU } from "./backend-upgrade/locales.ru-RU";
 import { ruRU as onboarding } from "./onboarding/locales.ru-RU";
 import type { en } from "../lib/kimiMessages";
 
@@ -119,13 +120,13 @@ const runtimes = {
   "runtimes.prune.timeout": "План очистки сейчас не читается",
   "runtimes.prune.retry": "Повторить",
   "runtimes.verificationPending": "ещё не проверено",
-  "runtimes.verificationPendingHint": "cutex ещё проверяет файлы этой версии в фоне; до конца проверки SHA не показывается и не решается, зарегистрирована ли она.",
+  "runtimes.verificationPendingHint": "{{core}} ещё проверяет файлы этой версии в фоне; до конца проверки SHA не показывается и не решается, зарегистрирована ли она.",
   "runtimes.prune.sizeUnknown": "не вычислен",
   "runtimes.prune.totalUnknown": "размер не вычислен",
   "runtimes.prune.atLeast": "не менее {size}",
   "runtimes.unregistered": "Незарегистрированная сборка",
   "runtimes.unregisteredIn": "Незарегистрированная сборка (папка {dir})",
-  "runtimes.unregisteredHint": "В реестре версий cutex нет SHA-256 этого файла, поэтому версия неизвестна; имя — это его папка.",
+  "runtimes.unregisteredHint": "В реестре версий {{core}} нет SHA-256 этого файла, поэтому версия неизвестна; имя — это его папка.",
   "runtimes.prune.pending": "Очистка…",
   "runtimes.prune.confirm": "Удалить {n} версий ({size}) на этом хосте? Хост повторно проверит каждую версию.",
   "runtimes.prune.delete": "Удалить",
@@ -140,7 +141,7 @@ const runtimes = {
   "runtimes.prune.pinned": "Закреплена за {{agents}}",
   "runtimes.prune.rollback": "Сохранена для отката",
   "runtimes.prune.running": "Выполняется",
-  "runtimes.prune.unmanaged": "Не управляется cutex",
+  "runtimes.prune.unmanaged": "Не управляется {{core}}",
   "runtimes.prune.inspection_failed": "Проверка безопасности не удалась",
   "runtimes.prune.not_found": "Версия не найдена",
   "runtimes.prune.io_error": "Ошибка операции с файлами",
@@ -157,15 +158,15 @@ const runtimes = {
   "runtimes.cliBundledUnregistered": "Claude CLI из комплекта среды выполнения (версия не зарегистрирована)",
   "runtimes.bundled": "Встроенный",
   "runtimes.system": "Системный",
-  "runtimes.dshUsage": "Для {{agents}} с DSH Profile (DeepSeek)",
-  "runtimes.dshProfile": "Настройки → Profile → Создать → выбрать тип DSH",
+  "runtimes.dshUsage": "Для {{agents}} с DSH-аккаунтом (DeepSeek)",
+  "runtimes.dshProfile": "Настройки → Аккаунты → Создать → выбрать тип DSH",
   "runtimes.node": "Node ≥ {minimum} · текущая версия {version}",
   "runtimes.nodeUnknown": "Требования и результаты обнаружения Node сообщает компонент хоста",
   };
 
 export const services = {
   "services.worker.badge": "Фоновое приложение",
-  "services.worker.hint": "Фоновое приложение: программа, которую cutex запускает на хосте, без порта и веб-страницы.",
+  "services.worker.hint": "Фоновое приложение: программа, которую {{core}} запускает на хосте, без порта и веб-страницы.",
   "services.worker.health.restarting": "Ожидает перезапуска",
   "services.worker.noPage": "{tag} · нет веб-страницы",
   "services.worker.nameHint": "У фонового приложения нет веб-страницы; нажмите, чтобы показать журналы",
@@ -187,7 +188,7 @@ export const services = {
   "services.idleWakeFailed": "Последний запуск не удался; разбудите для повторной попытки",
   "services.temporary.confirm": "Сделать сервис временным и переместить? Хост сможет удалить его по правилам простоя или срока действия.",
   "services.temporary.confirmAction": "Сделать временным и переместить",
-  "services.organize.upgrade": "На {host} нужно обновить cutex, чтобы сохранять разделы, группы и порядок сервисов",
+  "services.organize.upgrade": "На {host} нужно обновить {{core}}, чтобы сохранять разделы, группы и порядок сервисов",
   "services.organize.offline": "{host} не подключён; его сервисы можно будет переместить после переподключения",
 };
 
@@ -199,7 +200,21 @@ export const shell = {
     "shell.perf.smoothHint": "Циклическая анимация продолжает работать. Редко используемые страницы загружаются в фоне после запуска и открываются без ожидания. Нужно немного больше процессорного времени и памяти."
   };
 
-export const moduleLocale = { ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
+const artifactStore = {
+  "storage.artifacts.title": "Хранилище артефактов",
+  "storage.artifacts.info": "Все проекты на этом хосте используют одно хранилище артефактов, поэтому лимит распространяется на все артефакты хоста. Изменение действует со следующей публикации, без перезапуска. Файлы больше значения «Регистрировать большие файлы по пути» не копируются в хранилище и не учитываются в нём.",
+  "storage.artifacts.usage": "Занято {used} из {quota}",
+  "storage.artifacts.usageUnknown": "Сейчас не удаётся прочитать занятое место",
+  "storage.artifacts.percent": "{n} %",
+  "storage.artifacts.counts": "Артефактов: {artifacts}, версий: {versions}",
+  "storage.artifacts.quota": "Лимит размера",
+  "storage.artifacts.quotaHint": "От {min} до {max}",
+  "storage.artifacts.maxBlob": "Регистрировать большие файлы по пути",
+  "storage.artifacts.maxBlobHint": "Файлы больше этого размера записываются по пути, без копирования",
+  "storage.artifacts.maxBlobInfo": "Файл, записанный по пути, не учитывается в хранилище, но должен оставаться на месте: если его переместить или изменить, эта версия больше не откроется. Большее значение копирует больше файлов в хранилище.",
+};
+
+export const moduleLocale = { ...hostUpgraderuRU, ...artifactStore, ...browser, ...onboarding, ...projectView, ...projects, ...runtimes, ...services, ...shell };
 
 export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "modules.component.kimi-runtime.name": "Среда выполнения Kimi Code",
@@ -218,18 +233,18 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.iface.kimiNative": "Нативный Kimi",
   "variants.iface.kimiAccount": "Аккаунт Kimi",
   "variants.credential.source.kimiAccount": "Аккаунт Kimi",
-  "variants.credential.kimiNote": "Учётные данные — выбранный аккаунт Kimi (вход по подписке Kimi), вход и управление — в разделе «Аккаунты Kimi»; такой профиль может использовать только Kimi Code",
+  "variants.credential.kimiNote": "Учётные данные — выбранный аккаунт Kimi (вход по подписке Kimi), вход и управление — в разделе «Аккаунты Kimi»; такой аккаунт может использовать только Kimi Code",
   "variants.credential.kimiAccount": "Аккаунт Kimi",
   "variants.credential.kimiPick": "Выберите аккаунт Kimi",
   "variants.credential.kimiMissing": "{id} (больше нет на хосте)",
   "variants.credential.kimiNotLoggedIn": "{label} (вход не выполнен)",
   "variants.credential.kimiNone": "На этом хосте ещё нет аккаунта Kimi: сначала добавьте его и войдите в разделе «Аккаунты Kimi»",
-  "variants.credential.kimiLoginFirst": "В этот аккаунт не выполнен вход: профиль можно создать сейчас, его {{agents}} запустятся после входа",
+  "variants.credential.kimiLoginFirst": "В этот аккаунт Kimi не выполнен вход: аккаунт можно создать сейчас, его {{agents}} запустятся после входа в Kimi",
   "variants.credential.kimiHint": "Вход и выход — в разделе «Аккаунты Kimi»; приложение никогда не касается токена",
   "variants.credential.kimiManage": "Управлять аккаунтами Kimi",
   "variants.credential.kimiReload": "Прочитать снова",
-  "variants.credential.kimiAffects": "Учётные данные — аккаунт Kimi «{account}»: вход или выход в разделе «Аккаунты Kimi» затрагивает каждого {{agent}} на нём при следующем запросе. Другие профили, использующие его: {profiles}",
-  "variants.credential.kimiChanged": "Изменено: {{agents}}, созданные с этого момента, используют этот аккаунт; существующие сохраняют свой",
+  "variants.credential.kimiAffects": "Учётные данные — аккаунт Kimi «{account}»: вход или выход в разделе «Аккаунты Kimi» затрагивает каждого {{agent}} на нём при следующем запросе. Другие аккаунты, использующие его: {profiles}",
+  "variants.credential.kimiChanged": "Изменено: {{agents}}, созданные с этого момента, используют этот аккаунт Kimi; существующие сохраняют свой",
   "variants.defaults.modelRuntimeDefault": "По умолчанию (решает Kimi)",
   "variants.defaults.modelKimiPlaceholder": "Пусто = модель из пресета провайдера (например, kimi-for-coding)",
   "variants.defaults.kimiAccountModelHint": "Модели берутся из каталога, который Kimi выдаёт аккаунту при входе; до этого оставьте пустым",
@@ -237,5 +252,5 @@ export const kimiStrings: Partial<Record<keyof typeof en, string>> = {
   "variants.error.step.defaults": "задать модель по умолчанию",
   "variants.credential.kimiSignedIn": "Вход выполнен",
   "variants.credential.kimiSignedOut": "Вход не выполнен",
-  "variants.kimiDefaultsAbove": "Модель и рассуждение по умолчанию для этого профиля задаются выше, в строке Kimi среди вариантов среды выполнения",
+  "variants.kimiDefaultsAbove": "Модель и рассуждение по умолчанию для этого аккаунта задаются выше, в строке Kimi среди вариантов среды выполнения",
 };

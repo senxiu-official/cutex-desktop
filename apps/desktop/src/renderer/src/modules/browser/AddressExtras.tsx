@@ -1,13 +1,15 @@
 // 浏览器身份 §10 in an owner tab: the address bar's suggestions (「用 Google 搜索 …」 and this identity's matching
 // history — typing is never sent to the search engine) and the app-drawn new tab page (this identity's top sites).
-import { useEffect, useRef, useState, type RefObject } from "react";
-import { Globe, History, Search } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { BrowserHistoryEntry, BrowserSearchEngine, BrowserTopSite } from "../../../../shared/browserIdentity";
 import { classifyAddress } from "./addressInput";
 import { identityRequest, useBrowserIdentities, useIdentity } from "./identities";
 import { IdentityBadge } from "./IdentityBadge";
 import { identityDisplayName } from "./identityLabel";
+import { useNativeOverlay } from "../../lib/nativeOverlayLayer";
 
 type Item = { key: string; url: string; icon: "search" | "url" | "history"; label: string; detail?: string };
 
@@ -37,6 +39,8 @@ export function AddressSuggestions({ input, text, open, identityId, hostId, engi
   const seen = new Set(items.map((i) => i.url));
   for (const e of history) if (!seen.has(e.url)) { seen.add(e.url); items.push({ key: e.id, url: e.url, icon: "history", label: e.title || e.url, detail: e.url }); }
   const shown = open && query.length > 0 && items.length > 0;
+  const panel = useRef<HTMLDivElement>(null);
+  const portal = useNativeOverlay(shown, panel, "mouse");
   const latest = useRef({ items, cursor, shown });
   latest.current = { items, cursor, shown };
   useEffect(() => {
@@ -56,20 +60,40 @@ export function AddressSuggestions({ input, text, open, identityId, hostId, engi
     el.addEventListener("keydown", onKey, true);
     return () => el.removeEventListener("keydown", onKey, true);
   }, [input, onPick, onClose]);
+  useLayoutEffect(() => {
+    if (!portal || !panel.current || !input.current) return;
+    const element = panel.current;
+    const anchor = input.current.parentElement;
+    const win = anchor?.ownerDocument.defaultView;
+    if (!anchor || !win) return;
+    const place = () => {
+      const r = anchor.getBoundingClientRect();
+      Object.assign(element.style, { left: `${r.left}px`, top: `${r.bottom + 4}px`, width: `${r.width}px` });
+    };
+    const observer = new win.ResizeObserver(place);
+    observer.observe(anchor);
+    win.addEventListener("scroll", place, true);
+    place();
+    return () => { observer.disconnect(); win.removeEventListener("scroll", place, true); };
+  }, [input, portal]);
   if (!shown) return null;
-  return (
-    <div role="listbox" data-browser-suggestions="" aria-label={t("browser.address")} onMouseDown={(e) => e.preventDefault()}
+  const list = (
+    <div ref={panel} role="listbox" data-browser-suggestions="" data-native-occludes="" aria-label={t("browser.address")} onMouseDown={(e) => e.preventDefault()}
+      style={portal ? { position: "fixed", left: portal.source.x, top: portal.source.y, width: portal.source.width, right: "auto", marginTop: 0 } : undefined}
       className="float absolute top-full right-0 left-0 z-30 mt-1 overflow-hidden p-1">
       {items.map((item, i) => (
         <button key={item.key} type="button" role="option" aria-selected={i === cursor} data-browser-suggestion={item.icon} onClick={() => onPick(item.url)}
           className={`flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-xs ${i === cursor ? "bg-hover" : "hover:bg-hover"}`}>
-          {item.icon === "search" ? <Search size={13} className="shrink-0 text-subtle" /> : item.icon === "history" ? <History size={13} className="shrink-0 text-subtle" /> : <Globe size={13} className="shrink-0 text-subtle" />}
+          {item.icon === "search" ? <Icon name="search" className="shrink-0 text-subtle" /> : item.icon === "history" ? <Icon name="history" className="shrink-0 text-subtle" /> : <Icon name="browser" className="shrink-0 text-subtle" />}
           <span className="min-w-0 truncate text-foreground">{item.label}</span>
           {item.detail && <span className="min-w-0 shrink-[2] truncate text-subtle">{item.icon === "search" ? `“${item.detail}”` : item.detail}</span>}
         </button>
       ))}
     </div>
   );
+  return portal
+    ? <>{createPortal(list, portal.layer.root)}<span aria-live="polite" className="sr-only">{items[cursor]?.label}</span></>
+    : list;
 }
 
 /** about:blank in an owner tab: this identity's 8 most visited sites (from its history), drawn by the app (no network). */

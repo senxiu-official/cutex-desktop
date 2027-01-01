@@ -33,6 +33,19 @@ const owned = (ruleId: string, kinds: ApprovalRule["kinds"], mode: ApprovalRule[
 } as ApprovalRule);
 const sw = (kind: string) => el.querySelector<HTMLButtonElement>(`[data-rule-switch=${kind}]`)!;
 
+it("the two rule options are independently labelled switches", async () => {
+  const catalog = [{ kind: "workflow_run", risk: "dynamic" }];
+  const read = vi.fn().mockResolvedValue({ ...view(), catalog });
+  await act(async () => root.render(h(CutexRulesPanel, props({ approvalRules: read }))));
+  const options = el.querySelectorAll<HTMLButtonElement>("[data-approval-rule-create] button[role=switch]");
+  const values = () => [...options].map(option => option.getAttribute("aria-checked"));
+  expect(values()).toEqual(["true", "false"]);
+  act(() => options[0]!.labels![0]!.click());
+  expect(values()).toEqual(["false", "false"]);
+  act(() => options[1]!.labels![0]!.click());
+  expect(values()).toEqual(["false", "true"]);
+});
+
 it("keeps the panel's shape while loading: rows and footer are there, switches wait for the rules", async () => {
   fx.profiles = null;
   const profiles = deferred<any>(), approval = deferred<ApprovalRulesView>();

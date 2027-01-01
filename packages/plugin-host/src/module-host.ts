@@ -94,7 +94,10 @@ export class ModuleHost<M extends { [S in keyof M]: SlotItemBase }, Services = u
   private disposed = false;
   private epoch = 0;
   private running: Promise<void> | null = null;
-  constructor(private readonly options: ModuleEngineOptions<M, Services, MessageKey>) {
+  /** Held first activation (ModuleHostStart.activationGate); null once the first pass after it completes. */
+  private gate: Promise<void> | null;
+  constructor(private readonly options: ModuleEngineOptions<M, Services, MessageKey>, start: ModuleHostStart = {}) {
+    this.gate = start.activationGate ? start.activationGate.then(() => {}, () => {}) : null;
     this.target = this.copyTarget(options.hosts?.focus ?? options.host);
     this.hostContext = this.contextHost();
     this.others = this.copyOthers(options.hosts?.others ?? []);
@@ -223,7 +226,8 @@ export class ModuleHost<M extends { [S in keyof M]: SlotItemBase }, Services = u
       for (const [id, definition] of this.definitions) {
         const index = moduleOrder++;
         if (this.disposed || !this.enabled(id) || this.graphErrors.has(id) || this.failures.has(id)) continue;
-        const missing = this.missing(id, this.retainedStatic.has(id));
+        // While the first activation is held, entries show as they will once their module dependencies run.
+        const missing = this.missing(id, this.retainedStatic.has(id) || this.gate !== null);
         const staticItems = (definition.contributes?.[slot] ?? []) as readonly M[keyof M][];
         const items: { item: M[keyof M]; sequence: number }[] = staticItems.map((item, sequence) => ({ item, sequence }));
         const owner = this.owners.get(id);
@@ -287,7 +291,7 @@ export class ModuleHost<M extends { [S in keyof M]: SlotItemBase }, Services = u
     ++this.epoch;
     if (!this.running) {
       let completedEpoch = this.epoch;
-      this.running = Promise.resolve().then(async () => {
+      this.running = (this.gate ?? Promise.resolve()).then(async () => {
         let observed: number;
         do {
           observed = this.epoch;
@@ -318,7 +322,8 @@ export class ModuleHost<M extends { [S in keyof M]: SlotItemBase }, Services = u
           await Promise.all(evaluations.values());
         } while (!this.disposed && observed !== this.epoch);
         completedEpoch = observed;
-        if (observed === this.epoch) { this.retainedStatic.clear(); this.publish(); }
+        // The gate is cleared after the first full pass, so entries do not flicker while dependencies start.
+        if (observed === this.epoch) { this.retainedStatic.clear(); this.gate = null; this.publish(); }
       }).then(() => {
         this.running = null;
         // A subscriber may enqueue work in a microtask after the loop's last
@@ -479,6 +484,23 @@ export class ModuleHost<M extends { [S in keyof M]: SlotItemBase }, Services = u
   subscribe = (listener: () => void): (() => void) => { this.assertOpen(); this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   whenSettled(): Promise<void> { return this.running ?? Promise.resolve(); }
   getPrefs(): ModulesPrefs { return { v: 1, enabled: { ...this.prefs.enabled }, place: { ...this.prefs.place } }; }
+  /** Adopt preferences already persisted by another window, without writing them back. */
+  syncPrefs(next: ModulesPrefs): Promise<void> {
+    this.assertOpen();
+    const changed = <T>(before: Record<string, T>, after: Record<string, T>) =>
+      Object.keys(before).length !== Object.keys(after).length
+      || Object.entries(before).some(([key, value]) => after[key] !== value);
+    const enabledChanged = changed(this.prefs.enabled, next.enabled);
+    if (!enabledChanged && !changed(this.prefs.place, next.place)) return this.whenSettled();
+    this.prefs = { v: 1, enabled: { ...next.enabled }, place: { ...next.place } };
+    if (enabledChanged) {
+      for (const id of this.definitions.keys()) if (!this.enabled(id)) this.failures.delete(id);
+      this.invalidate();
+    }
+    const pending = enabledChanged ? this.schedule() : this.whenSettled();
+    this.publish();
+    return pending;
+  }
   private savePrefs(next: ModulesPrefs): void { this.options.onPrefsChange?.({ v: 1, enabled: { ...next.enabled }, place: { ...next.place } }); this.prefs = next; }
   setEnabled(id: string, on: boolean): Promise<void> {
     this.assertOpen(); const definition = this.definition(id);
@@ -537,9 +559,18 @@ export class ModuleHost<M extends { [S in keyof M]: SlotItemBase }, Services = u
     this.publish(); this.listeners.clear();
   }
 }
+/**
+ * How the app starts a host (plugin-host only, not the module contract). `activationGate`: the first activation waits
+ * for it (e.g. the focus host's capabilities, so modules start once with them instead of once without and again with
+ * them); a rejection releases it too. Static entries show meanwhile; state, setHosts and setEnabled work as usual and
+ * take effect when it is released.
+ */
+export interface ModuleHostStart {
+  activationGate?: Promise<unknown>;
+}
 export function createModuleHost<M extends { [S in keyof M]: SlotItemBase }, Services = unknown, MessageKey extends string = string>(
-  options: ModuleEngineOptions<M, Services, MessageKey>,
-): ModuleHost<M, Services, MessageKey> { return new ModuleHost(options); }
+  options: ModuleEngineOptions<M, Services, MessageKey>, start?: ModuleHostStart,
+): ModuleHost<M, Services, MessageKey> { return new ModuleHost(options, start); }
 
 /** Second-layer session gating. Unknown agent features remain available (lacks semantics). */
 export function moduleSlotForAgent<T extends SlotItemBase & { agentFeature?: string }>(

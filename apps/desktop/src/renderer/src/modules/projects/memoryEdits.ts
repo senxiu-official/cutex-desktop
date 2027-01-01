@@ -14,7 +14,7 @@
 // (a cutex `memory_write` with file, change kind and name) feeds the same row through its own `…Of(item)` here.
 import type { RawItem } from "../../lib/timeline";
 import { changeRecords, type ChangeRecord } from "../../lib/turnSummary";
-import { MAX_MEMORY_FILE_NAME_CHARS, MEMORY_INDEX_FILE, parseMemory } from "../../../../shared/projectMemory";
+import { MEMORY_INDEX_FILE, parseMemory } from "../../../../shared/projectMemory";
 
 export type MemoryChangeKind = "add" | "update" | "delete";
 
@@ -37,18 +37,10 @@ export interface MemoryEdit {
   status: "running" | "completed" | "failed";
 }
 
-const PROJECT_KEY = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?-[0-9a-f]{12}$/;
-const ENTRY_FILE = /^[a-z0-9][a-z0-9._-]*\.md$/;
-
-/** Where a path sits in a project memory directory; null = not a memory file. */
-export function memoryPathOf(path: string): { dir: string; projectKey: string; file: string } | null {
-  const parts = path.replace(/^\\\\\?\\/, "").replace(/\\/g, "/").split("/");
-  if (parts.length < 4) return null;
-  const [projects, projectKey, memory, file] = parts.slice(-4) as [string, string, string, string];
-  if (projects.toLowerCase() !== "projects" || memory.toLowerCase() !== "memory" || !PROJECT_KEY.test(projectKey)) return null;
-  if (file !== MEMORY_INDEX_FILE && !(file.length <= MAX_MEMORY_FILE_NAME_CHARS && ENTRY_FILE.test(file))) return null;
-  return { dir: parts.slice(0, -1).join("/"), projectKey, file };
-}
+/** Where a path sits in a project memory directory; null = not a memory file (shared with the phone: cutex-client
+ *  toolRows/memoryReads). */
+import { memoryPathOf } from "@cutex-desktop/cutex-client/toolRows";
+export { memoryPathOf };
 
 /** Two memory directories are the same folder (`/` vs `\`, a Windows drive's case, `\\?\`, a trailing separator). */
 export function sameMemoryDir(a: string, b: string): boolean {

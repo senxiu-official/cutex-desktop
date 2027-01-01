@@ -1,4 +1,7 @@
+import { localInstanceMatches } from "./localHost";
+import { CORE_NAME } from "../shared/brand";
 import { daemonFetch } from "./daemonFetch";
+import { version as desktopBuild } from "../../package.json";
 // Host registry and connections (multi-host P0, docs/research/multi-host-rfc-20261009.md §4): one
 // `HostConnection` (daemon service + SSH tunnel + host feed) per connected host; the view scope picks
 // what the UI shows, and connected hosts outside it stay connected when they auto-connect (their
@@ -16,6 +19,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { app, safeStorage } from "electron";
+import { systemKeyringAvailable as hostTokenStorageAvailable } from "./systemKeyring";
 import { CutexApiError, CutexClient, CutexUnreachableError, readCutexBuild, type CutexBuild, type DaemonEndpoint } from "@cutex-desktop/cutex-client";
 import { discoverLocalDaemon } from "@cutex-desktop/cutex-client/node";
 import {
@@ -107,6 +111,8 @@ function issuedResult(issued: Issued): Omit<Extract<HostResult, { ok: true }>, "
 /** DEV ONLY: a direct loopback host (main/devHosts.ts) with its in-memory desktop settings. */
 type DevHost = DevHostConfig & { autoConnect: boolean; color: string; platform: HostPlatform | null };
 
+const TOKEN_STORAGE_UNAVAILABLE = { ok: false, error: { code: "noKeyring", detail: "" } } satisfies HostResult;
+
 /** Client tokens, encrypted with safeStorage (DPAPI / Keychain / libsecret), keyed by host id. */
 class TokenStore {
   private tokens: Record<string, string> = {};
@@ -123,7 +129,7 @@ class TokenStore {
 
   get(id: string): string | null {
     const enc = this.tokens[id];
-    if (!enc || !safeStorage.isEncryptionAvailable()) return null;
+    if (!enc || !hostTokenStorageAvailable()) return null;
     try {
       return safeStorage.decryptString(Buffer.from(enc, "base64"));
     } catch {
@@ -135,9 +141,15 @@ class TokenStore {
     return id in this.tokens;
   }
 
-  set(id: string, token: string): void {
-    this.tokens[id] = safeStorage.encryptString(token).toString("base64");
+  set(id: string, token: string): boolean {
+    if (!hostTokenStorageAvailable()) return false;
+    try {
+      this.tokens[id] = safeStorage.encryptString(token).toString("base64");
+    } catch {
+      return false;
+    }
     this.save();
+    return true;
   }
 
   delete(id: string): void {
@@ -210,6 +222,8 @@ export interface HostConnection {
   endpointHost: boolean;
   connectedOnce: boolean;
   cutexBuild: CutexBuild | null;
+  /** The build read in flight for this connection (each connected starts one; only the latest may write). */
+  buildRead?: number;
   daemonHostId?: string | null;
   tunnelProbe?: number;
 }
@@ -217,6 +231,10 @@ export interface HostConnection {
 export class HostManager implements HostApi {
   private readonly profileLinks?: import("./profileLink").ProfileLinkService;
   private file: HostsFile;
+  // Keep the last confirmed local identity across routing-epoch changes.
+  // Never rewrite the SSH pairing store or expose a root path to the renderer.
+  private localInstanceId?: string;
+  private sshHostsIndex?: { source: HostsFile["hosts"]; byId: Map<string, SshHostConfig> };
   private readonly filePath: string;
   private readonly tokens: TokenStore;
   private readonly pids: TunnelPidFile;
@@ -272,7 +290,7 @@ export class HostManager implements HostApi {
 
   /** Launch: the scope's hosts (focus first) and every auto-connect host (★ RFC §3.1). */
   async start(): Promise<void> {
-    this.pids.reapStale();
+    void this.pids.reapStale();
     this.setScopeOnly(this.reachableScope(initialScope(this.file)));
     const focus = this.focus();
     for (const id of [focus, ...this.scopeIds(), ...this.autoConnectIds()]) if (!this.conns.has(id)) this.open(id);
@@ -325,10 +343,15 @@ export class HostManager implements HostApi {
     return hostId ? this.conns.get(hostId) : undefined;
   }
 
+  /** Only the app's main document can pick images, including on background hosts. */
+  clearPickedImageReads(): void {
+    for (const conn of this.conns.values()) void conn.daemon.clearPickedImageReads();
+  }
+
   /** The focus host (P0: the scope's host). */
   focus(): string {
     if (this.scope.kind === "host" && this.devHost(this.scope.id)) return this.scope.id;
-    const focus = focusHostOf(this.scope, this.file);
+    const focus = focusHostOf(this.scope, this.file, (id) => this.find(id) !== undefined);
     // No local host: the first remote host; with none at all the local id stays as a placeholder
     // that is never connected (the renderer sees an empty host list).
     if (focus === LOCAL_HOST_ID && this.noLocalHost) return this.file.hosts[0]?.id ?? this.devHosts()[0]?.id ?? LOCAL_HOST_ID;
@@ -342,11 +365,23 @@ export class HostManager implements HostApi {
     return fallback ? { kind: "host", id: fallback } : scope;
   }
 
+  /**
+   * Fed every hostResync a connection emits (index.ts). The connection stays `connected` while its
+   * capabilities cache was dropped (an in-place upgrade behind a surviving SSH tunnel emits no new
+   * daemonState): person identity decides again on fresh capabilities. Stale connections are ignored.
+   */
+  onHostResync(hostId: string, epoch: string): void {
+    const conn = this.conns.get(hostId);
+    if (!conn || conn.routingEpoch !== epoch || conn.daemon.currentState.kind !== "connected") return;
+    this.local.identity?.onResync(this.claimTarget(conn));
+  }
+
   /** Fed every daemonState a connection emits (index.ts); stale connections are ignored. */
   onDaemonState(hostId: string, epoch: string, state: DaemonState): void {
     const conn = this.conns.get(hostId);
     if (conn?.routingEpoch === epoch && state.kind !== "connected") this.profileLinks?.onDisconnected(hostId, epoch);
     if (!conn || conn.routingEpoch !== epoch || state.kind !== "connected") return;
+    if (hostId === LOCAL_HOST_ID && state.instanceId) this.localInstanceId = state.instanceId;
     void this.profileLinks?.onConnected(this.profileLinkTarget(conn));
     // P2 person identity: present the key once per host + token + key (a no-op once done).
     this.local.identity?.onConnected(this.claimTarget(conn));
@@ -360,14 +395,17 @@ export class HostManager implements HostApi {
       conn.connectedOnce = true;
       if (this.find(hostId)) this.patchHost(hostId, { lastConnectedAt: new Date().toISOString() });
       changed = true;
-      // cutex build identity for the switcher / settings (Q3 cache); best effort.
-      void conn.daemon.capabilities().then((caps) => {
-        const build = readCutexBuild(caps);
-        if (this.conns.get(hostId) !== conn || !build || JSON.stringify(build) === JSON.stringify(conn.cutexBuild)) return;
-        conn.cutexBuild = build;
-        this.publish();
-      }, () => {});
     }
+    // cutex build identity for the switcher / settings (Q3 cache); best effort. Read at every connected (external
+    // review D6: an upgraded backend reconnects on the same connection, r320 → r321 kept showing r320; a first read that
+    // failed was never made up). Only the latest read of this connection may write it.
+    const read = (conn.buildRead = (conn.buildRead ?? 0) + 1);
+    void conn.daemon.capabilities().then((caps) => {
+      const build = readCutexBuild(caps);
+      if (this.conns.get(hostId) !== conn || conn.buildRead !== read || !build || JSON.stringify(build) === JSON.stringify(conn.cutexBuild)) return;
+      conn.cutexBuild = build;
+      this.publish();
+    }, () => {});
     if (changed) this.publish();
   }
 
@@ -404,7 +442,7 @@ export class HostManager implements HostApi {
     const label = (typeof request.label === "string" && request.label.trim() ? request.label.trim() : defaultHostLabel(request.target)).slice(0, 64);
     const mode = request.connectAs ?? "auto";
     if (mode !== "auto" && !isSshConnectAs(mode)) return { ok: false, error: { code: "badInput", detail: "connectAs" } };
-    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: { code: "noKeyring", detail: "" } };
+    if (!hostTokenStorageAvailable()) return TOKEN_STORAGE_UNAVAILABLE;
     const prompts = this.promptSession(targetText);
     const issued = await this.issueAs({ target: targetText, remotePort, cutexPath }, target, mode, prompts);
     if (!issued.ok) {
@@ -412,7 +450,10 @@ export class HostManager implements HostApi {
       return issued;
     }
     const id = `ssh-${randomBytes(4).toString("hex")}`;
-    this.tokens.set(id, issued.token.token);
+    if (!this.tokens.set(id, issued.token.token)) {
+      this.revokePairingToken(target, issued.cutexPath, issued.token.tokenId, prompts);
+      return TOKEN_STORAGE_UNAVAILABLE;
+    }
     const color = nextHostColor(this.file.hosts.map((h) => h.color));
     this.file = {
       ...this.file,
@@ -443,7 +484,7 @@ export class HostManager implements HostApi {
     const expected = existing?.daemonHostId ?? request.expectedHostId;
     if (expected != null && (typeof expected !== "string" || !expected.trim() || expected.length > 200 || /\s/.test(expected)))
       return { ok: false, error: { code: "badInput", detail: "The expected host identity is invalid." } };
-    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: { code: "noKeyring", detail: "Encrypted token storage is unavailable." } };
+    if (!hostTokenStorageAvailable()) return TOKEN_STORAGE_UNAVAILABLE;
     const prompts = this.promptSession(targetText);
     let tunnel: Awaited<ReturnType<typeof openTemporaryTunnel>> | undefined;
     try {
@@ -452,7 +493,7 @@ export class HostManager implements HostApi {
       if (existing && this.find(existing.id) !== existing)
         return { ok: false, error: { code: "badInput", detail: "This host changed while connecting. Import the token again." } };
       const id = existing?.id ?? `ssh-${randomBytes(4).toString("hex")}`;
-      this.tokens.set(id, token);
+      if (!this.tokens.set(id, token)) return TOKEN_STORAGE_UNAVAILABLE;
       const connectAs = access.user.isOwner ? "owner" : "member";
       if (existing) {
         this.patchHost(id, { tokenId: access.user.token?.id ?? null, connectAs });
@@ -499,7 +540,7 @@ export class HostManager implements HostApi {
     const host = this.find(hostId);
     if (!host) return { ok: false, error: { code: "badInput", detail: "host" } };
     if (host.pairingMode === "tokenImport") return { ok: false, error: { code: "badInput", detail: "Import a replacement token for this host. SSH is used only for the tunnel." } };
-    if (!safeStorage.isEncryptionAvailable()) return { ok: false, error: { code: "noKeyring", detail: "" } };
+    if (!hostTokenStorageAvailable()) return TOKEN_STORAGE_UNAVAILABLE;
     let failure: HostResult = { ok: false, error: { code: "badInput", detail: "targets" } };
     for (const targetText of sshTargetStrings(host)) {
       const target = parseSshTarget(targetText);
@@ -512,11 +553,13 @@ export class HostManager implements HostApi {
         continue;
       }
       const old = host.tokenId;
-      this.tokens.set(host.id, issued.token.token);
+      if (!this.tokens.set(host.id, issued.token.token)) {
+        this.revokePairingToken(target, issued.cutexPath, issued.token.tokenId, prompts);
+        return TOKEN_STORAGE_UNAVAILABLE;
+      }
       this.patchHost(host.id, { tokenId: issued.token.tokenId, cutexPath: issued.cutexPath, connectAs: issued.connectAs });
       if (old && old !== issued.token.tokenId) {
-        prompts.cancelled = true;
-        void runSsh(target, tokenRevokeCommand(issued.cutexPath, old), 20_000, { askpass: prompts }).catch(() => {}).finally(() => prompts.close());
+        this.revokePairingToken(target, issued.cutexPath, old, prompts);
       } else prompts.close();
       if (this.conns.has(host.id) || this.wanted(host.id)) this.reopen(host.id);
       this.publish();
@@ -607,6 +650,11 @@ export class HostManager implements HostApi {
     } else if (conn.tunnel) {
       conn.tunnel.reconnectNow();
       conn.daemon.reconnectNow();
+    } else if (id === LOCAL_HOST_ID && conn.daemon.currentState.kind === "error") {
+      // Discovery may have stopped on conflicting evidence. Retry from disk
+      // on explicit request, keeping the last confirmed instance pinned.
+      this.reopen(id);
+      this.publish();
     } else if (id === LOCAL_HOST_ID || this.devHost(id)) conn.daemon.reconnectNow();
     else {
       this.reopen(id);
@@ -679,18 +727,23 @@ export class HostManager implements HostApi {
     }
     if (dev) {
       try {
-        return await this.probe(new CutexClient(this.devEndpoint(dev), { fetch: daemonFetch }), true);
+        return await this.probe(new CutexClient(this.devEndpoint(dev), { fetch: daemonFetch, desktopBuild }), true);
       } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : String(error) };
       }
     }
     if (!host) {
       try {
-        return await this.probe(new CutexClient(await discoverLocalDaemon(this.local), { fetch: daemonFetch }), false);
+        const endpoint = await discoverLocalDaemon(this.local);
+        if (this.localInstanceId && endpoint.expectedInstanceId && this.localInstanceId !== endpoint.expectedInstanceId) {
+          return { ok: false, message: "Local instance identity changed" };
+        }
+        return await this.probe(new CutexClient(endpoint, { fetch: daemonFetch, desktopBuild }), false);
       } catch (error) {
         return { ok: false, message: error instanceof Error ? error.message : String(error) };
       }
     }
+    if (!hostTokenStorageAvailable()) return TOKEN_STORAGE_UNAVAILABLE;
     const token = this.tokens.get(host.id);
     if (!token) return { ok: false, error: { code: "noToken", detail: "" } };
     let last: HostTestResult = { ok: false, error: { code: "badInput", detail: "targets" } };
@@ -704,7 +757,7 @@ export class HostManager implements HostApi {
       let tunnel: { port: number; close(): void } | null = null;
       try {
         tunnel = await openTemporaryTunnel(target, host.remotePort, this.pids, undefined, { askpass: prompts });
-        const result = await this.probe(new CutexClient(this.endpoint(tunnel.port, token, { target: targetText }), { fetch: daemonFetch }), true);
+        const result = await this.probe(new CutexClient(this.endpoint(tunnel.port, token, { target: targetText }), { fetch: daemonFetch, desktopBuild }), true);
         const checked = this.checkTestIdentity(host, result, targetText);
         if (checked.ok) return checked;
         last = checked;
@@ -720,9 +773,9 @@ export class HostManager implements HostApi {
 
   private checkTestIdentity(host: SshHostConfig, result: HostTestResult, target: string): HostTestResult {
     if (!result.ok) return result;
-    if (!result.hostId) return { ok: false, error: { code: "remoteDaemon", detail: `${target}: missing cutex hostId` } };
+    if (!result.hostId) return { ok: false, error: { code: "remoteDaemon", detail: `${target}: missing ${CORE_NAME} hostId` } };
     const expected = this.find(host.id)?.daemonHostId ?? host.daemonHostId ?? null;
-    if (expected && result.hostId !== expected) return { ok: false, error: { code: "hostMismatch", detail: `${target}: expected cutex hostId ${expected}, got ${result.hostId}` } };
+    if (expected && result.hostId !== expected) return { ok: false, error: { code: "hostMismatch", detail: `${target}: expected ${CORE_NAME} hostId ${expected}, got ${result.hostId}` } };
     if (!expected) this.patchHost(host.id, { daemonHostId: result.hostId });
     return result;
   }
@@ -829,15 +882,16 @@ export class HostManager implements HostApi {
       (h): HostView => ({ id: h.id, kind: "dev-direct", label: h.name, target: h.baseUrl, remotePort: null, cutexPath: null, paired: true, lastConnectedAt: null, autoConnect: h.autoConnect, color: h.color, platform: h.platform, conn: view(h.id) }),
     );
     const focus = this.focus();
-    const focusView = [local, ...ssh, ...dev].find((h) => h.id === focus);
+    const hosts = [...(!this.noLocalHost ? [local] : []), ...ssh, ...dev];
+    const focusView = hosts.find((h) => h.id === focus);
     return {
       scope: this.scope,
       active: focus,
       startOn: this.file.startOn,
-      hosts: [...(!this.noLocalHost ? [local] : []), ...ssh, ...dev],
+      hosts,
       groups: this.file.groups,
       tunnel: focus === LOCAL_HOST_ID || this.devHost(focus) ? null : (focusView?.conn?.tunnel ?? initialTunnel()),
-      weakSecretStorage: process.platform === "linux" && safeStorage.getSelectedStorageBackend?.() === "basic_text",
+      weakSecretStorage: process.platform === "linux" && !hostTokenStorageAvailable(),
     };
   }
 
@@ -848,7 +902,12 @@ export class HostManager implements HostApi {
   }
 
   private find(id: string): SshHostConfig | undefined {
-    return this.file.hosts.find((h) => h.id === id);
+    // Host edits replace the array, including edits to a host's connection settings.
+    const hosts = this.file.hosts;
+    if (this.sshHostsIndex?.source !== hosts) {
+      this.sshHostsIndex = { source: hosts, byId: new Map(hosts.map((host) => [host.id, host])) };
+    }
+    return this.sshHostsIndex.byId.get(id);
   }
 
   /** DEV ONLY hosts (absent on a HostManager built without its constructor, e.g. test harnesses). */
@@ -955,7 +1014,13 @@ export class HostManager implements HostApi {
     if (!host) {
       void discoverLocalDaemon(this.local).then(
         (endpoint) => {
-          if (current()) daemon.useEndpoint(endpoint, { remote: false });
+          if (!current()) return;
+          if (this.localInstanceId && endpoint.expectedInstanceId && this.localInstanceId !== endpoint.expectedInstanceId) {
+            daemon.suspend({ kind: "error", baseUrl: "", message: "Local instance identity changed" }, { remote: false });
+            return;
+          }
+          if (this.localInstanceId) endpoint.expectedInstanceId = this.localInstanceId;
+          daemon.useEndpoint(endpoint, { remote: false });
         },
         (error: unknown) => {
           if (current()) daemon.suspend({ kind: "error", baseUrl: "", message: error instanceof Error ? error.message : String(error) }, { remote: false });
@@ -967,7 +1032,7 @@ export class HostManager implements HostApi {
     const token = this.tokens.get(host.id);
     if (targets.some((target) => !target) || !token) {
       prompts?.close();
-      const error: SshErrorView = targets.some((target) => !target) ? { code: "badInput", detail: host.target } : { code: safeStorage.isEncryptionAvailable() ? "noToken" : "noKeyring", detail: "" };
+      const error: SshErrorView = targets.some((target) => !target) ? { code: "badInput", detail: host.target } : { code: hostTokenStorageAvailable() ? "noToken" : "noKeyring", detail: "" };
       conn.blocked = { ...initialTunnel(), status: "error", error };
       daemon.suspend({ kind: "error", baseUrl: sshUrl, message: sshMessage(error) }, { remote: true });
       return;
@@ -993,8 +1058,8 @@ export class HostManager implements HostApi {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5_000);
     try {
-      const remote = await new CutexClient(this.endpoint(port, token, { target }), { fetch: daemonFetch }).host({ signal: controller.signal });
-      return remote.hostId === expected ? null : { code: "hostMismatch", detail: `${target}: expected cutex hostId ${expected}, got ${remote.hostId}` };
+      const remote = await new CutexClient(this.endpoint(port, token, { target }), { fetch: daemonFetch, desktopBuild }).host({ signal: controller.signal });
+      return remote.hostId === expected ? null : { code: "hostMismatch", detail: `${target}: expected ${CORE_NAME} hostId ${expected}, got ${remote.hostId}` };
     } catch (error) {
       if (error instanceof CutexApiError && (error.status === 401 || error.status === 403)) return { code: "tokenRejected", detail: `${target}: ${error.message}` };
       return { code: "remoteDaemon", detail: `${target}: ${error instanceof Error ? error.message : String(error)}` };
@@ -1055,7 +1120,7 @@ export class HostManager implements HostApi {
     try {
       remote = host.pairingMode === "tokenImport"
         ? await probeImportedToken(port, token, conn.daemonHostId ?? host.daemonHostId)
-        : await new CutexClient(this.endpoint(port, token, { target }), { fetch: daemonFetch }).host({ signal: controller.signal });
+        : await new CutexClient(this.endpoint(port, token, { target }), { fetch: daemonFetch, desktopBuild }).host({ signal: controller.signal });
     } catch (error) {
       if (host.pairingMode === "tokenImport") reject(tunnel.forwardFailure?.() ?? (error instanceof ImportedTokenFailure ? error.view : { code: "remoteDaemon", detail: "The SSH tunnel could not reach cutex." }));
       else if (error instanceof CutexApiError && (error.status === 401 || error.status === 403)) activate();
@@ -1066,12 +1131,12 @@ export class HostManager implements HostApi {
     }
     if (!current()) return;
     if (!remote.hostId) {
-      reject({ code: "remoteDaemon", detail: `${target}: missing cutex hostId` });
+      reject({ code: "remoteDaemon", detail: `${target}: missing ${CORE_NAME} hostId` });
       return;
     }
     const expected = conn.daemonHostId ?? host.daemonHostId ?? null;
     if (expected && remote.hostId !== expected) {
-      reject({ code: "hostMismatch", detail: `${target}: expected cutex hostId ${expected}, got ${remote.hostId}` });
+      reject({ code: "hostMismatch", detail: `${target}: expected ${CORE_NAME} hostId ${expected}, got ${remote.hostId}` });
       return;
     }
     if (!expected) {
@@ -1079,6 +1144,11 @@ export class HostManager implements HostApi {
       this.patchHost(host.id, { daemonHostId: remote.hostId });
     }
     activate();
+  }
+
+  private revokePairingToken(target: SshTarget, cutexPath: string, tokenId: string, prompts: AskpassSession): void {
+    prompts.cancelled = true;
+    void runSsh(target, tokenRevokeCommand(cutexPath, tokenId), 20_000, { askpass: prompts }).catch(() => {}).finally(() => prompts.close());
   }
 
   /** Issues a client token; when cutex is not found at `cutexPath` it is looked for (login shell,
@@ -1135,7 +1205,7 @@ export class HostManager implements HostApi {
 
   /** What the "auto" pairing reads over the new member token: `/v2/host.owner`, the capability, this desktop's fingerprint. */
   private async ownerProbe(port: number, token: string, where: SshWhere): Promise<OwnerProbe> {
-    const client = new CutexClient(this.endpoint(port, token, where), { fetch: daemonFetch });
+    const client = new CutexClient(this.endpoint(port, token, where), { fetch: daemonFetch, desktopBuild });
     const host = await client.request<unknown>("GET", "/v2/host");
     const caps = await client.request<CapabilitiesView>("GET", "/v2/capabilities").catch(() => null);
     const owner = readHostOwner(host);
@@ -1189,12 +1259,18 @@ export class HostManager implements HostApi {
 
   /** `DELETE /v2/client-tokens/{id}` with `token` through a tunnel at `port`. */
   private async deleteToken(port: number, token: string, host: SshWhere, tokenId: string): Promise<void> {
-    await new CutexClient(this.endpoint(port, token, host), { fetch: daemonFetch }).request("DELETE", `/v2/client-tokens/${encodeURIComponent(tokenId)}`);
+    await new CutexClient(this.endpoint(port, token, host), { fetch: daemonFetch, desktopBuild }).request("DELETE", `/v2/client-tokens/${encodeURIComponent(tokenId)}`);
   }
 
   private async probe(client: CutexClient, remote: boolean): Promise<HostTestResult> {
     try {
       const host = await client.host();
+      if (!remote) {
+        const { expectedInstanceId } = client.endpoint as DaemonEndpoint & { expectedInstanceId?: string };
+        if (!localInstanceMatches(host.instanceId, this.localInstanceId) || !localInstanceMatches(host.instanceId, expectedInstanceId)) {
+          return { ok: false, message: "Local instance identity mismatch" };
+        }
+      }
       const caps = await client.request<CapabilitiesView>("GET", "/v2/capabilities").catch((e: unknown) => {
         if (e instanceof CutexApiError && e.status === 404) return null;
         throw e;

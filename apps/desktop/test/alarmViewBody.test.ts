@@ -7,13 +7,45 @@ import { parseExternalInput } from "../src/renderer/src/lib/timeline";
 
 const PAYLOAD = "[source: owner-message msg-7f3a91 / turn-2c4d] 每周一 9 点看一下周报";
 const MODEL_TEXT = `Message Type: ALARM\nPayload:\n${PAYLOAD}`;
-const item = (type: string, view?: unknown, text = MODEL_TEXT) => ({
+const item = (type: string, view?: unknown, text = MODEL_TEXT, source = { kind: "service", id: "Cutex Alarm" }) => ({
   type: "functionCallOutput", name: "external_event", id: "fc-1",
-  output: JSON.stringify({ source: { kind: "service", id: "Cutex Alarm" }, type, text }),
+  output: JSON.stringify({ source, type, text }),
   ...(view === undefined ? {} : { externalInputView: view }),
 }) as never;
 
 describe("alarm text", () => {
+  it("a peer identity requires the projected source, event, schema, code and matching role together", () => {
+    const code = "personal_assistant_cross_host_notice";
+    const source = { kind: "service", id: "cutex-personal-assistants" };
+    const sender = { role: "director", sessionId: "cutex.00000000-0000-0000-0000-00000000000b", instanceId: "ci-" + "a".repeat(32), hostLabel: "Remote" };
+    const data = { kind: "remoteDirectorResponse", code, source: sender, body: "Verified summary" };
+    const schema = "cutex.personal-assistant-cross-host-notice.v1";
+    const view = { schema, data };
+    const read = (v: unknown, from = source, event = code) => parseExternalInput(item(event, v, "private body", from))!;
+    expect(read(view).peerNotice?.source?.sessionId).toBe(sender.sessionId);
+    expect(read(view).text).toContain("Verified summary");
+    const system = read({ schema, data: { ...data, source: { role: "service" } } });
+    expect(system.peerNotice?.source).toEqual({ instanceId: null, hostLabel: null, sessionId: null, displayName: null });
+    expect(system.text).toContain("Verified summary");
+    const unsafeLabel = read({ schema, data: { ...data, source: { ...sender, role: "service", hostLabel: "East\nWest" } } });
+    expect(unsafeLabel.peerNotice?.source?.hostLabel).toBeNull();
+    expect(JSON.stringify(read(view))).not.toContain("private body");
+    expect(read(view, { ...source, kind: "agent" }).peerNotice).toBeUndefined();
+    for (const mismatched of [read(view, { ...source, id: "Cutex Alarm" }, "alarm"), read(view, source, "another")]) {
+      expect(mismatched.peerNotice?.source).toBeNull();
+      expect(JSON.stringify(mismatched)).not.toMatch(/private body|Verified summary|Remote/);
+    }
+    for (const bad of [null, { ...view, schema: "other" }, { schema, data: { ...data, code: "other" } },
+      ...[{ role: "personalAssistant" }, { instanceId: "bad" }, { sessionId: "" }, { sessionId: "cutex.000000" }].map(patch => ({ schema, data: { ...data, source: { ...sender, ...patch } } }))]) {
+      const m = read(bad);
+      expect(m.peerNotice?.source).toBeNull();
+      expect(JSON.stringify(m)).not.toMatch(/private body|Verified summary|cutex.00000000-0000-0000-0000-00000000000b/);
+    }
+    const alarm = JSON.stringify({ type: data.kind, source: sender, detail: "private body" });
+    expect(JSON.stringify(parseExternalInput(item("ALARM", undefined, alarm)))).not.toMatch(/private body|cutex.00000000-0000-0000-0000-00000000000b/);
+    expect(parseExternalInput(item("MESSAGE", undefined, alarm, { kind: "agent", id: "cutex.any" }))?.text).toBe(alarm);
+  });
+
   it("an alarm with a cutex.alarm.v1 view shows its body, without the internal source reference", () => {
     for (const type of ["ALARM", "alarm"]) {
       const m = parseExternalInput(item(type, { schema: "cutex.alarm.v1", data: { sourceName: "Cutex Alarm", messageId: "m-1", body: "每周一 9 点看一下周报" } }))!;
@@ -38,8 +70,15 @@ describe("alarm text", () => {
     expect(parseExternalInput(item("ALARM", { schema: "cutex.alarm.v2", data: { body: "x" } }))!.text).toBe(PAYLOAD);
     // Not an envelope: exactly as it came.
     expect(parseExternalInput(item("ALARM", { schema: "cutex.alarm.v2", data: { body: "x" } }, "plain reminder"))!.text).toBe("plain reminder");
-    // A non-alarm event that happens to carry the schema is not rewritten.
-    expect(parseExternalInput(item("MESSAGE", { schema: "cutex.alarm.v1", data: { body: "x" } }, "plain"))!.text).toBe("plain");
+  });
+
+  it("the view decides, not the event type: cutex's alarm view on another type shows its body; an agent source keeps its text (timeline gallery 2026-12-05)", () => {
+    for (const type of ["reminder", "MESSAGE", "recurring_task"]) {
+      const m = parseExternalInput(item(type, { schema: "cutex.alarm.v1", data: { sourceName: "Cutex Alarm", body: "每周一 9 点看一下周报" } }))!;
+      expect(m.text).toBe("每周一 9 点看一下周报");
+      expect(m.eventType).toBe(type);
+    }
+    expect(parseExternalInput(item("MESSAGE", { schema: "cutex.alarm.v1", data: { body: "x" } }, "plain", { kind: "agent", id: "lead" }))!.text).toBe("plain");
   });
 
   it("agent messages still take their own view body", () => {

@@ -1,21 +1,25 @@
 import { isImeComposing } from "../../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { Kbd } from "../MenuParts";
 // Settings → 键盘快捷键: the rebindable window / pane keys (lib/keybindings). A click on a key records a new
 // combo (Esc cancels); a combo another command, the system, the composer or a focused terminal needs is
 // shown and not saved until resolved; each command has 恢复默认 (the row's 改过 mark), the card has 全部恢复默认.
 // Edits go to the active scheme (KeySchemesSection above; 默认 is read-only: 复制后编辑). 查看平台 shows and checks the
 // keys as on Windows / macOS / Linux; a row can have its own keys there (单独为 macOS 设置).
-import { useEffect, useState } from "react";
-import { Monitor, Plus, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Monitor } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { bindingConflicts, bindingsOf, comboLabel, comboOfEvent, commandDef, COMMANDS, currentConflicts, formatCombo, keyPlatform, KEY_PLATFORMS, resetBindings, setBindings, setRecordingKeys, type CommandId, type ConflictReason, type KeyPlatform } from "../../lib/keybindings";
 import { activeScheme, createScheme, isDefaultIn, keybindingSyncOn, schemeLibrary, setPlatformSpecific } from "../../lib/keybindingSchemeStore";
-import { BUILTIN_SCHEME_ID } from "../../lib/keybindingSchemes";
+import { BUILTIN_SCHEME_ID, MAX_SCHEMES } from "../../lib/keybindingSchemes";
 import { useKeybindingsVersion } from "../../lib/useKeybindings";
 import { Banner, Button, ResetButton, Section, Segmented, SettingRow, SettingsGroup } from "./Form";
 import { KeySchemesSection } from "./KeySchemesSection";
 import { schemeLabels } from "./keySchemeLabels";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useOwnerWindow } from "../../lib/ownerContext";
+import { setUiPref, useUiPrefs } from "../../lib/prefs";
+import { Select, Toggle } from "./Form";
 
 const KBD = "inline-flex h-6 items-center rounded border border-border bg-surface-2 px-1.5 font-mono text-caption/[inherit] text-foreground";
 
@@ -42,11 +46,44 @@ export function KeybindingsSection() {
   );
 }
 
+function OverlaySettings({ record, copyReason }: { record(): void; copyReason: string | null }) {
+  const { t } = useI18n();
+  const { altOverlayTrigger: trigger, altOverlayDensity: density, altOverlayTerminal: terminal } = useUiPrefs();
+  const mac = keyPlatform() === "mac";
+  const custom = bindingsOf("altOverlay").map((b) => comboLabel(b)).join(" · ");
+  return (
+    <Section id={settingsAnchorId("alt-overlay")} title={t("altOverlay.title")}>
+      <SettingRow agents="none" source="local" label={t("altOverlay.trigger")} info={t("altOverlay.triggerInfo")}
+        reset={<ResetButton disabled={trigger === "default"} onClick={() => setUiPref("altOverlayTrigger", "default")} />}>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Select label={t("altOverlay.trigger")} value={trigger} onChange={v => setUiPref("altOverlayTrigger", v)} options={[
+            { value: "default", label: t(mac ? "altOverlay.hold" : "altOverlay.tap") },
+            { value: "double", label: t("altOverlay.double", { key: mac ? "⌘" : "Alt" }) },
+            { value: "custom", label: t("altOverlay.custom") },
+            { value: "off", label: t("altOverlay.off") },
+          ]} />
+          {trigger === "custom" && <Button reason={copyReason} onClick={record}>{custom || t(activeScheme() ? "altOverlay.record" : "altOverlay.copyRecord")}</Button>}
+        </div>
+      </SettingRow>
+      <SettingRow agents="none" source="local" label={t("altOverlay.density")} info={t("altOverlay.densityInfo")}
+        reset={<ResetButton disabled={density === "medium"} onClick={() => setUiPref("altOverlayDensity", "medium")} />}>
+        <Segmented value={density} label={t("altOverlay.density")} onChange={v => setUiPref("altOverlayDensity", v)}
+          options={[{ value: "light", label: t("altOverlay.light") }, { value: "medium", label: t("altOverlay.medium") }, { value: "full", label: t("altOverlay.full") }]} />
+      </SettingRow>
+      <SettingRow agents="none" source="local" label={t("altOverlay.terminal")} info={t("altOverlay.terminalInfo")}
+        reset={<ResetButton disabled={!terminal} onClick={() => setUiPref("altOverlayTerminal", false)} />}>
+        <Toggle checked={terminal} label={t("altOverlay.terminal")} onChange={v => setUiPref("altOverlayTerminal", v)} />
+      </SettingRow>
+    </Section>
+  );
+}
+
 function SchemeBindingsSection() {
   const win = useOwnerWindow();
   const { t } = useI18n();
   useKeybindingsVersion();
   const device = keyPlatform();
+  const overlayRow = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<KeyPlatform>(device);
   const [recording, setRecording] = useState<Recording | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -56,9 +93,8 @@ function SchemeBindingsSection() {
   const clashes = currentConflicts(view);
   const source = keybindingSyncOn() && scheme?.sync ? "person" : "local";
   const platformName = (p: KeyPlatform) => t(PLATFORM_KEY[p]);
-  const copyToEdit = () => {
-    createScheme(t("keySchemes.copyName", { name: t("keySchemes.builtin") }), BUILTIN_SCHEME_ID);
-  };
+  const copyReason = readOnly && schemeLibrary().schemes.length >= MAX_SCHEMES ? t("keySchemes.full", { n: MAX_SCHEMES }) : null;
+  const copyToEdit = () => createScheme(t("keySchemes.copyName", { name: t("keySchemes.builtin") }), BUILTIN_SCHEME_ID);
 
   // While recording: every key goes here (no command fires, nothing else sees it); Esc cancels.
   useEffect(() => {
@@ -108,6 +144,15 @@ function SchemeBindingsSection() {
   };
 
   return (
+    <>
+    <OverlaySettings copyReason={copyReason} record={() => {
+      // Sync may fill the last slot between rendering and activation. Never record against the built-in.
+      if (readOnly && copyToEdit() === null) return;
+      setView(device);
+      setPending(null);
+      setRecording({ id: "altOverlay", slot: 0 });
+      overlayRow.current?.scrollIntoView?.({ block: "center" });
+    }} />
     <Section
       id={settingsAnchorId("shortcuts-custom")}
       title={t("shortcuts.custom.title")}
@@ -130,7 +175,7 @@ function SchemeBindingsSection() {
       </div>
       {view !== device && <p data-keybinding-other-platform="" className="mb-2 text-xs text-muted">{t("keySchemes.otherPlatform", { platform: platformName(view), device: platformName(device) })}</p>}
       {readOnly && (
-        <Banner tone="info" attrs={{ "data-keybinding-readonly": "" }} actions={<Button primary onClick={copyToEdit}>{t("keySchemes.copyToEdit")}</Button>}>
+        <Banner tone="info" attrs={{ "data-keybinding-readonly": "" }} actions={<Button primary reason={copyReason} onClick={copyToEdit}>{t("keySchemes.copyToEdit")}</Button>}>
           {t("keySchemes.readOnly")}
         </Banner>
       )}
@@ -147,7 +192,7 @@ function SchemeBindingsSection() {
         const rec = recording?.id === cmd.id ? recording.slot : null;
         const pend = pending?.id === cmd.id ? pending : null;
         return (
-          <div key={cmd.id} data-keybinding={cmd.id} className="group/row">
+          <div key={cmd.id} ref={cmd.id === "altOverlay" ? overlayRow : undefined} data-keybinding={cmd.id} className="group/row">
             <SettingRow agents="none" source={source}
               label={t(cmd.desc as MessageKey)}
               reset={<ResetButton disabled={readOnly || isDefaultIn(cmd.id, view)} onClick={() => (setPending(null), resetBindings(cmd.id, view))} title={t("shortcuts.custom.reset")} />}
@@ -159,7 +204,7 @@ function SchemeBindingsSection() {
                     aria-label={t(own ? "keySchemes.platformOwnOff" : "keySchemes.platformOwn", { platform: platformName(view) })}
                     onClick={() => (setPending(null), setPlatformSpecific(cmd.id, view, !own))}
                     className={own ? "mr-1 inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 text-caption text-accent hover:bg-accent/25" : "mr-1 rounded p-1 text-subtle opacity-0 hover:bg-hover hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100"}>
-                    <Monitor size={11} aria-hidden />
+                    <Monitor size={12} aria-hidden />
                     {own && t("keySchemes.platformOwnOn", { platform: platformName(view) })}
                   </button>
                 )}
@@ -173,7 +218,7 @@ function SchemeBindingsSection() {
                       </button>
                       {!readOnly && (
                         <button type="button" aria-label={t("shortcuts.custom.remove", { key: comboLabel(b, view) })} title={t("shortcuts.custom.remove", { key: comboLabel(b, view) })} onClick={() => remove(cmd.id, i)} className="ml-0.5 rounded p-0.5 text-subtle opacity-0 group-hover/kb:opacity-100 hover:text-foreground focus-visible:opacity-100">
-                          <X size={11} aria-hidden />
+                          <Icon name="close" size="xs" />
                         </button>
                       )}
                     </span>
@@ -183,7 +228,7 @@ function SchemeBindingsSection() {
                 {!list.length && rec === null && <span className="text-xs text-subtle">{t("shortcuts.custom.none")}</span>}
                 {!readOnly && rec === null && list.length < 4 && (
                   <button type="button" data-keybinding-add="" aria-label={t("shortcuts.custom.add")} title={t("shortcuts.custom.add")} onClick={() => start(cmd.id, list.length)} className="rounded p-1 text-subtle hover:bg-hover hover:text-foreground">
-                    <Plus size={13} aria-hidden />
+                    <Icon name="add" />
                   </button>
                 )}
               </span>
@@ -191,7 +236,7 @@ function SchemeBindingsSection() {
             {pend && (
               <div data-keybinding-conflict="" role="alert" className="mb-3 rounded border border-danger/40 bg-danger/10 px-3 py-2 text-xs">
                 <p className="flex items-start gap-2 text-danger">
-                  <kbd className={`${KBD} shrink-0`}>{comboLabel(pend.combo, view)}</kbd>
+                  <Kbd tone="key">{comboLabel(pend.combo, view)}</Kbd>
                   <span className="min-w-0 pt-1">{pend.conflicts.map((r) => conflictText(t, r)).join(" ")}</span>
                 </p>
                 <SettingsGroup agents="none" source={source}><div className="mt-2 flex flex-wrap justify-end gap-2">
@@ -209,6 +254,7 @@ function SchemeBindingsSection() {
         );
       })}
     </Section>
+    </>
   );
 }
 

@@ -1,12 +1,18 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Info } from "lucide-react";
-import type { InputRecord } from "@cutex-desktop/protocol";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { queueKeys } from "../lib/runtimeConnection";
+import { useRuntimeProblem } from "../lib/runtimeConnectionContext";
+import { deliveryPaused, ResumeWithAgent } from "../lib/queueResume";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { messageWithCode, withCode } from "../lib/unknownCode";
+import { INPUT_SKIP_WAIT_FEATURE, type InputRecord } from "@cutex-desktop/protocol";
 import { useI18n, type MessageKey } from "../i18n";
 import { stalledMinutes } from "../lib/inputLedger/labels";
 import {
-  DISABLED_REASONS, NEXT_UP_DETAILS, buttonsFor, rowIdentity, NEXT_UP_EFFECTS, NEXT_UP_STATES, REGISTRY_VERSION, fill, langOf, projectNextUp, rowButtons, stateLabelKey,
-  type AfterWorkVariant, type Lang, type NextUpStateDef, type NextUpButton, type NextUpContext, type NextUpEffectId, type NextUpStateId,
+  INGRESS_LABEL, DISABLED_REASONS, NEXT_UP_DETAILS, buttonsFor, rowIdentity, NEXT_UP_EFFECTS, NEXT_UP_STATES, REGISTRY_VERSION, fill, projectNextUp, rowButtons, stateLabelKey,
+  type AfterWorkVariant, type Text, type NextUpStateDef, type NextUpButton, type NextUpContext, type NextUpEffectId, type NextUpStateId,
 } from "../lib/inputLedger/nextUpRegistry";
+import { useNextUpText } from "../lib/inputLedger/nextUpText";
+import { NEXT_UP_TOASTS as TOAST } from "../lib/inputLedger/nextUpMessages";
 import { REFUSAL_TEXT, failureReason, type InputActionResult } from "../lib/inputLedger/actionResult";
 import { addTombstone, hasTombstone, tombstoneKey, unknownWhat, useTombstones } from "../lib/inputLedger/nextUpTombstones";
 import { agentState, featuresOf, useApp } from "../store";
@@ -38,13 +44,10 @@ export interface NextUpOverride {
   symbol?: ReactNode;
   /** Not used for the label any more (registry 1.6: the label always explains the state); kept for callers. */
   tip?: string;
+  /** Why the row is in its state, after the label: 「等待读入 · 随你的消息一起读入」. */
+  note?: string;
 }
 
-/** Registered words of a failed action (the raw code goes to the details panel and the log, never the toast). Only
- *  on a row that has 查看详情 / 查看原因; any other row says the reason itself (ACTION_FAILED_REASON, owner 2026-11-28). */
-const ACTION_FAILED = { zh: "未能完成，这一行还在；「查看详情」/「查看原因」里有原因", en: "Could not complete; the row stays. “View details” / “View reason” has the cause" } as const;
-const ACTION_FAILED_REASON = { zh: "未能完成，这一行还在：{reason}", en: "Could not complete; the row stays: {reason}" } as const;
-const ACTION_FAILED_PLAIN = { zh: "未能完成，这一行还在", en: "Could not complete; the row stays" } as const;
 
 const TONE: Record<string, string> = { neutral: "", warn: "text-warn-text", danger: "text-danger-text" };
 const BUTTON = "press h-5 shrink-0 rounded px-1 hover:bg-surface-2 disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent";
@@ -71,10 +74,11 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
   buttonsClassName?: string;
   ctx?: NextUpContext; handlers?: Partial<Record<NextUpEffectId, (event: React.MouseEvent) => unknown>>; override?: NextUpOverride;
 }) {
-  const { t, locale } = useI18n();
-  const lang: Lang = langOf(locale);
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const convHost = useConvHost();
   const host = hostId ?? convHost;
+  const problem = useRuntimeProblem();
   const projection = projectNextUp(record);
   const pastOutcome = projection.kind === "state" && (projection.state === "unconfirmed" || projection.state === "failed" || projection.state === "unknown");
   const live = !history && (!!record.stalled || record.reason === "resultCoalescing");
@@ -83,6 +87,7 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
   const unknownRow = projection.kind === "state" && !!projection.unknown;
   const overlay: NextUpOverride | undefined = unknownRow ? undefined : override;
   const [pending, setPending] = useState<NextUpEffectId | null>(null);
+  const resumeWithAgent = useContext(ResumeWithAgent);
   const busy = useRef(false);
   const [details, setDetails] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -95,6 +100,7 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
   // Note delivery (owner 2026-11-19): where it is, what it waits for, what blocks it — hover and details lines only.
   const noteLines = useNoteDeliveryLines(record, host, sessionId);
   const selectedRead = useApp(s => readsSelectedNotes(featuresOf(s, host)));
+  const skipWaitOn = useApp(s => featuresOf(s, host).has(INPUT_SKIP_WAIT_FEATURE));
   const diagnosticsOn = useApp(s => hasNoteDiagnostics(featuresOf(s, host)));
   // interrupt-send-many-v1: 打断并发送 takes every unread 插话 of the turn along; its tip says how many go.
   const manyOn = useApp(s => sendsManyAtOnce(featuresOf(s, host)));
@@ -129,9 +135,11 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     readOnly,
     askKnown: !!ask,
     canReview: reviewing && !!review.canDecide && !!review.record && !refs.some(ref => ref.kind === "routing"),
-    canResume: delivery?.state === "held" && (delivery.reason === "paused" || delivery.reason === "stopHold"),
+    canResume: deliveryPaused(delivery),
     canStart: delivery?.state === "offline",
     canReadNow: delivery?.state === "idle",
+    // 立即插入 (registry 2.15): only while the countdown runs, on a host with input-skip-wait-v1.
+    canSkipWait: skipWaitOn && state === "afterWork" && overlay?.variant === "timed" && record.kind !== "owner",
     // The host refuses 现在读取 for a note an automatic delivery batch holds (cutex agent_bus_wake ordered_batch_pending).
     readNowBlock: (() => {
       const b = noteDiagnostics(record)?.readNowBlocked;
@@ -141,12 +149,22 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     hasText: !!ownerDraft?.text,
     disposal,
     ...given,
+    ...(problem ? { idle: false, canReadNow: false, canStart: false, canSkipWait: false } : {}),
     disposing: disposing || !!given?.disposing,
   };
-  const buttons = history ? [] : timeline && state !== "unconfirmed" && state !== "failed" && state !== "unknown"
+  // Keep the host's state, uncertainty and disposal actions. Do not offer to
+  // interrupt an old turn or start a runtime during a controlled shutdown.
+  const waitsForRuntime = !history && problem && (state === "afterWork" || state === "passiveNote" || state === "queued"
+    || state === "awaitingRead" || state === "awaitingOnline" || state === "awaitingReconnect");
+  const queueNote = waitsForRuntime ? t(queueKeys[problem]) : null;
+  const registered = history ? [] : timeline && state !== "unconfirmed" && state !== "failed" && state !== "unknown"
     ? rowButtons(shown, record, ctx).filter(b => b.enabled && b.effect !== "viewDelegation") // the timeline keeps only working actions
-    : rowButtons(shown, record, ctx);
-  const tell = (text: { zh: string; en: string } | null, tone: "error" | "info" = "info") => { if (text) useApp.getState().notify(text[lang], tone, { hostId: host, sessionId }); };
+    // 继续 only while the agent is paused: a row shown paused while the agent works has nothing to resume (owner 12-31).
+    : rowButtons(shown, record, ctx).filter(button => button.effect !== "resume" || (!resumeWithAgent && ctx.canResume));
+  const buttons = waitsForRuntime
+    ? registered.filter(b => !["interruptSend", "skipWait", "readNow", "sendNow", "start"].includes(b.effect))
+    : registered;
+  const tell = (text: Text | null, tone: "error" | "info" = "info", vars?: Record<string, string>) => { if (text) useApp.getState().notify(vars ? fill(tx(text), vars) : tx(text), tone, { hostId: host, sessionId }); };
   const answer = (result: unknown) => {
     const r = result as InputActionResult | undefined;
     if (r && r.ok === false) tell(REFUSAL_TEXT[r.reason], r.reason === "gone" ? "info" : "error");
@@ -176,9 +194,9 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     if (code === "request_outcome_unknown") { say("noteDelivery.readNow.outcomeUnknown", "error"); void app().refreshInputs(sessionId, host); return; }
     if (code === "revision_conflict" || code === "input_not_holdable" || code === "input_not_found") { tell(REFUSAL_TEXT[code === "input_not_found" ? "gone" : "changed"]); void app().refreshInputs(sessionId, host); return; }
     // Point at 查看详情 / 查看原因 only when this row has one; otherwise the toast carries the reason itself.
-    if (buttons.some(b => b.effect === "viewDetails" || b.effect === "viewReason")) { tell(ACTION_FAILED, "error"); return; }
+    if (buttons.some(b => b.effect === "viewDetails" || b.effect === "viewReason")) { tell(TOAST.actionFailed, "error"); return; }
     const reason = failureReason(error);
-    tell(reason ? { zh: fill(ACTION_FAILED_REASON.zh, { reason }), en: fill(ACTION_FAILED_REASON.en, { reason }) } : ACTION_FAILED_PLAIN, "error");
+    if (reason) tell(TOAST.actionFailedReason, "error", { reason }); else tell(TOAST.actionFailedPlain, "error");
   };
   const app = () => useApp.getState();
   const builtIn: Partial<Record<NextUpEffectId, (event: React.MouseEvent) => unknown>> = {
@@ -188,6 +206,23 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     retryNotice: async () => answer(await app().retryInput(sessionId, record.inputId, host)),
     interruptSend: async () => answer(await app().interruptSendInput(sessionId, record.inputId, host)),
     hold: async () => answer(await app().holdInput(sessionId, record.inputId, true, host)),
+    // 立即插入: the row moves on when the ledger says so (等待读入, then gone once read). A row that already left the wait
+    // is re-read and said calmly; any other refusal is said with the host's code (owner 2026-12-06).
+    skipWait: async () => {
+      try { answer(await app().skipWaitInput(sessionId, record.inputId, host)); }
+      catch (error) {
+        const raw = error instanceof Error ? error.message : String(error);
+        setLastError(raw);
+        bridge.shell?.logError({ kind: "reported", message: `next-up skipWait failed (${record.inputId}): ${raw}` });
+        const code = /^(?:[A-Za-z]*Error:\s*)*([a-z][a-z0-9]*(?:_[a-z0-9]+)+)\b/.exec(raw.replace(/^Error invoking remote method '[^']*':\s*/, ""))?.[1] ?? null;
+        if (code === "input_not_waiting") { tell(TOAST.skipWaitNotWaiting); void app().refreshInputs(sessionId, host); return; }
+        if (code === "input_revision_conflict" || code === "revision_conflict" || code === "input_not_found") {
+          tell(REFUSAL_TEXT[code === "input_not_found" ? "gone" : "changed"]); void app().refreshInputs(sessionId, host); return;
+        }
+        const reason = messageWithCode(t, failureReason(error), code);
+        if (reason) tell(TOAST.actionFailedReason, "error", { reason }); else tell(TOAST.actionFailedPlain, "error");
+      }
+    },
     releaseHold: async () => answer(await app().holdInput(sessionId, record.inputId, false, host)),
     viewDelegation: () => record.askId && openDelegationDetail(host, record.askId, { title: ask?.title }),
     resume: () => app().resumePaused(sessionId, host),
@@ -208,7 +243,7 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
     refresh: () => app().refreshInputs(sessionId, host),
     viewDetails: () => setDetails(open => !open),
     viewReason: () => setDetails(open => !open),
-    clearNotice: () => { if (!addTombstone(tombstoneKey(host, sessionId, rowIdentity(record), unknownWhat(record)))) tell({ zh: "未能保存，这条提示还会显示", en: "Could not save; this notice still shows" }, "error"); },
+    clearNotice: () => { if (!addTombstone(tombstoneKey(host, sessionId, rowIdentity(record), unknownWhat(record)))) tell(TOAST.clearNoticeFailed, "error"); },
     moveToComposer: async () => {
       const result = await app().dismissInput(sessionId, record.inputId, host);
       if (result.ok && ownerDraft) app().insertIntoComposer(sessionId, ownerDraft.text, "append", ownerDraft.extra.length ? ownerDraft.extra : undefined, host);
@@ -231,23 +266,26 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
   const minutes = stalledMinutes(record, now);
   const coalescing = !history && record.reason === "resultCoalescing" ? Date.parse(record.deadline ?? "") : NaN;
   const variant = overlay?.variant;
-  const label = t(stateLabelKey(state, variant) as MessageKey, { time: overlay?.time ?? "" });
+  const received = state === "sending" && record.state === "received" && ownerDraft?.ingressSequence !== undefined;
+  const stateWords = queueNote ?? (received ? t(INGRESS_LABEL) : t(stateLabelKey(state, variant) as MessageKey, { time: overlay?.time ?? "" }));
+  // State 14 (a field this registry does not know): its `field:code` on the row too, not only in the log (owner 2026-12-06).
+  const label = state === "unknown" && unknownCode ? withCode(t, stateWords, unknownCode) : !queueNote && overlay?.note ? `${stateWords} · ${overlay.note}` : stateWords;
   // Registry 1.6: ⓘ only on passiveNote, afterWork timed, unconfirmed and needsAction.
-  const info = def.info && (state !== "afterWork" || variant === "timed") ? def.info[lang] : null;
-  const silentLabel = timeline && (state === "awaitingRead" || state === "sending");
+  const info = !queueNote && def.info && (state !== "afterWork" || variant === "timed") ? tx(def.info) : null;
+  const silentLabel = timeline && !received && (state === "awaitingRead" || state === "sending");
   const detailLines = deliveryLines.length ? `\n${deliveryLines.join("\n")}` : "";
   const diagnostics = [`${record.kind} · ${record.state}${record.reason ? ` · ${record.reason}` : ""}${record.stage ? ` · ${record.stage}` : ""}`,
     record.error?.code, record.error ? JSON.stringify(record.error.details) : null, record.details.nativeReason ? String(record.details.nativeReason) : null, record.stalled ? `stalled: ${record.stalled.reason}` : null,
     lastError ? `last action: ${lastError}` : null, `inputId ${record.inputId}`, `registry ${REGISTRY_VERSION}`].filter(Boolean).join("\n");
   return <span className="inline-flex h-5 min-w-0 max-w-full items-center gap-1 text-caption text-subtle" data-testid="input-status" data-state={record.state} data-next-up-state={state} data-input-id={record.inputId}>
-    {!silentLabel && <span className={`flex min-w-0 items-center gap-1 ${TONE[def.tone]}`} data-tip={def.meaning[lang] + detailLines} data-testid="next-up-label" data-variant={variant}>{overlay?.symbol}<span className="min-w-0 truncate tabular-nums">{label}</span></span>}
-    {!silentLabel && info && <span className="inline-flex shrink-0 cursor-help text-subtle" data-tip={info + detailLines} aria-label={info + detailLines} role="img" data-testid="next-up-info"><Info aria-hidden className="size-3" /></span>}
-    {overlay?.addOn}
+    {!silentLabel && <span className={`flex min-w-0 items-center gap-1 ${TONE[def.tone]}`} data-tip={queueNote ?? ((received ? t("outbox.heldHint") : tx(def.meaning)) + detailLines)} data-testid="next-up-label" data-variant={variant}>{!queueNote && overlay?.symbol}<span className="min-w-0 truncate tabular-nums">{label}</span></span>}
+    {!silentLabel && info && <span className="inline-flex shrink-0 cursor-help text-subtle" data-tip={info + detailLines} aria-label={info + detailLines} role="img" data-testid="next-up-info"><Icon name="info" className="size-3" /></span>}
+    {!queueNote && overlay?.addOn}
     {/* An idle agent's unread note with 现在读取 offered: say it waits for the agent's next work, so 现在读取 is the
         obvious action (owner-approved proposal, 2026-11-28). */}
     {!silentLabel && ctx.idle && buttons.some(b => b.effect === "readNow" && b.enabled) && <span className="min-w-0 shrink truncate text-subtle" data-testid="next-up-idle-hint" data-tip={t("noteDelivery.readNow.idleHint")}>· {t("noteDelivery.readNow.idleHint")}</span>}
-    {Number.isFinite(coalescing) && <span className="shrink-0 tabular-nums" data-testid="next-up-coalescing">{fill(NEXT_UP_DETAILS.coalescing[lang], { n: Math.max(0, Math.ceil((coalescing - now) / 1000)) })}</span>}
-    {record.stalled && !history && <span className="shrink-0 truncate text-warn-text" data-testid="next-up-stalled">{fill(NEXT_UP_DETAILS.stalled[lang], { n: minutes })}</span>}
+    {Number.isFinite(coalescing) && <span className="shrink-0 tabular-nums" data-testid="next-up-coalescing">{fill(tx(NEXT_UP_DETAILS.coalescing), { n: Math.max(0, Math.ceil((coalescing - now) / 1000)) })}</span>}
+    {record.stalled && !history && <span className="shrink-0 truncate text-warn-text" data-testid="next-up-stalled">{fill(tx(NEXT_UP_DETAILS.stalled), { n: minutes })}</span>}
     {(() => {
       // 允许发送 on a note both paused by you and held at an old send point: say that this click lifts only your pause.
       const extraTip = (effect: NextUpEffectId) => effect === "releaseHold" && releaseLiftsPauseOnly(record) ? t("noteDelivery.release.pauseOnly") : undefined;
@@ -255,13 +293,13 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
         : effect === "interruptSend" && sendsTogether > 1 ? t("interruptSend.manyTip", { n: sendsTogether })
         : effect === "interruptSend" ? t("interruptSend.oneTip")
         : effect === "retry" && manyOn ? batchRetryTip(t, record) : undefined;
-      const list = buttons.map(button => <EffectButton key={button.effect} button={button} lang={lang} pending={pending} onRun={run} extraTip={extraTip(button.effect)} tipOverride={tipFor(button.effect)} anchor={button.effect === "viewDetails" || button.effect === "viewReason" ? detailsAnchor : undefined} />);
+      const list = buttons.map(button => <EffectButton key={button.effect} button={button} tx={tx} pending={pending} onRun={run} extraTip={extraTip(button.effect)} tipOverride={tipFor(button.effect)} anchor={button.effect === "viewDetails" || button.effect === "viewReason" ? detailsAnchor : undefined} />);
       return buttonsClassName && list.length ? <span className={buttonsClassName} data-next-up-buttons="">{list}</span> : list;
     })()}
     {details && <AnchoredPanel anchor={detailsAnchor} side="above" label={label} onClose={() => setDetails(false)} className="w-80" data-next-up-details="">
       <div className="space-y-1 p-3 text-caption">
         <div className="font-medium text-foreground">{label}</div>
-        <div className="text-muted">{def.meaning[lang]}</div>
+        <div className="text-muted">{tx(def.meaning)}</div>
         {deliveryLines.length > 0 && <div className="space-y-0.5 text-foreground" data-testid="next-up-delivery-lines">{deliveryLines.map((line, i) => <div key={i}>{line}</div>)}</div>}
         <pre className="selectable whitespace-pre-wrap break-all text-subtle">{diagnostics}</pre>
       </div>
@@ -269,10 +307,10 @@ export function InputStatus({ record, sessionId, hostId, readOnly = false, timel
   </span>;
 }
 
-function EffectButton({ button, lang, pending, onRun, anchor, extraTip, tipOverride }: { button: NextUpButton; lang: Lang; pending: NextUpEffectId | null; onRun(effect: NextUpEffectId, event: React.MouseEvent): void; anchor?: React.RefObject<HTMLButtonElement | null>; extraTip?: string; tipOverride?: string }) {
+function EffectButton({ button, tx, pending, onRun, anchor, extraTip, tipOverride }: { button: NextUpButton; tx: (text: Text) => string; pending: NextUpEffectId | null; onRun(effect: NextUpEffectId, event: React.MouseEvent): void; anchor?: React.RefObject<HTMLButtonElement | null>; extraTip?: string; tipOverride?: string }) {
   const def = NEXT_UP_EFFECTS[button.effect];
-  const base = !button.enabled && button.reason ? DISABLED_REASONS[button.reason][lang] : tipOverride ?? ("tip" in def ? def.tip[lang] : undefined);
+  const base = !button.enabled && button.reason ? tx(DISABLED_REASONS[button.reason]) : tipOverride ?? ("tip" in def ? tx(def.tip) : undefined);
   const tip = button.enabled && extraTip ? [base, extraTip].filter(Boolean).join("\n") : base;
-  return <button ref={anchor} type="button" disabled={!button.enabled || pending !== null} onClick={event => onRun(button.effect, event)} data-tip={tip} aria-label={tip ? `${def.label[lang]} — ${tip}` : undefined}
-    className={BUTTON} data-effect={button.effect} data-enabled={button.enabled ? "" : undefined} data-disabled-reason={button.reason}>{def.label[lang]}</button>;
+  return <button ref={anchor} type="button" disabled={!button.enabled || pending !== null} onClick={event => onRun(button.effect, event)} data-tip={tip} aria-label={tip ? `${tx(def.label)} — ${tip}` : undefined}
+    className={BUTTON} data-effect={button.effect} data-enabled={button.enabled ? "" : undefined} data-disabled-reason={button.reason}>{tx(def.label)}</button>;
 }

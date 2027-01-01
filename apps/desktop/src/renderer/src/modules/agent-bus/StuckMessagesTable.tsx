@@ -5,7 +5,6 @@
 // many) leaves out job / control messages, which are discarded on their own row. Discarding makes a durable
 // message terminal in cutex and withdraws it from the live queue; it is never redelivered. A live-only message's
 // button says 从队列撤下, with （可能被再次排入） on a host that does not remember withdrawn ones (L2 / N9).
-import { X } from "lucide-react";
 import { ArmedButton } from "../../components/ArmedButton";
 import type { StuckBusMessage } from "../../../../shared/ipc";
 import { EmptyState, ErrorNote, IconButton, Loading, Notice } from "../../components/settings/Form";
@@ -149,7 +148,9 @@ function SummaryNotes({ state }: { state: StuckMessagesState }) {
   const lines: { tone: "info" | "warn" | "error"; text: string }[] = [];
   if (summary.bulk && summary.discarded > 0) lines.push({ tone: "info", text: t("agent-bus.stuck.summary.discarded", { n: summary.discarded }) });
   if (summary.gone > 0) lines.push({ tone: "info", text: t("agent-bus.stuck.summary.gone", { n: summary.gone }) });
-  if (summary.liveWarnings > 0) lines.push({ tone: "warn", text: t("agent-bus.stuck.summary.live", { n: summary.liveWarnings }) });
+  if (summary.liveWarnings > 0) lines.push({ tone: "warn", text: t("agent-bus.stuck.summary.liveDurable", { n: summary.liveWarnings }) });
+  // In-memory only and the withdrawal failed: not counted as discarded (copy audit §11).
+  if (summary.unconfirmed > 0) lines.push({ tone: "warn", text: t("agent-bus.stuck.summary.live", { n: summary.unconfirmed }) });
   if (summary.failed.length > 0) {
     const first = summary.failed[0]!;
     lines.push({ tone: "error", text: t("agent-bus.stuck.summary.failed", { n: summary.failed.length, detail: refusalText(first, knownError(t)) }) });
@@ -170,7 +171,7 @@ function SummaryNotes({ state }: { state: StuckMessagesState }) {
         )}
       </div>
       <IconButton label={t("common.close")} onClick={state.dismissSummary}>
-        <X size={14} />
+        <Icon name="close" />
       </IconButton>
     </div>
   );

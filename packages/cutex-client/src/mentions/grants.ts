@@ -15,10 +15,18 @@ export interface GrantAgent { hostId: string; sessionId: string }
 export type GrantResource =
   | { kind: "agent"; agent: GrantAgent }
   | { kind: "artifact"; hostId: string; artifactId: string; version: number };
-export type GrantRight = "see" | "read" | "message" | "delegate";
+/**
+ * `wake` (rush R4) is its own right: wake the agent (and, where its host allows, start it when offline). It rides only
+ * on `message` or `delegate`. Hosts before the split never send it in `rights` / `allowedRights` (they show it as
+ * `grantedRights` / `allowedWake`); a paired host without `mention-grants.wake.v1` refuses it as `wakeUnsupported`.
+ */
+export type GrantRight = "see" | "read" | "message" | "delegate" | "wake";
 export type GrantDuration = "untilRevoked" | "24h" | "7d" | "30d";
 export const GRANT_DURATIONS: readonly GrantDuration[] = ["24h", "7d", "30d", "untilRevoked"];
-const RIGHT_ORDER: readonly GrantRight[] = ["see", "read", "message", "delegate"];
+const RIGHT_ORDER: readonly GrantRight[] = ["see", "read", "message", "delegate", "wake"];
+/** What a live grant lets its holder do about a target that is not working: nothing, wake a running one (a grant from
+ *  before the split: never widened), or wake and start an offline one. */
+export type GrantWakeScope = "none" | "runningOnly" | "launch";
 
 export interface GrantIntent { chipId: string; recipient: GrantAgent; resource: GrantResource; rights: GrantRight[]; duration: GrantDuration }
 export interface MentionGrantsSubmit { version: 1; items: { intent: GrantIntent; preparationId?: string }[] }
@@ -29,6 +37,10 @@ export interface Grant {
   recipient: GrantAgent; resource: GrantResource; rights: GrantRight[];
   issuer: GrantIssuer; createdAt: string; expiresAt: string | null; revokedAt: string | null;
   originMessageId: string; state: GrantState; sync: "confirmed" | "pending"; childCount: number;
+  /** R4 hosts: the wake scope while active, and whether this is a grant from before the wake split (absent: older host). */
+  wakeScope?: GrantWakeScope; legacyContact?: boolean;
+  /** R4 hosts: rights in force now (empty unless active). `rights` above already includes `wake` when granted. */
+  effectiveRights?: GrantRight[];
 }
 export interface GrantPage { items: Grant[]; nextCursor: string | null }
 /** `POST /v2/mention-grants/resolve`: a pure preview of one chip. */
@@ -37,6 +49,20 @@ export interface GrantPreview {
   existingRights: GrantRight[]; allowedRights: GrantRight[];
   state: "ready" | "offline" | "unsupported" | "denied";
   needsOwnerConnection: boolean;
+  /** Rights the other host cannot take yet (it predates them): shown with the reason instead of being offered. */
+  unsupportedRights?: { right: GrantRight; reason: string; requiredFeature?: string; peerHostId?: string }[];
+  /**
+   * R4 hosts, a Personal Assistant target: it takes requests, never delegations, and a mention grant never carries that
+   * right. The owner enables 请求 for a director contact on the PA's host (Personal Assistant communications,
+   * `setDirectorRequest`); the director then sends with `director_contact_assistant` kind `request`.
+   */
+  requestRoute?: PaRequestRoute;
+}
+/** Only for a remote Director with an existing inbound contact (the PA must have contacted it first): `condition`. */
+export interface PaRequestRoute { kind: "personalAssistantRequest"; grantedBy: "personalAssistantCommunications"; change: "setDirectorRequest"; tool: "director_contact_assistant"; toolKind: "request"; condition: "remoteDirectorAfterContact" }
+function asRequestRoute(v: unknown): PaRequestRoute | null {
+  return isObj(v) && v.kind === "personalAssistantRequest" ? { kind: "personalAssistantRequest", grantedBy: "personalAssistantCommunications",
+    change: "setDirectorRequest", tool: "director_contact_assistant", toolKind: "request", condition: "remoteDirectorAfterContact" } : null;
 }
 export interface GrantPreparation { preparationId: string; digest: string; expiresAt: string }
 export interface GrantReceipt { messageId: string; state: "pending" | "accepted" | "failed"; grantIds: string[]; errors?: MentionGrantError[] }
@@ -50,12 +76,18 @@ export const MENTION_GRANT_ERROR_CODES = [
   // r305 hosts: a prepared remote check expired / the send was cut off before delivery (409); the host could not record
   // the grant (503, retryable).
   "preparationExpired", "dispatchInterrupted", "persistenceUnavailable",
+  // R4 hosts: the paired host predates the separate wake right (needs mention-grants.wake.v1): it cannot take 唤醒
+  // (send without it), and it cannot keep 可留言 quiet there (a message may still wake): update that host.
+  "wakeUnsupported", "quietMessageUnsupported",
+  // R4 hosts: the target is a Personal Assistant on its host: 请求 goes through `requestRoute` (R2), not a delegate grant.
+  "assistantRequestRoute",
 ] as const;
 export type MentionGrantErrorCode = typeof MENTION_GRANT_ERROR_CODES[number];
 /** `{code, retryable, chipId?, messageId?}`; `code` outside the list stays as the host sent it (shown as a generic failure). */
 /** `reasonCode`: why an invalidIntent (cutex error.details.reasonCode — invalidFields / targetHostMismatch /
  *  invalidArtifactLocator; absent on older hosts). */
-export interface MentionGrantError { code: string; retryable: boolean; status?: number; chipId?: string; messageId?: string; reasonCode?: string }
+/** r323+: `cause` the host's underlying code (peer_unreachable, sqlite:14 …), `peerHostId` the other host, `remoteStatus` its HTTP status. */
+export interface MentionGrantError { code: string; retryable: boolean; status?: number; chipId?: string; messageId?: string; reasonCode?: string; cause?: string; peerHostId?: string; remoteStatus?: number; requestRoute?: PaRequestRoute; requiredFeature?: string }
 export type MentionGrantAnswer<T> = { ok: true; value: T } | { ok: false; error: MentionGrantError };
 
 /** A send the host refused for a mention grant: main throws `Error(MENTION_GRANT_FAILURE + JSON)`, the renderer reads it back. */
@@ -84,13 +116,15 @@ const isDuration = (v: unknown): v is GrantDuration => typeof v === "string" && 
 
 /**
  * The rights a chip of this kind may carry: an artifact exactly `read`; an agent `see` plus optionally `message` and /
- * or `delegate` — deduplicated and sorted, as the host normalises them. null = not a valid set for that resource.
+ * or `delegate`, and `wake` only together with one of those — deduplicated and sorted, as the host normalises them.
+ * null = not a valid set for that resource.
  */
 export function normalizeRights(kind: GrantResource["kind"], rights: readonly unknown[]): GrantRight[] | null {
   if (!rights.every(isRight)) return null;
   const set = new Set(rights as GrantRight[]);
   if (kind === "artifact") return set.size === 1 && set.has("read") ? ["read"] : null;
   if (set.has("read") || !set.has("see")) return null;
+  if (set.has("wake") && !set.has("message") && !set.has("delegate")) return null;
   return RIGHT_ORDER.filter(right => set.has(right));
 }
 
@@ -134,9 +168,16 @@ export function asGrant(v: unknown): Grant | null {
     || !str(v.originMessageId) || !["pending", "active", "expired", "revoked"].includes(v.state as string)
     || (v.sync !== "confirmed" && v.sync !== "pending") || !Number.isSafeInteger(v.childCount) || (v.childCount as number) < 0) return null;
   const recipient = asGrantAgent(v.recipient), resource = asGrantResource(v.resource), issuer = asIssuer(v.issuer);
-  const rights = v.rights.every(isRight) ? RIGHT_ORDER.filter(r => (v.rights as unknown[]).includes(r)) : null;
+  // R4 hosts keep `rights` in the pre-split names and add `grantedRights` (with `wake`): read the fuller one.
+  const granted = Array.isArray(v.grantedRights) && v.grantedRights.every(isRight) ? v.grantedRights : v.rights;
+  const rights = granted.every(isRight) ? RIGHT_ORDER.filter(r => (granted as unknown[]).includes(r)) : null;
   if (!recipient || !resource || !issuer || !rights?.length) return null;
+  const wakeScope = (["none", "runningOnly", "launch"] as const).find(scope => scope === v.wakeScope);
+  const effective = Array.isArray(v.effectiveRights) && v.effectiveRights.every(isRight)
+    ? RIGHT_ORDER.filter(r => (v.effectiveRights as unknown[]).includes(r)) : undefined;
   return {
+    ...(wakeScope ? { wakeScope } : {}), ...(typeof v.legacyContact === "boolean" ? { legacyContact: v.legacyContact } : {}),
+    ...(effective ? { effectiveRights: effective } : {}),
     grantId: v.grantId, parentId: v.parentId as string | null, depth: v.depth, revision: v.revision as number,
     recipient, resource, rights, issuer, createdAt: v.createdAt, expiresAt: v.expiresAt as string | null,
     revokedAt: v.revokedAt as string | null, originMessageId: v.originMessageId, state: v.state as GrantState,
@@ -155,11 +196,21 @@ export function asGrantPreview(v: unknown): GrantPreview | null {
     || !["ready", "offline", "unsupported", "denied"].includes(v.state as string)) return null;
   const recipient = asGrantAgent(v.recipient), resource = asGrantResource(v.resource);
   if (!recipient || !resource || !v.existingRights.every(isRight) || !v.allowedRights.every(isRight)) return null;
+  // R4 hosts report the split wake right beside the pre-split lists; fold it back in.
+  const existing: unknown[] = [...v.existingRights, ...(v.existingWake === true ? ["wake"] : [])];
+  const allowed: unknown[] = [...v.allowedRights, ...(v.allowedWake === true ? ["wake"] : [])];
+  const unsupported = Array.isArray(v.unsupportedRights) ? v.unsupportedRights.slice(0, 8).flatMap(item => {
+    if (!isObj(item) || !isRight(item.right) || !str(item.reason, 64)) return [];
+    return [{ right: item.right, reason: item.reason, ...(str(item.requiredFeature, 128) ? { requiredFeature: item.requiredFeature } : {}),
+      ...(str(item.peerHostId) && ID.test(item.peerHostId) ? { peerHostId: item.peerHostId } : {}) }];
+  }) : [];
   return {
     recipient, resource, label: v.label.slice(0, 200),
-    existingRights: RIGHT_ORDER.filter(r => (v.existingRights as unknown[]).includes(r)),
-    allowedRights: RIGHT_ORDER.filter(r => (v.allowedRights as unknown[]).includes(r)),
+    existingRights: RIGHT_ORDER.filter(r => existing.includes(r)),
+    allowedRights: RIGHT_ORDER.filter(r => allowed.includes(r)),
     state: v.state as GrantPreview["state"], needsOwnerConnection: v.needsOwnerConnection === true,
+    ...(unsupported.length ? { unsupportedRights: unsupported } : {}),
+    ...(asRequestRoute(v.requestRoute) ? { requestRoute: asRequestRoute(v.requestRoute)! } : {}),
   };
 }
 
@@ -175,6 +226,11 @@ export function asMentionGrantError(v: unknown, status?: number): MentionGrantEr
     ...(str(v.chipId, 128) ? { chipId: v.chipId } : {}),
     ...(str(v.messageId, 200) ? { messageId: v.messageId } : {}),
     ...(str(v.reasonCode, 64) && /^[A-Za-z][\w]{0,63}$/.test(v.reasonCode) ? { reasonCode: v.reasonCode } : {}),
+    ...(str(v.cause, 64) && /^[A-Za-z][\w:.-]{0,63}$/.test(v.cause) ? { cause: v.cause } : {}),
+    ...(str(v.peerHostId) && ID.test(v.peerHostId) ? { peerHostId: v.peerHostId } : {}),
+    ...(Number.isSafeInteger(v.remoteStatus) && (v.remoteStatus as number) >= 100 && (v.remoteStatus as number) < 600 ? { remoteStatus: v.remoteStatus as number } : {}),
+    ...(asRequestRoute(v.requestRoute) ? { requestRoute: asRequestRoute(v.requestRoute)! } : {}),
+    ...(str(v.requiredFeature, 128) && /^[a-z][\w.-]{0,127}$/.test(v.requiredFeature) ? { requiredFeature: v.requiredFeature } : {}),
   };
 }
 

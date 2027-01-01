@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SideBinding } from "../src/renderer/src/modules/slots";
 import { applyOpen, closeInstances, emptyLayout, place, placeSpec, type SideLayout } from "../src/renderer/src/lib/sideLayout";
 import { selectStep, type MenuAction, type MenuEntry } from "../src/renderer/src/lib/contextMenu";
+import { menuSnapshot } from "./menuStructure";
 
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: {}, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 
@@ -24,7 +25,7 @@ vi.mock("../src/renderer/src/lib/sideServices", () => ({
   sideReveal: () => {},
 }));
 vi.mock("../src/renderer/src/lib/sideComponents", () => ({
-  sideRegistry: () => new Map([["terminal.pty", { moduleId: "terminal", item: { titleKey: "side.close", icon: () => null, placement: { home: "workspace" } } }]]),
+  sideRegistry: () => new Map([["terminal.pty", { moduleId: "terminal", item: { titleKey: "side.close", icon: () => null, placement: { home: "workspace" }, tabMenu: () => [{ label: "module action", onSelect: () => {} }] } }]]),
   sideViewNow: () => ({ hostId: "local", sessionId: "A", workspaceKey: "w1", available: () => true }),
   specFrom: () => placeSpec({ home: "workspace" }),
 }));
@@ -62,6 +63,54 @@ beforeEach(() => {
 
 const cardId = () => useSide.getState().layout.pages[0]!.cards[0]!.id;
 const pageId = () => useSide.getState().layout.pages[0]!.id;
+
+it("the plus menu moves only among pages in this Shelf and zone", () => {
+  const layout = useSide.getState().layout;
+  const right = layout.shelves![0]!;
+  const left = { ...right, id: "left", side: "left" as const, active: "alone" };
+  const page = layout.pages[0]!;
+  const pages = [
+    { ...page, shelf: left.id, id: "alone", cards: [], kept: true },
+    page,
+    { ...page, id: "second", cards: [], kept: true },
+    { ...page, id: "public", cards: [], kept: true, shared: true },
+  ];
+  useSide.setState({ layout: { ...layout, pages, shelves: [left, right] } });
+  const moves = (id: string) => actions(pageMenu(id)).filter(action => ["移到上面", "移到下面"].includes(action.label));
+  expect(moves("alone")).toHaveLength(0);
+  expect(moves("public")).toHaveLength(0);
+  expect(moves(page.id).map(action => action.disabled)).toEqual([true, false]);
+  expect(moves("second").map(action => action.disabled)).toEqual([false, true]);
+  moves(page.id)[1]!.onSelect();
+  expect(useSide.getState().layout.pages.map(item => item.id)).toEqual(["alone", "second", page.id, "public"]);
+});
+
+it("shares tab actions with its pane and page actions with the rail", async () => {
+  const { pageMenu: rail } = await import("../src/renderer/src/lib/shelfMenus");
+  expect(pageMenu).toBe(rail);
+  expect(menuSnapshot(tabMenu(ids[0]!))).toEqual([
+    "移到另一页 [新的一页], 拆到新窗格, 恢复默认位置", "module action", "关闭其他, 关闭",
+  ]);
+  const pane = menuSnapshot(cardMenu(cardId()));
+  expect(pane[0]).toBe("-移到另一页 ›");
+  expect(pane[1]).toMatch(/^窗格显示方式 \[-?最大化, 独占, 全屏\]$/);
+  expect(pane.slice(2)).toEqual(["module action", "!关闭窗格"]);
+  const page = menuSnapshot(pageMenu(pageId()));
+  expect(page.at(-1)).toBe("!删除这一页");
+  expect(page.join()).not.toContain("新建空页");
+  const { undoShelfToast, useShelfToast } = await import("../src/renderer/src/lib/shelves");
+  const original = pageId();
+  warnings.set(ids[1]!, "终端 2 将被结束");
+  const removal = actions(pageMenu(original)).at(-1)!;
+  expect(removal.info).toContain("终端 2 将被结束");
+  expect(removal.confirm).toBeUndefined();
+  removal.onSelect();
+  expect(useSide.getState().layout.pages.some((page) => page.id === original)).toBe(false);
+  expect(useShelfToast.getState().toast?.undo).toBeTypeOf("function");
+  undoShelfToast();
+  expect(useSide.getState().layout.pages.find((page) => page.id === original)?.cards[0]?.tabs).toEqual(ids);
+  expect(closed).toEqual([]);
+});
 
 describe("menu rows with an in-place confirm", () => {
   const row: MenuAction = { label: "Close", armed: "Click again", onSelect: () => {} };
@@ -116,7 +165,7 @@ describe("side close confirms in place", () => {
     warnings.set(ids[1]!, "终端 2 将被结束");
     expect(cardCloseWarnings(cardId())).toEqual(["终端 2 将被结束"]);
     expect(actions(cardMenu(cardId())).at(-1)!.armed).toBe("再左键点击一次关闭 · 终端 2 将被结束");
-    expect(actions(pageMenu(pageId())).find((a) => a.danger)!.armed).toBe("再左键点击一次关闭 · 终端 2 将被结束");
+    expect(actions(pageMenu(pageId())).find((a) => a.danger)!.armed).toBeUndefined();
     // 关闭其他 from t1 ends t2; from t2 it ends nothing
     expect(actions(tabMenu(ids[0]!)).find((a) => a.label === "关闭其他")!.armed).toBe("再左键点击一次关闭 · 终端 2 将被结束");
     expect(actions(tabMenu(ids[1]!)).find((a) => a.label === "关闭其他")!.armed).toBeUndefined();

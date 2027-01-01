@@ -33,7 +33,12 @@ describe("the implicit local host rule", () => {
     const config = join("/Users/me", ".cutex", "config.json");
     const file = (text: string) => (path: string) => (path === config ? text : null);
     expect(localCutexConfigured({ home: "/Users/me" }, {}, none)).toBe(false);
-    expect(seen).toEqual([config]);
+    const next = join("/Users/me", ".tethys-une", "config.json");
+    expect(seen).toEqual([config, next]);
+    expect(localCutexConfigured({}, { TETHYS_UNE_DESKTOP_HOME: "/Users/me" },
+      path => path === next ? JSON.stringify({ management_api_token: "mock" }) : null)).toBe(true);
+    expect(localCutexConfigured({}, { TETHYS_UNE_MANAGEMENT_URL: "http://127.0.0.1:28411" }, none)).toBe(true);
+    expect(localCutexConfigured({}, { TETHYS_UNE_HOME: "", CUTEX_HOME: "/old", TETHYS_UNE_MANAGEMENT_URL: "", CUTEX_MANAGEMENT_URL: "http://legacy.invalid" }, none)).toBe(false);
     expect(localCutexConfigured({ home: "/Users/me" }, {}, file(JSON.stringify({ management_api_token: "t" })))).toBe(true);
     // A config.json without a management token (an old CLI-only cutex) is not a local daemon.
     expect(localCutexConfigured({ home: "/Users/me" }, {}, file(JSON.stringify({ default_profile: "x" })))).toBe(false);

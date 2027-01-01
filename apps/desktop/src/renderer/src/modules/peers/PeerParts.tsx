@@ -1,8 +1,8 @@
 // Small pieces of Settings → 跨主机: the state badge, a copy button, the read-only notice.
 import { useEffect, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { PeerView } from "../../../../shared/peers";
-import { Button, HintAction } from "../../components/settings/Form";
+import { Banner, Button, HintAction } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
 import { copyText } from "../../lib/menus";
 import { usePeerWrites } from "./hooks";
@@ -36,7 +36,7 @@ export function CopyButton({ text }: { text: string }) {
       title={done ? t("peers.copied") : t("peers.copy")}
       className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-foreground"
     >
-      {done ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
+      {done ? <Icon name="checked" className="text-ok" /> : <Icon name="copy" />}
     </button>
   );
 }
@@ -53,7 +53,7 @@ export function CopyInviteButton({ text, disabled }: { text: string; disabled?: 
   return (
     <Button primary disabled={disabled} title={t("peers.inviteCopyHint")} onClick={() => (copyText(text), setDone(true))}>
       <span className="inline-flex items-center gap-1" data-testid="peers-invite-copy">
-        {done ? <Check size={12} /> : <Copy size={12} />}
+        {done ? <Icon name="checked" size="xs" /> : <Icon name="copy" size="xs" />}
         {done ? t("peers.copied") : t("peers.inviteCopy")}
       </span>
     </Button>
@@ -66,10 +66,9 @@ export function ReadOnlyNotice() {
   const writes = usePeerWrites();
   if (!writes.readOnly) return null;
   return (
-    <div role="status" className="mb-4 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-xs text-warn" data-testid="peers-readonly">
+    <Banner tone="warn" className="mb-4" attrs={{ role: "status", "data-testid": "peers-readonly" }} actions={<HintAction onClick={writes.retry}>{t("peers.retryWrites")}</HintAction>}>
       {t("peers.readOnlyLink")}
-      <HintAction onClick={writes.retry}>{t("peers.retryWrites")}</HintAction>
-    </div>
+    </Banner>
   );
 }
 

@@ -11,6 +11,7 @@ import { displaySshTarget, HOST_OWNER_FEATURE, LOCAL_HOST_ID, ownerIsMe, type Ho
 import type { UsersResult } from "../../../shared/users";
 import { apiFor, bridge } from "../bridge";
 import { useApp } from "../store";
+import { retryAttentionAfterIdentity } from "./hostAttention";
 import { lastAccessOf, useHostAccess } from "./hostAccess";
 import { myAccessRow, type MyAccessRow, type MyRole } from "./myAccess";
 import { personPublicKeyNow, usePersonIdentity } from "./personIdentity";
@@ -41,6 +42,32 @@ export function connectionOf(kind: HostView["kind"] | string | undefined, hostId
   if (kind === "ssh") return "ssh";
   if (kind === "dev-direct") return "dev";
   return "paired";
+}
+
+/**
+ * The 主机 list's owner words (review f879961f6): every connected host's owner is read once per connection from the list
+ * itself, not only from the rows on screen, so the filter can find a host by its 「属于 …」 before its row ever shows.
+ * `shown`: the owner a row names (another person's host only, as the row does). `reading`: a connected host's owner is
+ * not read yet this connection.
+ */
+export function useHostOwnerWords(): { shown: Readonly<Record<string, HostOwner | null>>; reading: boolean } {
+  const hosts = useApp((s) => s.hosts);
+  const owners = useOwners();
+  const owned = useOwned();
+  const { fingerprint } = usePersonIdentity();
+  const live = (hosts?.hosts ?? []).filter((h) => h.conn?.epoch && h.conn.daemon.kind === "connected").map((h) => [h.id, h.conn!.epoch!] as const);
+  const liveKey = live.map(([id, epoch]) => `${id}\n${epoch}`).join("\t");
+  useEffect(() => {
+    for (const [id, epoch] of live) loadHostOwner(id, epoch);
+  }, [liveKey]); // eslint-disable-line react-hooks/exhaustive-deps -- `liveKey` stands for `live`
+  const shown: Record<string, HostOwner | null> = {};
+  for (const h of hosts?.hosts ?? []) {
+    const entry = owners[h.id];
+    const owner = entry?.owner ?? null;
+    shown[h.id] = owner && hostGroupOf({ id: h.id, kind: h.kind, owner, capability: entry ? entry.capability : null, ownedByMe: !!owned[h.id] }, fingerprint) === "access" ? owner : null;
+  }
+  const reading = live.some(([id, epoch]) => owners[id]?.epoch !== epoch && typeof apiFor(id).hostOwner === "function");
+  return { shown, reading };
 }
 
 /**
@@ -102,6 +129,8 @@ function loadOwners(): Record<string, OwnerEntry> {
 const useOwners = create<Record<string, OwnerEntry>>(() => loadOwners());
 const useOwned = create<Record<string, true>>(() => readJson<Record<string, true>>(OWNED_KEY, {}));
 const inFlight = new Map<string, string>();
+/** The epoch last asked for per host: an answer to an older one (a reconnect overtook it) is dropped. */
+const latest = new Map<string, string>();
 
 function noteOwner(hostId: string, entry: OwnerEntry): void {
   useOwners.setState({ [hostId]: entry });
@@ -116,14 +145,17 @@ export function loadHostOwner(hostId: string, epoch: string, force = false): voi
   const host = apiFor(hostId);
   if (typeof host.hostOwner !== "function") return;
   inFlight.set(hostId, epoch);
+  latest.set(hostId, epoch);
   host.hostOwner().then(
     (owner) => {
       if (inFlight.get(hostId) === epoch) inFlight.delete(hostId);
+      if (latest.get(hostId) !== epoch) return;
       noteOwner(hostId, { owner, capability: owner !== null, epoch });
     },
     () => {
       // Not readable now (disconnected mid-call, an odd host): keep what was known, do not retry this epoch.
       if (inFlight.get(hostId) === epoch) inFlight.delete(hostId);
+      if (latest.get(hostId) !== epoch) return;
       const before = useOwners.getState()[hostId];
       useOwners.setState({ [hostId]: { owner: before?.owner ?? null, capability: before?.capability ?? false, epoch } });
     },
@@ -144,12 +176,35 @@ export function setOwnedByMe(hostId: string, on: boolean): void {
   writeJson(OWNED_KEY, next);
 }
 
-/** 「是我」 on this machine: make this desktop's person key the host's owner person. */
+/**
+ * Where this desktop may confirm an UNCONFIRMED owner person as itself. cutex allows it owner-locally
+ * (users::request_is_owner_local): this machine's root credential, or the owner token `client-token issue` gave over
+ * SSH — an SSH host connected as owner (connected as member cutex refuses; a paired device token never may).
+ * Replacing a confirmed owner (「设为我」) stays this machine's only (host-ownership §1: over SSH the page explains,
+ * no button) until the owner decides whether SSH counts as the owner person (review 2026-12-26).
+ */
+export function ownerLocalConnection(connection: HostConnectionKind, connectAs: SshConnectAs | undefined): boolean {
+  return connection === "local" || (connection === "ssh" && (connectAs ?? "owner") === "owner");
+}
+
+/** 「设为我」 (replace any owner) only on this machine; 「是我」 (an unconfirmed owner) where ownerLocalConnection allows it. */
+export function ownerActions(input: { connection: HostConnectionKind; connectAs: SshConnectAs | undefined; ready: boolean; owner: HostOwner | null }): { canSetHere: boolean; canConfirmHere: boolean } {
+  return {
+    canSetHere: input.connection === "local" && input.ready,
+    canConfirmHere: ownerLocalConnection(input.connection, input.connectAs) && input.ready && input.owner !== null && !input.owner.confirmed,
+  };
+}
+
+/** 「是我」 here (this machine, or an SSH host connected as owner): make this desktop's person key the host's owner person. */
 export async function confirmOwnerIsMe(hostId: string = LOCAL_HOST_ID): Promise<UsersResult<HostOwner | null>> {
   const publicKey = personPublicKeyNow();
   if (!publicKey) return { ok: false, error: { code: "no_person_key", message: "this desktop has no person key yet" } };
   const r = await apiFor(hostId).setOwnerPerson(publicKey);
-  if (r.ok) noteOwner(hostId, { owner: r.value, capability: true, epoch: useOwners.getState()[hostId]?.epoch ?? null });
+  if (r.ok) {
+    noteOwner(hostId, { owner: r.value, capability: true, epoch: useOwners.getState()[hostId]?.epoch ?? null });
+    // The host can now tell whose read state this is (需要你 said reads stay on this device).
+    retryAttentionAfterIdentity(hostId);
+  }
   return r;
 }
 
@@ -171,7 +226,7 @@ export interface HostOwnership {
   capability: boolean | null;
   /** Owner rights without being the owner person (§1.3: 有主人权限, e.g. over SSH into someone else's account). */
   ownerRightsOnly: boolean;
-  /** This machine, connected, capability, owner unconfirmed: offer 「是我」. */
+  /** This machine (or an SSH host connected as owner), connected, capability, owner unconfirmed: offer 「是我」. */
   canConfirmHere: boolean;
   /** This machine, connected, capability: the owner person may be set here (also when confirmed). */
   canSetHere: boolean;
@@ -211,7 +266,7 @@ export function useHostOwnership(hostId: string): HostOwnership {
   const live = myAccessRow({ connected, access, features: features ?? new Set(), featuresKnown: data?.featuresKnown ?? false, projects: null });
   const role = live.role === "unknown" ? (lastAccessOf<MyAccessRow>(hostId)?.role ?? "unknown") : live.role;
   const mine = capability ? ownerIsMe(owner, identity.fingerprint) : null;
-  const canSetHere = connection === "local" && connected && capability === true && !!identity.publicKey;
+  const { canSetHere, canConfirmHere } = ownerActions({ connection, connectAs: look?.view.connectAs, ready: connected && capability === true && !!identity.publicKey, owner });
   const group = hostGroupOf({ id: hostId, kind: kind ?? "ssh", owner, capability, ownedByMe }, identity.fingerprint);
   return {
     owner,
@@ -222,7 +277,7 @@ export function useHostOwnership(hostId: string): HostOwnership {
     role,
     capability,
     ownerRightsOnly: (role === "owner" || role === "older") && mine === false,
-    canConfirmHere: canSetHere && owner !== null && !owner.confirmed,
+    canConfirmHere,
     canSetHere,
     ownedByMe,
     group,

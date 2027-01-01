@@ -12,11 +12,16 @@
 // moduleParent) is an indented row under it, labelled by what it adds (桌面小组件); with its parent off it is greyed,
 // 「需要先开启桌面」, its switch disabled. The parent's 被…依赖 line names real dependents only, in a neutral grey.
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Lock } from "lucide-react";
+import { safeActionCode } from "../../lib/actionFailure";
+import { withCode } from "../../lib/unknownCode";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Banner, Button, EmptyState, ListRow, Section, Segmented, Select, SettingsGroup, TextInput, Toggle } from "../../components/settings/Form";
 import { appModules } from "../app";
+import { DesktopInstallPanel } from "../DesktopInstallPanel";
+import { useApp } from "../../store";
 import { useModuleStatuses } from "../react";
+import { moduleListed, useListedFeatures } from "../moduleListing";
 import type { ModuleState } from "../types";
 import type { AppModule } from "../slots";
 import { packRow, usePackRuntime, type PackRow } from "../packs";
@@ -26,12 +31,13 @@ import { DevModulesGroup } from "./DevModules";
 import { ModuleDataGroup } from "./ModuleData";
 import { LocalPacksGroup, ModuleSettingsButton, ModuleTags, PackActions, PackBelow, PackIndexHeader, PackOnlyRow, packOnlyIds } from "./ModulePacks";
 import { settingsAnchorId } from "../../lib/settingsNav";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
 import { keyVar, MODULE_COMMANDS } from "../../lib/keybindings";
 import { useUpdateStatus } from "../../lib/update";
 import { MODULE_FILTERS, MODULE_SORTS, matchesModule, moduleFacts, noteInstalled, sortModules, type ModuleFilter, type ModuleListItem, type ModuleSort } from "../moduleTags";
 import { MODULE_PRESETS, currentPreset, groupModules, isKeptOn, moduleDependents, moduleGroup, moduleOrder, moduleParent, modulePlaces, nestChildren, presetChanges, switchPlan, type ModulePreset, type PresetModule } from "../moduleCatalog";
 import type { ModuleGroup } from "../../../../shared/moduleGroups";
-import { moduleMetadata } from "../../../../shared/moduleMetadata";
+import { hostSwitched, moduleMetadata } from "../../../../shared/moduleMetadata";
 import { ON_DEMAND_UPGRADE_PACKS } from "../../../../shared/modulePacks";
 
 const onDemandIds = new Set<string>(ON_DEMAND_UPGRADE_PACKS);
@@ -56,7 +62,9 @@ type PresetNote = { kind: "applied"; preset: ModulePreset; prev: ReadonlyMap<str
 type SwitchNote = { id: string; kind: "askOff" | "turnedOn"; others: readonly string[] };
 
 export function ModulesPage() {
+  useScrollToSettingsAnchor();
   const { t, locale } = useI18n();
+  const openSettings = useApp(state => state.openSettings);
   const statuses = useModuleStatuses();
   const host = appModules();
   // The desktop app's version (a source build: its commit), as 关于 shows it.
@@ -106,8 +114,10 @@ export function ModulesPage() {
   const installedKey = packs.view ? packs.view.installed.map((p) => `${p.id}@${p.version}`).join(",") : null;
   const seen = useMemo(() => noteInstalled(packs.view?.installed ?? null), [installedKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const offered = useListedFeatures(host.modules.map((m) => m.id));
   const items: Item[] = [];
   for (const def of host.modules) {
+    if (!moduleListed(def.id, statuses.get(def.id), offered)) continue;
     const pack = def.required ? null : packRowOf(def.id);
     const dev = def.required ? undefined : devBuild.get(def.id);
     const optional = !def.required && !!moduleMetadata(def.id)?.optional;
@@ -196,6 +206,8 @@ export function ModulesPage() {
     const others = rowNote ? rowNote.others.map(moduleTitle).join("、") : "";
     const places = modulePlaces(def.contributes as Readonly<Record<string, readonly unknown[] | undefined>> | undefined);
     const on = !!def.required || host.isEnabled(def.id);
+    // Turned on per project on its host (§34): no device switch, no 「你改过」; 设置 opens the per-project switches.
+    const perProject = hostSwitched(def.id);
     return (
       <div key={def.id} id={settingsAnchorId(`module-${def.id}`)} className={`${child ? "pl-6" : ""} ${parentOff ? "opacity-60" : ""}`} data-module-child={item.parent ?? undefined} data-module-nested={child ? "" : undefined}>
       {/* Only the browser module serves agents: off = its relay refuses agent browser calls at once (main/browser/install.ts moduleEnabled). */}
@@ -229,8 +241,8 @@ export function ModulesPage() {
                 </span>
               )}
               {kept && <span data-module-kept="">· {t(`modules.list.keptOn.${def.id}` as MessageKey)}</span>}
-              {!def.required && <span data-module-default={item.defaultOn ? "on" : "off"}>· {t(item.defaultOn ? "modules.list.default.on" : "modules.list.default.off")}</span>}
-              {!def.required && on !== item.defaultOn && <span className="text-accent" data-module-changed="">· {t("modules.list.changed")}</span>}
+              {perProject ? <span data-module-default="project">· {t("modules.list.default.perProject")}</span> : !def.required && <span data-module-default={item.defaultOn ? "on" : "off"}>· {t(item.defaultOn ? "modules.list.default.on" : "modules.list.default.off")}</span>}
+              {!def.required && !perProject && on !== item.defaultOn && <span className="text-accent" data-module-changed="">· {t("modules.list.changed")}</span>}
               {needed.length > 0 && (
                 <span title={t("modules.list.dependents.hint", { list: needed.join("、") })} data-module-dependents="">
                   · {t("modules.list.dependents", { list: needed.join("、") })}
@@ -268,17 +280,19 @@ export function ModulesPage() {
             {kept ? (
               // 必需: the lock and its word where the switch is; why, in the line under the description.
               <span role="img" aria-label={`${title} · ${t("modules.list.keptOn")}`} className="inline-flex h-5 shrink-0 items-center gap-1 text-xs text-subtle" data-module-kept-on="" title={t("modules.list.keptOn.hint")}>
-                <Lock size={14} aria-hidden />
+                <Icon name="lock" />
                 {t("modules.list.keptOn")}
               </span>
             ) : def.required ? (
               // Core: always on. Only a lock (owner 2026-11-25: no greyed switch), in a switch-wide slot so its
               // right edge lines up with the other rows' switches (the 核心 chip is by the name).
               <span role="img" aria-label={`${title} · ${t("modules.coreLocked")}`} className="inline-flex h-5 w-9 shrink-0 items-center justify-end pr-1" data-module-locked="" title={t("modules.coreLocked")}>
-                <Lock size={14} className="text-subtle" aria-hidden />
+                <Icon name="lock" className="text-subtle" />
               </span>
             ) : (
-              <Toggle label={title} checked={host.isEnabled(def.id)} disabled={parentOff && !host.isEnabled(def.id)} onChange={(v) => setOne(def.id, v)} />
+              perProject ? (
+                <span className="inline-flex h-5 shrink-0 items-center text-xs text-subtle" data-module-per-project="" title={t("modules.list.perProject.hint")}>{t("modules.list.perProject")}</span>
+              ) : <span title={parentOff ? t("modules.list.needsParent", { name: moduleTitle(item.parent!) }) : undefined}><Toggle label={title} checked={host.isEnabled(def.id)} disabled={parentOff && !host.isEnabled(def.id)} onChange={(v) => setOne(def.id, v)} /></span>
             )}
           </>
         }
@@ -288,11 +302,28 @@ export function ModulesPage() {
     );
   };
 
+  const links = (
+    <div className="flex flex-wrap gap-2 py-2">
+      <Button onClick={() => openSettings("conversation", { anchor: "aboveInput" })}>{t("modules.setup.status")}</Button>
+      <Button onClick={() => openSettings("appearance")}>{t("shell.appearance")}</Button>
+    </div>
+  );
   return (
     // Two cards: where modules come from (index, local packs, developer mode, data), then the modules themselves.
     <>
     <Section id={settingsAnchorId("module-sources")} title={t("modules.section.sources")}>
+      <DesktopInstallPanel settings />
+      {links}
       <PackIndexHeader />
+      {packs.view?.deferred?.map(({ id, code }) => {
+        const reason = safeActionCode(code);
+        const words = t("modules.pack.deferred");
+        return (
+          <Banner key={id} tone="warn" className="my-2" attrs={{ "data-module-deferred": id }}>
+            <bdi className="break-all">{id}</bdi>{" · "}{reason ? withCode(t, words, reason) : words}
+          </Banner>
+        );
+      })}
       <LocalPacksGroup />
       <DevModulesGroup />
       <ModuleDataGroup />
@@ -364,7 +395,7 @@ export function ModulesPage() {
                   onClick={() => toggleGroup(group)}
                   className="press -mx-4 flex w-[calc(100%+2rem)] items-center gap-1.5 border-b border-border px-4 pt-3 pb-1.5 text-left text-xs font-medium text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60"
                 >
-                  {open ? <ChevronDown size={13} aria-hidden /> : <ChevronRight size={13} aria-hidden />}
+                  {open ? <Icon name="expand" /> : <Icon name="collapsed" />}
                   <span>{t(`modules.list.group.${group}` as MessageKey)}</span>
                   {/* No count where there is nothing to switch (only packs to download). */}
                   {all.length > 0 && (

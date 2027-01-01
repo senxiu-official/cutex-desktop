@@ -1,9 +1,10 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 // In-app folder browser for remote hosts (cutex `GET /v2/fs/dirs`, feature fs-dir-browse): the
 // native dialog would show this machine's disk, not the host's. Shown in the overlay dialog slot
 // (lib/contextMenu `folderDialog`). Fixed list height so navigating never resizes the dialog.
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Folder, HardDrive, Home, LoaderCircle } from "lucide-react";
+import { Home } from "lucide-react";
 import type { DirBrowse } from "../../../shared/ipc";
 import { api, apiFor } from "../bridge";
 import { useI18n } from "../i18n";
@@ -67,7 +68,7 @@ export function FolderBrowser({ start, hostId, resolve }: { start: string | null
       <div className="text-sm font-medium">{t("folder.title")}</div>
       <div className="flex items-center gap-1">
         <button title={t("folder.up")} disabled={!dir?.parent || loading} onClick={() => dir?.parent && go(dir.parent)} className="rounded-md p-1.5 text-muted hover:bg-surface-2 disabled:opacity-40">
-          <ArrowUp size={14} />
+          <Icon name="send" />
         </button>
         <button title={t("folder.home")} disabled={!dir?.home || loading} onClick={() => dir?.home && go(dir.home)} className="rounded-md p-1.5 text-muted hover:bg-surface-2 disabled:opacity-40">
           <Home size={14} />
@@ -90,7 +91,7 @@ export function FolderBrowser({ start, hostId, resolve }: { start: string | null
         <div className="flex flex-wrap gap-1">
           {dir.roots.map((root) => (
             <button key={root} onClick={() => go(root)} className="flex items-center gap-1 rounded-md bg-surface-2 px-1.5 py-0.5 font-mono text-caption/[inherit] text-muted hover:text-foreground">
-              <HardDrive size={11} />
+              <Icon name="storage" size="xs" />
               {root}
             </button>
           ))}
@@ -99,14 +100,14 @@ export function FolderBrowser({ start, hostId, resolve }: { start: string | null
       <div className={`relative h-72 overflow-y-auto rounded-lg border border-border bg-background ${loading ? "opacity-60" : ""}`}>
         {dirs.map((entry) => (
           <button key={entry.path} onClick={() => go(entry.path)} className="flex w-full items-center gap-2 px-2.5 py-1 text-left text-sm hover:bg-surface-2">
-            <Folder size={14} className="shrink-0 text-subtle" />
+            <Icon name="folder" className="shrink-0 text-subtle" />
             <span className={`truncate ${entry.hidden ? "text-subtle" : ""}`}>{entry.name}</span>
           </button>
         ))}
         {dir && dirs.length === 0 && !loading && <p className="px-2.5 py-2 text-xs text-subtle">{t("folder.empty")}</p>}
         {loading && !dir && (
           <div className="flex h-full items-center justify-center text-subtle">
-            <LoaderCircle size={16} className="animate-spin" />
+            <Icon name="loading" size="md" className="animate-spin" />
           </div>
         )}
       </div>

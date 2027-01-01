@@ -279,7 +279,10 @@ export function createArtifactPageService(deps: ArtifactPageDeps) {
       try {
         // offset=0 is asked for explicitly: a cutex with windowed reads echoes it, an older one ignores it.
         file = await read(0, input.large ? FILE_PAGE_WINDOW_BYTES : FILE_PAGE_PROMPT_BYTES);
-      } catch {
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (/\b(?:permission_denied|path_forbidden|access_denied|forbidden|EACCES|EPERM)\b/.test(message)) return { ok: false, reason: "permission-denied" };
+        if (/\bnot_a_file\b/.test(message)) return { ok: false, reason: "directory" };
         return { ok: false, reason: "not-found" };
       }
       // No offset = an older cutex (one read). Any offset but the 0 asked for is a wrong answer.

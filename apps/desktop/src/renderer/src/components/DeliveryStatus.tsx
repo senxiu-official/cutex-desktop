@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { deliveryPaused, ResumeWithAgent } from "../lib/queueResume";
 import type { SessionDelivery } from "@cutex-desktop/protocol";
 import { sessionDeliveryLabel } from "../lib/inputLedger/labels";
 import { useI18n, type MessageKey } from "../i18n";
@@ -17,7 +18,7 @@ export function DeliveryStatus({ delivery, sessionId, hostId, askTitle, leaseRec
   const heldUntil = delivery.state === "held" && delivery.reason === "hostBusy" ? Date.parse(delivery.heldUntil ?? "") : NaN;
   const leaseSince = !disconnected && delivery.lease ? Date.parse(delivery.lease.since) : NaN;
   const now = useNow(Number.isFinite(heldUntil) || Number.isFinite(leaseSince));
-  const paused = delivery.state === "held" && (delivery.reason === "paused" || delivery.reason === "stopHold");
+  const paused = !useContext(ResumeWithAgent) && deliveryPaused(delivery);
   const blocked = useProjectPauseBlock(hostId ?? "local", sessionId);
   const resume = async () => {
     setPending(true);

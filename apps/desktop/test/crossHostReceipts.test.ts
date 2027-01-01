@@ -44,14 +44,14 @@ describe("receipt words", () => {
   it("the five states and the fixed reasons in the spec's short words", () => {
     expect(receiptWords(t, ch("queuedAtSource")).state).toBe("来源主机待发送");
     expect(receiptWords(t, ch("deliveredToPeer")).state).toBe("已送达对端");
-    expect(receiptWords(t, ch("accepted")).state).toBe("对端已接单");
+    expect(receiptWords(t, ch("accepted")).state).toBe("目标主机已接收");
     expect(receiptWords(t, ch("failed", "destinationRoutingRefused"))).toEqual({ state: "失败", reason: "目的项目限制跨主机委托" });
     expect(receiptWords(t, ch("queuedAtSource", "sourceRoutingRefused")).reason).toBe("发起项目限制跨主机委托");
     expect(receiptWords(t, ch("failed", "peerRefusedUnspecified")).reason).toBe("目的主机拒绝了请求，未提供具体原因");
     expect(receiptWords(t, ch("failed", "cancelled")).reason).toBe("已取消");
     // A reason that only repeats the state adds nothing.
     expect(receiptWords(t, ch("outcomeUnknown", "outcomeUnknown"))).toEqual({ state: "送达结果待确认", reason: null });
-    expect(receiptWords(t, ch("brandNew", "otherNew"))).toEqual({ state: "回执无法识别", reason: "原因代码 otherNew" });
+    expect(receiptWords(t, ch("brandNew", "otherNew"))).toEqual({ state: "未识别的回执状态（brandNew）", reason: "原因代码 otherNew" });
   });
 
   it("every fixed reason has words in zh-CN and en", () => {

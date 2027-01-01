@@ -1,15 +1,15 @@
 // Job Service jobs (作业): the shared status mark (glyph + word) and the read-only output viewer.
 // The 作业 status category (capsule section, status-row chip) lives in modules/jobs.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { DelegationTag } from "./DelegationParts";
 import { openDelegationDetail } from "../lib/delegationOpen";
 import { focusHostId } from "../lib/hostKeys";
-import { Copy, RefreshCw, X } from "lucide-react";
 import type { JobRow, JobStream } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { formatSpan } from "../lib/delegations";
 import { jobSeconds, jobStatus, jobStatusTipKey, jobTitle, jobOperations } from "../lib/jobs";
-import { closeJobOutput, readJobOutput, useHostJobs, useJobOutputView, useJobs } from "../lib/jobStore";
+import { closeJobOutput, hostJobIndex, readJobOutput, useHostJobs, useJobOutputView, useJobs } from "../lib/jobStore";
 import { useJobWord } from "../lib/jobsView";
 import { copyText } from "../lib/menus";
 import { useTrackOverlay } from "../lib/openOverlays";
@@ -17,6 +17,8 @@ import { formatAbsolute, useNow } from "../lib/time";
 import { DelegationGlyph } from "./DelegationParts";
 import { useOwnerWindow } from "../lib/ownerContext";
 import { EntityMention } from "./EntityIcon";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
+import { Toggle } from "./settings/Form";
 
 const WORD_TONE = { danger: "text-danger", warn: "text-warn", green: "text-muted", accent: "text-muted", muted: "text-muted", neutral: "text-muted" } as const;
 
@@ -34,7 +36,8 @@ export function JobStatusMark({ job, trailing, className = "" }: { job: JobRow; 
   return (
     <span className={`inline-flex min-w-0 items-center gap-1 ${className}`} data-tip={tip}>
       <DelegationGlyph glyph={status.glyph} tone={status.tone} />
-      <span className={`truncate ${WORD_TONE[status.tone]}`}>{word}</span>
+      {/* A state this app does not know keeps its code whole (owner 2026-12-06): the command gives way. */}
+      <span className={`${status.unrecognized && status.raw ? "shrink-0" : "truncate"} ${WORD_TONE[status.tone]}`}>{word}</span>
       {trailing && <span className="shrink-0 text-subtle tabular-nums">· {trailing}</span>}
     </span>
   );
@@ -65,18 +68,17 @@ function OutputDialog({ jobId, hostId }: { jobId: string; hostId: string | null 
   const win = useOwnerWindow();
   const { t } = useI18n();
   const focusJob = useJobs((s) => s.byId[jobId]);
-  const hostJob = useHostJobs((s) => (hostId ? s.byHost[hostId]?.rows.find((j) => j.jobId === jobId) : undefined));
-  const job = hostId ? hostJob : focusJob;
+  const host = useHostJobs(state => hostId ? state.byHost[hostId] : undefined);
+  const job = hostId ? hostJobIndex(host)[jobId] : focusJob;
   const [stream, setStream] = useState<JobStream>("stdout");
   // r296 readOutputTail on this job's host: open at the newest output and follow it (off: the scroll stays put).
   const caps = useJobs((s) => s.caps);
-  const hostCaps = useHostJobs((s) => (hostId ? s.byHost[hostId]?.caps : undefined));
-  const tailOk = jobOperations(hostId ? hostCaps : caps).outputTail;
+  const tailOk = jobOperations(hostId ? host?.caps : caps).outputTail;
   const [follow, setFollow] = useState(true);
   const [tailFrom, setTailFrom] = useState<Record<JobStream, number>>({ stdout: 0, stderr: 0 });
   const preRef = useRef<HTMLPreElement>(null);
   const waitersAvailable = useJobs((s) => s.waitersAvailable);
-  const hostWaiters = useHostJobs((s) => (hostId ? s.byHost[hostId]?.waitersAvailable : undefined));
+  const hostWaiters = host?.waitersAvailable;
   const [views, setViews] = useState<Record<JobStream, StreamView>>({ stdout: EMPTY_STREAM, stderr: EMPTY_STREAM });
   const viewsRef = useRef(views);
   viewsRef.current = views;
@@ -160,8 +162,8 @@ function OutputDialog({ jobId, hostId }: { jobId: string; hostId: string | null 
   }, [v.text, tailOk, follow]);
   const truncated = job?.[stream]?.truncated;
   return (
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[7vh]" onMouseDown={(e) => e.target === e.currentTarget && closeJobOutput()}>
-      <div role="dialog" aria-modal aria-label={t("jobs.output.title")} className="flex h-[min(82vh,46rem)] w-[56rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface shadow-2xl">
+    <div {...dialogScrim({ onDismiss: () => void (closeJobOutput()) })}>
+      <div role="dialog" aria-modal aria-label={t("jobs.output.title")} className={dialogPanel({ width: null, scroll: false, className: "flex h-[min(80vh,46rem)] w-[56rem] flex-col overflow-hidden" })}>
         <div className="flex items-start gap-3 border-b border-border px-4 py-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex min-w-0 items-center gap-2 text-sm">
@@ -173,7 +175,7 @@ function OutputDialog({ jobId, hostId }: { jobId: string; hostId: string | null 
             <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-3 text-caption/[inherit] text-subtle">
               <button onClick={() => copyText(jobId)} title={t("jobs.copyId")} className="inline-flex items-center gap-1 font-mono hover:text-foreground">
                 {jobId}
-                <Copy size={11} />
+                <Icon name="copy" size="xs" />
               </button>
               {job?.agentName && <span><EntityMention entity={{ kind: "agent", id: job.sessionId, name: job.agentName }}>{job.agentName}</EntityMention></span>}
               {job && <span title={formatAbsolute(job.createdAt)}>{t("jobs.started", { at: formatAbsolute(job.createdAt) })}</span>}
@@ -187,7 +189,7 @@ function OutputDialog({ jobId, hostId }: { jobId: string; hostId: string | null 
             )}
           </div>
           <button title={t("jobs.output.close")} onClick={closeJobOutput} className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground">
-            <X size={16} />
+            <Icon name="close" size="md" />
           </button>
         </div>
         <div className="flex items-center gap-1 border-b border-border px-3 py-1.5 text-xs">
@@ -209,7 +211,7 @@ function OutputDialog({ jobId, hostId }: { jobId: string; hostId: string | null 
                 </button>
                 {!finished && (
                   <label className="inline-flex items-center gap-1 text-muted">
-                    <input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} data-job-output-follow="" />
+                    <Toggle size="sm" checked={follow} label={t("jobs.output.follow")} onChange={setFollow} data-job-output-follow="" />
                     {t("jobs.output.follow")}
                   </label>
                 )}
@@ -223,11 +225,11 @@ function OutputDialog({ jobId, hostId }: { jobId: string; hostId: string | null 
             )}
             {!finished && (
               <button onClick={() => void load(stream)} title={t("jobs.output.refresh")} className="rounded p-1 text-subtle hover:bg-surface-2 hover:text-foreground">
-                <RefreshCw size={13} />
+                <Icon name="refresh" />
               </button>
             )}
             <button onClick={() => copyText(v.text)} disabled={!v.text} title={t("jobs.output.copy")} className="rounded p-1 text-subtle enabled:hover:bg-surface-2 enabled:hover:text-foreground disabled:opacity-40">
-              <Copy size={13} />
+              <Icon name="copy" />
             </button>
           </span>
         </div>

@@ -8,6 +8,7 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { checkFolderOpen } from "./fileWrites";
 import {
   avatarStem,
   DIRECTOR_AVATAR_MAX_BYTES,
@@ -98,7 +99,7 @@ export class DirectorAvatarStore {
 
   async openFolder(openPath: (dir: string) => Promise<unknown>): Promise<DirectorAvatarsState> {
     await mkdir(this.dir, { recursive: true });
-    await openPath(this.dir);
+    await checkFolderOpen(openPath(this.dir));
     return this.list();
   }
 

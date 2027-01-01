@@ -1,12 +1,14 @@
 // The notifications module at run time: loads the host's tables, migrates the old desktop prefs once,
 // and executes occurrences (lib/notifyEvents) — host decision (cutex evaluate, or the r216 fallback on
 // a cutex without notification levels) → this device's off switches → the `notify.method` items.
+import { APP_NAME } from "../../../../shared/brand";
 import { currentLocale } from "../../i18n";
 import { bridge, api } from "../../bridge";
 import { refreshNotificationLevels, patchNotificationLevels, resetNotificationLevels, useNotificationLevels } from "../../lib/notificationLevelsStore";
 import { loadDeviceOff, deviceOff } from "../../lib/notifyDevice";
 import { rememberClick, runClick, setNotifyHandler, setRetractHandler, type NotifyOccurrence, type NotifyRetraction } from "../../lib/notifyEvents";
 import { decideLocally, devicePlan, isNotificationLevel, LEGACY_NOTIFY_KEY, localText, migrationPatch, NOTIFICATION_LEVELS_FEATURE, retractMatches, type DeviceMethod, type NotificationLevel, type NotificationLevelsView, type RetractRequest } from "../../../../shared/notificationLevels";
+import { rememberNotifyTarget } from "../../lib/notifyTargets";
 import { appModules } from "../app";
 import type { ModuleContext, NotifyDelivery, NotifyMethodItem } from "../slots";
 import { loadMethodSupport, retractDelivered } from "./methods";
@@ -73,6 +75,7 @@ export function deliver(occ: NotifyOccurrence, decided: { level: NotificationLev
   if (!plan.methods.length) return;
   const key = safeKey(occ.key);
   rememberClick(key, occ.onClick);
+  rememberNotifyTarget(key, { ...(occ.hostId !== undefined ? { hostId: occ.hostId } : {}), ...(decided.event ? { event: decided.event } : {}) });
   const delivery: NotifyDelivery = {
     key,
     event: decided.event,
@@ -195,5 +198,5 @@ export function testMethod(method: DeviceMethod, text: { title: string; body: st
   const item = methodItems().get(method);
   if (!item || item.available() !== "ok" || deviceOff()[method]) return;
   const key = `test:${method}:${Date.now()}`;
-  item.deliver({ key, event: "", eventTitle: text.title, level: "urgent", title: text.title, body: text.body, agentId: null, agentName: "Cutex", sound: method === "bigAlert" && !deviceOff().sound });
+  item.deliver({ key, event: "", eventTitle: text.title, level: "urgent", title: text.title, body: text.body, agentId: null, agentName: APP_NAME, sound: method === "bigAlert" && !deviceOff().sound });
 }

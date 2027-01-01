@@ -10,7 +10,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mountedRoots = new Set<ReturnType<typeof createRoot>>();
 afterEach(() => { act(() => { mountedRoots.forEach((root) => root.unmount()); mountedRoots.clear(); }); document.body.replaceChildren(); });
 
-const fx = vi.hoisted(() => ({ profiles: [] as unknown[], openPage: vi.fn() }));
+const fx = vi.hoisted(() => ({
+  profiles: [] as unknown[], openPage: vi.fn(), daemon: { kind: "connecting" },
+  sidebar: { active: [] as { cutexSessionId: string }[] },
+  start: { replied: false, agent: null as { hostId: string; sessionId: string } | null },
+}));
+vi.mock("../src/renderer/src/lib/startState", async (original) => ({
+  ...(await original<object>()), useStartState: () => fx.start,
+}));
 
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: { on: () => () => {} }, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
@@ -18,7 +25,7 @@ vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
   useI18n: () => ({ t: (key: string) => key, locale: "zh-CN", setLocale: () => {} }),
 }));
 vi.mock("../src/renderer/src/store", async (importOriginal) => {
-  const state = { daemon: { kind: "connecting" }, openSettings: () => {}, openPage: fx.openPage, notify: () => {}, hosts: { active: "local" }, features: new Set<string>(), byHost: {} };
+  const state = { daemon: fx.daemon, sidebar: fx.sidebar, openSettings: () => {}, openPage: fx.openPage, notify: () => {}, hosts: { active: "local" }, features: new Set<string>(), byHost: {} };
   return {
     ...(await importOriginal<object>()),
     useApp: Object.assign((select: (s: unknown) => unknown) => select(state), { getState: () => state, setState: () => {}, subscribe: () => () => {} }),
@@ -96,6 +103,19 @@ describe("when the dialog opens by itself", () => {
     expect(automaticView(done, null, listed)).toBeNull(); // unknown version (dev build)
   });
 
+  // Owner 2026-12-18: one section per public desktop version; an internal build reads its public version's section.
+  it("an internal build (-rNNN) shows its public version's 新功能, once for all builds of that version", () => {
+    const pub = ["0.2.13", "0.2.12"];
+    const seen12 = { ...done, lastWhatsNew: "0.2.12" };
+    expect(automaticView(seen12, "0.2.13-r338", pub)).toEqual({ kind: "whatsNew", version: "0.2.13" });
+    expect(automaticView({ ...done, lastWhatsNew: "0.2.13" }, "0.2.13-r339", pub)).toBeNull();
+    expect(automaticView({ ...done, lastWhatsNew: "0.2.13-r338" }, "0.2.13", pub)).toBeNull();
+    expect(automaticView(seen12, "0.2.14-r340", pub)).toBeNull(); // no section yet
+    openOnboarding({ kind: "intro" });
+    closeOnboarding("0.2.13-r338");
+    expect(getOnboarding().lastWhatsNew).toBe("0.2.13");
+  });
+
   it("finishing the introduction also counts this version's 新功能 as seen; the switch persists", () => {
     openOnboarding({ kind: "intro" });
     closeOnboarding("0.1.5");
@@ -138,6 +158,43 @@ describe("the testing switch (development builds)", () => {
 });
 
 describe("the introduction (onboarding v3, owner 2026-11-26)", () => {
+  it.each(["first reply", "existing conversation"])("unlocks tips after %s without answering for the user or reopening the checklist", async (scenario) => {
+    const { getGuides } = await import("../src/renderer/src/lib/guides");
+    vi.useFakeTimers();
+    try {
+      localStorage.removeItem("cutex-desktop.onboarding");
+      resetOnboardingForTest();
+      fx.openPage.mockClear();
+      fx.daemon.kind = "connected";
+      const div = document.createElement("div");
+      const root = createRoot(div); mountedRoots.add(root);
+      const render = async () => {
+        act(() => root.render(h(OnboardingHost)));
+        await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+      };
+      await render();
+      expect(getOnboarding().doneRevision).toBe(0);
+      fx.sidebar.active = [{ cutexSessionId: "s" }];
+      if (scenario === "first reply") {
+        fx.start.agent = { hostId: "local", sessionId: "s" };
+        await render();
+        expect(getOnboarding().doneRevision).toBe(0);
+        fx.start.replied = true;
+      }
+      await render();
+      expect(getOnboarding().doneRevision).toBe(ONBOARDING_REVISION);
+      expect(getGuides().asked).toBe(false);
+      expect(fx.openPage).not.toHaveBeenCalled();
+      expect(div.childElementCount).toBe(0);
+      expect(automaticView(getOnboarding(), "9.9.9", ["9.9.9"])).toEqual({ kind: "whatsNew", version: "9.9.9" });
+    } finally {
+      vi.useRealTimers();
+      fx.daemon.kind = "connecting";
+      fx.start.agent = null;
+      fx.start.replied = false;
+      fx.sidebar.active = [];
+    }
+  });
   it("is the question only: a replay closes at once, counts as done and opens 开始使用", () => {
     localStorage.removeItem("cutex-desktop.onboarding");
     resetOnboardingForTest();

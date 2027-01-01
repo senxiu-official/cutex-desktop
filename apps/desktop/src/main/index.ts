@@ -1,60 +1,86 @@
+import { APP_NAME } from "../shared/brand";
+import { coreEnv, desktopEnv } from "../shared/productEnv";
 import { browserIdentityServices } from "./browser/identity/contract";
 import { cleanDeletedBrowserPartitions } from "./browser/identity/identities";
 import { cleanClearedAgentPartitions } from "./browser/identity/agents";
+import { drainRetiredPartitions } from "./browser/identity/disk";
 import { ImageCache, currentImageCache, installImageCache } from "./imageCache";
 import { DEBUG_CHANNEL, debugEntries, type DebugRequest } from "../shared/debug";
 import { DebugMode } from "./debugMode";
 import { guardStdio } from "./stdioGuard";
-import { devRendererUrl } from "./devRenderer";
+import { devRendererUrl, rendererDocument, rendererFileAllowed } from "./devRenderer";
+import { externalUrlAllowed } from "./browser/services";
 import { appWindows, markOwnerWindow, ownerWindow } from "./appWindows";
+import { BROWSER_OVERLAY_TOKEN } from "../shared/browserNativeTabs";
 import { localFileAction, localFileOpenInfo } from "./localFiles";
 import { runFileConfirm } from "./localFileRunPrompt";
 import { registerConfirm } from "./registeredMcpPrompt";
 import { createRemoteCopies } from "./remoteCopiesIpc";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell, webContents, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
-import { EVENT_CHANNEL, HOST_METHOD_NAMES, INVOKE_CHANNEL, SHELL_CHANNEL, TITLEBAR_HEIGHT, UPDATE_CHANNEL, WINDOW_CHANNEL, type DaemonApi, type DaemonEvents, type DesktopApi, type DesktopEvents, type HostApi, type InvokeMethod, type ShellRequest, type UpdateRequest, type WindowAction, type WindowState } from "../shared/ipc";
+import { createFileUploads } from "./fileUploadsIpc";
+import { removeFileConfirm } from "./fileRemovePrompt";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, screen, session, shell, webContents, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
+import { describeDisplays } from "../shared/alertDisplay";
+import { flashFrame, OS_ALERTS } from "./osAlerts";
+import { testModuleArguments } from "./testModulePreset";
+import { EVENT_CHANNEL, INVOKE_CHANNEL, SHELL_CHANNEL, TITLEBAR_HEIGHT, UPDATE_CHANNEL, type DaemonApi, type DaemonEvents, type DesktopApi, type DesktopEvents, type HostApi, type InvokeMethod, type ShellRequest, type UpdateRequest, type WindowState } from "../shared/ipc";
+import { ALLOWED, HOST_METHODS } from "./invokeAllowlist";
 import { isCloseBehavior, isShellLocale, isUpdateCheckMinutes } from "../shared/shell";
 import { CutexApiError } from "@cutex-desktop/cutex-client";
+import { agentDiagnosticWire } from "../shared/agentDiagnostics";
 import { unsupportedFeatureOf, unsupportedMessage } from "../shared/unsupported";
 import { DaemonService } from "./daemon";
 import { applyLoopbackNoProxy } from "../shared/loopbackNoProxy";
 import { HostManager } from "./hosts";
+import { pendingSshStops } from "./ssh";
 import { hasImplicitLocalHost, localCutexConfigured } from "./localHost";
 import { PersonIdentityService } from "./personIdentity";
 import { DesktopShell } from "./shell";
-import { initialWindowBounds, settleRestoredBounds, trackWindowState, loadWindowBackground, saveWindowBackground } from "./windowState";
-import { setAppScheme } from "./appScheme";
+import { migrateLoginItem, readLoginItemForSettings, startedHiddenAtLogin, systemLoginIo, writeLoginItem } from "./loginItem";
+import { initialWindowBounds, settleRestoredBounds, trackWindowState, loadWindowBackground } from "./windowState";
+import { keepAlivePresenceChanged, keepAliveSignals, startKeepAliveSignals } from "./keepAliveSignals";
+import { registerWindowIpc } from "./registerWindowIpc";
 import { MIN_WINDOW_SIZE } from "../shared/windowBounds";
 import { Updater } from "./updater";
+import { checkFolderOpen, revealUpdateLog } from "./fileWrites";
 import { handleKnownIssuesRequest, KnownIssuesSource } from "./knownIssues";
+import { GpuStatusMonitor, handleGpuStatusRequest } from "./gpuStatus";
+import { GPU_STATUS_CHANNEL, type GpuStatusRequest } from "../shared/gpuStatus";
 import { KNOWN_ISSUES_CHANNEL, type KnownIssuesRequest } from "../shared/knownIssues";
-import { handleLaunchArtRequest, LaunchArtStore } from "./launchArt";
-import { LAUNCH_ART_CHANNEL, LAUNCH_ART_DIR, type LaunchArtRequest } from "../shared/launchArt";
-import { nativeImage } from "electron";
-import { shrinkImage } from "./imageShrink";
+import { installDialogYield } from "./popoutOnTop";
 import { randomUUID } from "node:crypto";
-import { DirectorAvatarStore, handleDirectorAvatarsRequest } from "./directorAvatars";
-import { DIRECTOR_AVATAR_DIR, DIRECTOR_AVATAR_PX, DIRECTOR_AVATARS_CHANNEL, type DirectorAvatarsRequest } from "../shared/directorAvatars";
-import { PortraitCollectionStore, portraitCollectionSource, type LegacyPortraitRoot } from "./portraitCollections";
-import { PORTRAIT_COLLECTIONS_CHANNEL, PORTRAIT_COLLECTIONS_ROOT, type PortraitCollectionsRequest } from "../shared/portraitCollections";
+import { registerPackIpc } from "./registerPackIpc";
+import { PortraitCollectionStore, portraitCollectionSource } from "./portraitCollections";
+import { PORTRAIT_COLLECTIONS_ROOT } from "../shared/portraitCollections";
 import { DEFAULT_PORTRAIT_PACK } from "../shared/portraitDefaults";
-import { MAC_ARCHIVED_BUNDLE, MAC_BUNDLE } from "../shared/releases";
-import { handlePortraitPacksRequest, PortraitPackStore } from "./portraitPacks";
+import { legacyAppRoots } from "./releaseMaintenance";
 import { FontPackStore, handleFontPackRequest } from "./fontPack";
-import type { Transport } from "./updateTransport";
 import { FONT_PACK_CHANNEL, FONT_PACK_DIR, FONT_SCHEME, parseFontPackRequest } from "../shared/fontCatalog";
-import { PORTRAIT_PACK_DIR, PORTRAIT_PACKS_CHANNEL, type PortraitPacksRequest } from "../shared/portraitPacks";
 import { resolveUpdateRemote } from "../shared/update";
-import { resolveQuickstart, type QuickstartTarget } from "../shared/quickstart";
+import { openQuickstartTarget, resolveQuickstart, type QuickstartTarget } from "../shared/quickstart";
 import { errorFields, logDir, logError } from "./errorLog";
+import { safeCredentialInvokeError } from "./credentialFailures";
+import { startMainStallWatch } from "./mainStall";
+import { freezeWindowOf, startCpuSampler, type CpuSampler } from "./cpuSampler";
+import { rendererLogMessage } from "./rendererLogMessage";
+import { installMainExitDiagnostics } from "./mainExitDiagnostics";
+import { applyCrashSwitches, CrashLog, crashSource, RECOVERY_RELOAD_URL, recoveryPageUrl, RendererRecovery } from "./crashResilience";
 import { setWindowAppDetails, setWindowsAppId, styleIcoPath, syncWindowsShortcuts } from "./winShortcuts";
-import { DEFAULT_APP_ICON } from "../shared/appIcons";
+import { syncLinuxDesktopEntry } from "./linuxDesktopEntry";
+import { DesktopUninstall, registerWindowsUninstall, uninstallLaunchBase } from "./uninstall";
+import { UNINSTALL_CHANNEL, type UninstallRequest } from "../shared/uninstall";
+import { DEFAULT_APP_ICON, isAppIconId } from "../shared/appIcons";
+import { APPEARANCE_PROOF, appearanceFiles } from "../shared/appearanceAssets";
+import { AppearanceAssetStore, appearanceSource } from "./appearanceAssets";
+import { bindIconResources } from "./iconResources";
 import { DeskPetService } from "./deskPet";
+import { voiceHostApi } from "./voice/hostApi";
+import { wireVoiceLocalEnds } from "./voice/localEnds";
+import { voiceProxyPort, VoiceService } from "./voice/service";
 import { packArtOf } from "./deskPetPackArt";
 import { demoOwnerAlertRequested, OwnerAlerts } from "./ownerAlert";
-import { BoardWindow, demoBoardRequested } from "./board";
 import { PresenterManager } from "./presenter/session";
 import { DesktopNotifications } from "./notifications";
 import { ServiceNotifications } from "./serviceNotifications";
@@ -73,12 +99,12 @@ import { ModuleDataService } from "./moduleData";
 import { moduleDataPrompts } from "./moduleDataPrompts";
 import { MODULE_DATA_CHANNEL, MODULE_DATA_DIR, parseModuleDataRequest } from "../shared/moduleData";
 import { createUpdateNet } from "./updateNet";
-import { MODULE_UPGRADE_PAYLOAD, BUILT_IN_MODULE_IDS, LOCAL_SAFE_START_ARG, MODULE_PACK_SCHEME, MODULE_PACKS_CHANNEL, parseModulePacksRequest } from "../shared/modulePacks";
+import { MODULE_UPGRADE_PAYLOAD, BUILT_IN_MODULE_IDS, RESERVED_MODULE_IDS, LOCAL_SAFE_START_ARG, MODULE_PACK_SCHEME, MODULE_PACKS_CHANNEL, parseModulePacksRequest } from "../shared/modulePacks";
 import { parseReleaseInfo } from "../shared/update";
 
-import type { HostBinding } from "../shared/hosts";
+import { LOCAL_HOST_ID, type HostBinding } from "../shared/hosts";
 import { admitHostBinding } from "./hostFence";
-import { addBrowserWindow, browserAppZoom, browserEmbeddable, browserHostEvent, installBrowser, setBrowserPresenter, syncBrowserHosts } from "./browser/install";
+import { addBrowserWindow, browserAppZoom, browserEmbeddable, installBrowser, setBrowserPresenter, syncBrowserHosts } from "./browser/install";
 import { ClientPresenceService, presenceIdentity } from "./clientPresence";
 import { RemoteCloseCountdown, type RemoteCloseView } from "../shared/remoteClose";
 import { DeskShell } from "./deskShell";
@@ -88,6 +114,8 @@ import { confirmParent, frameRequestAllowed } from "./deskWindows";
 guardStdio([process.stdout, process.stderr]);
 
 let mainWindow: BrowserWindow | null = null;
+/** CPU samples for freeze records (main/cpuSampler), while the main window exists. */
+let cpuSampler: CpuSampler | null = null;
 // One store for every opaque frame document (plugin pages and agent pages, §10.2): one scheme, one lease check.
 let frameDocuments: FrameDocumentStore | null = null;
 let artifactPages: ReturnType<typeof createArtifactPageService> | null = null;
@@ -95,6 +123,10 @@ let artifactPages: ReturnType<typeof createArtifactPageService> | null = null;
 let pageStorage: PageStorage | null = null;
 let pluginNetwork: ReturnType<typeof createPluginNetworkLockdown> | null = null;
 let deskPet: DeskPetService | null = null;
+/** The one voice call (main/voice/service.ts). */
+let voice: VoiceService | null = null;
+/** How long quitting waits for a voice call's stop to reach the host (it reclaims a silent call anyway). */
+const VOICE_QUIT_WAIT_MS = 1500;
 // Signed first-party module packs (main/modulePacks.ts, docs/desktop-modules.md §23).
 let modulePacks: ModulePackService | null = null;
 // Modules loaded from a folder (main/moduleDev.ts, §30.5).
@@ -117,13 +149,20 @@ protocol.registerSchemesAsPrivileged([
 // Windows taskbar grouping: an explicit AppUserModelID shared with the launchers (before any window).
 setWindowsAppId();
 
+// A crashing GPU process restarts instead of ending the whole app on its 6th crash (main/crashResilience.ts).
+applyCrashSwitches(app.commandLine);
+
 // Dev: a separate profile dir (own prefs, own single-instance lock) — see AGENTS.md "UI preview".
-if (process.env.CUTEX_DESKTOP_USER_DATA) app.setPath("userData", process.env.CUTEX_DESKTOP_USER_DATA);
+const userDataOverride = desktopEnv(process.env, "USER_DATA");
+if (userDataOverride) app.setPath("userData", userDataOverride);
 
 // Single instance: a second launch focuses the running window. CUTEX_DESKTOP_MULTI_INSTANCE=1 skips
 // the lock (e.g. a dev build from a worktree next to the owner's running instance).
-const primaryInstance = process.env.CUTEX_DESKTOP_MULTI_INSTANCE === "1" || app.requestSingleInstanceLock();
-if (!primaryInstance) app.quit();
+let openUninstall = process.argv.includes("--uninstall");
+const primaryInstance = desktopEnv(process.env, "MULTI_INSTANCE") === "1"
+  || app.requestSingleInstanceLock(openUninstall ? { uninstallBase: uninstallLaunchBase() } : {});
+if (primaryInstance) installMainExitDiagnostics();
+else app.quit();
 
 /** 外观 → 应用图标's .ico for shortcuts and the taskbar relaunch icon (Windows; null = the default style (螺钿) in the release). */
 let appIconIco: string | null = null;
@@ -132,6 +171,10 @@ const desktopShell = new DesktopShell(
   () => createWindow(),
   (command) => sendEvent("shellCommand", { command }),
 );
+/** 开机时自动打开 (main/loginItem.ts): the system login item, read back on every request. */
+const loginIo = () => systemLoginIo({ macHidden: () => desktopShell.loginStartHiddenMac, setMacHidden: (v) => desktopShell.setLoginStartHiddenMac(v) });
+/** This start came from the login item with 启动后最小化到托盘 (checked once, for the first window). */
+let loginHiddenStart: boolean | null = null;
 
 // Desk windows (multi-window, main/deskShell.ts): drawn by the main window's renderer, admitted only by ticket.
 const desks = new DeskShell({
@@ -151,35 +194,60 @@ const desks = new DeskShell({
   created: (win) => {
     debugMode.register(win);
     markOwnerWindow(win);
+    watchKeepAlivePresence(win);
     desktopShell.attachDesk(win);
   },
   // The in-app browser in desks (multi-window P5): the same per-window hardening as the main window's.
   browser: { embeddable: browserEmbeddable, add: addBrowserWindow },
+  // 在浮窗中打开 (message popouts): where one opens (its module's setting) and the window it follows.
+  popoutDisplay: () => desktopShell.messagePopoutDisplay,
+  ownerWindow: () => ownerWindow(mainWindow),
+  // A pinned popout (置顶) stays under the owner alert.
+  aboveOnTop: () => ownerAlerts.windows(),
 });
 desktopShell.desks = desks;
+// Native dialogs (open / save / message boxes) are never covered by a pinned popout: it steps down while one is open.
+installDialogYield(dialog, desks.onTop);
 
-function sendEvent<K extends keyof DesktopEvents>(event: K, payload: DesktopEvents[K]): void {
-  if (event === "hostsState" || event === "daemonState") syncBrowserHosts();
-  // An SSH question (passphrase / password / host key) needs the window, also from the tray.
-  if (event === "sshPrompts" && (payload as DesktopEvents["sshPrompts"]).prompts.length > 0) desktopShell.show();
-  mainWindow?.webContents.send(EVENT_CHANNEL, event, payload);
+// 后台页面保留 (main/keepAliveSignals.ts): one memory sampler and the 离开 watch, started with the main window; every owner
+// window's show / hide / minimize / restore checks presence at once.
+let keepAliveStop: (() => void) | null = null;
+function watchKeepAlivePresence(win: BrowserWindow): void {
+  const check = () => keepAlivePresenceChanged((signals) => sendEvent("keepAliveSignals", signals));
+  for (const name of ["show", "hide", "minimize", "restore", "closed"] as const) win.on(name as "show", check);
+  try { if (!keepAliveStop) keepAliveStop = startKeepAliveSignals((signals) => sendEvent("keepAliveSignals", signals)); }
+  catch (error) { console.warn("[cutex-desktop] 后台页面保留 signals unavailable", error); } // never breaks opening the window
 }
 
+function sendEvent<K extends keyof DesktopEvents>(event: K, payload: DesktopEvents[K]): void {
+  if (event === "hostsState") syncBrowserHosts(payload as DesktopEvents["hostsState"]);
+  else if (event === "daemonState") syncBrowserHosts();
+  // An SSH question (passphrase / password / host key) needs the window, also from the tray.
+  if (event === "sshPrompts" && (payload as DesktopEvents["sshPrompts"]).prompts.length > 0) desktopShell.show();
+  // Stamped with the send time: the preload measures each event's wait for freeze records (shared/eventTiming).
+  mainWindow?.webContents.send(EVENT_CHANNEL, event, payload, Date.now());
+}
+
+const updateNetworking = { contained: () => pluginNetwork?.engaged() ?? false, proxy: () => desktopShell.updateProxyConfig() };
+const downloadNet = createUpdateNet(updateNetworking);
 const updater = new Updater(
   (status) => sendEvent("updateStatus", status),
-  (channel) => resolveUpdateRemote(process.env.CUTEX_DESKTOP_UPDATE_REMOTE, desktopShell.state().prefs, channel),
+  (channel) => resolveUpdateRemote(desktopEnv(process.env, "UPDATE_REMOTE"), desktopShell.state().prefs, channel),
   // The updater talks through its own Chromium session (system proxy, main/updateNet.ts); once the
   // agent-page / plugin containment is engaged its process-wide DNS lockdown stays, and the updater
   // moves its transfers to Node instead of loosening it.
   // Its proxy is this desktop's own update proxy (Settings → 网络代理: system / none / manual).
-  { contained: () => pluginNetwork?.engaged() ?? false, proxy: () => desktopShell.updateProxyConfig() },
+  { ...updateNetworking, downloadNet },
 );
 const debugMode = new DebugMode({ logs: logDir, emit: event => sendEvent("debug", event), platform: process.platform, version: () => app.getVersion(), flush: () => mainWindow?.webContents.executeJavaScript("window.__cutexDebugFlush?.()") ?? Promise.resolve() });
 
 desktopShell.onPrefsChanged = (prefs) => updater.schedule(prefs.updateCheckMinutes);
 // A relaunch exits without before-quit: lifecycle hosts hear `closing exited` first (bounded, main/clientPresence.ts).
-updater.beforeExit = () => clientPresence?.reportExited() ?? Promise.resolve();
-desktopShell.onUpdateProxyChanged = () => updater.reconfigureProxy();
+updater.beforeExit = async () => {
+  await Promise.all([updater.stopLauncherAtQuit(), clientPresence?.reportExited()]);
+};
+updater.beforeRelaunch = () => { void hosts?.connection(LOCAL_HOST_ID)?.daemon.cancelDefaultClaudeLogin(); };
+desktopShell.onUpdateProxyChanged = downloadNet.reconfigure;
 
 /**
  * One daemon service per host connection (multi-host RFC §4.3): its events are tagged with the host
@@ -191,28 +259,25 @@ function createDaemon(hostId: string, epoch: string): DaemonService {
     if (!manager || manager.connection(hostId)?.daemon !== daemon) return;
     const tag = { hostId, epoch };
     if (event === "accessChanged") manager.onAccessChanged(hostId, epoch);
+    // The host's capabilities cache was dropped (feed resync, or a status stream back after a gap: the
+    // process behind a surviving SSH tunnel may have been upgraded). Identity decides again (R8).
+    if (event === "hostResync") manager.onHostResync(hostId, epoch);
     if (event === "daemonState") {
       const state = payload as DaemonEvents["daemonState"];
       manager.onDaemonState(hostId, epoch, state);
       ownerAlerts.onDaemonState(hostId, state);
       serviceNotifications.onHost(hostId);
       clientPresence?.onDaemonState(hostId, state);
-      board.onHostChanged(hostId);
       return sendEvent("daemonState", { ...tag, state });
     }
     if (event === "hostEvent") {
       const envelope = payload as DaemonEvents["hostEvent"];
       // Big alerts are main-owned: they show even while the window is hidden to the tray.
       ownerAlerts.onHostEvent(hostId, envelope);
-      // browser_claim approvals: main may grant by policy (local page / 一直允许 / profile setting).
-      browserHostEvent(hostId, envelope);
       // client-remote-close: a close request for this desktop instance starts the countdown (main-owned).
       clientPresence?.onHostEvent(hostId, envelope);
-      // 项目看板: a relevant event re-reads this host's summary (only while the board is shown).
-      board.onHostEvent(hostId, envelope.cutex?.method);
       return sendEvent("hostEvent", { ...tag, envelope });
     }
-    if (event === "sidebarChanged") board.onHostChanged(hostId);
     sendEvent(event, { ...tag, ...(payload as object) } as DesktopEvents[typeof event]);
   });
   // Pairing v2: allowing a full-control device asks here, in a native dialog that shows its code (main/pairingInvites.ts).
@@ -232,16 +297,14 @@ const ownerAlerts = new OwnerAlerts({
   ownerWindow: () => ownerWindow(mainWindow),
   openInApp: (hostId, agentId, notificationId) => sendEvent("ownerNotifyOpen", { hostId, agentId, notificationId }),
   openEvent: (key) => sendEvent("notifyClick", { key }),
+  alertDisplay: () => desktopShell.ownerAlertDisplay,
+  osAlerts: () => OS_ALERTS,
+  setAlertDisplay: (pref) => void desktopShell.setOwnerAlertDisplay(pref),
+  openNotifySettings: (target) => {
+    desktopShell.show();
+    sendEvent("shellCommand", { command: "notifySettings", ...(target ? { target } : {}) });
+  },
 });
-
-/** 项目看板 (main/board.ts): its own window and reads; a click shows the main window at the target. */
-const board = new BoardWindow({
-  hosts: () => hosts?.state().hosts ?? [],
-  daemonFor: (hostId) => hosts?.connection(hostId)?.daemon ?? null,
-  shell: desktopShell,
-  openInApp: (target) => sendEvent("boardOpen", { target }),
-});
-desktopShell.onOpenBoard = () => board.open();
 
 /** 演讲者视图 (main/presenter/session.ts): the presenter window of an owner tab's presentation (browser/install.ts). */
 const presenter = new PresenterManager({ locale: () => desktopShell.locale, appIcon: () => desktopShell.appIcon() });
@@ -262,6 +325,7 @@ const remoteClose = new RemoteCloseCountdown({
   // A quit held open (a will-quit flush that never settles, a native modal) must not leave the dialog at 正在关闭.
   forceQuit: () => {
     console.warn("[cutex-desktop] remote close: the quit did not finish; exiting");
+    void updater.stopLauncherAtQuit();
     app.exit(0);
   },
   onChange: (view) => {
@@ -276,7 +340,7 @@ function revealForRemoteClose(): void {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   if (!win.isVisible()) win.showInactive();
-  if (!win.isFocused()) win.flashFrame(true);
+  if (!win.isFocused()) flashFrame(win, true);
 }
 
 /** Created after app ready (userData for the install id). */
@@ -303,479 +367,9 @@ app.on("will-quit", () => serviceNotifications.dispose());
 // Created after app ready (it needs userData / safeStorage).
 let hosts: HostManager | null = null;
 let remoteCopies: ReturnType<typeof createRemoteCopies> | null = null;
+let fileUploads: ReturnType<typeof createFileUploads> | null = null;
 /** P2 person identity (main/personIdentity.ts); kept so quitting can clear a copied identity key. */
 let identity: PersonIdentityService | null = null;
-
-const ALLOWED: ReadonlySet<InvokeMethod> = new Set<InvokeMethod>([
-  "profileLinkState", "syncProfileLinks", "resetProfileLinks",
-  "hosts",
-  "sshConfigHosts",
-  "addSshHost",
-  "importSshHostToken",
-  "pairSshHost",
-  "setSshConnectAs",
-  "updateSshHost",
-  "removeSshHost",
-  "switchHost",
-  "setScope",
-  "reconnectHost",
-  "connectHost",
-  "setHostAutoConnect",
-  "setHostAppearance",
-  "saveHostGroups",
-  "testHost",
-  "setHostStartOn",
-  "sshPrompts",
-  "answerSshPrompt",
-  "identityState",
-  "exportIdentity",
-  "importIdentity",
-  "copyIdentityKey",
-  "importIdentityKey",
-  "setIdentityName",
-  "copyProfileToHost",
-  "daemonState",
-  "browseDirs",
-  "approvals",
-  "approvalsPage",
-  "decideApproval",
-  "approvalRules",
-  "confirmApprovalRule",
-  "createApprovalRule",
-  "patchApprovalRule",
-  "deleteApprovalRule",
-  "approvalRuleAudit",
-  "storage",
-  "storageRefresh",
-  "storageItems",
-  "storageCleanupPreview",
-  "storageCleanupExecute",
-  "storageCleanupHistory",
-  "storageCleanupRun",
-  "runtimePackages",
-  "runtimePackageRun",
-  "startRuntimePackageRun",
-  "revertRuntimePackageRun",
-  "directorRotations",
-  "directorRotation",
-  "startDirectorRotation",
-  "cancelDirectorRotation",
-  "continueDirectorRotation",
-  "stuckBusMessages",
-  "discardStuckBusMessage",
-  "messageEndFollowUp",
-  "delegationUpgradeSnapshot",
-  "delegationUpgradeAction",
-  "delegationUpgradeApproval",
-  "delegationContinuationResume",
-  "delegationContinuationApprovals",
-  "delegationContinuationDecision",
-  "delegationRoutingApprovals",
-  "delegationUpgradeOperation",
-  "delegationRetirementReview",
-  "closeBusMessage",
-  "busMessageEvidence",
-  "busMessages",
-  "interactionHistoryPage",
-  "runtimes",
-  "runtimePrunePlan",
-  "cancelRuntimePrunePlan",
-  "textRewrite",
-  "cancelTextRewrite",
-  "structuredTextRewrite",
-  "textRewriteTemplates",
-  "createTextRewriteTemplate",
-  "patchTextRewriteTemplate",
-  "deleteTextRewriteTemplate",
-  "textRewriteRoute",
-  "patchTextRewriteRoute",
-  "featureProfiles",
-  "createFeatureProfile",
-  "patchFeatureProfile",
-  "deleteFeatureProfile",
-  "testFeatureProfile",
-  "pruneRuntimes",
-  "claudeAccounts",
-  "addProfileVariant",
-  "patchProfileVariant",
-  "deleteProfileVariant",
-  "createClaudeAccount",
-  "renameClaudeAccount",
-  "setClaudeAccountKey",
-  "deleteClaudeAccount",
-  "checkClaudeAccount",
-  "antigravityStatus",
-  "refreshAntigravityStatus",
-  "kimiAccounts",
-  "createKimiAccount",
-  "renameKimiAccount",
-  "deleteKimiAccount",
-  "checkKimiAccount",
-  "logoutKimiAccount",
-  "startKimiLogin",
-  "kimiLogin",
-  "cancelKimiLogin",
-  "profileQuotaDetail",
-  "patchAgentSecurity",
-  "sidebar",
-  "sidebarLoadArchived",
-  "sidebarPeek",
-  "bootstrap",
-  "createAgent",
-  "abandonAgentCreate",
-  "createHumanSession",
-  "renameFormalAgent",
-  "promoteQuickChat",
-  "formalNameHistory",
-  "patchNewThreadDefaults",
-  "services",
-  "registerService",
-  "patchService",
-  "serviceEligibleOwners",
-  "deleteService",
-  "serviceAction",
-  "openService",
-  "serviceLogs",
-  "serviceNotificationSettings",
-  "setServiceNotificationSettings",
-  "serviceNotificationHistory",
-  "patchServicesSettings",
-  "profileAccount",
-  "profileLogin",
-  "profileLoginStatus",
-  "profileLoginCancel",
-  "profileLogout",
-  "notificationLevel",
-  "setNotificationLevel",
-  "history",
-  "historyMedia",
-  "eventBlob",
-  "receivedImage",
-  "imageAction",
-  "subscribe",
-  "notesList", "notesGet", "notesCreate", "notesUpdate", "notesDelete",
-  "sideOpen", "sideList", "sideRead", "sideSend", "sideInterrupt", "sideRespond", "sideClose",
-  "sessionSearch", "sessionSearchTurn",
-  "paScopeRules", "paScopeRulesSave", "paProjectScope", "paProjectScopeSave", "projectAssistingAssistants", "paProjectFolders", "paProjectFoldersSave", "paProjectActions", "paOwnerSettings", "paOwnerSettingsSave", "paProjectScopeEffective", "paProjectRules", "paProjectRulesSave", "paProjectRulesPreview", "paProjectRulesConfirmMigration", "paProjectRulesResolution", "paProjectRulesRestorePreview", "paProjectRulesRestore", "paRemoteOverview", "paRemoteProjects", "paRemoteRequestDecision", "paRemoteExpiredDecision", "paCommunications", "paCommunicationsPatch", "paCommunicationsRecent", "paBrief", "paBriefSchedule", "paReminderCreate", "ownerPinCreate",
-  "paCreateOptions", "paList", "paGet", "paCreate", "paUpdate", "paArchive", "paRestore", "paAgenda", "paAudit", "paRequests", "paRequest", "paConfirm", "paCancel",
-  "paOwnerRequests", "paNotes", "paTemplates", "paTemplateConfirm", "paTemplateStop", "paTemplateRuns", "paOwnSchedules", "paOwnScheduleUpdate", "paOwnScheduleDelete", "paOwnScheduleRuns", "paCalendar", "paCalendarImport", "paCalendarClear", "paCalendarSubscription", "paCalendarSubscriptionSet", "paCalendarSubscriptionSync", "paCalendarSubscriptionRemove",
-  "unsubscribe",
-  "submit",
-  "interrupt",
-  "listModels",
-  "updateThreadSettings",
-  "compactThread",
-  "profileQuota",
-  "profileResetCredits",
-  "consumeResetCredit",
-  "profileResetSchedule",
-  "saveProfileResetSchedule",
-  "mentionGrantResolve",
-  "mentionGrantPrepare",
-  "mentionGrantList",
-  "mentionGrantGet",
-  "mentionGrantRevoke",
-  "mentionGrantSubmission",
-  "createProfile",
-  "profilePresets",
-  "duplicateProfile",
-  "ccSwitchImportList",
-  "ccSwitchImport",
-  "deleteProfile",
-  "readRateLimits",
-  "windowsSandboxReadiness",
-  "setupWindowsSandbox",
-  "quotaConfig",
-  "putQuotaConfig",
-  "capabilities",
-  "usage",
-  "usagePrices",
-  "quotaHistory",
-  "quotaAttribution",
-  "putUsagePrices",
-  "guidesPreferences",
-  "putGuidesPreferences",
-  "usageSources",
-  "addUsageSource",
-  "patchUsageSource",
-  "deleteUsageSource",
-  "rescanUsageSource",
-  "fsDir",
-  "fsFile",
-  "hostFile",
-  "fsSearch",
-  "gitStatus",
-  "gitDiff",
-  "watchWorkspace",
-  "unwatchWorkspace",
-  "terminalList",
-  "terminalCreate",
-  "terminalAttach",
-  "terminalDetach",
-  "terminalInput",
-  "terminalResize",
-  "terminalKill",
-  "codexRequest",
-  "skillArchives",
-  "archiveSkill",
-  "restoreSkill",
-  "runtimeSkills",
-  "previewSkillCopy",
-  "copySkill",
-  "managedMcp",
-  "switchProfile",
-  "sessionAction",
-  "reapproveSessionPaths",
-  "openExternal",
-  "pickFolder",
-  "revealPath",
-  "revertHistory",
-  "filesRevert",
-  "forkSession",
-  "forkPreview",
-  "deleteSession",
-  "projectRead",
-  "operatorAction",
-  "operatorRuntimeNotice",
-  "projectMutation",
-  "projectLifecycle",
-  "projectBatchRunControl",
-  "projectBatchControl",
-  "projectBatchLease",
-  "projectPresentation",
-  "projectMemory",
-  "projectMemoryFile",
-  "projectMemoryWrite",
-  "projectMemoryDelete",
-  "projectMcp",
-  "agentMcp",
-  "setAgentMcpDisabled",
-  "registeredMcp",
-  "registerMcpService",
-  "setRegisteredMcpGrants",
-  "deleteMcpService",
-  "registeredMcpAudit",
-  "setAgentRegisteredMcp",
-  "revertMemberSettings",
-  "asks",
-  "ask",
-  "askIdLookup",
-  "askAnswer",
-  "artifact",
-  "artifactStoreList",
-  "artifactStoreGet",
-  "artifactStoreContent",
-  "artifactStoreDiff",
-  "artifactStoreResolve",
-  "artifactStoreUsage",
-  "artifactStorePublish",
-  "artifactStorePatch",
-  "artifactStoreDelete",
-  "alarms",
-  "cancelAlarm",
-  "ownerPins",
-  "ownerPinUpdate",
-  "workflowRuns",
-  "workflowRun",
-  "workflowRunAction",
-  "restoreCandidates",
-  "idleRuntimes",
-  "stopIdle",
-  "dismissRestoreCandidates",
-  "quotaAutoContinue",
-  "setQuotaAutoContinue",
-  "cancelQuotaAutoContinue",
-  "peers",
-  "createPeerInvite",
-  "addPeer",
-  "patchPeer",
-  "deletePeer",
-  "peerInflight",
-  "peerAgents",
-  "peerAudit",
-  "patchPeersSettings",
-  "users",
-  "createUser",
-  "patchUser",
-  "deleteUser",
-  "bindUserToken",
-  "bindUserPeer",
-  "patchUsersSettings",
-  "usersMe",
-  "patchUsersMe",
-  "usersMeDevices",
-  "usersMeRemoveDevice",
-  "agentAvatarPicture",
-  "peerAgentAvatarPicture",
-  "putAgentAvatar",
-  "userAvatar",
-  "userLayout",
-  "putUserLayout",
-  "putLayoutPointer",
-  "userHome",
-  "putUserHome",
-  "homeCover",
-  "putHomeCover",
-  "deleteHomeCover",
-  "serviceTile",
-  "serviceTileImage",
-  "putUserPersonKeys",
-  "ackTokenPersonChange",
-  "upgradeStatus",
-  "upgradeCheck",
-  "upgradeStage",
-  "upgradeApply",
-  "upgradeCancel",
-  "upgradeRollback",
-  "upgradeRuns",
-  "upgradeRun",
-  "patchUpgradeSettings",
-  "hostServiceInfo",
-  "hostOwner",
-  "setOwnerPerson",
-  "clearOwnerPerson",
-  "components",
-  "componentAction",
-  "componentConfigure",
-  "componentIndexCheck",
-  "askCommand",
-  "askDispose",
-  "ownerDispositionSupport",
-  "jobCloseFollowUp",
-  "jobs",
-  "jobServiceCapabilities",
-  "cancelJob",
-  "jobOutput",
-  "markExternalJob",
-  "inboundMail",
-  "putInboundMail",
-  "testInboundMail",
-  "deleteInboundMail",
-  "nciVerification",
-  "putNciVerification",
-  "deleteNciVerification",
-  "generateNciKey",
-  "nciHelper",
-  "saveNciHelper",
-  "subAgentThread",
-  "searchThread",
-  "backgroundTerminals",
-  "terminateBackgroundTerminal",
-  "stopClaudeTask",
-  "directorScopeCandidates",
-  "directorReviewContent",
-  "projectDirector",
-  "directorHandovers",
-  "directorStartReviews",
-  "decideDirectorItem",
-  "approveDirectorScope",
-  "projectEvents",
-  "projectBackground",
-  "watchProjectEvents",
-  "unwatchProjectEvents",
-  "panConnection",
-  "panConfigure",
-  "panDisconnect",
-  "panAuthStart",
-  "panAuthPoll",
-  "panAuthCode",
-  "panFiles",
-  "panSearch",
-  "panMeta",
-  "panDownloads",
-  "panStartDownload",
-  "panDownloadAction",
-  "watchPan",
-  "unwatchPan",
-  "putUserInstructions",
-  "userInstructions",
-  "agentHarness",
-  "claudeCodeSources",
-  "claudeRuntime",
-  "repinClaudeRuntime",
-  "sessionSkills",
-  "claudeModelStatus",
-  "sessionSandboxExtras",
-  "setSessionSandboxExtras",
-  "claudePermissionRules",
-  "setClaudePermissionRules",
-  "claudeSkillsImportList",
-  "importClaudeSkills",
-  "patchSettings",
-  "patchProxySettings",
-  "getSettings",
-  "createPairingCode",
-  "pairingInvites",
-  "createPairingInvite",
-  "cancelPairingInvite",
-  "relayPairing",
-  "setRelayPairing",
-  "approvePairingRequest",
-  "relayEnrollments",
-  "approveRelayEnrollment",
-  "relayCertificates",
-  "revokeRelayCertificate",
-  "denyPairingRequest",
-  "clientTokens",
-  "revokeClientToken",
-  "renameClientToken",
-  "updateClientToken",
-  "ownerNewDevices",
-  "ackOwnerNewDevice",
-  "attention",
-  "attentionRead",
-  "attentionDismiss",
-  "onlineClients",
-  "closeOnlineClient",
-  "resetModel",
-  "deleteModel",
-  "patchModel",
-  "discoverModels",
-  "profileModels",
-  "profileAutoPick",
-  "patchProfile",
-  "profileImage",
-  "putProfileImage",
-  "getProfile",
-  "listProfiles",
-  "inputGet", "inputList", "inputHold", "inputRetry", "inputInterruptSend", "inputDismiss", "inputDispose", "inputLeaseRelease", "queueMerge",
-  "queueList",
-  "queueUpdate",
-  "queueRemove",
-  "queuePromote",
-  "queueMergeInsert",
-  "queueMove",
-  "queueYield",
-  "queueResume",
-  "asksPause",
-  "asksResume",
-  "agentPause",
-  "agentResume",
-  "stopTurn",
-  "respond",
-  "threadGoal",
-  "setThreadGoal",
-  "clearThreadGoal",
-  "startReview",
-  "collaborationModes",
-  "setMemoryMode",
-  "resetMemory",
-  "experimentalFeatures",
-  "setExperimentalFeature",
-  "saveMarkdown",
-  "pickImages",
-  "ownerNotifications",
-  "ownerNotificationsPage",
-  "ownerNotifyAction",
-  "safetyCheckDecide",
-  "patchOwnerNotify",
-  "notificationLevels",
-  "patchNotificationLevels",
-  "evaluateNotification",
-]);
-
-/** Host list / scope / connection calls go to HostManager; everything else to the bound host's daemon. */
-const HOST_METHODS: ReadonlySet<string> = new Set<keyof HostApi>(HOST_METHOD_NAMES);
 
 ipcMain.handle("cutex-desktop:image-cache", async (event, request) => {
   if (!isAppSender(event)) throw Error("untrusted sender");
@@ -796,32 +390,62 @@ ipcMain.handle(INVOKE_CHANNEL, async (event, method: InvokeMethod, args: unknown
   // Admission check, before any daemon method side effect (host / epoch / focus fence, main/hostFence.ts).
   const fence = admitHostBinding(() => hosts, expected);
   const daemon = fence.daemon;
+  // Cancellation also runs on unmount, after the window may have lost focus.
+  if (method === "cancelDefaultClaudeLogin" && (args.length !== 0 || expected?.hostId !== LOCAL_HOST_ID)) return;
+  if (method === "startDefaultClaudeLogin" &&
+    (args.length !== 0 || expected?.hostId !== LOCAL_HOST_ID || hosts?.focus() !== LOCAL_HOST_ID || !mainWindow?.isFocused())) return false;
   const fn = daemon[method as keyof DaemonApi] as (...a: unknown[]) => Promise<unknown>;
   try {
     // 提示词增强: the call belongs to this renderer (main/textRewrite.ts RewriteOwner), never to a renderer-supplied value.
     const callArgs = method === "textRewrite" || method === "structuredTextRewrite" ? [args?.[0], event.sender] : args;
     // 外部 MCP 登记: main's own review dialog over the asking window (main/registeredMcpPrompt.ts); the renderer cannot supply or skip it.
-    const sentArgs = method === "registerMcpService" ? [args?.[0], args?.[1], args?.[2], args?.[3] === true, registerConfirm(() => BrowserWindow.fromWebContents(event.sender), () => desktopShell.locale)] : callArgs;
-    const result = (await fn.apply(daemon, sentArgs)) as Awaited<ReturnType<DesktopApi[typeof method]>>;
+    const sentArgs = method === "registerMcpService" ? [args?.[0], args?.[1], args?.[2], args?.[3] === true, registerConfirm(() => BrowserWindow.fromWebContents(event.sender), () => desktopShell.locale)]
+      : method === "putNciVerification" ? [args?.[0], desktopShell.locale] : callArgs;
+    const result = (await daemon.dispatchAfterLocalCheck(method as keyof DaemonApi, waited => {
+      // A read may have waited for a local identity probe. Recheck its sender,
+      // routing epoch, generation and focus before dispatching it even once.
+      if (waited) {
+        if (!isAppSender(event)) throw new Error("untrusted sender");
+        fence.check();
+      }
+      return fn.apply(daemon, sentArgs);
+    })) as Awaited<ReturnType<DesktopApi[typeof method]>>;
     // A reply from a connection that has since been replaced or closed must not reach the UI.
-    fence.check();
+    try {
+      fence.check();
+    } catch (error) {
+      // Focus can move while the dialog is open, leaving the old host connected.
+      // The caller won't get the tickets and therefore cannot release them.
+      if (method === "pickImages") {
+        const picked = result as Awaited<ReturnType<DaemonApi["pickImages"]>>;
+        void daemon.releasePickedImages(picked.flatMap(p => p.ticket ? [p.ticket] : []));
+      }
+      throw error;
+    }
     return result;
   } catch (error) {
+    // A failed write can echo request fields. Never hand it to diagnostics or Electron's IPC logger.
+    const credentialError = safeCredentialInvokeError(method, args, error);
+    if (credentialError) throw credentialError;
     debugMode.recordError(error, `invoke.${method}`);
     logError({ source: "invoke", method, hostId: typeof expected?.hostId === "string" ? expected.hostId : undefined, sessionId: typeof args?.[0] === "string" ? args[0] : undefined, ...errorFields(error) });
     // A Claude agent without this Codex feature: a recognisable message for a friendly notice.
     const feature = error instanceof CutexApiError ? unsupportedFeatureOf(error.code, error.details) : null;
     if (feature !== null) throw new Error(unsupportedMessage(feature));
+    if (error instanceof CutexApiError && (method === "createAgent" || method === "submit" || (method === "sessionAction" && args[1] === "cutex/runtime/online"))) {
+      const wire = agentDiagnosticWire(error);
+      if (wire) throw new Error(wire);
+    }
     throw error;
   }
 });
 
 /**
- * QUICKSTART for the identity menu's 帮助与文档 (shared/quickstart.ts): the portable install's source
+ * README for the identity menu's 帮助与文档 (shared/quickstart.ts): the portable install's source
  * checkout, the release package's own copy, the repo of a dev run, else (packaged) the published page.
  */
 function quickstartTarget(): QuickstartTarget | null {
-  return resolveQuickstart({ sourceDir: updater.sourceDir(), releaseDir: updater.releaseDir(), appPath: app.getAppPath(), packaged: app.isPackaged }, existsSync, join);
+  return resolveQuickstart({ sourceDir: updater.sourceDir(), releaseDir: updater.releaseDir(), appPath: app.getAppPath(), packaged: app.isPackaged }, desktopShell.locale, existsSync, join);
 }
 
 ipcMain.on(DEBUG_CHANNEL, event => { event.returnValue = isAppSender(event) && desktopShell.state().prefs.debugMode === true; });
@@ -853,6 +477,9 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
     case "remoteCopies":
       if (!remoteCopies) throw new Error("starting up");
       return remoteCopies.request(request.request);
+    case "fileUploads":
+      if (!fileUploads) throw new Error("starting up");
+      return fileUploads.request(request.request);
     case "filePathInfo":
       if (Object.keys(request).some((key) => !["op", "hostId", "path"].includes(key))) throw new Error("unknown local file info field");
       return localFileOpenInfo(request.hostId, request.path);
@@ -868,30 +495,49 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
       return;
     case "state":
       return { ...desktopShell.state(), quickstart: quickstartTarget() !== null };
+    case "keepAliveSignals":
+      return keepAliveSignals();
+    case "loginItem":
+      return readLoginItemForSettings(loginIo());
+    case "setLoginItem":
+      if (typeof request.enabled !== "boolean" || typeof request.startHidden !== "boolean" || Object.keys(request).some((key) => !["op", "enabled", "startHidden"].includes(key))) throw new Error("bad login item");
+      return writeLoginItem(loginIo(), { enabled: request.enabled, startHidden: request.startHidden });
     case "setCloseBehavior":
       if (!isCloseBehavior(request.value)) throw new Error("bad close behavior");
       return desktopShell.setCloseBehavior(request.value);
+    case "ensureAppearance":
+      if (!appearanceFiles.has(request.id) || Object.keys(request).some(key => key !== "op" && key !== "id")) throw Error("bad appearance selection");
+      if (!app.isPackaged) return;
+      if (!appearanceAssets) throw Error("appearance catalogue unavailable");
+      return appearanceAssets.ensure(request.id);
     case "setAppIcon":
-      if (typeof request.id !== "string" || Object.keys(request).some((key) => key !== "op" && key !== "id")) throw new Error("bad app icon");
+      if (!isAppIconId(request.id) || Object.keys(request).some((key) => key !== "op" && key !== "id")) throw new Error("bad app icon");
+      // Settings sync can choose an installed icon before the first maintenance pass.
+      if (appearanceAssets) return appearanceAssets.prepareLocal(request.id).catch(() => {}).then(() => desktopShell.setAppIcon(request.id));
       return desktopShell.setAppIcon(request.id);
     case "setLocale":
       if (isShellLocale(request.value)) desktopShell.setLocale(request.value);
-      board.onLocaleChanged();
       return;
     case "setTerms":
       desktopShell.setTerms(request.value);
-      board.onLocaleChanged();
       return;
     case "setAttention":
       desktopShell.setAttention(request.count);
       return;
-    case "logError":
-      logError({ source: "renderer", message: String(request.message ?? "").slice(0, 2000), stack: typeof request.stack === "string" ? request.stack.slice(0, 4000) : undefined, kind: request.kind });
+    case "logError": {
+      const message = rendererLogMessage(request.message, request.kind);
+      // A freeze record gets the CPU samples around it (main/cpuSampler), beside the message (its 2000 characters stay the renderer's).
+      const freeze = request.kind === "reported" ? freezeWindowOf(message) : null;
+      const cpu = freeze ? cpuSampler?.fieldsFor(freeze.start, freeze.ms) : null;
+      logError({ source: "renderer", message, stack: typeof request.stack === "string" ? request.stack.slice(0, 4000) : undefined, kind: request.kind, ...(cpu ? { cpu } : {}) });
       return;
+    }
     case "openQuickstart": {
       const target = quickstartTarget();
-      if (target?.kind === "file") void shell.openPath(target.path);
-      else if (target?.kind === "url") void shell.openExternal(target.url);
+      if (target) void openQuickstartTarget(target, desktopShell.locale, {
+        path: (path) => shell.openPath(path),
+        url: (url) => { if (externalUrlAllowed(url)) void shell.openExternal(url); },
+      });
       return;
     }
     case "quit":
@@ -915,8 +561,9 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
       return;
     case "openLogs":
       mkdirSync(logDir(), { recursive: true });
-      void shell.openPath(logDir());
-      return;
+      return checkFolderOpen(shell.openPath(logDir()));
+    case "openUpdateLog":
+      return revealUpdateLog(app.getPath("userData"), shell);
     case "setUpdateCheckMinutes":
       if (!isUpdateCheckMinutes(request.value)) throw new Error("bad update interval");
       return desktopShell.setUpdateCheckMinutes(request.value);
@@ -927,20 +574,27 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
       ownerAlerts.onNotifyOffChanged();
       return state;
     }
+    case "alertDisplays":
+      return { displays: describeDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id), pref: desktopShell.ownerAlertDisplay };
+    case "popoutDisplays":
+      return { displays: describeDisplays(screen.getAllDisplays(), screen.getPrimaryDisplay().id), pref: desktopShell.messagePopoutDisplay };
+    case "setPopoutDisplay":
+      return desktopShell.setMessagePopoutDisplay(request.value);
+    case "setAlertDisplay": {
+      const state = desktopShell.setOwnerAlertDisplay(request.value);
+      ownerAlerts.replace();
+      return state;
+    }
     case "notify":
       if (!desktopShell.notifyOff.desktop) desktopNotifications.show(sanitizeShellNotification(request.notification));
       return;
     case "eventAlert":
       if (!desktopShell.notifyOff.bigAlert) ownerAlerts.showEvent(sanitizeEventAlert(request.alert));
       return;
-    case "openBoard":
-      board.open();
-      return;
-    case "boardOpenOnLaunch":
-      return board.openOnLaunch;
-    case "setBoardOpenOnLaunch":
-      if (typeof request.value !== "boolean") throw new Error("bad value");
-      return board.setOpenOnLaunch(request.value);
+    case "boardWasUsed":
+      // 项目看板 retired (owner 2026-12-21): its prefs file says this device used the old window, for the renderer's
+      // one-time note (lib/boardRetired). Only whether it exists is read; the file stays for a rollback.
+      return existsSync(join(app.getPath("userData"), "board-window.json"));
     case "retractAlerts": {
       const retract = sanitizeRetract(request.retract);
       ownerAlerts.retract(retract);
@@ -952,8 +606,17 @@ ipcMain.handle(SHELL_CHANNEL, (event, request: ShellRequest) => {
   }
 });
 
+const desktopUninstall = new DesktopUninstall(() => ["updating", "ready"].includes(updater.state().state), () => app.quit());
+ipcMain.handle(UNINSTALL_CHANNEL, (event, request: UninstallRequest) => {
+  if (!isAppSender(event)) throw new Error("untrusted sender");
+  if (request?.op === "preview") return desktopUninstall.preview(event.sender.id);
+  if (request?.op === "execute") return desktopUninstall.execute(event.sender.id, request.selection);
+  throw new Error("unknown uninstall op");
+});
+
 ipcMain.handle(UPDATE_CHANNEL, (event, request: UpdateRequest) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
+  if (request?.op !== "state" && desktopUninstall.busy()) throw new Error("uninstall already running");
   switch (request?.op) {
     case "state":
       return updater.state();
@@ -961,8 +624,12 @@ ipcMain.handle(UPDATE_CHANNEL, (event, request: UpdateRequest) => {
       return updater.check();
     case "apply":
       return updater.apply();
+    case "restartToRecover":
+      return updater.restartToRecover();
     case "setChannel":
       return updater.setChannel(String(request.channel));
+    case "requestOldReleases":
+      return updater.requestOldReleases();
     case "deleteOldReleases":
       return updater.deleteOldReleases();
     default:
@@ -978,19 +645,33 @@ ipcMain.handle(KNOWN_ISSUES_CHANNEL, (event, request: KnownIssuesRequest) => {
   return handleKnownIssuesRequest(knownIssues, request);
 });
 
-// Settings → 外观 → 启动页立绘: imported launcher art in userData (main/launchArt.ts); the folder comes
-// from main's own dialog, never from the renderer.
-let launchArt: LaunchArtStore | null = null;
-ipcMain.handle(LAUNCH_ART_CHANNEL, (event, request: LaunchArtRequest) => {
+// Every lost process and hung page goes to errors.jsonl with where it was (main/crashResilience.ts).
+const crashLog = new CrashLog(logError);
+const contentsSource = (contents: Electron.WebContents) => {
+  let url = "";
+  try { url = contents.getURL(); } catch { /* destroyed */ }
+  return crashSource({ url, type: contents.getType(), appWindow: !!mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents === contents, appUrl: isAppUrl });
+};
+app.on("render-process-gone", (_event, contents, details) => crashLog.rendererGone(contentsSource(contents), details));
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("unresponsive", () => crashLog.hang(contentsSource(contents), "unresponsive"));
+  contents.on("responsive", () => crashLog.hang(contentsSource(contents), "responsive"));
+});
+// The app window's renderer crash: reload, at most twice a minute; past that a recovery page with 重新载入.
+const windowRecovery = new RendererRecovery();
+
+// 显卡加速 (shared/gpuStatus.ts): Chromium's GPU status, read once the main window has loaded (it reads software
+// before that everywhere), again on gpu-info-update, plus the GPU process's exits. Settings → 关于 and a one-time notice.
+const GPU_SETTLE_MS = 3000;
+const gpuStatus = new GpuStatusMonitor({ platform: process.platform, featureStatus: () => app.getGPUFeatureStatus() as unknown as Record<string, string>, onChange: (view) => sendEvent("gpuStatus", view) });
+app.on("gpu-info-update", () => gpuStatus.infoUpdated());
+app.on("child-process-gone", (_event, details) => {
+  gpuStatus.processGone(details);
+  crashLog.childGone(details);
+});
+ipcMain.handle(GPU_STATUS_CHANNEL, (event, request: GpuStatusRequest) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
-  launchArt ??= new LaunchArtStore(join(app.getPath("userData"), LAUNCH_ART_DIR), undefined, (bytes, maxBytes) => shrinkImage((b) => nativeImage.createFromBuffer(b), bytes, { maxEdge: 4096, maxBytes, png: true })?.bytes ?? null);
-  return handleLaunchArtRequest(launchArt, request, async () => {
-    const options = { properties: ["openDirectory"] as "openDirectory"[] };
-    // On the window the owner is using (a desk on another display included).
-    const parent = ownerWindow(mainWindow);
-    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
-    return picked.canceled ? null : (picked.filePaths[0] ?? null);
-  });
+  return handleGpuStatusRequest(gpuStatus, request);
 });
 
 // 中文字体包: the big CJK fonts in userData (main/fontPack.ts), imported from a folder picked in main's own dialog or
@@ -998,8 +679,7 @@ ipcMain.handle(LAUNCH_ART_CHANNEL, (event, request: LaunchArtRequest) => {
 // containment is engaged, Node through that proxy — never a renderer, page or frame session.
 let fontPack: FontPackStore | null = null;
 const fontPackStore = () => (fontPack ??= new FontPackStore(join(app.getPath("userData"), FONT_PACK_DIR), undefined, (state) => sendEvent("fontPack", state)));
-let fontPackTransport: Transport | null = null;
-const fontPackNetwork = () => ({ transport: (fontPackTransport ??= createUpdateNet({ contained: () => pluginNetwork?.engaged() ?? false, proxy: () => desktopShell.updateProxyConfig() }).transport) });
+const fontPackNetwork = () => ({ transport: downloadNet.transport });
 ipcMain.handle(FONT_PACK_CHANNEL, (event, raw: unknown) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
   const request = parseFontPackRequest(raw);
@@ -1012,40 +692,11 @@ ipcMain.handle(FONT_PACK_CHANNEL, (event, raw: unknown) => {
   }, (dir) => shell.openPath(dir), join(app.getPath("userData"), FONT_PACK_DIR), fontPackNetwork);
 });
 
-// 「Director 头像」: the personal portrait folder in userData (main/directorAvatars.ts), read here and
-// handed over as small PNG data URLs; the renderer never sees a path it could load.
-let directorAvatars: DirectorAvatarStore | null = null;
-ipcMain.handle(DIRECTOR_AVATARS_CHANNEL, (event, request: DirectorAvatarsRequest) => {
-  if (!isAppSender(event)) throw new Error("untrusted sender");
-  directorAvatars ??= new DirectorAvatarStore(join(app.getPath("userData"), DIRECTOR_AVATAR_DIR), (bytes) => {
-    const image = nativeImage.createFromBuffer(bytes);
-    if (image.isEmpty()) return null;
-    const { width, height } = image.getSize();
-    const scale = Math.min(1, DIRECTOR_AVATAR_PX / Math.min(width, height));
-    const resized = scale < 1 ? image.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: "best" }) : image;
-    return resized.toPNG();
-  });
-  return handleDirectorAvatarsRequest(directorAvatars, request, (dir) => shell.openPath(dir));
-});
-
-// 拟人头像包: the owner's pack folder in userData (main/portraitPacks.ts); pictures go over as data URLs on request.
-let portraitPacks: PortraitPackStore | null = null;
 let portraitCollections: PortraitCollectionStore | null = null;
-ipcMain.handle(PORTRAIT_COLLECTIONS_CHANNEL, (event, request: PortraitCollectionsRequest) => {
-  if (!isAppSender(event) || !portraitCollections) throw new Error("portrait collections unavailable");
-  return portraitCollections.request(request);
-});
-ipcMain.handle(PORTRAIT_PACKS_CHANNEL, async (event, request: PortraitPacksRequest) => {
-  if (!isAppSender(event)) throw new Error("untrusted sender");
-  portraitPacks ??= new PortraitPackStore(join(app.getPath("userData"), PORTRAIT_PACK_DIR));
-  const result = await handlePortraitPacksRequest(portraitPacks, request, (dir) => shell.openPath(dir));
-  if (!portraitCollections) return result;
-  if (request.op === "image") return result ?? portraitCollections.image(request.pack, request.theme, request.stem, request.kind);
-  if (result && typeof result === "object") {
-    await portraitCollections.ready();
-    return { ...result, official: portraitCollections.packs() };
-  }
-  return result;
+let appearanceAssets: AppearanceAssetStore | null = null;
+registerPackIpc(isAppSender, {
+  get mainWindow() { return mainWindow; },
+  get portraitCollections() { return portraitCollections; },
 });
 
 ipcMain.handle(MODULE_PACKS_CHANNEL, async (event, raw: unknown) => {
@@ -1055,11 +706,17 @@ ipcMain.handle(MODULE_PACKS_CHANNEL, async (event, raw: unknown) => {
   try {
     switch (request.op) {
       case "state":
-        return modulePacks.view();
+        return await modulePacks.view();
       case "check":
         return await modulePacks.check();
+      case "checkOffline":
+        return await modulePacks.checkOffline();
+      case "installMissing":
+        return await modulePacks.installMissing(request);
+      case "undoInstall":
+        return await modulePacks.undoInstall(request);
       case "seedBundled":
-        return modulePacks.seedBundled(request.id);
+        return await modulePacks.seedBundled(request.id);
       case "install":
         return await modulePacks.install(request);
       case "remove":
@@ -1069,6 +726,7 @@ ipcMain.handle(MODULE_PACKS_CHANNEL, async (event, raw: unknown) => {
       case "allowLocal":
         return await modulePacks.allowLocal(request.allow);
       case "localFailed":
+        await modulePacks.ready();
         return modulePacks.localFailed(request);
     }
   } catch (error) {
@@ -1099,6 +757,10 @@ ipcMain.handle(MODULE_DATA_CHANNEL, async (event, raw: unknown) => {
   if (!isAppSender(event)) throw new Error("untrusted sender");
   if (!moduleData) throw new Error("unavailable: module data is not ready");
   const request = parseModuleDataRequest(raw);
+  // Built-ins need no pack lookup. Folder ownership and pack IDs require a committed scan.
+  if (request.op === "folders" || (!BUILT_IN_MODULE_IDS.includes(request.id) && !moduleDev?.ids().includes(request.id))) {
+    try { await modulePacks?.ready(request.op === "folders" ? undefined : request.id); } catch { throw new Error("unavailable: module packs are not ready"); }
+  }
   switch (request.op) {
     case "read":
       return await moduleData.read(request.id, request.path);
@@ -1151,69 +813,19 @@ ipcMain.handle(FRAMES_CHANNEL, async (event, request: FrameRequest) => {
   }
 });
 
-ipcMain.handle(WINDOW_CHANNEL, (event, kind: "control" | "chrome" | "background" | "scheme" | "desk" | "state", arg: unknown) => {
-  if (!isAppSender(event)) throw new Error("untrusted sender");
-  const main = BrowserWindow.fromWebContents(event.sender);
-  if (!main) return;
-  if (kind === "desk") return deskRequest(event.sender.id, arg);
-  // The drawn window buttons' state (maximised / full screen) of this window or one of its desks.
-  if (kind === "state") {
-    const win = typeof arg === "string" ? desks.resolve(event.sender.id, arg) : main;
-    return win && !win.isDestroyed() ? ({ maximized: win.isMaximized(), fullscreen: win.isFullScreen() } satisfies WindowState) : null;
-  }
-  if (kind === "control") {
-    // A desk's own controls name it; main acts only on a desk this window opened and that is still open.
-    const named = arg !== null && typeof arg === "object" ? (arg as { action?: unknown; deskId?: unknown }) : null;
-    const win = named ? desks.resolve(event.sender.id, named.deskId) : main;
-    if (!win) throw new Error("unknown desk");
-    const action = (named ? named.action : arg) as WindowAction;
-    if (action === "minimize") win.minimize();
-    else if (action === "toggleMaximize") (win.isMaximized() ? win.unmaximize() : win.maximize());
-    else if (action === "close") win.close();
-  } else if (kind === "scheme") {
-    // The app's light / dark: cutex's own browser pages follow it (main/appScheme, browser/pageScheme).
-    setAppScheme(arg);
-  } else if (kind === "background") {
-    if (typeof arg === "string" && /^#[0-9a-f]{6}$/i.test(arg)) {
-      main.setBackgroundColor(arg);
-      desks.setBackground(arg);
-      saveWindowBackground(arg);
-    }
-  }
-  // "chrome" (the native caption buttons' colours): Windows draws its own buttons now (owner 2026-12-02), nothing to do.
-});
+registerWindowIpc(isAppSender, desks, desktopShell);
 
-/** WINDOW_CHANNEL desk ops from the main window's renderer (shared/ipc.ts DeskBridge). */
-function deskRequest(senderId: number, arg: unknown): unknown {
-  const request = arg !== null && typeof arg === "object" && !Array.isArray(arg) ? (arg as Record<string, unknown>) : {};
-  switch (request.op) {
-    case "ticket":
-      return desks.ticket(senderId, request.deskId);
-    case "focus":
-      if (request.deskId === null) {
-        desktopShell.show();
-        return true;
-      }
-      return desks.focus(senderId, request.deskId);
-    case "close":
-      desks.close(senderId, request.deskId);
-      return;
-    default:
-      throw new Error("unknown desk op");
-  }
-}
-
-/** The app window only: the big alert window and the 项目看板 have their own channels (main/ownerAlert.ts, main/board.ts). */
+/** The app window only: the big alert window and the presenter have their own channels (main/ownerAlert.ts, main/presenter). */
 function isAppSender(event: IpcMainInvokeEvent): boolean {
-  if (ownerAlerts.isAlertSender(event.sender) || board.isBoardSender(event.sender) || presenter.isPresenterSender(event.sender)) return false;
+  if (ownerAlerts.isAlertSender(event.sender) || presenter.isPresenterSender(event.sender)) return false;
   return !!mainWindow && event.sender === mainWindow.webContents
     && !!event.senderFrame && event.senderFrame === mainWindow.webContents.mainFrame
     && isAppUrl(event.senderFrame.url);
 }
 
+const rendererRoot = join(__dirname, "../renderer");
 function isAppUrl(url: string): boolean {
-  const devUrl = devRendererUrl(app.isPackaged);
-  return url.startsWith("file://") || (!!devUrl && url.startsWith(devUrl));
+  return rendererDocument(url, rendererRoot, devRendererUrl(app.isPackaged));
 }
 
 function createWindow(): void {
@@ -1226,7 +838,7 @@ function createWindow(): void {
     show: false,
     // The colour the page last reported (theme + palette, window-background.json), else the OS theme's.
     backgroundColor: loadWindowBackground() ?? (nativeTheme.shouldUseDarkColors ? "#0e0e0f" : "#f1f1f3"),
-    title: "Cutex",
+    title: APP_NAME,
     icon: desktopShell.appIcon(),
     autoHideMenuBar: true,
     // Custom title bar (TitleBar.tsx). Windows and Linux: the app draws the window buttons (components/WindowControls;
@@ -1240,6 +852,9 @@ function createWindow(): void {
     webPreferences: {
       webviewTag: true,
       preload: join(__dirname, "../preload/index.cjs"),
+      ...(desktopEnv(process.env, "TEST_MODULES") ? {
+        additionalArguments: testModuleArguments(app.isPackaged, join(app.getPath("appData"), app.getName()), process.env),
+      } : {}),
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
@@ -1247,9 +862,19 @@ function createWindow(): void {
   });
   // Before tracking: the bounds Windows gave it are not quite the ones asked for (it grew on every start).
   settleRestoredBounds(mainWindow, initial.bounds);
-  installBrowser(mainWindow, () => hosts, isAppSender, sendEvent, () => desktopShell.locale);
+  const browser = installBrowser(mainWindow, () => hosts, isAppSender, sendEvent, () => desktopShell.locale, { resolveDesk: (senderId, deskId) => desks.resolve(senderId, deskId) });
   browserIdentityServices.emit = (event) => sendEvent("browserIdentityEvent", event);
   mainWindow.once("ready-to-show", () => {
+    // Started at login with 启动后最小化到托盘: stay in the tray (only where there is one to open it from). maximize()
+    // would show the window, so a maximized one is maximized when first shown from the tray.
+    if (loginHiddenStart === null) {
+      try { loginHiddenStart = startedHiddenAtLogin(loginIo(), process.argv, () => app.getLoginItemSettings().wasOpenedAtLogin); } catch { loginHiddenStart = false; }
+      const tray = desktopShell.state();
+      if (loginHiddenStart && tray.trayAvailable && !tray.trayHostMissing) {
+        if (initial.maximized) mainWindow?.once("show", () => mainWindow?.maximize());
+        return;
+      }
+    }
     if (initial.maximized) mainWindow?.maximize();
     mainWindow?.show();
   });
@@ -1257,25 +882,37 @@ function createWindow(): void {
   const win = mainWindow;
   debugMode.register(win);
   win.webContents.setWindowOpenHandler((details) => {
+    if (BROWSER_OVERLAY_TOKEN.test(details.frameName)) return browser.overlayWindows.openResponse(details) ?? { action: "deny" };
     // A desk window with main's one-use ticket (main/deskWindows.ts); nothing else opens.
     const desk = desks.openResponse(win, details);
     if (desk) return desk;
-    if (/^https?:\/\//.test(details.url)) void shell.openExternal(details.url);
+    if (externalUrlAllowed(details.url)) void shell.openExternal(details.url);
     return { action: "deny" };
   });
-  win.webContents.on("did-create-window", (child, details) => void desks.adopt(win, child, details.frameName));
+  win.webContents.on("did-create-window", (child, details) => {
+    if (BROWSER_OVERLAY_TOKEN.test(details.frameName)) browser.overlayWindows.adopt(child, details.frameName);
+    else desks.adopt(win, child, details.frameName);
+  });
   mainWindow.webContents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
   const contents = mainWindow.webContents;
   const ownerId = contents.id;
   contents.on("will-frame-navigate", event => {
+    if (event.isMainFrame && event.url === RECOVERY_RELOAD_URL && contents.getURL().startsWith("data:text/html")) {
+      // The recovery page's 重新载入 (crashResilience.ts): main reloads the app; nothing is fetched.
+      event.preventDefault();
+      windowRecovery.reset();
+      loadAppPage(win, false);
+      return;
+    }
     if (event.isMainFrame ? !isAppUrl(event.url) : !frameDocuments?.ownsUrl(event.url, ownerId)) event.preventDefault();
   });
   // Drop all outstanding document leases on reload, renderer crash, or window disposal.
   // Agent pages lose their channels with them (an open submit dialog closes as cancelled).
   // The desks are drawn by this document: they go with it (a reload reopens the remembered ones).
   const releaseFrames = () => {
+    hosts?.clearPickedImageReads();
     desks.closeAll();
     frameDocuments?.releaseOwner(ownerId);
     artifactPages?.releaseOwner(ownerId);
@@ -1287,17 +924,44 @@ function createWindow(): void {
       deskPet?.rendererGone();
     }
   });
-  // Half a minute up with no crash or hang: local modules did not break this start (§23.14).
-  const healthy = setTimeout(() => modulePacks?.localStartHealthy(), 30_000);
-  mainWindow.on("unresponsive", () => clearTimeout(healthy));
-  contents.on("render-process-gone", () => {
+  // Time spent scanning packs does not count towards a healthy local start (§23.14).
+  let healthy: ReturnType<typeof setTimeout> | undefined;
+  let interrupted = false;
+  const cancelHealthy = () => {
+    interrupted = true;
     clearTimeout(healthy);
+  };
+  void modulePacks?.whenLoaded.then(() => {
+    if (!interrupted) healthy = setTimeout(() => modulePacks?.localStartHealthy(), 30_000);
+  });
+  mainWindow.on("unresponsive", cancelHealthy);
+  mainWindow.on("closed", cancelHealthy);
+  contents.on("render-process-gone", (_event, details) => {
+    cancelHealthy();
     releaseFrames();
     deskPet?.rendererGone();
+    // A clean exit is the app closing, not a crash.
+    if (details.reason === "clean-exit") return;
+    // A dead window stays white until the owner restarts the app: reload it (the modules, the browser among them,
+    // turn on again as the new document starts), at most twice a minute; then the recovery page holds.
+    const action = windowRecovery.next();
+    crashLog.recovery(action, details.reason);
+    setTimeout(() => {
+      if (win.isDestroyed() || mainWindow !== win) return;
+      if (action === "reload") loadAppPage(win, false);
+      else {
+        // The recovery page has no call controls: the call ends (the microphone with it).
+        voice?.endFor("app_recovery");
+        void win.loadURL(recoveryPageUrl(desktopShell.locale, details.reason, 3));
+      }
+    }, 300);
   });
   contents.on("destroyed", releaseFrames);
+  // The first page has been painted by then: the GPU feature status is the real one (shared/gpuStatus.ts).
+  mainWindow.once("ready-to-show", () => setTimeout(() => gpuStatus.settle(), GPU_SETTLE_MS));
   installEditMenu(mainWindow);
   markOwnerWindow(mainWindow);
+  watchKeepAlivePresence(mainWindow);
   setWindowAppDetails(mainWindow, appIconIco);
   desktopShell.attach(mainWindow);
   // The drawn window buttons (components/WindowControls): maximised / restored, hidden in full screen.
@@ -1307,16 +971,52 @@ function createWindow(): void {
   mainWindow.on("unmaximize", () => windowState({ maximized: false }));
   mainWindow.on("enter-full-screen", () => windowState({ fullscreen: true }));
   mainWindow.on("leave-full-screen", () => windowState({ fullscreen: false }));
+  // A blocked main thread (2 s or more) and what the window went through before it, in errors.jsonl (main/mainStall).
+  // CPU samples for freeze records, and the window's processes one step above normal on Windows (main/cpuSampler).
+  cpuSampler?.stop();
+  const sampler = startCpuSampler({
+    metrics: () => app.getAppMetrics(),
+    windowPid: () => (win.isDestroyed() ? null : win.webContents.getOSProcessId() || null),
+    windowShown: () => !win.isDestroyed() && win.isVisible() && !win.isMinimized(),
+    raise: process.platform === "win32" && process.env.CUTEX_DESKTOP_KEEP_PRIORITY !== "1",
+    log: (record) => logError(record),
+  });
+  cpuSampler = sampler;
+  mainWindow.on("closed", () => {
+    sampler.stop();
+    if (cpuSampler === sampler) cpuSampler = null;
+  });
+  const stopStallWatch = startMainStallWatch(mainWindow, powerMonitor, {
+    write: (record) => {
+      const cpu = sampler.fieldsFor(Date.parse(record.at), record.ms);
+      logError({ ...record, ...(cpu ? { cpu } : {}) });
+    },
+    // The renderer's heartbeat drops gaps around these (renderer/src/lib/freezeReport).
+    onPower: (state) => sendEvent("powerState", { state }),
+  });
+  mainWindow.on("closed", stopStallWatch);
   mainWindow.on("closed", () => {
     // Every window counts for window-all-closed: the pet must not keep the app alive.
     deskPet?.dispose();
+    // Nor the hidden voice media window; the microphone goes with the window.
+    void voice?.dispose();
     desks.closeAll();
     mainWindow = null;
   });
 
+  loadAppPage(mainWindow, openUninstall);
+  openUninstall = false;
+}
+
+function loadAppPage(window: BrowserWindow, uninstall: boolean): void {
   const devUrl = devRendererUrl(app.isPackaged);
-  if (devUrl) void mainWindow.loadURL(devUrl);
-  else void mainWindow.loadFile(join(__dirname, "../renderer/index.html"));
+  if (devUrl) {
+    const url = new URL(devUrl);
+    if (uninstall) url.searchParams.set("uninstall", "1");
+    void window.loadURL(url.href);
+  } else {
+    void window.loadFile(join(__dirname, "../renderer/index.html"), uninstall ? { query: { uninstall: "1" } } : undefined);
+  }
 }
 
 /**
@@ -1324,6 +1024,12 @@ function createWindow(): void {
  * preventDefault, so this only fires where the renderer leaves it alone). Main window and desks.
  */
 function installEditMenu(win: BrowserWindow): void {
+  // Keep native editing accelerators, but don't let a lone Alt reveal the menu over
+  // our title bar. Both the main window and every desk install this handler.
+  if (process.platform !== "darwin") {
+    win.setAutoHideMenuBar(false);
+    win.setMenuBarVisibility(false);
+  }
   win.webContents.on("context-menu", (_event, params) => {
     const items: MenuItemConstructorOptions[] = [];
     const l = desktopShell.editLabels;
@@ -1349,29 +1055,6 @@ function installEditMenu(win: BrowserWindow): void {
   });
 }
 
-/** Look through the portable siblings before the normal old-release cleanup. Every copied byte is checked. */
-function legacyPortraitRoots(): LegacyPortraitRoot[] {
-  const installed = updater.releaseDir();
-  const rendererPath = ["out", "renderer", "avatars", "portraits", DEFAULT_PORTRAIT_PACK];
-  const roots = [{ dir: join(app.getAppPath(), ...rendererPath), label: "running app" }];
-  if (!installed) return roots;
-  const parent = dirname(installed);
-  const resourcePaths = process.platform === "darwin"
-    ? [[MAC_BUNDLE, "Contents", "Resources"], [MAC_ARCHIVED_BUNDLE, "Contents", "Resources"]]
-    : [["resources"]];
-  for (const base of [parent, join(dirname(parent), "old-releases")]) {
-    try {
-      for (const entry of readdirSync(base, { withFileTypes: true }).filter(e => e.isDirectory()).slice(0, 30)) {
-        for (const resources of resourcePaths) {
-          const path = join(base, entry.name, ...resources, "app", ...rendererPath);
-          if (existsSync(path)) roots.push({ dir: path, label: [base === parent ? "releases" : "old-releases", entry.name, ...resources].join("/") });
-        }
-      }
-    } catch { /* No older portable release directory. */ }
-  }
-  return roots;
-}
-
 /** The release page the packaged app records (package.json), for the module index's repository. */
 function ownPackageJson(): unknown {
   try {
@@ -1390,13 +1073,22 @@ function ownReleasePage(): string | null {
   }
 }
 
-app.on("second-instance", () => desktopShell.show());
+app.on("second-instance", (_event, _argv, _cwd, extra) => {
+  const requested = (extra as { uninstallBase?: unknown } | undefined)?.uninstallBase;
+  if (typeof requested === "string" && requested === uninstallLaunchBase()) {
+    if (mainWindow && !mainWindow.isDestroyed()) loadAppPage(mainWindow, true);
+    else openUninstall = true;
+  }
+  desktopShell.show();
+});
 
 // No UDP WebRTC in any of our webContents; plugin frames share the app window's (pluginNetwork.ts).
 app.on("web-contents-created", (_event, contents) => contents.setWebRTCIPHandlingPolicy(PLUGIN_WEBRTC_POLICY));
 
 app.whenReady().then(async () => {
   if (!primaryInstance) return;
+  // A recovered launcher may take over. Leave this instance's startup work to it.
+  if (!updater.recoverLaunch()) return;
   try { cleanClearedAgentPartitions(app.getPath("userData"), app.getPath("sessionData")); } catch { /* Retried at the next start. */ }
   try { cleanDeletedBrowserPartitions(app.getPath("userData"), app.getPath("sessionData")); }
   catch { console.warn("browser identity partition cleanup will retry at startup"); }
@@ -1448,7 +1140,7 @@ app.whenReady().then(async () => {
           return contents && !contents.isDestroyed() ? BrowserWindow.fromWebContents(contents) : null;
         });
         if (!win || win.isDestroyed() || !win.isVisible() || win.isMinimized()) return null;
-        if (!win.isFocused()) win.flashFrame(true);
+        if (!win.isFocused()) flashFrame(win, true);
         try {
           const answer = await dialog.showMessageBox(win, { type: "question", title: text.title, message: text.message, detail: text.detail, buttons: [text.send, text.cancel], defaultId: 1, cancelId: 1, noLink: true, signal });
           return !signal.aborted && answer.response === 0;
@@ -1470,17 +1162,23 @@ app.whenReady().then(async () => {
   // An unpackaged run or a self-built package; never a CI release package (the owner's stored switch does not change it).
   const devBuild = localPacksDefault({ packaged: app.isPackaged, packageJson: ownPackageJson() });
   modulePacks = new ModulePackService({
+    pickOffline: async () => {
+      const parent = ownerWindow(mainWindow);
+      if (!parent || parent.isDestroyed()) return null;
+      const choice = await dialog.showOpenDialog(parent, { properties: ["openDirectory"] });
+      return choice.canceled ? null : choice.filePaths[0] ?? null;
+    },
     root: join(app.getPath("userData"), "modules"),
     source: modulePackSource({ releasePage: app.isPackaged ? ownReleasePage() : null, packaged: app.isPackaged, env: process.env }),
     // The updater's own Chromium session (system / manual update proxy); Node once plugin containment is engaged.
-    transport: createUpdateNet({ contained: () => pluginNetwork?.engaged() ?? false, proxy: () => desktopShell.updateProxyConfig() }).transport,
+    transport: downloadNet.transport,
     appModuleApi: MODULE_API_VERSION,
     ...(app.isPackaged ? { upgradePayload: join(app.getAppPath(), MODULE_UPGRADE_PAYLOAD) } : {}),
     local: {
       defaultAllowed: devBuild,
       internal: devBuild,
       skip: process.argv.includes(LOCAL_SAFE_START_ARG),
-      reservedIds: BUILT_IN_MODULE_IDS,
+      reservedIds: RESERVED_MODULE_IDS,
       prompts: localModulePrompts(() => mainWindow, () => desktopShell.locale),
       data: { has: (id) => data.has(id), bytes: (id) => data.bytes(id), delete: (id) => data.delete(id), confirmRemove: (id, bytes) => dataPrompts.confirmRemove(id, bytes) },
     },
@@ -1488,32 +1186,65 @@ app.whenReady().then(async () => {
     log: (text) => console.log(`[module-packs] ${text}`),
   });
   const packs = modulePacks;
+  const assetTransport = downloadNet.transport;
+  if (app.isPackaged) {
+    try {
+      appearanceAssets = new AppearanceAssetStore({
+        root: join(app.getPath("userData"), "appearance-assets"),
+        proof: await readFile(join(__dirname, APPEARANCE_PROOF)),
+        source: appearanceSource(ownReleasePage()),
+        transport: assetTransport,
+        legacyApps: async () => (await legacyAppRoots(updater.releaseDir())).map(root => root.dir),
+      });
+      bindIconResources(id => appearanceAssets?.resources(id));
+      await appearanceAssets.prepareLocal(desktopShell.appIconStyle);
+    } catch (error) { console.warn("[appearance] using local fallbacks", error); }
+  }
   portraitCollections = new PortraitCollectionStore({
     root: join(app.getPath("userData"), PORTRAIT_COLLECTIONS_ROOT),
-    source: portraitCollectionSource(ownReleasePage(), app.isPackaged, process.env.CUTEX_DESKTOP_PORTRAITS_INDEX),
-    transport: createUpdateNet({ contained: () => pluginNetwork?.engaged() ?? false, proxy: () => desktopShell.updateProxyConfig() }).transport,
-    ...(app.isPackaged ? { legacyProof: join(__dirname, "../renderer/portrait-legacy.json"), legacyRoots: legacyPortraitRoots } : {}),
+    source: portraitCollectionSource(ownReleasePage(), app.isPackaged, desktopEnv(process.env, "PORTRAITS_INDEX")),
+    transport: assetTransport,
+    ...(app.isPackaged ? {
+      legacyProof: join(__dirname, "../renderer/portrait-legacy.json"),
+      legacyRoots: () => legacyAppRoots(updater.releaseDir(), "out", "renderer", "avatars", "portraits", DEFAULT_PORTRAIT_PACK),
+    } : {}),
     log: (message) => console.warn(`[portraits] ${message}`),
     onChange: (view, packsChanged) => sendEvent("portraitCollections", { view, packsChanged }),
   });
   const collections = portraitCollections;
-  updater.beforeMaintenance = () => collections.ready();
+  updater.beforeMaintenance = async () => {
+    await collections.beforeMaintenance();
+    if (app.isPackaged && !appearanceAssets) throw Error("appearance catalogue unavailable; old releases retained");
+    await appearanceAssets?.preserve();
+  };
   void collections.ready().catch(error => console.warn("[portraits] initialization failed", error));
   const devModules = new ModuleDevService({
     file: join(app.getPath("userData"), "module-dev.json"),
     appModuleApi: MODULE_API_VERSION,
-    reservedIds: BUILT_IN_MODULE_IDS,
+    reservedIds: RESERVED_MODULE_IDS,
     skip: process.argv.includes(LOCAL_SAFE_START_ARG),
     internal: devBuild,
     prompts: moduleDevPrompts(() => mainWindow, () => desktopShell.locale),
     onChange: (view) => sendEvent("moduleDev", view),
   });
   moduleDev = devModules;
-  protocol.handle(FONT_SCHEME, request => fontPackStore().respond(request));
-  protocol.handle(MODULE_PACK_SCHEME, request => (new URL(request.url).hostname === MODULE_DEV_HOST ? devModules.respond(request) : packs.respond(request)));
-  // Electron keeps ONE onBeforeRequest listener per session (a second call replaces the first), so both
-  // privileged schemes share this one; each branch decides only for its own scheme.
-  session.defaultSession.webRequest.onBeforeRequest({ urls: [`${MODULE_PACK_SCHEME}://*/*`, `${FRAME_SCHEME}://*/*`] }, (request, callback) => {
+  protocol.handle(FONT_SCHEME, request => appearanceAssets && new URL(request.url).hostname === "appearance"
+    ? appearanceAssets.font(request) : fontPackStore().respond(request));
+  protocol.handle(MODULE_PACK_SCHEME, async request => {
+    const url = new URL(request.url);
+    if (url.hostname === MODULE_DEV_HOST) return devModules.respond(request);
+    try { await packs.ready(decodeURIComponent(url.pathname.split("/")[1] ?? "")); } catch { return new Response("not found", { status: 404 }); }
+    return packs.respond(request);
+  });
+  session.defaultSession.webRequest.onBeforeRequest({ urls: [`${MODULE_PACK_SCHEME}://*/*`, `${FRAME_SCHEME}://*/*`, "file://*/*", "ws://*/*", "wss://*/*"] }, (request, callback) => {
+    if (/^wss?:/.test(request.url)) {
+      callback({ cancel: !devRendererUrl(app.isPackaged) });
+      return;
+    }
+    if (request.url.startsWith("file:")) {
+      callback({ cancel: !rendererFileAllowed(request.url, request.resourceType, rendererRoot) });
+      return;
+    }
     if (request.url.startsWith(`${MODULE_PACK_SCHEME}:`)) {
       // Pack code is for the app window's own document: no plugin / agent-page frame, worker, fetch or other window.
       const main = mainWindow?.webContents;
@@ -1535,6 +1266,8 @@ app.whenReady().then(async () => {
   appIconIco = process.platform === "win32" ? styleIcoPath(desktopShell.appIconStyle) : null;
   if (process.platform === "darwin" && desktopShell.appIconStyle !== DEFAULT_APP_ICON) desktopShell.applyAppIcon();
   desktopShell.onAppIconChanged = (style) => {
+    // Linux: the app-menu entry of a portable install (main/linuxDesktopEntry.ts).
+    if (process.platform === "linux") desktopShell.appIconShortcuts = syncLinuxDesktopEntry(style);
     if (process.platform !== "win32") return;
     appIconIco = styleIcoPath(style);
     if (mainWindow && !mainWindow.isDestroyed()) setWindowAppDetails(mainWindow, appIconIco);
@@ -1542,11 +1275,17 @@ app.whenReady().then(async () => {
   };
   desks.watchDisplays();
   ownerAlerts.start();
-  board.start();
+  // A display came, went or changed: a shown 置顶提醒窗 moves to where its display choice now points.
+  screen.on("display-added", () => ownerAlerts.replace());
+  screen.on("display-removed", () => ownerAlerts.replace());
+  screen.on("display-metrics-changed", () => ownerAlerts.replace());
   deskPet = new DeskPetService({
     dir: join(app.getPath("userData"), "desk-pet"),
     isAppSender,
-    packArt: () => modulePacks && packArtOf({ paths: (prefix) => modulePacks!.dataPaths("desk-pet", prefix), read: (path) => modulePacks!.dataFile("desk-pet", path) }),
+    packArt: async () => {
+      try { await packs.ready("desk-pet"); } catch { return null; }
+      return packArtOf({ paths: prefix => packs.dataPaths("desk-pet", prefix), read: path => packs.dataFile("desk-pet", path) });
+    },
     locale: () => desktopShell.locale,
     sendView: (view) => sendEvent("deskPet", view),
     openSettings: () => {
@@ -1557,15 +1296,35 @@ app.whenReady().then(async () => {
     log: (message) => console.warn(message),
   });
   deskPet.register();
+  voice = new VoiceService({
+    isAppSender,
+    api: (hostId) => {
+      const client = hosts?.connection(hostId)?.daemon.activeClient();
+      return client ? voiceHostApi(client) : null;
+    },
+    // First version: the local host only — the media leaves through this computer's network.
+    allowedHost: (hostId) => hostId === LOCAL_HOST_ID,
+    proxyPort: voiceProxyPort,
+    sendView: (view) => sendEvent("voice", view),
+    log: (message) => console.warn(message),
+  });
+  voice.register();
+  // Closed to the tray or the screen locked: the call ends (the microphone with it). Minimizing keeps it.
+  wireVoiceLocalEnds((code) => voice?.endFor(code), { shell: desktopShell, power: powerMonitor });
   updater.schedule(desktopShell.state().prefs.updateCheckMinutes);
   createWindow();
-  desktopShell.appIconShortcuts = syncWindowsShortcuts(appIconIco);
+  migrateLoginItem(loginIo());
+  // Standalone packages have no old-release maintenance pass to remove interrupted installs.
+  if (appearanceAssets && !updater.releaseDir()) void appearanceAssets.cleanInterrupted().catch(() => {});
+  void drainRetiredPartitions(app.getPath("sessionData")).catch(() => { /* Retry next start. */ });
+  void registerWindowsUninstall();
+  desktopShell.appIconShortcuts = process.platform === "linux" ? syncLinuxDesktopEntry(desktopShell.appIconStyle) : syncWindowsShortcuts(appIconIco);
   updater.watchLaunch((listener) => mainWindow?.webContents.on("render-process-gone", listener));
   // Dev: an isolated local cutex home / port (see AGENTS.md "Dev cutex daemon").
   // P2 person identity: the person key and its per-host claims (main/personIdentity.ts).
   const personIdentity = new PersonIdentityService(join(app.getPath("userData"), "identity"), (view) => sendEvent("identityState", view), () => ownerWindow(mainWindow), () => hosts?.claimTargets() ?? []);
   identity = personIdentity;
-  const localProbe = { home: process.env.CUTEX_DESKTOP_HOME || undefined, baseUrl: process.env.CUTEX_MANAGEMENT_URL || undefined };
+  const localProbe = { home: desktopEnv(process.env, "HOME") || undefined, baseUrl: coreEnv(process.env, "MANAGEMENT_URL") || undefined };
   clientPresence = new ClientPresenceService({
     daemonFor: (hostId) => hosts?.connection(hostId)?.daemon ?? null,
     allowRemoteClose: () => desktopShell.allowRemoteClose,
@@ -1580,7 +1339,6 @@ app.whenReady().then(async () => {
     localHost: hasImplicitLocalHost(process.platform, localCutexConfigured(localProbe)),
     onDisconnect: (hostId) => {
       ownerAlerts.forgetHost(hostId);
-      board.forgetHost(hostId);
       clientPresence?.forgetHost(hostId);
       remoteClose.forgetHost(hostId);
     },
@@ -1588,10 +1346,14 @@ app.whenReady().then(async () => {
   });
   // Dev only: sample big alerts without a daemon (screenshots).
   if (demoOwnerAlertRequested()) setTimeout(() => ownerAlerts.showDemo(), 1500);
-  // 项目看板: Settings → 启动时打开 (on its remembered display); dev only: sample projects without a daemon.
-  if (demoBoardRequested()) void import("./boardDemo").then((m) => board.showDemo(m.demoBoardProjects()));
-  else if (board.openOnLaunch) board.open();
   await hosts.start();
+  fileUploads = createFileUploads(() => hosts, (views) => sendEvent("fileUploads", views), async () => {
+    // 附加文件: main's own dialog over the window the owner is using; only these paths are read.
+    const options = { properties: ["openFile", "multiSelections"] as ("openFile" | "multiSelections")[] };
+    const parent = ownerWindow(mainWindow);
+    const picked = parent ? await dialog.showOpenDialog(parent, options) : await dialog.showOpenDialog(options);
+    return picked.canceled ? [] : picked.filePaths;
+  }, removeFileConfirm(() => ownerWindow(mainWindow) ?? null, () => desktopShell.locale));
   remoteCopies = createRemoteCopies(app.getPath("userData"), () => hosts, shell, async () => {
     // Downloads page → 更改文件夹: main's own dialog, on the window the owner is using.
     const options = { properties: ["openDirectory", "createDirectory"] as ("openDirectory" | "createDirectory")[] };
@@ -1609,18 +1371,39 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
+let waitingForStops = false;
 app.on("before-quit", (event) => {
   if (!primaryInstance) return;
+  if (waitingForStops) {
+    event.preventDefault();
+    return;
+  }
+  // A voice call: the microphone goes at once and the host's stop gets a moment (the connections close below).
+  if (voice?.active()) {
+    event.preventDefault();
+    void voice.endForQuit(VOICE_QUIT_WAIT_MS).finally(() => app.quit());
+    return;
+  }
   // Lifecycle hosts (cutex `client-presence-lifecycle`) first hear `closing exited` over the still-open
   // connections: the first quit waits for it (at most EXIT_REPORT_TIMEOUT_MS, all hosts in parallel), then
   // quits again; without such a host nothing waits. Tray quit, closing the last window and remote close
   // all come through here; the updater's relaunch (app.exit) calls reportExited itself.
   if (clientPresence?.beforeQuit(() => event.preventDefault(), () => app.quit())) return;
-  // Synchronous kill: no ssh tunnel may outlive the app (every connection: tunnels, feeds, daemons).
+  // Stop every connection before quitting. Windows taskkill commands run in parallel.
   // "daemons" = this app's DaemonService connections (HTTP feeds); cutex itself keeps running.
   clientPresence?.stop();
   remoteCopies?.dispose();
   hosts?.stop();
+  const pending = pendingSshStops();
+  const launcher = updater.stopLauncherAtQuit();
+  if (pending || launcher) {
+    event.preventDefault();
+    waitingForStops = true;
+    void Promise.allSettled([pending, launcher]).then(() => {
+      waitingForStops = false;
+      app.quit();
+    });
+  }
 });
 app.on("will-quit", (event) => {
   // A copied identity key still waiting for its clear: clear it first (the clipboard outlives the app), then quit again.
@@ -1636,8 +1419,9 @@ app.on("will-quit", (event) => {
     return;
   }
   ownerAlerts.dispose();
-  board.dispose();
+  modulePacks?.dispose();
   deskPet?.dispose();
+  void voice?.dispose();
   remoteClose.dispose();
   desktopShell.dispose();
 });

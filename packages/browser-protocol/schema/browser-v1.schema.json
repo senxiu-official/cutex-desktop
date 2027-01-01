@@ -92,6 +92,89 @@
                   "properties": {
                     "kind": {
                       "const": "tab.snapshot"
+                    },
+                    "content": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "format": {
+                              "enum": [
+                                "text",
+                                "code",
+                                "table",
+                                "json"
+                              ]
+                            },
+                            "heading": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "cursor": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128,
+                              "pattern": "^[A-Za-z0-9._:-]+$"
+                            },
+                            "maxChars": {
+                              "type": "integer",
+                              "minimum": 256,
+                              "maximum": 8192
+                            },
+                            "within": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                            }
+                          },
+                          "required": [
+                            "format",
+                            "within"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "format": {
+                              "enum": [
+                                "text",
+                                "code",
+                                "table",
+                                "json"
+                              ]
+                            },
+                            "heading": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "cursor": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 128,
+                              "pattern": "^[A-Za-z0-9._:-]+$"
+                            },
+                            "maxChars": {
+                              "type": "integer",
+                              "minimum": 256,
+                              "maximum": 8192
+                            },
+                            "scope": {
+                              "enum": [
+                                "main",
+                                "document"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "format"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
                     }
                   },
                   "required": [
@@ -155,6 +238,145 @@
                             "text"
                           ],
                           "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "locator": {
+                              "type": "array",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "by": {
+                                        "const": "role"
+                                      },
+                                      "value": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 256
+                                      },
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "exact": {
+                                        "type": "boolean"
+                                      },
+                                      "hasText": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "nth": {
+                                        "type": "integer",
+                                        "minimum": -1,
+                                        "maximum": 9999
+                                      }
+                                    },
+                                    "required": [
+                                      "by",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "by": {
+                                        "enum": [
+                                          "text",
+                                          "label",
+                                          "placeholder"
+                                        ]
+                                      },
+                                      "value": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "exact": {
+                                        "type": "boolean"
+                                      },
+                                      "hasText": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "nth": {
+                                        "type": "integer",
+                                        "minimum": -1,
+                                        "maximum": 9999
+                                      }
+                                    },
+                                    "required": [
+                                      "by",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "by": {
+                                        "const": "css"
+                                      },
+                                      "value": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024,
+                                        "pattern": "^(?:-?[a-zA-Z_][a-zA-Z0-9_-]*(?:[.#]-?[a-zA-Z_][a-zA-Z0-9_-]*|\\[(?:id|class|type|name|role|placeholder|title|alt|for|disabled|checked|selected|readonly|required|multiple|aria-(?:label|checked|expanded|selected|disabled|hidden)|data-(?:test|testid|test-id|cy|qa|id))(?:=(?:\"[^\"\\\\\\x00-\\x1f\\x7f]*\"|'[^'\\\\\\x00-\\x1f\\x7f]*'|-?[a-zA-Z_][a-zA-Z0-9_-]*))?\\]){0,8}|(?:[.#]-?[a-zA-Z_][a-zA-Z0-9_-]*|\\[(?:id|class|type|name|role|placeholder|title|alt|for|disabled|checked|selected|readonly|required|multiple|aria-(?:label|checked|expanded|selected|disabled|hidden)|data-(?:test|testid|test-id|cy|qa|id))(?:=(?:\"[^\"\\\\\\x00-\\x1f\\x7f]*\"|'[^'\\\\\\x00-\\x1f\\x7f]*'|-?[a-zA-Z_][a-zA-Z0-9_-]*))?\\]){1,8})(?: +(?:-?[a-zA-Z_][a-zA-Z0-9_-]*(?:[.#]-?[a-zA-Z_][a-zA-Z0-9_-]*|\\[(?:id|class|type|name|role|placeholder|title|alt|for|disabled|checked|selected|readonly|required|multiple|aria-(?:label|checked|expanded|selected|disabled|hidden)|data-(?:test|testid|test-id|cy|qa|id))(?:=(?:\"[^\"\\\\\\x00-\\x1f\\x7f]*\"|'[^'\\\\\\x00-\\x1f\\x7f]*'|-?[a-zA-Z_][a-zA-Z0-9_-]*))?\\]){0,8}|(?:[.#]-?[a-zA-Z_][a-zA-Z0-9_-]*|\\[(?:id|class|type|name|role|placeholder|title|alt|for|disabled|checked|selected|readonly|required|multiple|aria-(?:label|checked|expanded|selected|disabled|hidden)|data-(?:test|testid|test-id|cy|qa|id))(?:=(?:\"[^\"\\\\\\x00-\\x1f\\x7f]*\"|'[^'\\\\\\x00-\\x1f\\x7f]*'|-?[a-zA-Z_][a-zA-Z0-9_-]*))?\\]){1,8})){0,7}$"
+                                      },
+                                      "exact": {
+                                        "type": "boolean"
+                                      },
+                                      "hasText": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 1024
+                                      },
+                                      "nth": {
+                                        "type": "integer",
+                                        "minimum": -1,
+                                        "maximum": 9999
+                                      }
+                                    },
+                                    "required": [
+                                      "by",
+                                      "value"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "minItems": 1,
+                              "maxItems": 8
+                            },
+                            "state": {
+                              "enum": [
+                                "attached",
+                                "detached",
+                                "visible",
+                                "hidden",
+                                "enabled",
+                                "actionable"
+                              ]
+                            },
+                            "timeoutMs": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 8000
+                            },
+                            "strict": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "locator"
+                          ],
+                          "additionalProperties": false
                         }
                       ]
                     }
@@ -184,6 +406,100 @@
                               "minLength": 1,
                               "maxLength": 256,
                               "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                            },
+                            "dialog": {
+                              "oneOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "const": "prompt"
+                                    },
+                                    "response": {
+                                      "const": "accept"
+                                    },
+                                    "text": {
+                                      "type": "string",
+                                      "minLength": 0,
+                                      "maxLength": 4096
+                                    },
+                                    "message": {
+                                      "type": "string",
+                                      "minLength": 0,
+                                      "maxLength": 4096
+                                    },
+                                    "timeoutMs": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 5000
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "response"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "alert",
+                                        "confirm"
+                                      ]
+                                    },
+                                    "response": {
+                                      "const": "accept"
+                                    },
+                                    "message": {
+                                      "type": "string",
+                                      "minLength": 0,
+                                      "maxLength": 4096
+                                    },
+                                    "timeoutMs": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 5000
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "response"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "type": {
+                                      "enum": [
+                                        "alert",
+                                        "confirm",
+                                        "prompt"
+                                      ]
+                                    },
+                                    "response": {
+                                      "const": "dismiss"
+                                    },
+                                    "message": {
+                                      "type": "string",
+                                      "minLength": 0,
+                                      "maxLength": 4096
+                                    },
+                                    "timeoutMs": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 5000
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "response"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -240,6 +556,25 @@
                             "kind",
                             "ref",
                             "key"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "const": "dblclick"
+                            },
+                            "ref": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256,
+                              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "ref"
                           ],
                           "additionalProperties": false
                         },
@@ -597,6 +932,555 @@
                   "type": "object",
                   "properties": {
                     "kind": {
+                      "const": "tab.actBatch"
+                    },
+                    "actions": {
+                      "type": "array",
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "click"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              },
+                              "dialog": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "const": "prompt"
+                                      },
+                                      "response": {
+                                        "const": "accept"
+                                      },
+                                      "text": {
+                                        "type": "string",
+                                        "minLength": 0,
+                                        "maxLength": 4096
+                                      },
+                                      "message": {
+                                        "type": "string",
+                                        "minLength": 0,
+                                        "maxLength": 4096
+                                      },
+                                      "timeoutMs": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 5000
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "response"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "enum": [
+                                          "alert",
+                                          "confirm"
+                                        ]
+                                      },
+                                      "response": {
+                                        "const": "accept"
+                                      },
+                                      "message": {
+                                        "type": "string",
+                                        "minLength": 0,
+                                        "maxLength": 4096
+                                      },
+                                      "timeoutMs": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 5000
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "response"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "enum": [
+                                          "alert",
+                                          "confirm",
+                                          "prompt"
+                                        ]
+                                      },
+                                      "response": {
+                                        "const": "dismiss"
+                                      },
+                                      "message": {
+                                        "type": "string",
+                                        "minLength": 0,
+                                        "maxLength": 4096
+                                      },
+                                      "timeoutMs": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 5000
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "response"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "fill"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              },
+                              "text": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 65536
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref",
+                              "text"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "press"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              },
+                              "key": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref",
+                              "key"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "dblclick"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "scroll"
+                              },
+                              "direction": {
+                                "enum": [
+                                  "up",
+                                  "down",
+                                  "left",
+                                  "right"
+                                ]
+                              },
+                              "amount": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 4096
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "direction"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "scrollIntoView"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "check"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "uncheck"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "hover"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "select"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              },
+                              "by": {
+                                "enum": [
+                                  "value",
+                                  "label"
+                                ]
+                              },
+                              "values": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 100,
+                                "uniqueItems": true,
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 0,
+                                  "maxLength": 16384
+                                }
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "ref",
+                              "by",
+                              "values"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "wait"
+                              },
+                              "condition": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "const": "url"
+                                      },
+                                      "url": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 8192,
+                                        "format": "browser-url",
+                                        "pattern": "^(https?://[^\\s]+|about:blank)$"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "url"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "const": "load"
+                                      },
+                                      "state": {
+                                        "enum": [
+                                          "domcontentloaded",
+                                          "load"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "state"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "kind": {
+                                        "const": "element"
+                                      },
+                                      "query": {
+                                        "oneOf": [
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "role": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 256
+                                              },
+                                              "name": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 1024
+                                              },
+                                              "exact": {
+                                                "type": "boolean"
+                                              },
+                                              "limit": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 100
+                                              }
+                                            },
+                                            "required": [
+                                              "role"
+                                            ],
+                                            "additionalProperties": false
+                                          },
+                                          {
+                                            "type": "object",
+                                            "properties": {
+                                              "text": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "maxLength": 1024
+                                              },
+                                              "exact": {
+                                                "type": "boolean"
+                                              },
+                                              "limit": {
+                                                "type": "integer",
+                                                "minimum": 1,
+                                                "maximum": 100
+                                              }
+                                            },
+                                            "required": [
+                                              "text"
+                                            ],
+                                            "additionalProperties": false
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "query"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "condition"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "back"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "forward"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "reload"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "dialog"
+                              },
+                              "response": {
+                                "const": "accept"
+                              },
+                              "promptText": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 4096
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "response"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "const": "dialog"
+                              },
+                              "response": {
+                                "const": "dismiss"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "response"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      "minItems": 1,
+                      "maxItems": 20
+                    },
+                    "snapshot": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "actions"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
                       "const": "tab.navigate"
                     },
                     "url": {
@@ -782,6 +1666,9 @@
                       "minLength": 1,
                       "maxLength": 64,
                       "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+                    },
+                    "visible": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -974,6 +1861,22 @@
                       "format": "browser-url",
                       "pattern": "^(https?://[^\\s]+|about:blank)$"
                     },
+                    "coverage": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "partial"
+                        },
+                        "reason": {
+                          "const": "embedded_frames"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
                     "nodes": {
                       "type": "array",
                       "items": {
@@ -1009,6 +1912,30 @@
                             "maxLength": 8192,
                             "format": "browser-url",
                             "pattern": "^(https?://[^\\s]+|about:blank)$"
+                          },
+                          "checked": {
+                            "enum": [
+                              true,
+                              false,
+                              "mixed"
+                            ]
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          },
+                          "editable": {
+                            "type": "boolean"
+                          },
+                          "selected": {
+                            "type": "boolean"
+                          },
+                          "expanded": {
+                            "type": "boolean"
+                          },
+                          "level": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 64
                           }
                         },
                         "required": [
@@ -1038,6 +1965,187 @@
                   "type": "object",
                   "properties": {
                     "kind": {
+                      "const": "tab.snapshot"
+                    },
+                    "pageGeneration": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "snapshotId": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 8192,
+                      "format": "browser-url",
+                      "pattern": "^(https?://[^\\s]+|about:blank)$"
+                    },
+                    "coverage": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "partial"
+                        },
+                        "reason": {
+                          "const": "embedded_frames"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "maxItems": 0
+                    },
+                    "truncated": {
+                      "const": true
+                    },
+                    "content": {
+                      "type": "object",
+                      "properties": {
+                        "format": {
+                          "enum": [
+                            "text",
+                            "code",
+                            "table",
+                            "json"
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8192
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        }
+                      },
+                      "required": [
+                        "format",
+                        "text",
+                        "offset",
+                        "nextCursor"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "pageGeneration",
+                    "snapshotId",
+                    "url",
+                    "nodes",
+                    "truncated",
+                    "content"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "tab.snapshot"
+                    },
+                    "pageGeneration": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "snapshotId": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 8192,
+                      "format": "browser-url",
+                      "pattern": "^(https?://[^\\s]+|about:blank)$"
+                    },
+                    "coverage": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "partial"
+                        },
+                        "reason": {
+                          "const": "embedded_frames"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "maxItems": 0
+                    },
+                    "truncated": {
+                      "const": false
+                    },
+                    "content": {
+                      "type": "object",
+                      "properties": {
+                        "format": {
+                          "enum": [
+                            "text",
+                            "code",
+                            "table",
+                            "json"
+                          ]
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 8192
+                        },
+                        "offset": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "format",
+                        "text",
+                        "offset"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "pageGeneration",
+                    "snapshotId",
+                    "url",
+                    "nodes",
+                    "truncated",
+                    "content"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
                       "const": "tab.find"
                     },
                     "pageGeneration": {
@@ -1056,6 +2164,22 @@
                       "maxLength": 8192,
                       "format": "browser-url",
                       "pattern": "^(https?://[^\\s]+|about:blank)$"
+                    },
+                    "coverage": {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "const": "partial"
+                        },
+                        "reason": {
+                          "const": "embedded_frames"
+                        }
+                      },
+                      "required": [
+                        "status",
+                        "reason"
+                      ],
+                      "additionalProperties": false
                     },
                     "nodes": {
                       "type": "array",
@@ -1092,6 +2216,30 @@
                             "maxLength": 8192,
                             "format": "browser-url",
                             "pattern": "^(https?://[^\\s]+|about:blank)$"
+                          },
+                          "checked": {
+                            "enum": [
+                              true,
+                              false,
+                              "mixed"
+                            ]
+                          },
+                          "disabled": {
+                            "type": "boolean"
+                          },
+                          "editable": {
+                            "type": "boolean"
+                          },
+                          "selected": {
+                            "type": "boolean"
+                          },
+                          "expanded": {
+                            "type": "boolean"
+                          },
+                          "level": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 64
                           }
                         },
                         "required": [
@@ -1105,6 +2253,73 @@
                     },
                     "truncated": {
                       "type": "boolean"
+                    },
+                    "match": {
+                      "type": "object",
+                      "properties": {
+                        "count": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "matched": {
+                          "type": "boolean"
+                        },
+                        "elapsedMs": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "reason": {
+                          "enum": [
+                            "not_found",
+                            "ambiguous",
+                            "hidden",
+                            "disabled",
+                            "covered",
+                            "unstable",
+                            "outside_viewport",
+                            "limit"
+                          ]
+                        },
+                        "visible": {
+                          "type": "boolean"
+                        },
+                        "enabled": {
+                          "type": "boolean"
+                        },
+                        "text": {
+                          "type": "string",
+                          "minLength": 0,
+                          "maxLength": 4096
+                        },
+                        "blocker": {
+                          "type": "object",
+                          "properties": {
+                            "role": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            },
+                            "name": {
+                              "type": "string",
+                              "minLength": 0,
+                              "maxLength": 128
+                            }
+                          },
+                          "required": [
+                            "role",
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "matched",
+                        "elapsedMs"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -1152,6 +2367,174 @@
                       ],
                       "additionalProperties": false
                     },
+                    "navigation": {
+                      "enum": [
+                        "started",
+                        "same_document",
+                        "committed"
+                      ]
+                    },
+                    "evidence": {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downAck": {
+                              "const": true
+                            },
+                            "upAck": {
+                              "const": true
+                            },
+                            "trustedEvent": {
+                              "const": true
+                            },
+                            "observed": {
+                              "const": true
+                            },
+                            "navigation": {
+                              "enum": [
+                                "started",
+                                "same_document",
+                                "committed"
+                              ]
+                            },
+                            "verified": {
+                              "type": "boolean"
+                            },
+                            "before": {
+                              "oneOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 0,
+                                  "maxLength": 512
+                                },
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "array",
+                                  "maxItems": 100,
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 0,
+                                    "maxLength": 512
+                                  }
+                                }
+                              ]
+                            },
+                            "after": {
+                              "oneOf": [
+                                {
+                                  "type": "string",
+                                  "minLength": 0,
+                                  "maxLength": 512
+                                },
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "array",
+                                  "maxItems": 100,
+                                  "items": {
+                                    "type": "string",
+                                    "minLength": 0,
+                                    "maxLength": 512
+                                  }
+                                }
+                              ]
+                            },
+                            "changed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "downAck": {
+                              "const": true
+                            },
+                            "upAck": {
+                              "const": true
+                            },
+                            "trustedEvent": {
+                              "const": true
+                            },
+                            "observed": {
+                              "const": true
+                            },
+                            "navigation": {
+                              "enum": [
+                                "started",
+                                "same_document",
+                                "committed"
+                              ]
+                            },
+                            "verified": {
+                              "type": "boolean"
+                            },
+                            "redacted": {
+                              "const": true
+                            }
+                          },
+                          "required": [
+                            "redacted"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    "dialog": {
+                      "type": "object",
+                      "properties": {
+                        "dialogId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        },
+                        "actualType": {
+                          "enum": [
+                            "alert",
+                            "confirm",
+                            "prompt",
+                            "beforeunload"
+                          ]
+                        },
+                        "matched": {
+                          "type": "boolean"
+                        },
+                        "handled": {
+                          "type": "boolean"
+                        },
+                        "responseApplied": {
+                          "type": "boolean"
+                        },
+                        "expired": {
+                          "type": "boolean"
+                        },
+                        "reason": {
+                          "enum": [
+                            "not_opened",
+                            "mismatch",
+                            "expired",
+                            "navigation",
+                            "cancelled",
+                            "response_failed",
+                            "trigger_failed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "matched",
+                        "handled",
+                        "responseApplied",
+                        "expired"
+                      ],
+                      "additionalProperties": false
+                    },
                     "newTab": {
                       "oneOf": [
                         {
@@ -1182,6 +2565,574 @@
                   "required": [
                     "kind",
                     "pageGeneration"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "const": "tab.actBatch"
+                    },
+                    "page": {
+                      "type": "object",
+                      "properties": {
+                        "pageGeneration": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8192,
+                          "format": "browser-url",
+                          "pattern": "^(https?://[^\\s]+|about:blank)$"
+                        }
+                      },
+                      "required": [
+                        "pageGeneration",
+                        "url"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "stopReason": {
+                      "const": "navigation_started"
+                    },
+                    "snapshot": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "const": "tab.snapshot"
+                        },
+                        "pageGeneration": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "snapshotId": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "url": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8192,
+                          "format": "browser-url",
+                          "pattern": "^(https?://[^\\s]+|about:blank)$"
+                        },
+                        "coverage": {
+                          "type": "object",
+                          "properties": {
+                            "status": {
+                              "const": "partial"
+                            },
+                            "reason": {
+                              "const": "embedded_frames"
+                            }
+                          },
+                          "required": [
+                            "status",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "nodes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              },
+                              "role": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 256
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 16384
+                              },
+                              "value": {
+                                "type": "string",
+                                "minLength": 0,
+                                "maxLength": 16384
+                              },
+                              "truncated": {
+                                "const": true
+                              },
+                              "url": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192,
+                                "format": "browser-url",
+                                "pattern": "^(https?://[^\\s]+|about:blank)$"
+                              },
+                              "checked": {
+                                "enum": [
+                                  true,
+                                  false,
+                                  "mixed"
+                                ]
+                              },
+                              "disabled": {
+                                "type": "boolean"
+                              },
+                              "editable": {
+                                "type": "boolean"
+                              },
+                              "selected": {
+                                "type": "boolean"
+                              },
+                              "expanded": {
+                                "type": "boolean"
+                              },
+                              "level": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 64
+                              }
+                            },
+                            "required": [
+                              "ref",
+                              "role",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "maxItems": 20000
+                        },
+                        "truncated": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "pageGeneration",
+                        "snapshotId",
+                        "url",
+                        "nodes",
+                        "truncated"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "steps": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 20,
+                      "items": {
+                        "oneOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "const": "done"
+                              },
+                              "evidence": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "downAck": {
+                                        "const": true
+                                      },
+                                      "upAck": {
+                                        "const": true
+                                      },
+                                      "trustedEvent": {
+                                        "const": true
+                                      },
+                                      "observed": {
+                                        "const": true
+                                      },
+                                      "navigation": {
+                                        "enum": [
+                                          "started",
+                                          "same_document",
+                                          "committed"
+                                        ]
+                                      },
+                                      "verified": {
+                                        "type": "boolean"
+                                      },
+                                      "before": {
+                                        "oneOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 0,
+                                            "maxLength": 512
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "type": "array",
+                                            "maxItems": 100,
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 0,
+                                              "maxLength": 512
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "after": {
+                                        "oneOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 0,
+                                            "maxLength": 512
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "type": "array",
+                                            "maxItems": 100,
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 0,
+                                              "maxLength": 512
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "changed": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "downAck": {
+                                        "const": true
+                                      },
+                                      "upAck": {
+                                        "const": true
+                                      },
+                                      "trustedEvent": {
+                                        "const": true
+                                      },
+                                      "observed": {
+                                        "const": true
+                                      },
+                                      "navigation": {
+                                        "enum": [
+                                          "started",
+                                          "same_document",
+                                          "committed"
+                                        ]
+                                      },
+                                      "verified": {
+                                        "type": "boolean"
+                                      },
+                                      "redacted": {
+                                        "const": true
+                                      }
+                                    },
+                                    "required": [
+                                      "redacted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "dialog": {
+                                "type": "object",
+                                "properties": {
+                                  "dialogId": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "pattern": "^[A-Za-z0-9._:-]+$"
+                                  },
+                                  "actualType": {
+                                    "enum": [
+                                      "alert",
+                                      "confirm",
+                                      "prompt",
+                                      "beforeunload"
+                                    ]
+                                  },
+                                  "matched": {
+                                    "type": "boolean"
+                                  },
+                                  "handled": {
+                                    "type": "boolean"
+                                  },
+                                  "responseApplied": {
+                                    "type": "boolean"
+                                  },
+                                  "expired": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "not_opened",
+                                      "mismatch",
+                                      "expired",
+                                      "navigation",
+                                      "cancelled",
+                                      "response_failed",
+                                      "trigger_failed"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "matched",
+                                  "handled",
+                                  "responseApplied",
+                                  "expired"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "value": {
+                                "oneOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 0,
+                                    "maxLength": 512
+                                  },
+                                  {
+                                    "type": "boolean"
+                                  },
+                                  {
+                                    "type": "array",
+                                    "maxItems": 100,
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 0,
+                                      "maxLength": 2048
+                                    }
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "const": "not_run"
+                              }
+                            },
+                            "required": [
+                              "status"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "status": {
+                                "const": "failed"
+                              },
+                              "evidence": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "downAck": {
+                                        "const": true
+                                      },
+                                      "upAck": {
+                                        "const": true
+                                      },
+                                      "trustedEvent": {
+                                        "const": true
+                                      },
+                                      "observed": {
+                                        "const": true
+                                      },
+                                      "navigation": {
+                                        "enum": [
+                                          "started",
+                                          "same_document",
+                                          "committed"
+                                        ]
+                                      },
+                                      "verified": {
+                                        "type": "boolean"
+                                      },
+                                      "before": {
+                                        "oneOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 0,
+                                            "maxLength": 512
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "type": "array",
+                                            "maxItems": 100,
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 0,
+                                              "maxLength": 512
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "after": {
+                                        "oneOf": [
+                                          {
+                                            "type": "string",
+                                            "minLength": 0,
+                                            "maxLength": 512
+                                          },
+                                          {
+                                            "type": "boolean"
+                                          },
+                                          {
+                                            "type": "array",
+                                            "maxItems": 100,
+                                            "items": {
+                                              "type": "string",
+                                              "minLength": 0,
+                                              "maxLength": 512
+                                            }
+                                          }
+                                        ]
+                                      },
+                                      "changed": {
+                                        "type": "boolean"
+                                      }
+                                    },
+                                    "required": [],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "downAck": {
+                                        "const": true
+                                      },
+                                      "upAck": {
+                                        "const": true
+                                      },
+                                      "trustedEvent": {
+                                        "const": true
+                                      },
+                                      "observed": {
+                                        "const": true
+                                      },
+                                      "navigation": {
+                                        "enum": [
+                                          "started",
+                                          "same_document",
+                                          "committed"
+                                        ]
+                                      },
+                                      "verified": {
+                                        "type": "boolean"
+                                      },
+                                      "redacted": {
+                                        "const": true
+                                      }
+                                    },
+                                    "required": [
+                                      "redacted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "dialog": {
+                                "type": "object",
+                                "properties": {
+                                  "dialogId": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 128,
+                                    "pattern": "^[A-Za-z0-9._:-]+$"
+                                  },
+                                  "actualType": {
+                                    "enum": [
+                                      "alert",
+                                      "confirm",
+                                      "prompt",
+                                      "beforeunload"
+                                    ]
+                                  },
+                                  "matched": {
+                                    "type": "boolean"
+                                  },
+                                  "handled": {
+                                    "type": "boolean"
+                                  },
+                                  "responseApplied": {
+                                    "type": "boolean"
+                                  },
+                                  "expired": {
+                                    "type": "boolean"
+                                  },
+                                  "reason": {
+                                    "enum": [
+                                      "not_opened",
+                                      "mismatch",
+                                      "expired",
+                                      "navigation",
+                                      "cancelled",
+                                      "response_failed",
+                                      "trigger_failed"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "matched",
+                                  "handled",
+                                  "responseApplied",
+                                  "expired"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 64,
+                                "pattern": "^[a-z][a-z0-9_]*$"
+                              },
+                              "kind": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              },
+                              "ref": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 256,
+                                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$"
+                              }
+                            },
+                            "required": [
+                              "status",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "steps"
                   ],
                   "additionalProperties": false
                 },

@@ -3,7 +3,7 @@
 // re-opened, resync, restored from the local cache) is not an update, and neither is the agent
 // clearing its list (the signature ignores the cleared flag; the kept list just greys out).
 import { useRef } from "react";
-import { CircleCheck, ListChecks, LoaderCircle } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { latestPlan, planProgress, planSignature, type PlanSnapshot } from "../../lib/statusCapsule";
 import { useSessionTimeline } from "../../lib/statusItemsView";
@@ -28,7 +28,7 @@ export function usePlanStatus(sessionId: string): { data: PlanSnapshot; line: St
       data: plan,
       pulse: seen.current.pulse,
       line: {
-        icon: <ListChecks size={14} className="shrink-0 text-subtle" />,
+        icon: <Icon name="task" className="shrink-0 text-subtle" />,
         text: <span className="text-subtle">{last?.step ?? t("plan.statusTitle")}</span>,
         title: `${t("plan.clearedHint")}
 ${last?.step ?? ""}`.trim(),
@@ -47,11 +47,11 @@ ${last?.step ?? ""}`.trim(),
     pulse: seen.current.pulse,
     line: {
       icon: finished ? (
-        <CircleCheck size={14} className="shrink-0 text-ok" />
+        <Icon name="ok" className="shrink-0 text-ok" />
       ) : current?.status === "inProgress" ? (
-        <LoaderCircle size={14} className="shrink-0 text-accent motion-safe:animate-spin" />
+        <Icon name="loading" className="shrink-0 text-accent motion-safe:animate-spin" />
       ) : (
-        <ListChecks size={14} className="shrink-0 text-subtle" />
+        <Icon name="task" className="shrink-0 text-subtle" />
       ),
       text: step?.step ?? t("plan.statusTitle"),
       title: step?.step ?? t("plan.statusTitle"),

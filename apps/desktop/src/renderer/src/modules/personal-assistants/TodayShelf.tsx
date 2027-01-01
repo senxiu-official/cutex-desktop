@@ -9,7 +9,6 @@
 // 150 %): from 56 rem the tabs lay out side by side (decisions | brief and time line, list | card, project cards);
 // narrower it is one column. Without any assistant: a first-run card.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Archive, ArchiveRestore, CalendarCheck, ImageIcon, MessageSquare, MoreHorizontal, PanelRight, Pencil, Power, SquareArrowOutUpRight } from "lucide-react";
 import { AssistantIcon } from "../../components/AgentIcons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { Avatar } from "../../components/Avatar";
@@ -26,8 +25,10 @@ import { AssistantDetail } from "./AssistantDetail";
 import { useDefaultAssistantRef } from "./defaultAssistant";
 import { paRows, projectName, usePaHosts, usePaRefresh, type PaHost } from "./paHooks";
 import { hhmm } from "./shelfData";
-import { flatShelfTabs, isManageTab, MANAGE_TABS, SHELF_TABS, useSetShelf, useShelf, type ManageTab, type RequestFilter, type ShelfTab } from "./shelfModel";
+import { isManageTab, shelfTabsMode, type ShelfTabsMode, MANAGE_TABS, PROGRESS_SHELF_TABS, SHELF_TABS, shownShelfTab, useSetShelf, useShelf, type ManageTab, type RequestFilter, type ShelfTab } from "./shelfModel";
 import { openMenuFrom, type MenuEntry } from "../../lib/contextMenu";
+import { agentMenu } from "../../lib/menus";
+import { paAgentOf } from "../../lib/paNames";
 import { availabilityKey } from "../../lib/personalAssistants";
 import { AssistantPicker } from "./AssistantPicker";
 import { useAssistantActions } from "./assistantActions";
@@ -37,17 +38,21 @@ import { DecideRows, InFlightRows, RequestSplit, ShelfToday } from "./ShelfToday
 import { ShelfProjects } from "./ShelfProjects";
 import { sidebarOf, useApp } from "../../store";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { SettingsShell } from "../../components/settings/SettingsShell";
 
 const NO_REQUESTS: readonly PaRequest[] = [];
 const SHELF_SIZES = { roomy: widthAtLeast(24), wide: widthAtLeast(56) };
 
-export function TodayShelf({ hostId, assistant, own }: { hostId: string; assistant: PaAssistant; /** Beside its own conversation (else: the default assistant beside another one). */ own: boolean }) {
+export function TodayShelf({ hostId, assistant, own, progress }: { hostId: string; assistant: PaAssistant; /** Beside its own conversation (else: the default assistant beside another one). */ own: boolean;
+  /** The 「{{agent}}」 page's 进展 (./AgentLayout): a tab after 今日, only for the assistant's own conversation. */
+  progress?: ReactNode }) {
   const { t } = useI18n();
   const hosts = usePaHosts();
   const host = hosts.find((h) => h.hostId === hostId);
   usePaRefresh(useMemo(() => (host?.supported && host.online ? [host] : []), [host]));
   const requests = usePa((s) => s.byHost[hostId]?.requests[assistant.id] ?? NO_REQUESTS);
-  const tab = useShelf((s) => s.tab);
+  const hasProgress = !!progress && own;
+  const tab = shownShelfTab(useShelf((s) => s.tab), hasProgress);
   const [sizeRef, size] = useSizeFlags(SHELF_SIZES);
   const readOnly = !host?.online;
   const decide = requests.filter((r) => requestGroup(r.state) === "decide").length;
@@ -59,10 +64,11 @@ export function TodayShelf({ hostId, assistant, own }: { hostId: string; assista
         <ShelfHeader hostId={hostId} host={host} hosts={hosts} assistant={assistant} own={own} roomy={size.roomy} />
         {readOnly && <div className="px-3 pb-1 text-caption/[inherit] text-warn">{t("personal-assistants.offline", { host: host?.label ?? hostId })}</div>}
         {/* The page (main area) has them in its title-bar head (./PaHead). */}
-        {placement !== "main" && <ShelfTabs tab={tab} decide={decide} />}
+        {placement !== "main" && <ShelfTabs tab={tab} decide={decide} tabs={hasProgress ? PROGRESS_SHELF_TABS : SHELF_TABS} />}
       </div>
       <div className="min-h-0 flex-1" data-pa-body="">
-        {tab === "today" ? <ShelfToday hostId={hostId} host={host} hosts={hosts} assistant={assistant} requests={requests} readOnly={readOnly} wide={size.wide} />
+        {tab === "progress" ? <div className="h-full min-h-0" data-pa-shelf-progress="">{progress}</div>
+          : tab === "today" ? <ShelfToday hostId={hostId} host={host} hosts={hosts} assistant={assistant} requests={requests} readOnly={readOnly} wide={size.wide} />
           : tab === "projects" ? <ShelfProjects hostId={hostId} host={host} hosts={hosts} assistant={assistant} requests={requests} wide={size.wide} />
           : tab === "requests" ? <ShelfRequests hostId={hostId} host={host} hosts={hosts} assistant={assistant} requests={requests} readOnly={readOnly} wide={size.wide} />
           : isManageTab(tab) ? <ShelfManage hostId={hostId} hosts={hosts} assistant={assistant} tab={tab} /> : null}
@@ -72,32 +78,39 @@ export function TodayShelf({ hostId, assistant, own }: { hostId: string; assista
 }
 
 const TAB_GAP = 4;
-const TOP_TABS = ["today", "projects", "requests"] as const;
+const TOP_TABS: readonly ShelfTab[] = ["today", "projects", "requests"];
+const TOP_PROGRESS_TABS: readonly ShelfTab[] = ["today", "progress", "projects", "requests"];
 const tabLabel = (t: (k: MessageKey) => string, id: ShelfTab) => t((isManageTab(id) ? `personal-assistants.tab.${id}` : `personal-assistants.shelf.tab.${id}`) as MessageKey);
 
 /**
  * The tab row: all nine flat when their natural widths (a hidden ruler) fit the row, measured on every resize; else
  * 今日 · 项目 · 请求 · 管理 and the management tabs as a second row of pills.
  */
-function ShelfTabs({ tab, decide }: { tab: ShelfTab; decide: number }) {
+function ShelfTabs({ tab, decide, tabs }: { tab: ShelfTab; decide: number; tabs: readonly ShelfTab[] }) {
+  const top = tabs.includes("progress") ? TOP_PROGRESS_TABS : TOP_TABS;
   const { t } = useI18n();
   const setShelf = useSetShelf();
   const select = (id: ShelfTab) => setShelf({ tab: id, ...(id === "requests" ? { project: null } : {}) });
   const row = useRef<HTMLDivElement>(null);
   const ruler = useRef<HTMLDivElement>(null);
-  const [flat, setFlat] = useState(true);
+  const [mode, setMode] = useState<ShelfTabsMode>("flat");
   const flatRef = useRef(true);
+  const flat = mode === "flat";
   const measure = useCallback(() => {
     const el = row.current, r = ruler.current;
     if (!el || !r) return;
     const style = getComputedStyle(el);
     const width = el.getBoundingClientRect().width - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0);
     const cells = [...r.children] as HTMLElement[];
-    const need = cells.reduce((n, c) => n + c.getBoundingClientRect().width, 0) + Math.max(0, cells.length - 1) * TAB_GAP;
-    const next = flatShelfTabs(flatRef.current, need, width);
-    flatRef.current = next;
-    setFlat(next);
-  }, []);
+    const sum = (list: HTMLElement[]) => list.reduce((n, c) => n + c.getBoundingClientRect().width, 0) + Math.max(0, list.length - 1) * TAB_GAP;
+    const tabCells = cells.filter((c) => c.dataset.paShelfRulerCell !== "manage");
+    const need = sum(tabCells);
+    // The grouped row: its top tabs and 管理.
+    const groupedNeed = sum(cells.filter((c) => c.dataset.paShelfRulerCell === "manage" || top.includes(c.dataset.paShelfRulerCell as ShelfTab)));
+    const next = shelfTabsMode(flatRef.current, need, groupedNeed, width);
+    flatRef.current = next === "flat";
+    setMode(next);
+  }, [top]);
   useLayoutEffect(() => {
     measure();
     const el = row.current;
@@ -105,21 +118,21 @@ function ShelfTabs({ tab, decide }: { tab: ShelfTab; decide: number }) {
     if (!el || !ro) return;
     ro.observe(el);
     return () => ro.disconnect();
-  }, [measure, decide, t]);
+  }, [measure, decide, t, tabs, top]);
   const badge = (id: ShelfTab) => (id === "requests" && decide > 0 ? <CountBadge count={decide} tone="attention" /> : null);
-  const active = SHELF_TABS.indexOf(tab);
+  const active = tabs.indexOf(tab);
   const onKey = (e: KeyboardEvent) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    const next = SHELF_TABS[(active + (e.key === "ArrowRight" ? 1 : SHELF_TABS.length - 1)) % SHELF_TABS.length]!;
+    const next = tabs[(active + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
     select(next);
     const root = e.currentTarget;
     ownerWindowOf(root).requestAnimationFrame(() => (root.querySelector(`[data-pa-shelf-tab="${next}"], [data-pa-shelf-manage-tab="${next}"]`) as HTMLElement | null)?.focus());
   };
   const managing = isManageTab(tab);
   return (
-    <div className="relative shrink-0" onKeyDown={onKey} data-pa-shelf-tabs-mode={flat ? "flat" : "grouped"}>
-      <div ref={row} role="tablist" className="flex min-w-0 items-center gap-1 overflow-hidden border-b border-border px-2 pt-1.5" data-pa-shelf-tabs="">
-        {(flat ? SHELF_TABS : TOP_TABS).map((id) => <TabButton key={id} id={id} on={tab === id} label={tabLabel(t, id)} badge={badge(id)} onClick={() => select(id)} />)}
+    <div className="relative shrink-0" onKeyDown={onKey} data-pa-shelf-tabs-mode={mode}>
+      <div ref={row} role="tablist" className={`flex min-w-0 items-center gap-1 overflow-hidden border-b border-border px-2 pt-1.5 ${mode === "wrap" ? "flex-wrap gap-y-1" : ""}`} data-pa-shelf-tabs="">
+        {(flat ? tabs : top).map((id) => <TabButton key={id} id={id} on={tab === id} label={tabLabel(t, id)} badge={badge(id)} onClick={() => select(id)} />)}
         {!flat && (
           <button role="tab" type="button" aria-selected={managing} tabIndex={managing ? 0 : -1} data-pa-shelf-tab="manage" onClick={() => setShelf({ tab: "manage" })}
             className={`press -mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2 pb-1.5 text-xs whitespace-nowrap ${managing ? "border-accent font-medium text-foreground" : "border-transparent text-subtle hover:text-foreground"}`}>
@@ -139,14 +152,15 @@ function ShelfTabs({ tab, decide }: { tab: ShelfTab; decide: number }) {
       )}
       {/* Every tab at its natural width, for the fit (never seen, never focused). */}
       <div ref={ruler} aria-hidden className="pointer-events-none invisible absolute top-0 left-0 flex h-0 items-center gap-1 overflow-hidden whitespace-nowrap" data-pa-shelf-ruler="">
-        {SHELF_TABS.map((id) => <RulerCell key={id}>{tabLabel(t, id)}{badge(id)}</RulerCell>)}
+        {tabs.map((id) => <RulerCell key={id} id={id}>{tabLabel(t, id)}{badge(id)}</RulerCell>)}
+        <RulerCell id="manage">{t("personal-assistants.shelf.tab.manage")}</RulerCell>
       </div>
     </div>
   );
 }
 
-function RulerCell({ children }: { children: ReactNode }) {
-  return <span className="flex shrink-0 items-center gap-1.5 px-2 text-xs font-medium whitespace-nowrap" data-pa-shelf-ruler-cell="">{children}</span>;
+function RulerCell({ id, children }: { id: string; children: ReactNode }) {
+  return <span className="flex shrink-0 items-center gap-1.5 px-2 text-xs font-medium whitespace-nowrap" data-pa-shelf-ruler-cell={id}>{children}</span>;
 }
 
 function TabButton({ id, on, label, badge, onClick }: { id: ShelfTab; on: boolean; label: string; badge?: React.ReactNode; onClick(): void }) {
@@ -180,24 +194,35 @@ function ShelfHeader({ hostId, host, hosts, assistant, own, roomy }: { hostId: s
   const knownAvailability = availability ? availabilityKey(availability, view?.availabilityReason) : null;
   const notReady = availability && availability !== "ready" ? (knownAvailability ? t(`personal-assistants.availabilityHint.${knownAvailability}` as MessageKey) : t("personal-assistants.availabilityHint.unknown", { state: availability })) : null;
   // ⋯: where it shows (the same surface in the other place, on this assistant and tab), then the assistant itself.
-  const more = (el: HTMLElement) => openMenuFrom(el, [
-    placement === "shelf"
-      ? { label: t("personal-assistants.alaune.openMain"), icon: <SquareArrowOutUpRight size={14} />, onSelect: () => openAlaUneMain({ host: hostId, id: a.id, tab }) }
-      : { label: t("personal-assistants.alaune.openRight"), icon: <PanelRight size={14} />, onSelect: () => openAlaUneShelf({ host: hostId, id: a.id, tab }) },
-    "separator",
-    { label: t("personal-assistants.rename.menu"), icon: <Pencil size={14} />, disabled: readOnly || act.busy, onSelect: () => void act.rename() },
-    { label: t("personal-assistants.avatar.menu"), icon: <ImageIcon size={14} />, disabled: readOnly || !session, info: session ? undefined : t("personal-assistants.avatar.noSession"), onSelect: act.avatar },
-    a.enabled
-      ? { label: t("personal-assistants.disable"), icon: <Power size={14} />, armed: t("personal-assistants.disableHint"), disabled: readOnly || act.busy, onSelect: () => act.setEnabled(false) }
-      : { label: t("personal-assistants.enable"), icon: <Power size={14} />, disabled: readOnly || act.busy, onSelect: () => act.setEnabled(true) },
-    "separator",
-    // r299 has no PA archive (the session's retire leaves the record and its project behind): greyed with why.
-    a.lifecycle === undefined
-      ? { label: t("personal-assistants.archive.menu"), icon: <Archive size={14} />, disabled: true, info: t("personal-assistants.archive.unsupported"), onSelect: () => {} }
-      : a.lifecycle === "archived"
-        ? { label: t("personal-assistants.archive.restore"), icon: <ArchiveRestore size={14} />, disabled: readOnly || act.busy, onSelect: () => act.setArchived(false) }
-        : { label: t("personal-assistants.archive.menu"), icon: <Archive size={14} />, armed: t("personal-assistants.archive.armed"), disabled: readOnly || act.busy || a.lifecycle !== "active", onSelect: () => act.setArchived(true) },
-  ] as MenuEntry[]);
+  const more = (el: HTMLElement) => {
+    const items: MenuEntry[] = [
+      placement === "shelf"
+        ? { label: t("personal-assistants.alaune.openMain"), icon: <Icon name="openWindow" />, onSelect: () => openAlaUneMain({ host: hostId, id: a.id, tab }) }
+        : { label: t("personal-assistants.alaune.openRight"), icon: <Icon name="openSide" />, onSelect: () => openAlaUneShelf({ host: hostId, id: a.id, tab }) },
+    ];
+    if (readOnly || act.busy) {
+      items.push({ label: readOnly ? t("personal-assistants.offline", { host: host?.label ?? hostId }) : t("common.loading"), note: true, disabled: true, onSelect: () => {} });
+    } else if (a.lifecycle === "archived") {
+      items.push({ label: t("personal-assistants.archive.restore"), icon: <Icon name="unarchive" />, onSelect: () => act.setArchived(false) });
+    } else {
+      items.push(a.enabled
+        ? { label: t("personal-assistants.disable"), icon: <Icon name="power" />, armed: t("personal-assistants.disableHint"), onSelect: () => act.setEnabled(false) }
+        : { label: t("personal-assistants.enable"), icon: <Icon name="power" />, onSelect: () => act.setEnabled(true) });
+      if (session && paAgentOf(hostId, session.cutexSessionId)?.assistantId === a.id) {
+        items.push("separator", ...agentMenu(session, t, hostId));
+      } else {
+        items.push(
+          { label: t("personal-assistants.rename.menu"), icon: <Icon name="edit" />, onSelect: () => void act.rename() },
+          { label: t("personal-assistants.avatar.menu"), icon: <Icon name="avatar" />, disabled: !session, info: session ? undefined : t("personal-assistants.avatar.noSession"), onSelect: act.avatar },
+          "separator",
+          a.lifecycle === undefined
+            ? { label: t("personal-assistants.archive.menu"), icon: <Icon name="archive" />, disabled: true, info: t("personal-assistants.archive.unsupported"), onSelect: () => {} }
+            : a.lifecycle === "active" && { label: t("personal-assistants.archive.menu"), icon: <Icon name="archive" />, armed: t("personal-assistants.archive.armed"), danger: true, onSelect: () => act.setArchived(true) },
+        );
+      }
+    }
+    openMenuFrom(el, items);
+  };
   return (
     <div className="px-3 pt-2.5 pb-2" data-pa-shelf-header="">
       <div className="flex min-w-0 items-center gap-2">
@@ -217,12 +242,12 @@ function ShelfHeader({ hostId, host, hosts, assistant, own, roomy }: { hostId: s
         {/* 打开对话, unless beside its own conversation. */}
         {!own && a.sessionId && (
           <button type="button" className={btn({ size: "sm", variant: placement === "main" ? "primary" : "secondary" })} onClick={() => void openHostAgent(hostId, a.sessionId!)} data-tip={roomy ? undefined : t("personal-assistants.open")} aria-label={t("personal-assistants.open")} data-pa-shelf-open="">
-            <MessageSquare size={13} aria-hidden />
+            <Icon name="messageNote" />
             {roomy && <span>{t("personal-assistants.open")}</span>}
           </button>
         )}
         <button type="button" className="press shrink-0 rounded-md p-1 text-muted hover:bg-hover hover:text-foreground" aria-label={t("personal-assistants.more")} data-tip={t("personal-assistants.more")} data-pa-more="" onClick={(e) => more(e.currentTarget)}>
-          <MoreHorizontal size={16} aria-hidden />
+          <Icon name="more" size="md" />
         </button>
       </div>
       <div className="mt-1 truncate text-caption/[inherit] text-subtle" data-pa-shelf-date="">
@@ -273,7 +298,7 @@ function ShelfRequests({ hostId, host, hosts, assistant, requests, readOnly, wid
       </div>
       {rows.length === 0 ? (
         <div className="flex min-h-[96px] flex-col items-center justify-center gap-1.5 px-6 py-4 text-center">
-          <CalendarCheck size={18} className="text-subtle" aria-hidden />
+          <Icon name="today" size="lg" className="text-subtle" />
           <div className="text-ui/[inherit] text-muted">{t(`personal-assistants.shelf.filterNone.${filter}` as MessageKey)}</div>
         </div>
       ) : wide ? (
@@ -297,9 +322,10 @@ function ShelfManage({ hostId, hosts, assistant, tab }: { hostId: string; hosts:
   const row = useMemo(() => paRows(hosts, byHost, locale).find((r) => r.hostId === hostId && r.assistant.id === assistant.id), [hosts, byHost, locale, hostId, assistant.id]);
   return (
     <div className="flex h-full min-h-0 flex-col" data-pa-shelf-manage-body={tab}>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2" data-pa-scroll="">
-        {row ? <AssistantDetail row={row} hosts={hosts} refreshKey={byHost[hostId]?.loadedAt} tab={tab} onTab={(x) => setShelf({ tab: x, ...(x === "requests" ? { project: null } : {}) })} focus={focus} /> : null}
-      </div>
+      {/* The settings shell (owner 2026-12-16): the tab's sections in a fixed row under the tabs, the cards scrolling below. */}
+      <SettingsShell key={tab} scrollerProps={{ "data-pa-scroll": "" }}>
+        {row ? <AssistantDetail key={JSON.stringify([hostId, row.assistant.id])} row={row} hosts={hosts} refreshKey={byHost[hostId]?.loadedAt} tab={tab} onTab={(x) => setShelf({ tab: x, ...(x === "requests" ? { project: null } : {}) })} focus={focus} /> : null}
+      </SettingsShell>
     </div>
   );
 }

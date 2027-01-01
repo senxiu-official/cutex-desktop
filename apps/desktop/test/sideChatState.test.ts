@@ -15,7 +15,7 @@ vi.mock("../src/renderer/src/store", () => ({ useApp: { getState: () => ({ hosts
 
 
 import { sideErrorText } from "../src/renderer/src/modules/side-chat/errors";
-import { closeSideChat, closeSideInstance, openSideChat, receiveSide, showSide, loadSide, sendSide, setSideDraft, sideKey, sideModuleActive, summarizeSide, useSides } from "../src/renderer/src/modules/side-chat/state";
+import { SIDE_OPEN_CANCELLED, closeSideChat, closeSideInstance, openSideChat, receiveSide, showSide, loadSide, sendSide, setSideDraft, sideKey, sideModuleActive, summarizeSide, useSides } from "../src/renderer/src/modules/side-chat/state";
 
 function chat(over: Partial<SideChat> = {}): SideChat {
   return {
@@ -96,13 +96,48 @@ describe("Side request identity and lifecycle", () => {
     const response = deferred<{ chat: SideChat }>();
     harness.api.sideOpen.mockReturnValue(response.promise);
     const opening = openSideChat("pending-card", "host-a", "parent-1", {}, "Do not send after closing");
-    const closing = closeSideInstance("pending-card", "host-a", "parent-1");
+    const failed = opening.catch((e: Error) => e.message);
+    // The card's close never waits on the open (Shelf close audit 2026-12-21: a Claude fork may never answer).
+    expect(await closeSideInstance("pending-card", "host-a", "parent-1")).toBe(true);
     expect(harness.api.sideClose).not.toHaveBeenCalled();
     response.resolve({ chat: chat() });
-    await opening;
-    expect(await closing).toBe(true);
+    expect(await failed).toBe(SIDE_OPEN_CANCELLED);
+    await Promise.resolve();
     expect(harness.api.sideClose).toHaveBeenCalledWith("parent-1", "side-1");
     expect(harness.api.sideSend).not.toHaveBeenCalled();
+  });
+  it("the card's close returns at once while the open never answers, and closes an answered open's chat without its id", async () => {
+    harness.api.sideOpen.mockReturnValue(new Promise(() => {}));
+    void openSideChat("stuck-card", "host-a", "parent-1").catch(() => {});
+    expect(await closeSideInstance("stuck-card", "host-a", "parent-1")).toBe(true);
+    harness.api.sideOpen.mockResolvedValue({ chat: chat({ id: "side-9" }) });
+    await openSideChat("open-card", "host-a", "parent-1");
+    expect(await closeSideInstance("open-card", "host-a", "parent-1")).toBe(true);
+    expect(harness.api.sideClose).toHaveBeenCalledWith("parent-1", "side-9");
+  });
+  it("an abandoned open's late chat that its host will not close joins the Shelf's unfinished clean-ups (review of a0c4df3cc P3-1)", async () => {
+    const { resetUnfinishedCleanups, retryUnfinishedCleanups, useUnfinishedCleanups } = await import("../src/renderer/src/lib/closeCleanups");
+    resetUnfinishedCleanups();
+    const response = deferred<{ chat: SideChat }>();
+    harness.api.sideOpen.mockReturnValue(response.promise);
+    const failed = openSideChat("late-card", "host-a", "parent-1").catch(() => {});
+    expect(await closeSideInstance("late-card", "host-a", "parent-1")).toBe(true);
+    harness.api.sideClose.mockRejectedValueOnce(new Error("native error: thread/unsubscribe failed"));
+    response.resolve({ chat: chat({ id: "side-late" }) });
+    await failed;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(useUnfinishedCleanups.getState().items).toHaveLength(1);
+    await retryUnfinishedCleanups();
+    expect(harness.api.sideClose).toHaveBeenLastCalledWith("parent-1", "side-late");
+    expect(useUnfinishedCleanups.getState().items).toEqual([]);
+  });
+  it("a refused close says false (the shell's notice offers 重试), and the retry closes it", async () => {
+    harness.api.sideOpen.mockResolvedValue({ chat: chat({ id: "side-7" }) });
+    await openSideChat("refused-card", "host-a", "parent-1");
+    harness.api.sideClose.mockRejectedValueOnce(new Error("native error: thread/unsubscribe failed"));
+    expect(await closeSideInstance("refused-card", "host-a", "parent-1")).toBe(false);
+    expect(await closeSideInstance("refused-card", "host-a", "parent-1")).toBe(true);
+    expect(harness.api.sideClose).toHaveBeenCalledTimes(2);
   });
   it("releases closed transcripts and bounds UI tombstones without reviving evicted reads", async () => {
     const response = deferred<{ chat: SideChat }>();
@@ -150,7 +185,7 @@ describe("Side request identity and lifecycle", () => {
     const ipc = (text: string) => `Error invoking remote method 'cutex-desktop:invoke': CutexApiError: ${text}`;
     expect(sideErrorText(ipc("side_runtime_unsupported: claude adapter lacks sideChat"), t)).toBe("side-chat.runtimeUnsupported");
     expect(sideErrorText(ipc("side_runtime_offline: parent is not connected"), t)).toBe("side-chat.offline");
-    expect(sideErrorText(ipc("side_chat_not_found: no such side chat"), t)).toBe("side-chat.stale");
+    expect(sideErrorText(ipc("side_chat_not_found: no such side chat"), t)).toBe("side-chat.lost");
     expect(sideErrorText(ipc("side_boundary_changed: the running turn has just started; retry in a moment"), t)).toBe("side-chat.boundaryChanged");
     expect(sideErrorText("native_transcript_behind", t)).toBe("side-chat.boundaryChanged");
     // Codes are matched whole: a longer code is not one of them.

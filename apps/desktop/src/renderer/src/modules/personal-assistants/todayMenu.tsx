@@ -1,7 +1,8 @@
 // The 个人助理 title-bar button's small popover (owner 2026-11-27; right-click, like 快速启动's profiles — a click opens
 // the default assistant's conversation): the default assistant's top pending confirmations, each with 发给主管 /
 // 取消请求 (click twice, as on the card), what it just finished, 打开今日 and 切换默认助理.
-import { Check, CheckCheck, Circle } from "lucide-react";
+import { CheckCheck, Circle } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { translate } from "../../i18n";
 import { openMenuFrom, type MenuEntry } from "../../lib/contextMenu";
 import { hostApi } from "../../lib/hostLists";
@@ -12,7 +13,8 @@ import { services } from "../app";
 import { defaultRow, getDefaultAssistant, setDefaultAssistant } from "./defaultAssistant";
 import { allAssistants } from "./todayModel";
 import { hostLabel, openAssistant } from "./todayOpen";
-import { openQuickAdd, openShelf } from "./shelfModel";
+import { openQuickAdd } from "./shelfModel";
+import { openAlaUneShelf } from "./alauneScope";
 import { sidebarOf, useApp } from "../../store";
 
 /** How many waiting requests / finished ones the popover lists. */
@@ -80,7 +82,7 @@ function requestEntry(hostId: string, a: PaAssistant, r: PaRequest): MenuEntry {
         },
       },
       "separator",
-      { label: t("personal-assistants.menu.openCard"), onSelect: () => void openAssistant(hostId, a).then(() => openShelf("today", { focusRequest: r.id })) },
+      { label: t("personal-assistants.menu.openCard"), onSelect: () => void openAssistant(hostId, a).then(() => openAlaUneShelf({ host: hostId, id: a.id, tab: "today", request: r.id })) },
     ],
     onSelect: () => {},
   };
@@ -119,11 +121,11 @@ export function todayMenuEntries(now = Date.now()): MenuEntry[] {
       onSelect: () => {},
       submenu: all.map((x): MenuEntry => {
         const on = x.hostId === hostId && x.assistant.id === a.id;
-        return { label: where(x), icon: on ? <Check size={12} aria-hidden /> : <span className="inline-block w-3" />, onSelect: () => setDefaultAssistant({ hostId: x.hostId, assistantId: x.assistant.id }) };
+        return { label: where(x), icon: on ? <Icon name="checked" size="xs" /> : <span className="inline-block w-3" />, onSelect: () => setDefaultAssistant({ hostId: x.hostId, assistantId: x.assistant.id }) };
       }),
     },
-    { label: t("personal-assistants.shelf.menuAddReminder"), onSelect: () => void openAssistant(hostId, a).then(() => openQuickAdd("reminder")) },
-    { label: t("personal-assistants.shelf.menuManage"), onSelect: () => void openAssistant(hostId, a).then(() => openShelf("manage")) },
+    { label: t("personal-assistants.shelf.menuAddReminder"), onSelect: () => void openAssistant(hostId, a).then(() => (openAlaUneShelf({ host: hostId, id: a.id, tab: "today" }), openQuickAdd("reminder"))) },
+    { label: t("personal-assistants.shelf.menuManage"), onSelect: () => void openAssistant(hostId, a).then(() => openAlaUneShelf({ host: hostId, id: a.id, tab: "manage" })) },
   ];
 }
 

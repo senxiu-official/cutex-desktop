@@ -10,8 +10,8 @@
 // Archived (`archived`): the 已归档 tag; renaming works the same (owner 2026-11-05: it stays archived and is
 // restored separately under the new name, so a taken old name never makes it unrestorable). An agent without
 // an own name (cutex: not_formal_agent) has nothing to rename: only the log (empty: 还没有改过名).
-import { useState } from "react";
-import { CircleAlert, Check, ChevronDown, History, LoaderCircle } from "lucide-react";
+import { useId, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { renameErrorKey, FORMAL_NAME_MAX, type FormalRenameError, type FormalRenameRequest, type NameHistoryEvent } from "../../../shared/agentRename";
 import { formalNameProblem, holderNames, nameHistory, newRenameRequest, scopeProjectName, sendRename, sessionOf } from "../lib/agentRename";
@@ -32,6 +32,7 @@ type HistoryState = { events: NameHistoryEvent[]; next: number | null; loading: 
 
 export function AgentOwnName({ host, sessionId, ownName, revision, archived, onRenamed }: { host: string; sessionId: string; ownName: string; revision: number; archived?: boolean; onRenamed?(name: string): void }) {
   const { t, locale } = useI18n();
+  const prefix = useId();
   const [current, setCurrent] = useState(ownName);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(ownName);
@@ -99,13 +100,13 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
   return (
     <div className="mb-3" data-testid="agent-own-name">
       <div className="mb-1.5 flex h-6 items-center gap-1">
-        <span className="text-xs text-muted" id="agent-own-name-label">{t("rename.ownName")}</span>
-        <InfoTip id="agent-own-name-hint">{t("rename.ownNameHint")}</InfoTip>
+        <span className="text-xs text-muted" id={`${prefix}-label`}>{t("rename.ownName")}</span>
+        <InfoTip id={`${prefix}-hint`}>{t("rename.ownNameHint")}</InfoTip>
         {archived && <Tag className="ml-1" data-testid="agent-own-name-archived">{t("rename.archivedTag")}</Tag>}
         {!editing && (
-          <button type="button" aria-expanded={!!history} aria-controls="agent-name-history" onClick={() => (history ? setHistory(null) : void loadHistory(null))}
+          <button type="button" aria-expanded={!!history} aria-controls={`${prefix}-history`} onClick={() => (history ? setHistory(null) : void loadHistory(null))}
             className={`ml-auto ${btn({ variant: "ghost", size: "sm" })}`}>
-            <History size={12} />{t("rename.history")}<ChevronDown size={12} className={`transition-transform ${history ? "rotate-180" : ""}`} />
+            <Icon name="history" size="xs" />{t("rename.history")}<Icon name="expand" size="xs" className={`transition-transform ${history ? "rotate-180" : ""}`} />
           </button>
         )}
       </div>
@@ -114,19 +115,21 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
         // Without an own name: no empty row, just the log.
         renamable && (
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-            <div className={REST} aria-labelledby="agent-own-name-label"><span className="min-w-0 truncate">{current}</span></div>
+            <div className={REST} aria-labelledby={`${prefix}-label`}><span className="min-w-0 truncate">{current}</span></div>
             <button type="button" onClick={openEdit} className={btn()}>{t("rename.change")}</button>
+            {/* 改名 is its own step (owner 2026-12-18): say it does not wait for the dialog's 确定. */}
+            <p className="col-span-2 text-caption/[inherit] text-subtle" data-testid="agent-own-name-separate">{t("rename.separate")}</p>
           </div>
         )
       ) : (
         <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2">
-          <input aria-label={t("rename.inputLabel")} aria-invalid={!!(failure || shownProblem)} aria-describedby="agent-own-name-facts" autoFocus value={draft} maxLength={FORMAL_NAME_MAX * 2} disabled={sending}
+          <input aria-label={t("rename.inputLabel")} aria-invalid={!!(failure || shownProblem)} aria-describedby={`${prefix}-facts`} autoFocus value={draft} maxLength={FORMAL_NAME_MAX * 2} disabled={sending}
             onChange={(e) => { setDraft(e.target.value); setFailure(null); }}
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); closeEdit(); } }}
             className={FIELD} />
           <button type="button" disabled={sending} onClick={closeEdit} className={btn({ variant: "ghost" })}>{t("dialog.cancel")}</button>
           {sending ? (
-            <button type="button" disabled className={btn()}><LoaderCircle size={12} className="animate-spin" />{t("rename.sending")}</button>
+            <button type="button" disabled className={btn()}><Icon name="loading" size="xs" className="animate-spin" />{t("rename.sending")}</button>
           ) : (
             <ArmedButton shape={btnShape()} idle={btnFace()} testId="agent-own-name-apply" disabled={!!problem} resetKey={name}
               hint={t("rename.confirmHint", { name })} onConfirm={start}>
@@ -138,7 +141,7 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
 
       {editing && (shownProblem || failure) && (
         <p role="alert" className="mt-1.5 flex items-start gap-1.5 text-meta text-danger" data-testid="agent-own-name-error">
-          <CircleAlert size={13} className="mt-0.5 shrink-0" />
+          <Icon name="error" className="mt-0.5 shrink-0" />
           <span className="min-w-0">
             {failure ? errorText(failure) : t(`rename.problem.${shownProblem}` as MessageKey)}
             {failure && retryable && <button type="button" onClick={retry} disabled={sending} className="ml-1.5 font-medium underline underline-offset-2 hover:text-foreground">{t("rename.retry")}</button>}
@@ -146,19 +149,19 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
         </p>
       )}
       {editing && (
-        <ul id="agent-own-name-facts" className="mt-1.5 list-disc space-y-0.5 pl-4 text-caption/[inherit] text-subtle marker:text-subtle">
+        <ul id={`${prefix}-facts`} className="mt-1.5 list-disc space-y-0.5 pl-4 text-caption/[inherit] text-subtle marker:text-subtle">
           <li>{t("rename.factNow")}</li>
           <li>{t("rename.factOld", { old: current })}</li>
         </ul>
       )}
       {!editing && done && (
         <p className="mt-1.5 flex items-center gap-1.5 text-meta text-ok-text" role="status">
-          <Check size={13} className="shrink-0" />{t("rename.done", { old: done.oldName, name: done.newName })}
+          <Icon name="checked" className="shrink-0" />{t("rename.done", { old: done.oldName, name: done.newName })}
         </p>
       )}
 
       {!editing && history && (
-        <div id="agent-name-history" className="mt-2 max-h-56 overflow-y-auto rounded-md bg-surface-2/70" data-testid="agent-name-history">
+        <div id={`${prefix}-history`} className="mt-2 max-h-56 overflow-y-auto rounded-md bg-surface-2/70" data-testid="agent-name-history">
           {history.events.length > 0 && (
             <ol className="divide-y divide-border/60">
               {history.events.map((e) => (
@@ -175,10 +178,10 @@ export function AgentOwnName({ host, sessionId, ownName, revision, archived, onR
             </ol>
           )}
           {!history.loading && !history.error && !history.events.length && <p className="px-2.5 py-2 text-meta text-subtle">{t("rename.historyEmpty")}</p>}
-          {history.loading && <p className="flex items-center gap-1.5 px-2.5 py-2 text-meta text-subtle"><LoaderCircle size={12} className="animate-spin" />{t("rename.historyLoading")}</p>}
+          {history.loading && <p className="flex items-center gap-1.5 px-2.5 py-2 text-meta text-subtle"><Icon name="loading" size="xs" className="animate-spin" />{t("rename.historyLoading")}</p>}
           {history.error && (
             <p className="flex items-center gap-1.5 px-2.5 py-2 text-meta text-danger">
-              <CircleAlert size={13} className="shrink-0" /><span className="min-w-0 flex-1">{t("rename.historyFailed", { message: history.error })}</span>
+              <Icon name="error" className="shrink-0" /><span className="min-w-0 flex-1">{t("rename.historyFailed", { message: history.error })}</span>
               <button type="button" onClick={() => void loadHistory(history.before)} className={btn({ variant: "ghost", size: "sm" })}>{t("rename.retry")}</button>
             </p>
           )}

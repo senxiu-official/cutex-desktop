@@ -14,6 +14,7 @@ import { useApp } from "../../store";
 import { FIELD_W } from "../../lib/fieldWidths";
 import { Button, EmptyState, ErrorNote, LinkRow, Loading, Notice, Section, Select, SettingRow, TextField, Toggle, SettingsGroup } from "./Form";
 import { ThreadDefaultRows } from "./ThreadDefaults";
+import { QuotaContinueGlobalSection } from "./QuotaContinueDefaults";
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetSidebar, useTargetIsFocus } from "../../lib/targetHost";
 import { useOrderedProfiles } from "../../lib/profileOrder";
 import { useHostPlatform } from "../../lib/codeBlockActions";
@@ -23,20 +24,45 @@ import { ACP_RUNTIME_INFO, isAcpRuntime } from "../../lib/acpRuntimes";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { SearchableSelect } from "../SearchablePicker";
 import { useAgentPicker } from "../../lib/useAgentPicker";
-import type { EntityRef } from "../../lib/entityIcon";
+import type { EntityRef, EntitySelectOption } from "../../lib/entityIcon";
+import { safeActionCode } from "../../lib/actionFailure";
+import { readIssue } from "../../lib/transientError";
+import { withCode } from "../../lib/unknownCode";
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function useProfiles(): ProfileItem[] | null {
+type ProfileResult =
+  | { status: "loading" | "unavailable" }
+  | { status: "failed"; code: string | null }
+  | { status: "empty" | "ready"; profiles: ProfileItem[] };
+
+function useProfiles(hostId: string) {
   const api = useTargetApi();
-  const [profiles, setProfiles] = useState<ProfileItem[] | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<ProfileResult>({ status: "loading" });
   useEffect(() => {
-    api.listProfiles().then((r) => setProfiles(r?.profiles ?? []), () => setProfiles([]));
-  }, []);
-  // In the owner's manual profile order of that host (lib/profileOrder).
-  return useOrderedProfiles(profiles, useTargetHostId());
+    let current = true;
+    api.listProfiles().then(
+      (reply) => {
+        if (!current) return;
+        const profiles = reply?.profiles;
+        setResult(profiles ? { status: profiles.length ? "ready" : "empty", profiles } : { status: "unavailable" });
+      },
+      (error) => {
+        // The host detail may contain private text. Keep only the validated code for this row and its tip.
+        if (current) setResult({ status: "failed", code: safeActionCode(readIssue(error).code) });
+      },
+    );
+    return () => { current = false; };
+  }, [api, hostId, attempt]);
+  const retry = () => {
+    setResult({ status: "loading" });
+    setAttempt((n) => n + 1);
+  };
+  const profiles = useOrderedProfiles("profiles" in result ? result.profiles : null, hostId);
+  return { profiles, status: result.status, code: result.status === "failed" ? result.code : null, retry };
 }
 
 /**
@@ -45,13 +71,18 @@ function useProfiles(): ProfileItem[] | null {
  * per profile (edited on the profile page).
  */
 export function DefaultsPage() {
+  // Keep the saved values and their account choices on the same host, even during a focus switch.
+  const targetHost = useTargetHostId();
+  return <HostDefaults key={targetHost} targetHost={targetHost} />;
+}
+
+function HostDefaults({ targetHost }: { targetHost: string }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const { settings, error, patch } = useGlobalSettings();
   const threads = useThreadDefaults();
-  const profiles = useProfiles();
+  const { profiles, status, code, retry } = useProfiles(targetHost);
   const focus = useApp((s) => s.settingsFocus);
-  const targetHost = useTargetHostId();
   const windowsHost = useHostPlatform(targetHost) === "windows";
   const windowsSandbox = useTargetFeatures().has(WINDOWS_SANDBOX_FEATURE);
   // openSettings("defaults", { anchor: "quickWork" }) scrolls to the 快速启动 section.
@@ -68,14 +99,29 @@ export function DefaultsPage() {
       </Section>
     );
   const names = (profiles ?? []).map((p) => p.name);
+  const current = settings.defaultProfile ?? "";
+  const reason = status === "loading" ? t("common.loading")
+    : status === "failed" ? (code ? withCode(t, t("agent-config.profiles.loadFailed"), code) : t("agent-config.profiles.loadFailed"))
+    : status === "unavailable" ? t("agent-config.defaults.noProfileList")
+    : status === "empty" ? t("agent-config.profiles.none") : null;
   const profileEntity = (name: string): EntityRef => ({ kind: "profile", ref: name, hostId: targetHost, profile: profiles?.find((p) => p.name === name) });
+  // A saved account may also be absent from a successful response. Never imply another was selected.
+  const options: EntitySelectOption[] = names.map((name) => ({ value: name, label: name, entity: profileEntity(name) }));
+  // EntitySelect takes the selected option's title. The native select (no saved value) uses data-tip.
+  if (!names.includes(current)) options.unshift({
+    value: current, label: current || t("agent-config.profile.unset"), entity: current ? profileEntity(current) : null,
+    disabled: true, title: reason ?? undefined,
+  });
   return (
     <>
       {(error || threads.error) && <ErrorNote>{error ?? threads.error}</ErrorNote>}
       {!threads.supported && <Notice>{t("agent-config.threadDefaults.unsupported")}</Notice>}
       <Section id={settingsAnchorId("newAgent")} title={t("agent-config.defaults.newAgent")} hint={t("agent-config.defaults.newAgentHint")}>
-        <SettingRow agents="newAgents" source="host" label={t("agent-config.defaults.profile")}>
-          <Select value={settings.defaultProfile ?? ""} options={names.map((n) => ({ value: n, label: n, entity: profileEntity(n) }))} onChange={(v) => void patch({ defaultProfile: v })} />
+        <SettingRow agents="newAgents" source="host" label={t("agent-config.defaults.profile")} hint={reason && <span role="status">{reason}</span>}>
+          <Select value={current} options={options} disabled={status !== "ready"} data-tip={reason ?? undefined} onChange={(v) => {
+            if (names.includes(v)) void patch({ defaultProfile: v });
+          }} />
+          {status !== "loading" && status !== "ready" && <Button size="sm" onClick={retry}>{t("settings.cardRetry")}</Button>}
         </SettingRow>
         <SettingRow agents="newAgents" source="host" label={t("agent-config.defaults.directLaunch")} hint={t("agent-config.defaults.directLaunchHint")}>
           <Toggle checked={settings.defaultProfileDirectLaunch} onChange={(v) => void patch({ defaultProfileDirectLaunch: v })} />
@@ -85,6 +131,7 @@ export function DefaultsPage() {
       {windowsHost && <WindowsSandboxSection supported={windowsSandbox} />}
       <QuickWorkSection profiles={names} quickChatDefaultProfile={settings.quickChatDefaultProfile ?? null} onProfile={(v) => void patch({ quickChatDefaultProfile: v })} threads={threads} />
       <PromptCacheKeySection />
+      <QuotaContinueGlobalSection />
     </>
   );
 }
@@ -206,7 +253,7 @@ export function InstructionsPage() {
   useSettingsDraft({ dirty: !!doc && text !== doc.content, save, discard: () => doc && setText(doc.content) });
   return (
     <div className="contents" data-settings-draft="">
-      <Section
+      <Section pin
         id={settingsAnchorId("user")}
         title={t("agent-config.instructions.user")}
         hint={doc ? t(harness ? "agent-config.instructions.userHintBoth" : "agent-config.instructions.userHint", { path: doc.path }) : undefined}

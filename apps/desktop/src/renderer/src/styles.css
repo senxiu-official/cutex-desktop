@@ -447,13 +447,15 @@
   --tip-fg: var(--bg);
   --tip-shadow: 0 4px 14px rgb(18 22 32 / 0.18);
   /* Provider colours: only for avatars (components/Avatar: the outline of every round face, and 头像底色 = 按模型's 16 %
-     backdrop), never text or buttons. Qwen: its logo's violet (no family of its own, lib/avatarThemes providerTint). */
+     backdrop), never text or buttons. Qwen: its logo's violet (no family of its own, lib/avatarThemes providerTint).
+     2026-12-10 (owner): GLM magenta (its teal read as green beside OpenAI and the online dot); DeepSeek lifted from
+     #4d6bfe (same hue, lighter) to stand apart from Qwen. */
   --prov-claude: #d97757;
   --prov-openai: #10a37f;
   --prov-gemini: #9b6cf0;
-  --prov-deepseek: #4d6bfe;
+  --prov-deepseek: #6a87ff;
   --prov-kimi: #3a3f4b;
-  --prov-glm: #1fa3b8;
+  --prov-glm: #c2449a;
   --prov-qwen: #6f69f7;
   --prov-other: #8b95a7;
 }
@@ -930,6 +932,77 @@
 .markdown [data-streamdown="table-wrapper"] > .overflow-x-auto {
   border-color: var(--card-border);
 }
+/* 会话中的表格 (owner 2026-12-15, components/MarkdownTableToggles): one table opened past streamdown's inline cap,
+   and its 展开 / 收起 in the lower-right corner (above a horizontal scrollbar). */
+/* Cells keep words and numbers whole (.markdown wraps anywhere, which let a many-column table squeeze every cell to a
+   character or two: 1,2 / 00); a table wider than the column scrolls sideways instead (owner 2026-12-15). */
+.markdown :is([data-streamdown="table-header-cell"], [data-streamdown="table-cell"]) {
+  overflow-wrap: break-word;
+}
+.markdown [data-streamdown="table-wrapper"][data-table-open] > .overflow-x-auto {
+  max-height: none !important;
+}
+.markdown [data-streamdown="table-wrapper"] > [data-table-toggle] {
+  /* The app's muted text colour (the .markdown block above maps `muted` to a background for streamdown). */
+  --color-muted: var(--fg-muted);
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  margin-top: -11px;
+}
+.markdown [data-streamdown="table-wrapper"] > [data-table-toggle]:empty {
+  display: none;
+}
+/* A personal assistant's bubble (components/Timeline PaBubble; owner 2026-12-20): a reply's tables and code blocks sit
+   inside it, on see-through lines and fills drawn from the bubble's own text colour, so they match the bubble — the
+   built-in one or a pack's (light / dark, half-transparent bodies too). One wider than the bubble scrolls sideways
+   inside it (streamdown's own scrollers); the bubble keeps its width, so the pack's nine-slice and figure are not
+   stretched. In a pack's bubble the code takes the bubble's text colour (theme syntax colours may not read on it). */
+[data-pa-bubble] .markdown {
+  --pa-line: color-mix(in srgb, currentColor 18%, transparent);
+  --pa-fill: color-mix(in srgb, currentColor 6%, transparent);
+}
+[data-pa-bubble] .markdown :is([data-streamdown^="table"], [data-streamdown^="table"] > *) {
+  border-color: var(--pa-line);
+}
+[data-pa-bubble] .markdown [data-streamdown="table-wrapper"] > .overflow-x-auto {
+  border-color: var(--pa-line);
+  background: transparent;
+}
+[data-pa-bubble] .markdown [data-streamdown="table-header"] {
+  background: var(--pa-fill);
+}
+[data-pa-bubble] .markdown [data-streamdown="code-block"] {
+  border-color: var(--pa-line);
+  background: var(--pa-fill);
+}
+[data-pa-bubble] .markdown [data-streamdown="code-block-header"] {
+  border-color: var(--pa-line);
+  color: color-mix(in srgb, currentColor 70%, transparent);
+}
+[data-pa-bubble] .markdown [data-streamdown="code-block-body"] {
+  background: transparent;
+}
+[data-pa-bubble][data-bubble-skin] .markdown [data-streamdown="code-block-body"] pre span {
+  color: inherit;
+}
+/* In a pack's bubble the muted text (a quote, code line numbers, a code block's language) is the bubble's text colour
+   faded, not the theme's grey, which may not read on the pack's body (a dark-theme grey on a light, see-through one). */
+[data-pa-bubble][data-bubble-skin] .markdown {
+  --fg-muted: color-mix(in srgb, currentColor 72%, transparent);
+  --fg-subtle: color-mix(in srgb, currentColor 60%, transparent);
+  --color-muted-foreground: color-mix(in srgb, currentColor 60%, transparent);
+}
+[data-pa-bubble][data-bubble-skin] .markdown blockquote {
+  border-color: var(--pa-line);
+}
+/* Columns keep a readable width: a table wider than the bubble scrolls instead of squeezing its cells to a character
+   per line (which made rows several lines tall). */
+[data-pa-bubble] .markdown :is([data-streamdown="table-header-cell"], [data-streamdown="table-cell"]) {
+  min-width: 5.5em;
+}
+
 /* The blocks that set their own vertical sizes go on the same grid: one value off it (a heading's
    1.45 line height, a code line's 18.57px, a cell's 20px at 1.875) makes the followed bottom cycle
    again, at integer ratios too. Same values as before, each rounded to a device pixel; a padding pair
@@ -1473,6 +1546,19 @@ body {
   border-radius: var(--r-xl);
   box-shadow: var(--e1);
 }
+/* A card's head (components/side/SideCard) takes the card's own top corners: square where the card is square
+   (attached to a Shelf Rail: components/side/shelfCard.css; edge to edge), rounded where it is rounded. A head band
+   (lib/pageHeads: the project page's faint accent) used to keep its own rounded corners against the rail, a notch
+   between the rail and the band (owner 2026-12-30, .claude/owner-shots-20261230/project-shelf-rail-gap.png). */
+.shell-card > [data-side-card-head] {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+/* A card's head height (components/side/SideCard, components/PageHeader: h-(--card-head-h)); a card headed by the accent
+   band paints the band to that height (below, after the card materials). */
+:root {
+  --card-head-h: 2.25rem;
+}
 /* The reading column (timeline, 需要你 strip, archived banner, runtime note, composer, dock). Centred
    in its own conversation card / pane (owner 2026-10-21: no 让位 shift; two side-by-side conversations
    each centre in their own pane). Narrower than the reading width → full width (its px-6 padding is
@@ -1485,6 +1571,16 @@ body {
 }
 .side-col-composer {
   --col-w: 48rem;
+  anchor-scope: --queue-overlay;
+}
+/* In a short pane the queue opens over the usual notice position. Follow its top edge
+   without covering Resume or moving the input. Both queue variants hide the closed dialog. */
+.side-col-composer [data-queue-body][role="dialog"]:not([aria-hidden="true"]) {
+  anchor-name: --queue-overlay;
+}
+.side-col-composer:has([data-queue-body][role="dialog"]:not([aria-hidden="true"])) > [data-composer-notice-float] {
+  bottom: anchor(--queue-overlay top, 100%);
+  z-index: 21;
 }
 /* The status row (components/StatusBar) is one 1.5rem line at least, whatever it holds; when narrow it wraps and then
    keeps its tallest height at that width (lib/statusRow useStickyHeight), so the input under it does not move. */
@@ -1699,11 +1795,9 @@ body {
 }
 
 /* ── Timeline intro (v1.12 timeline.intro, docs/desktop-modules.md §19.3) ─────────────────────── */
-/* The session's opening above its first turn: portrait (custom → provider artwork) over the
-   greeting, centred like the launcher's entrance. Its own width drives the narrow behaviour: the
-   portrait shrinks with the reading column and drops out below ~21rem. No CSS size container
-   (lib/sizeFlags): TimelineIntro sets data-compact (≤ 30rem), data-tiny (≤ 21rem) and --cqw (1 % of
-   its width) from a ResizeObserver; the var() fallbacks only cover the first frame. */
+/* The session's opening above its first turn: the greeting, text only (owner 2026-12-04), centred. No CSS size
+   container (lib/sizeFlags): TimelineIntro sets --cqw (1 % of its width) from a ResizeObserver; the var() fallbacks
+   only cover the first frame. */
 .timeline-intro-block {
   display: flex;
   flex-direction: column;
@@ -1712,26 +1806,6 @@ body {
   padding: 0.75rem 0 0.5rem;
   text-align: center;
 }
-.timeline-intro-figure {
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  height: clamp(8.5rem, calc(34 * var(--cqw, 1vw)), 14rem);
-  overflow: hidden;
-  /* The shared lower fade: the figure dissolves into the turns below it. */
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 2.25rem), transparent 100%);
-}
-.timeline-intro-figure img {
-  height: 100%;
-  width: auto;
-  max-width: min(calc(62 * var(--cqw, 1vw)), 24rem);
-  object-fit: contain;
-  object-position: center bottom;
-}
-/* Provider artwork keeps the launcher's monochrome cast; a custom portrait keeps its colours. */
-.timeline-intro-figure.is-provider img {
-  filter: grayscale(1);
-}
 .timeline-intro-greeting {
   max-width: min(calc(88 * var(--cqw, 1vw)), 40rem);
   font-size: clamp(1rem, calc(2.3 * var(--cqw, 1vw)), 1.2rem);
@@ -1739,12 +1813,6 @@ body {
   color: var(--fg-muted);
   text-wrap: balance;
   overflow-wrap: anywhere;
-}
-.timeline-intro[data-compact] .timeline-intro-figure {
-  height: clamp(6.5rem, calc(26 * var(--cqw, 1vw)), 9rem);
-}
-.timeline-intro[data-tiny] .timeline-intro-figure {
-  display: none;
 }
 
 /* Notifications never scroll sideways (components/ClampBox, owner 2026-10-15): inside `.wrap-all`
@@ -1962,6 +2030,24 @@ body {
 }
 :root[data-acrylic-frost][data-card-material="acrylic"]:not([data-edge-to-edge]) :where(.shell-card, .sidebar-card, .shelf-rail-card) {
   backdrop-filter: none;
+}
+/* A card headed by the accent band (lib/pageHeads PAGE_HEAD_BAND, data-head-band): the card paints the band itself, from
+   its outer edge down to the head's height plus its top border, and the head shows it through. The card's background runs
+   under its transparent 1 px border while the head is clipped inside it, so a head painting its own band left a line
+   of the bare card colour above it and beside it, an arc at the rounded corner (white in light, dark in dark; owner
+   2026-12-30). The same translucent tint over the same background (opaque or acrylic) is the band's colour; only these
+   cards and their heads change. After the materials, whose `background` shorthand would reset the image. A band head
+   that does not head a card (a single column's page header) keeps painting its own band. */
+:root .shell-card:has(> [data-head-band]) {
+  background-image: linear-gradient(var(--head-band), var(--head-band));
+  background-origin: border-box;
+  /* --card-border-top: 0 where a card has no top border (components/side/shelfCard.css: under a portrait Rail). */
+  background-size: 100% calc(var(--card-head-h) + var(--card-border-top, 1px));
+  background-repeat: no-repeat;
+  --head-band: color-mix(in oklab, var(--color-accent) 10%, transparent);
+}
+:root .shell-card > [data-head-band] {
+  background-color: transparent;
 }
 /* 窗格铺满时占满整个窗口 (lib/workSurface edgeToEdge): no margins round the cards, no outer radii, no shadows;
    the seams between the cards take the card colour, so the panes read as one surface edge to edge. */
@@ -2277,6 +2363,12 @@ body {
    (--stick-top on its group, set by RosterStick). Off while searching ([data-stick-off]) and in 现在·全部. A stuck header covers the rows under it: the
    sidebar's own background goes under its own, and a tinted header keeps its tint on top of that. */
 nav[data-sidebar-roster="roster"]:not([data-stick-off]) [data-stick] { position: sticky; }
+/* A group's first agent row keeps room for its running ring (docs/ui/sidebar-status.md, 方案一): the ring reaches 3 px (24 px
+   and up: 4 px) past the avatar and the title's band 1 px past its box, more than a one-line or compact row's padding, so the
+   title (z-index 3) covered the ring's top. Always reserved, not only while running: nothing moves when a turn starts.
+   A two-line row's padding already holds it, except at 紧凑 density. */
+nav[data-sidebar-roster] [data-stick] + * > [data-row-key]:first-child { margin-top: 4px; }
+:root:not([data-density="compact"]) nav[data-sidebar-roster] [data-stick] + * > [data-row-im]:first-child { margin-top: 0; }
 /* The list has no padding of its own (its box has: Sidebar data-roster-box), so a stuck header sits exactly where it rests at
    scroll 0 and reaching the top moves nothing (owner 2026-11-19). */
 nav[data-sidebar-roster="roster"]:not([data-stick-off]) [data-stick="edge"] { top: var(--stick-top, 0px); z-index: 3; }
@@ -2301,6 +2393,15 @@ nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-sti
 /* Stacked titles paint over the 「+N」 row (z 4, components/RosterStick), which paints over titles in their place (z 3):
    a title rising out of the bottom stack slides over 「+N」 as 「+N」 slides down into its place (lib/rosterStick moreKeys). */
 nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-stick="edge"][data-stacked] { z-index: 5; }
+/* The top stack is CSS sticky (owner 2026-12-10: 「科研 / 开发」 jumped by a pixel while rows above changed height): each
+   stacking title sticks at its slot (--stick-slot, components/RosterStick) and its group's box reaches past its end
+   by an empty block (--stick-reach, lib/rosterStick stickReach) so the title can stay stuck after its rows scrolled away. The reach is
+   cancelled by an equal negative margin: nothing after the group moves, and the list's scroll range does not grow.
+   The bottom stack stays a scroll-linked slide (lib/rosterStick bottomKeys). */
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) [data-stick="edge"][data-stacked] { position: sticky; top: var(--stick-slot, 0px); }
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) > section[data-stick-reach] { margin-bottom: calc(-1 * var(--stick-reach)); }
+/* In flow, so it counts in the group's content box (a sticky title is held inside that, not its padding); never hit. */
+nav[data-sidebar-roster="roster"][data-stick-js]:not([data-stick-off]) > section[data-stick-reach]::after { content: ""; display: block; height: var(--stick-reach); pointer-events: none; }
 @layer base {
   nav[data-sidebar-roster="roster"] [data-stick] { background-color: var(--bg); }
 }
@@ -2455,3 +2556,21 @@ nav[data-sidebar-roster="roster"] .project-block-tint > .project-block-header[da
 .app-logo-mark {
   filter: var(--app-logo-halo, none);
 }
+
+/* 聊天气泡 (components/SkinnedBubble, module chat-bubbles): a skinned bubble's text colours come from its pack; links
+   and inline code follow it (the pack's link colour, a code background that reads on the pack's body). */
+[data-bubble-skin] a { color: var(--bubble-link, inherit); }
+[data-bubble-skin] :not(pre) > code { color: inherit; background: var(--bubble-code-bg, color-mix(in srgb, currentColor 9%, transparent)); }
+/* Mention chips in a skinned bubble (owner 2026-12-11: @Profile chips were near-white on a light bubble in the dark
+   theme): every chip (`data-mention-chip`: agent, Profile, project, artifact) takes the bubble's link colour, and a
+   boxed chip's fill / border are that colour thinned (like inline code), not the theme accent. Avatars keep theirs;
+   secondary bits (`data-mention-subtle`: 未知, icons) are the chip colour faded. Messages without a bubble are unchanged. */
+[data-bubble-skin] [data-mention-chip] { color: var(--bubble-link, currentColor); }
+[data-bubble-skin] [data-mention-chip="boxed"] {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-color: color-mix(in srgb, currentColor 28%, transparent);
+}
+[data-bubble-skin] :is(button, [role="link"])[data-mention-chip]:hover { background: color-mix(in srgb, currentColor 16%, transparent); }
+[data-bubble-skin] button[data-mention-chip="boxed"]:hover { border-color: color-mix(in srgb, currentColor 45%, transparent); }
+[data-bubble-skin] [data-mention-chip] [data-mention-subtle] { color: color-mix(in srgb, currentColor 70%, transparent); }
+

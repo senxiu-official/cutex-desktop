@@ -4,8 +4,11 @@ import { applyInputLedgerSnapshot, emptyInputLedgerSession } from "../src/render
 import { viewKey } from "../src/renderer/src/lib/viewKey";
 import { clearableUncertain } from "../src/renderer/src/lib/inputLedger/nextUp";
 import { missingTimelineRecords, ownerTimelineEntry, predictedOwnerSurface } from "../src/renderer/src/lib/inputLedger/owner";
+import { composerWork } from "../src/renderer/src/lib/workState";
+import { composerKeyAction, strategyFor } from "../src/renderer/src/lib/sendKeys";
 
 const mock = vi.hoisted(() => ({ calls: [] as { host: string; method: string; args: unknown[] }[], responses: new Map<string, (...args: any[]) => any>(), handlers: new Map<string, (value: any) => void>() }));
+vi.mock("electron", () => ({ BrowserWindow: { getAllWindows: () => [] }, dialog: {}, shell: {} }));
 vi.mock("../src/renderer/src/bridge", () => {
   const apiFor = (host: string) => new Proxy({}, { get: (_, method: string) => (...args: unknown[]) => {
     mock.calls.push({ host, method, args });
@@ -177,6 +180,334 @@ describe("input-disposal-v1: every disposal goes through cutex/input/dispose", (
     await app.getState().dismissInput("cutex.s1", "odd2", "local");
     expect(hasTombstone(mark)).toBe(true);
     app.setState({ inputDisposals: {} }); // stop the background check
+  });
+});
+
+describe("owner-ingress-all-v1 dispatch", () => {
+  const features = new Set(["input-ledger-v1", "owner-ingress-all-v1", "interrupt-send-many-v1"]);
+  const receipt = { disposition: "received", durable: true, appServerAccepted: false, sequence: 12 };
+  const waiting = (id: string) => record(id, { state: "accepted", rev: 8, turnId: "t1", runtimeGeneration: 7, actions: ["interruptSend"] });
+  it.each(["revision_conflict", "owner_required: not authorised", "interrupt_ingress_unavailable",
+    "revision_conflict: request_outcome_unknown", "admission_busy: busy"])("returns only the original refusal (%s), immediately releases the row and never queries", async message => {
+    const id = "refused";
+    app.setState({ features, inputs: { [key]: interruptSeed([waiting(id)]) }, notice: null });
+    const first = new Error(message), second = new Error("owner_required");
+    const reject = vi.fn().mockRejectedValueOnce(first).mockRejectedValueOnce(second);
+    mock.responses.set("inputInterruptSend", reject);
+    mock.responses.set("inputInterruptStatus", () => { throw Error("input_not_found"); });
+    const send = () => app.getState().interruptSendInput("cutex.s1", id, "local");
+    vi.useFakeTimers();
+    try {
+      await expect(send()).rejects.toBe(first);
+      expect(mock.calls.map(c => c.method)).toEqual(["inputInterruptSend"]);
+      await expect(send()).rejects.toBe(second);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mock.calls.map(c => c.method)).toEqual(["inputInterruptSend", "inputInterruptSend"]);
+      expect(reject.mock.calls[0]![2]).not.toBe(reject.mock.calls[1]![2]);
+      expect(app.getState().notice).toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+  it.each(["cutex management API unreachable at host", "read ECONNRESET", "timed out", "request_in_progress: pending",
+    "request_outcome_unknown: no response", "interrupt_send_outcome_unknown: status pending"])("only checks the original interrupt id on %s", async message => {
+    const id = "lost-" + message;
+    const original = waiting(id);
+    app.setState({ features, inputs: { [key]: interruptSeed([original]) }, notice: null });
+    mock.responses.set("inputInterruptSend", () => { throw Error(message); });
+    mock.responses.set("inputInterruptStatus", (_s, requestId) => ({ requestId, sequence: 13,
+      state: "failed", outcome: { code: "revision_conflict", message: "failed", outcomeUnknown: false } }));
+    mock.responses.set("inputGet", () => ({ ledgerEpoch: "e", stateRevision: 1, records: [original], missing: [] }));
+    await expect(app.getState().interruptSendInput("cutex.s1", id, "local")).rejects.toThrow(message);
+    await vi.waitFor(() => expect(mock.calls.map(c => c.method)).toEqual(["inputInterruptSend", "inputInterruptStatus", "inputGet"]));
+    expect(mock.calls[1]?.args[1]).toBe(mock.calls[0]?.args[2]);
+  });
+  it("silently re-reads after handedOff across epochs without applying the other epoch's record", async () => {
+    const original = waiting("epoch");
+    app.setState({ features, inputs: { [key]: interruptSeed([original]) }, notice: null });
+    mock.responses.set("inputInterruptSend", (_s, _p, requestId) => ({ ...receipt, requestId }));
+    mock.responses.set("inputInterruptStatus", (_s, requestId) => ({ requestId, sequence: 12, state: "handedOff",
+      outcome: { ledgerEpoch: "changed", stateRevision: 3, outcome: "interrupted", record: record("epoch", { rev: 20, state: "failed", stateRevision: 3 }) } }));
+    const current = record("epoch", { rev: 9, state: "inContext", stateRevision: 2 });
+    mock.responses.set("inputGet", () => ({ ledgerEpoch: "e", stateRevision: 2, records: [current], missing: [] }));
+    await app.getState().interruptSendInput("cutex.s1", "epoch", "local");
+    await vi.waitFor(() => expect(app.getState().inputs[key]?.records.get("epoch")).toEqual(current));
+    expect(mock.calls.find(c => c.method === "inputGet")?.args).toEqual(["cutex.s1", ["epoch"]]);
+    expect(app.getState().notice).toMatchObject({ tone: "info", agent: key });
+  });
+  it("a held turn can still be stopped before the timeline appears", async () => {
+    const prior = app.getState().sidebar;
+    const id = "cutex.held";
+    vi.useFakeTimers();
+    try {
+      app.setState({ features: new Set([...features, "queue-pause"]),
+        sidebar: { active: [{ cutexSessionId: id, workState: "held" }], retired: [] } as never });
+      await app.getState().interrupt(id, "local");
+      expect(mock.calls.filter(c => c.method === "stopTurn").map(c => c.args)).toEqual([[id]]);
+    } finally {
+      app.setState({ sidebar: prior });
+      vi.useRealTimers();
+    }
+  });
+  it("returns a rich receipt before the point read and never reposts", async () => {
+    app.setState({ features });
+    let finish!: (v: unknown) => void;
+    mock.responses.set("inputGet", () => new Promise(resolve => { finish = resolve; }));
+    const received = { ...receipt, clientUserMessageId: "rich", inputId: "rich" };
+    mock.responses.set("submit", () => received);
+    const result = await app.getState().submit("photo", "interrupt", [{ type: "localImage", path: "/img" }],
+      { clientUserMessageId: "rich", mentionGrants: { version: 1, items: [{ intent: { chipId: "g", recipient: { hostId: "local", sessionId: "cutex.s1" },
+        resource: { kind: "agent", agent: { hostId: "local", sessionId: "cutex.s2" } }, rights: ["see"], duration: "24h" } }] } });
+    expect(result).toEqual(received);
+    expect(app.getState().ledgerOutbox[key]?.[0]).toMatchObject({ ingressSequence: 12, inputId: "rich" });
+    await app.getState().retryLedgerOutbox("cutex.s1", "rich", "local");
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+    finish({ ledgerEpoch: "e", stateRevision: 1, records: [], missing: ["rich"] });
+  });
+  it.each([false, true])("shows receipt before status, coalesces clicks and merges selected ids (many=%s)", async many => {
+    const ids = many ? ["a", "b"] : ["one"];
+    const originals = ids.map(waiting);
+    app.setState({ features, inputs: { [key]: interruptSeed(originals) }, notice: null });
+    let finish!: (v: unknown) => void;
+    mock.responses.set("inputInterruptSend", (_s, _p, requestId) => ({ ...receipt, requestId }));
+    mock.responses.set("inputInterruptStatus", () => new Promise(resolve => { finish = resolve; }));
+    const send = () => app.getState().interruptSendInput("cutex.s1", ids[0]!, "local");
+    expect(await send()).toEqual({ ok: true });
+    expect(app.getState().notice).toMatchObject({ agent: key, tone: "info" });
+    await send();
+    const posts = mock.calls.filter(c => c.method === "inputInterruptSend");
+    expect(posts).toHaveLength(1);
+    const [, params, requestId] = posts[0]!.args;
+    expect(requestId).toBeTypeOf("string");
+    expect(params).toMatchObject(many ? { inputIds: ids } : { inputId: ids[0] });
+    expect(params).not.toHaveProperty("requestId");
+    expect(mock.calls.map(c => c.method)).toEqual(["inputInterruptSend", "inputInterruptStatus"]);
+    expect(mock.calls[1]!.args).toEqual(["cutex.s1", requestId]);
+    const records = ids.map(id => record(id, { state: "inContext", rev: 9, stateRevision: 2, actions: [] }));
+    mock.responses.set("inputGet", () => ({ ledgerEpoch: "e", stateRevision: 1, records: originals, missing: [] }));
+    finish({ requestId, sequence: 12, state: "handedOff", outcome: { ledgerEpoch: "e", stateRevision: 2, outcome: "interrupted",
+      ...(many ? { records, inputIds: ids } : { record: records[0] }) } });
+    await vi.waitFor(() => expect(app.getState().inputs[key]?.records.get(ids[0]!)?.state).toBe("inContext"));
+    for (const r of records) expect(app.getState().inputs[key]?.records.get(r.inputId)).toEqual(r);
+  });
+  it.each(["lost", "bad-id", "wrong-sequence", "wrong-session", "failed", "uncertain"])("never repeats or merges a %s interrupt", async mode => {
+    const original = waiting(mode);
+    app.setState({ features, inputs: { [key]: interruptSeed([original]) }, notice: null });
+    mock.responses.set("inputInterruptSend", (_s, _p, requestId) => {
+      if (mode === "lost") throw new Error("lost response");
+      return { ...receipt, requestId: mode === "bad-id" ? "other" : requestId };
+    });
+    mock.responses.set("inputInterruptStatus", (_s, requestId) => ({ requestId, sequence: mode === "wrong-sequence" ? 13 : 12,
+      ...(mode.startsWith("wrong") ? { state: "handedOff", outcome: { ledgerEpoch: "e", stateRevision: 2, outcome: "interrupted",
+        record: record(mode, { rev: 9, stateRevision: 2, cutexSessionId: mode === "wrong-session" ? "other" : "cutex.s1" }) } }
+        : { state: mode === "failed" ? "failed" : "uncertain", outcome: { code: "refused", message: "failed", outcomeUnknown: mode !== "failed" } }) }));
+    mock.responses.set("inputGet", () => ({ ledgerEpoch: "e", stateRevision: 1, records: [original], missing: [] }));
+    const action = app.getState().interruptSendInput("cutex.s1", mode, "local");
+    if (mode === "lost" || mode === "bad-id") await expect(action).rejects.toThrow();
+    else await action;
+    await vi.waitFor(() => expect(app.getState().notice).toMatchObject({ agent: key, tone: "error" }));
+    expect(app.getState().inputs[key]?.records.get(mode)).toEqual(original);
+    expect(mock.calls.map(c => c.method)).toEqual(["inputInterruptSend", "inputInterruptStatus", "inputGet"]);
+  });
+});
+
+describe("owner-ingress-v1 ledger handoff", () => {
+  const receipt = { disposition: "received", durable: true, clientUserMessageId: "m", inputId: "m", sequence: 12 };
+  const send = () => app.getState().submit("keep this text", "auto", [], { clientUserMessageId: "m" });
+  beforeEach(() => {
+    app.setState({ features: new Set(["input-ledger-v1", "owner-ingress-v1"]) });
+    mock.responses.set("inputGet", (_id, ids) => ({ ledgerEpoch: "e", stateRevision: 1, records: [], missing: ids }));
+  });
+  it.each(["idle", "turn", "queue", "offline", "old"] as const)("negotiates the actual store → main → HTTP request on %s", async mode => {
+    const { DaemonService } = await import("../src/main/daemon");
+    const { CutexClient } = await import("@cutex-desktop/cutex-client");
+    const service = new DaemonService(() => {});
+    const features = ["input-ledger-v1", "owner-admission-held-v1", ...(mode === "old" ? [] : ["owner-ingress-v1"])];
+    const initial = mode === "turn" ? interruptSeed([]) : seed([]);
+    const strategy = mode === "queue" ? "queue" : "auto";
+    if (mode === "offline") app.setState({ inputs: { [key]: { ...initial, delivery: delivery("offline", 1) } } });
+    else app.setState({ inputs: { [key]: initial } });
+    app.setState({ features: new Set(features) });
+    const sent: any[] = [];
+    const optedIn = mode !== "old";
+    const received = optedIn && mode !== "offline";
+    const client = new CutexClient({ baseUrl: "http://private.invalid", token: null }, { fetch: async (_url, init) => {
+      const wire = JSON.parse(String(init?.body));
+      sent.push(wire);
+      const result = received ? receipt : { disposition: "queued", clientUserMessageId: "m" };
+      return Response.json({ cutex: { result: { ...result, input: record("m", { stateRevision: 2 }) } } });
+    } });
+    (service as any).client = client;
+    await (service as any).capabilitiesCache.read(() => Promise.resolve({ featureList: features }));
+    mock.responses.set("submit", service.submit.bind(service));
+    await app.getState().submit("original", strategy, [], { clientUserMessageId: "m" });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ method: "cutex/userInput/submit", params: {
+      clientUserMessageId: "m", strategy, allowHeld: true, input: [{ type: "text", text: "original" }],
+    } });
+    expect(sent[0].params.ingress).toBe(optedIn ? true : undefined);
+    expect(sent[0].params.startIfOffline).toBe(true);
+    expect(app.getState().ledgerOwnerDrafts[key]?.m?.ingressSequence).toBe(received ? 12 : undefined);
+    expect(app.getState().ledgerOutbox[key]).toEqual([]);
+  });
+  it.each(["delayed", "blocked", "unresolved"] as const)("owner ingress HTTP 202 %s preserves a single owner draft and original interrupt", async mode => {
+    const { DaemonService } = await import("../src/main/daemon");
+    const { CutexClient } = await import("@cutex-desktop/cutex-client");
+    const { localSendView } = await import("../src/renderer/src/lib/inputLedger/nextUpRegistry");
+    const service = new DaemonService(() => {});
+    const sent: any[] = [];
+    const waits: number[] = [];
+    let successful = 0;
+    const client = new CutexClient({ baseUrl: "http://private.invalid", token: null }, {
+      capacityRetryDelaysMs: [1], sleep: async ms => {
+        waits.push(ms);
+        expect(app.getState().ledgerOutbox[key]).toMatchObject([{ inputId: "m", text: "keep me", phase: "sending" }]);
+      },
+      fetch: async (_url, init) => {
+        const wire = JSON.parse(String(init?.body));
+        sent.push(wire);
+        if (mode === "delayed" && sent.length === 2) {
+          successful++;
+          return Response.json({ contractVersion: 2, requestId: wire.requestId, cutex: {
+            result: { disposition: "started", clientUserMessageId: "m", input: record("m", { stateRevision: 2, state: "accepted" }) },
+          } });
+        }
+        const details = mode === "unresolved" ? { delivery: "unknown", retryAfterMs: 250 } : { reason: "ownerIngress", retryAfterMs: 250 };
+        return Response.json({ contractVersion: 2, requestId: wire.requestId, error: {
+          source: "cutex", code: "user_input_in_progress", retryable: true, message: "pending", details,
+        } }, { status: 202 });
+      },
+    });
+    (service as any).client = client;
+    mock.responses.set("submit", service.submit.bind(service));
+    await app.getState().submit("keep me", "interrupt", [], { clientUserMessageId: "m" });
+    expect(sent).toHaveLength(mode === "unresolved" ? 1 : 2);
+    expect(sent[0].params).toMatchObject({ clientUserMessageId: "m", strategy: "interrupt" });
+    if (sent.length === 2) expect(sent[1]).toEqual(sent[0]);
+    expect(waits).toEqual(mode === "unresolved" ? [] : [250]);
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+    const drafts = app.getState().ledgerOutbox[key]!;
+    if (mode === "delayed") {
+      expect(successful).toBe(1);
+      expect(drafts).toEqual([]);
+      expect(app.getState().inputs[key]!.records.get("m")?.state).toBe("accepted");
+    } else {
+      expect(successful).toBe(0);
+      expect(drafts).toMatchObject([{ inputId: "m", text: "keep me", strategy: "interrupt", phase: "unconfirmed" }]);
+      expect(drafts[0]!.error).toContain("user_input_in_progress");
+      if (mode === "blocked") expect(drafts[0]!.error).toContain("ownerIngress:250");
+      const view = localSendView(drafts[0]!.phase, drafts[0]!.error);
+      expect(view.state).toBe(mode === "blocked" ? "failed" : "unconfirmed");
+      expect(view.buttons).toContain("retry");
+    }
+  });
+  it.each([false, true])("owner ingress HTTP 503 exhausts the submit budget without clearing a previous unknown (%s)", async lost => {
+    const { DaemonService } = await import("../src/main/daemon");
+    const { CutexClient } = await import("@cutex-desktop/cutex-client");
+    const { localSendView } = await import("../src/renderer/src/lib/inputLedger/nextUpRegistry");
+    const service = new DaemonService(() => {});
+    const sent: any[] = [];
+    const waits: number[] = [];
+    (service as any).client = new CutexClient({ baseUrl: "http://private.invalid", token: null }, {
+      capacityRetryDelaysMs: [1], sleep: async ms => { waits.push(ms); },
+      fetch: async (_url, init) => {
+        const wire = JSON.parse(String(init?.body));
+        sent.push(wire);
+        if (lost && sent.length === 1) throw new Error("connection reset");
+        return Response.json({ contractVersion: 2, requestId: wire.requestId, error: {
+          source: "cutex", code: "owner_input_backlog_pending", retryable: true, message: "pending",
+          details: { reason: "ownerIngress", retryAfterMs: 500 },
+        } }, { status: 503 });
+      },
+    });
+    mock.responses.set("submit", service.submit.bind(service));
+    await app.getState().submit("keep me", "interrupt", [], { clientUserMessageId: "m" });
+    if (lost) await app.getState().retryLedgerOutbox("cutex.s1", "m", "local");
+    expect(waits).toEqual([500]);
+    expect(sent).toHaveLength(lost ? 3 : 2);
+    expect(sent.every(wire => wire.params.clientUserMessageId === "m")).toBe(true);
+    expect(sent.at(-1)).toEqual(sent.at(-2));
+    const drafts = app.getState().ledgerOutbox[key]!;
+    expect(drafts).toMatchObject([{ inputId: "m", text: "keep me", phase: "unconfirmed" }]);
+    if (!lost) expect(drafts[0]!.error).toBe("owner_input_backlog_pending:ownerIngress:500");
+    expect(localSendView(drafts[0]!.phase, drafts[0]!.error).state).toBe(lost ? "unconfirmed" : "failed");
+  });
+  it("owner ingress retains uncertainty across intermediate refusals until a record arrives", async () => {
+    const { localSendView } = await import("../src/renderer/src/lib/inputLedger/nextUpRegistry");
+    mock.responses.set("submit", () => { throw new Error("read ECONNRESET"); });
+    await send();
+    for (const failure of ["connect ECONNREFUSED", "admission_busy: retry later", "idempotency_capacity_exceeded: full", "owner_input_backlog_pending:ownerIngress:500"]) {
+      mock.responses.set("submit", () => { throw new Error(failure); });
+      await app.getState().retryLedgerOutbox("cutex.s1", "m", "local");
+      const draft = app.getState().ledgerOutbox[key]![0]!;
+      expect(draft.inputId).toBe("m");
+      expect(localSendView(draft.phase, draft.error).state).toBe("unconfirmed");
+    }
+    mock.responses.set("inputList", () => ({ ledgerEpoch: "e", stateRevision: 2, records: [record("m", { state: "failed", reason: "admission_timeout", stateRevision: 2 })], delivery: delivery("idle", 2), complete: true }));
+    await app.getState().refreshInputs("cutex.s1", "local");
+    expect(app.getState().ledgerOutbox[key]).toEqual([]);
+    expect(app.getState().inputs[key]!.records.get("m")?.state).toBe("failed");
+  });
+  it("owner ingress retry lookup cannot resend a draft hidden by the owner", async () => {
+    mock.responses.set("submit", () => { throw new Error("read ECONNRESET"); });
+    await send();
+    let finish!: (value: unknown) => void;
+    mock.responses.set("inputGet", () => new Promise(resolve => { finish = resolve; }));
+    const retry = app.getState().retryLedgerOutbox("cutex.s1", "m", "local");
+    await Promise.resolve();
+    expect(app.getState().discardLedgerOutbox("cutex.s1", "m", "local")).toBe(true);
+    finish({ ledgerEpoch: "e", stateRevision: 1, records: [], missing: ["m"] });
+    await retry;
+    expect(mock.calls.filter(call => call.method === "submit")).toHaveLength(1);
+    expect(app.getState().ledgerOutbox[key]).toEqual([]);
+  });
+  it("keeps the receipt without a mirror and hands off once to the later record", async () => {
+    mock.responses.set("submit", () => receipt);
+    expect(await send()).toEqual(receipt);
+    await vi.waitFor(() => expect(mock.calls.some(c => c.method === "inputGet")).toBe(true));
+    expect(app.getState().ledgerOutbox[key]).toMatchObject([{ text: "keep this text", ingressSequence: 12, phase: "sending" }]);
+    await app.getState().retryLedgerOutbox("cutex.s1", "m", "local");
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+    mock.responses.set("inputList", () => ({ ledgerEpoch: "e", stateRevision: 2, records: [record("m", { state: "failed", reason: "admission_timeout", stateRevision: 2 })], delivery: delivery("idle", 2), complete: true }));
+    await app.getState().refreshInputs("cutex.s1", "local");
+    expect(app.getState().ledgerOutbox[key]).toEqual([]);
+    expect(app.getState().inputs[key]!.records.get("m")?.state).toBe("failed");
+  });
+  it("returns promptly even if the mirror cannot be fetched", async () => {
+    mock.responses.set("inputGet", () => { throw new Error("connection lost"); });
+    mock.responses.set("submit", () => receipt);
+    expect(await send()).toEqual(receipt);
+    expect(app.getState().ledgerOutbox[key]?.[0]?.ingressSequence).toBe(12);
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+  });
+  it("uses the verified mirror without creating a second bubble", async () => {
+    mock.responses.set("submit", () => ({ ...receipt, input: record("m", { stateRevision: 2 }) }));
+    await send();
+    expect(app.getState().ledgerOutbox[key]).toEqual([]);
+    expect(app.getState().ledgerOwnerDrafts[key]?.m?.ingressSequence).toBe(12);
+    expect(app.getState().inputs[key]!.records.get("m")?.state).toBe("received");
+    expect(mock.calls.some(c => c.method === "inputGet")).toBe(false);
+  });
+  it.each([{ sequence: -1 }, { durable: false }, { inputId: "another" }, { clientUserMessageId: "another" },
+    { input: record("m", { cutexSessionId: "other" }) }, { input: record("other") }])("never merges the mirror of an invalid receipt %j", async patch => {
+    mock.responses.set("submit", () => ({ ...receipt, input: record("m"), ...patch }));
+    expect(await send()).toBeNull();
+    expect(app.getState().ledgerOutbox[key]).toMatchObject([{ text: "keep this text", phase: "unconfirmed" }]);
+    expect(app.getState().ledgerOutbox[key]?.[0]?.error).toContain("request_outcome_unknown");
+    expect(app.getState().ledgerOwnerDrafts[key]?.m?.ingressSequence).toBeUndefined();
+    expect(app.getState().inputs[key]!.records.has("m")).toBe(false);
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+    expect(mock.calls.find(c => c.method === "inputGet")?.args).toEqual(["cutex.s1", ["m"]]);
+  });
+  it("ignores the earlier received revision when a new state beats the POST", async () => {
+    let finish!: (value: unknown) => void;
+    mock.responses.set("submit", () => new Promise(resolve => { finish = resolve; }));
+    const pending = send();
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    mock.responses.set("inputList", () => ({ ledgerEpoch: "e", stateRevision: 3, records: [record("m", { state: "inContext", rev: 3, stateRevision: 3 })], delivery: delivery("idle", 3), complete: true }));
+    await app.getState().refreshInputs("cutex.s1", "local");
+    finish({ ...receipt, input: record("m", { stateRevision: 2 }) });
+    await pending;
+    expect(app.getState().inputs[key]!.records.get("m")?.state).toBe("inContext");
+    expect(app.getState().ledgerOutbox[key]).toEqual([]);
   });
 });
 
@@ -524,5 +855,178 @@ describe("057 per-notice hold", () => {
     app.setState({ inputs: { [key]: seed([record("notice", { kind: "systemNotice", reason: "ownerPause", surface: "nextUp", actions: [] })]) } });
     await app.getState().holdInput("cutex.s1", "notice", false, "local");
     expect(mock.calls.some(c => c.method === "inputHold")).toBe(false);
+  });
+});
+
+describe("input-skip-wait-v1 立即插入", () => {
+  const wake = (patch = {}) => record("wake", { kind: "agentMessage", surface: "nextUp", state: "waiting", reason: "afterTurn", rev: 4, actions: ["hold", "dismiss"], ...patch });
+  it("sends the record CAS and keeps the host's answer", async () => {
+    const before = wake();
+    const after = { ...before, rev: 5, stateRevision: 2, wakeSchedule: { nextStepAt: "2026-12-10T00:00:00Z", waitSecs: 120, capability: "soon", timing: "nextStep" } } as typeof before;
+    app.setState({ features: new Set(["input-ledger-v1", "input-skip-wait-v1"]), inputs: { [key]: seed([before]) } });
+    mock.responses.set("inputSkipWait", () => ({ ledgerEpoch: "e", stateRevision: 2, outcome: "nextStep", record: after }));
+    mock.responses.set("inputGet", () => ({ ledgerEpoch: "e", stateRevision: 2, records: [after], missing: [] }));
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: true });
+    expect(mock.calls.find(c => c.method === "inputSkipWait")?.args).toEqual(["cutex.s1", { inputId: "wake", expectedRev: 4 }]);
+    expect(app.getState().inputs[key]!.records.get("wake")).toEqual(after);
+  });
+  it("never calls an older host, the owner's own message or a row no longer waiting", async () => {
+    app.setState({ features: new Set(["input-ledger-v1"]), inputs: { [key]: seed([wake()]) } });
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: false, reason: "featureOff" });
+    app.setState({ features: new Set(["input-ledger-v1", "input-skip-wait-v1"]), inputs: { [key]: seed([wake({ kind: "owner" })]) } });
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: false, reason: "notOffered" });
+    app.setState({ inputs: { [key]: seed([wake({ state: "accepted", reason: null })]) } });
+    expect(await app.getState().skipWaitInput("cutex.s1", "wake", "local")).toEqual({ ok: false, reason: "notOffered" });
+    expect(mock.calls.some(c => c.method === "inputSkipWait")).toBe(false);
+  });
+});
+
+describe("work at send time while the sidebar read is coalesced", () => {
+  const id = "cutex.s1";
+  const time = (ms: number) => new Date(Date.UTC(2026, 11, 27) + ms).toISOString();
+  const turn = (turnId: string) => ({ turnId, kind: "owner" as const, askId: null, startedAt: time(100), inputIds: [] });
+  const sidebar = (activeTurnId: string, workState: string, at: number) => ({
+    active: [{ cutexSessionId: id, displayName: "Agent", groups: [], native: { threadId: "main" }, workState, observedAt: time(at),
+      runtime: { status: "online", appServerConnected: true, runtimeGeneration: 1, activeTurnId, workState,
+        activeTurnObservedAt: time(at), lastEventAt: time(at) } }],
+    retired: [], projects: null, hostRows: {},
+  });
+  async function receive(next: ReturnType<typeof delivery>) {
+    mock.responses.set("inputList", () => ({ ledgerEpoch: "e", stateRevision: next.stateRevision, records: [], delivery: next, complete: true }));
+    await app.getState().refreshInputs(id, "local");
+  }
+  function atClick(turnId: string, workState: string) {
+    const state = app.getState();
+    const row = state.sidebar!.active[0]!;
+    expect(row).toMatchObject({ workState, runtime: { activeTurnId: turnId, workState } });
+    const observed = state.inputs[key]!.delivery;
+    expect(observed?.turn?.turnId).toBe(turnId);
+    return composerWork(row, observed, false);
+  }
+  afterEach(() => { app.setState({ sidebar: null }); });
+  it.each(["delta first", "ledger first"])("uses the new turn before the sidebar read finishes (%s)", async order => {
+    vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => queueMicrotask(() => run(0)));
+    const hosts = { active: "local", hosts: [] };
+    mock.responses.set("hosts", () => hosts);
+    app.setState({ hosts: hosts as never });
+    app.getState().init();
+    const stale = sidebar("previous", "held", 10);
+    app.setState({ sidebar: stale as never, selectedId: null });
+    const turnId = order;
+    const delta = () => mock.handlers.get("hostEvent")!({ hostId: "local", envelope: {
+      cutexSessionId: id, receivedAt: time(order === "delta first" ? 110 : 150), correlation: { runtimeGeneration: 1 },
+      native: { kind: "notification", message: { method: "item/agentMessage/delta", params: { turnId, threadId: "main", delta: "text" } } },
+    } });
+    if (order === "delta first") delta();
+    app.setState({ selectedId: id });
+    await receive(delivery("turn", 2, { turn: turn(turnId), observedAt: time(140) }));
+    if (order === "ledger first") {
+      // A turn alone routes the send but does not prove generation.
+      expect(atClick(turnId, "unknown")).toEqual({ busy: true, held: false });
+      delta();
+    }
+    const work = atClick(turnId, "generating");
+    expect(work).toEqual({ busy: true, held: false });
+    expect(strategyFor("send", work.busy)).toBe("queue");
+    expect(strategyFor("steer", work.busy)).toBe("auto");
+    mock.responses.set("sidebar", () => ({ ...stale, active: [{ ...stale.active[0], displayName: "Refreshed" }] }));
+    await app.getState().refreshSidebar();
+    expect(app.getState().sidebar!.active[0]!.displayName).toBe("Refreshed");
+    expect(atClick(turnId, "generating")).toEqual(work);
+  });
+  it.each([false, true])("reads a missed live-only delta once without blocking a send, paused before reply = %s", async paused => {
+    const turnId = paused ? "missed-pause" : "missed";
+    app.setState({ sidebar: sidebar("old", "idle", 10) as never, view: { kind: "conversation" } });
+    let finish!: (state: string) => void;
+    mock.responses.set("sessionWork", () => new Promise(resolve => { finish = resolve; }));
+    await receive(delivery("turn", 2, { turn: turn(turnId), observedAt: time(140) }));
+    await receive(delivery("turn", 3, { turn: turn(turnId), observedAt: time(150) }));
+    expect(mock.calls.filter(c => c.method === "sessionWork")).toEqual([{ host: "local", method: "sessionWork", args: [id, 1, turnId] }]);
+    expect(strategyFor("send", atClick(turnId, "unknown").busy)).toBe("queue");
+    if (paused) await receive(delivery("held", 4, { turn: turn(turnId), reason: "paused", observedAt: time(160) }));
+    finish("generating");
+    await vi.waitFor(() => expect(atClick(turnId, paused ? "held" : "generating")).toEqual({ busy: !paused, held: paused }));
+  });
+  it("replays held → held-image → held-mention with an early null and no sidebar confirmation until after the click", async () => {
+    vi.useFakeTimers();
+    try {
+      const hosts = { active: "local", hosts: [] };
+      mock.responses.set("hosts", () => hosts);
+      app.setState({ hosts: hosts as never, sidebar: sidebar("old", "idle", 1) as never, view: { kind: "conversation" } });
+      app.getState().init();
+      let rev = 1;
+      const strategies = [];
+      for (const [i, turnId] of ["held", "held-image", "held-mention"].entries()) {
+        const base = (i + 1) * 1000;
+        const start = Date.now();
+        const active = { ...turn(turnId), startedAt: time(base) };
+        const advance = (at: number) => vi.advanceTimersByTimeAsync(at - (Date.now() - start));
+        const reads: string[] = [];
+        mock.responses.set("sessionWork", (_id: string, gen: number, requested: string) => {
+          reads.push(gen + "/" + requested);
+          const result = !i || Date.now() - start >= 351 ? "held" : null;
+          return new Promise(resolve => setTimeout(() => resolve(result), 18));
+        });
+        // T4: start -427, delivery -395, waiting call -218, Management held -76.
+        await advance(32);
+        await receive(delivery("turn", ++rev, { turn: active, observedAt: time(base + 4) }));
+        await advance(209);
+        if (i) expect(atClick(turnId, "unknown").busy).toBe(true);
+        if (i === 2) {
+          const gate = { hostId: "local", envelope: { cutexSessionId: id, receivedAt: time(base + 209), correlation: { runtimeGeneration: 1 },
+            native: { kind: "notification", message: { method: "thread/toolGate/changed", params: { threadId: "main", held: true,
+              waiting: [{ callId: "wait", turnId, threadId: "main", tool: "shell" }] } } } } };
+          mock.handlers.get("hostEvent")!(gate);
+          mock.handlers.get("hostEvent")!(gate);
+        }
+        // Still a turn, no held ledger yet. The middle case has only the ledger signal.
+        await advance(233);
+        await receive(delivery("turn", ++rev, { turn: active, observedAt: time(base + 4) }));
+        await advance(427);
+        const work = atClick(turnId, "held");
+        expect(work).toEqual({ busy: false, held: true });
+        strategies.push(strategyFor("send", work.busy));
+        expect(reads).toEqual(Array(i ? 4 : 1).fill("1/" + turnId));
+        await advance(476);
+        await receive(delivery("idle", ++rev, { observedAt: time(base + 476) }));
+      }
+      expect(strategies).toEqual(["auto", "auto", "auto"]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("bounds repeated unknown reads and stops retrying as soon as the ledger holds the turn", async () => {
+    vi.useFakeTimers();
+    try {
+      app.setState({ sidebar: sidebar("old", "idle", 10) as never, view: { kind: "conversation" } });
+      mock.responses.set("sessionWork", () => null);
+      const reads = () => mock.calls.filter(c => c.method === "sessionWork").length;
+      for (let rev = 2; rev < 18; rev++) {
+        await receive(delivery("turn", rev, { turn: turn("pending"), observedAt: time(110 + rev) }));
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(reads()).toBe(5);
+      const active = { ...turn("now-held"), startedAt: time(220) };
+      await receive(delivery("turn", 18, { turn: active, observedAt: time(220) }));
+      await vi.advanceTimersByTimeAsync(1);
+      await receive(delivery("turn", 19, { turn: active, observedAt: time(230) }));
+      await receive(delivery("held", 20, { turn: active, reason: "paused", observedAt: time(240) }));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(reads()).toBe(7);
+      expect(atClick("now-held", "held")).toEqual({ busy: false, held: true });
+    } finally { vi.useRealTimers(); }
+  });
+  it("keeps Stop but sends auto for held/paused even after an unknown read of that turn", async () => {
+    const snapshot = sidebar("paused", "unknown", 100);
+    app.setState({ sidebar: snapshot as never });
+    await receive(delivery("held", 2, { turn: turn("paused"), reason: "paused", observedAt: time(200) }));
+    const work = atClick("paused", "held");
+    expect(work).toEqual({ busy: false, held: true });
+    expect(strategyFor("send", work.busy)).toBe("auto");
+    expect(composerKeyAction("cli", { key: "Escape", ctrl: false, shift: false },
+      { ...work, hasContent: true, pendingSteers: 0, collapsedSelection: true })).toBe("interrupt");
+    mock.responses.set("sidebar", () => ({ ...snapshot, active: [{ ...snapshot.active[0], observedAt: time(300) }] }));
+    await app.getState().refreshSidebar();
+    expect(app.getState().sidebar!.active[0]!.observedAt).toBe(time(300));
+    expect(atClick("paused", "held")).toEqual(work);
   });
 });

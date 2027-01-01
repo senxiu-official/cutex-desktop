@@ -7,6 +7,7 @@ const subThreads: Record<string, unknown> = {
   "thread-sub-explorer": {
     thread: {
       id: "thread-sub-explorer",
+      model: "gpt-5.4",
       // cute-codex names each spawned sub-agent (Thread.agentNickname / agentRole): 「Euclid · explorer」.
       agentNickname: "Euclid",
       agentRole: "explorer",
@@ -101,7 +102,7 @@ function staleParentThread(): unknown {
           completedAt: now - 700,
           items: [
             { type: "userMessage", id: "fig-u1", content: [{ type: "text", text: "图 3 的置信带不对，派个子 agent 重画，你先核对图 1、2。" }] },
-            { type: "collabAgentToolCall", id: "fig-s1", tool: "spawnAgent", status: "completed", senderThreadId: `thread-${STALE_PARENT}`, receiverThreadIds: [STALE_CHILD], prompt: staleTask, model: null, reasoningEffort: null, agentsStates: { [STALE_CHILD]: { status: "pendingInit", message: null } } },
+            { type: "collabAgentToolCall", id: "fig-s1", tool: "spawnAgent", status: "completed", senderThreadId: `thread-${STALE_PARENT}`, receiverThreadIds: [STALE_CHILD], prompt: staleTask, model: "gpt-5.4", reasoningEffort: "low", agentsStates: { [STALE_CHILD]: { status: "pendingInit", message: null } } },
             { type: "agentMessage", id: "fig-a1", text: "已派出子 agent 重画图 3，我先核对图 1、2 的坐标轴。" },
           ],
         },
@@ -170,7 +171,7 @@ export const mock: ModuleMock = {
     async subAgentThread(sessionId, threadId, opts) {
       const r = (threadId === STALE_CHILD ? staleChildThread(core.runtimeGeneration(sessionId)) : subThreads[threadId]) as { thread: Record<string, unknown> } | undefined;
       if (!r) throw new Error("unknown sub-agent thread");
-      return opts?.includeTurns === false ? { thread: { ...r.thread, turns: [] } } : r;
+      return opts?.mode === "light" ? { thread: { ...r.thread, turns: [] } } : r;
     },
   }),
 };

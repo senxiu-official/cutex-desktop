@@ -3,6 +3,8 @@
 // the edge of the float its anchor sits in, gone on a press / Esc / scroll, and in a second window too.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installTips, placeTip, tipSuppressed, TIP_DELAY } from "../src/renderer/src/lib/tips";
+import { act, createElement as h } from "react";
+import { createRoot, type Root } from "react-dom/client";
 
 const VIEW = { width: 1200, height: 800 };
 const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect;
@@ -204,5 +206,268 @@ describe("installTips", () => {
     expect(tip()?.textContent).toBe("设置");
     expect(tip()?.ownerDocument).toBe(win.document);
     expect(document.querySelector("[data-tip-shown]")).toBeNull();
+  });
+});
+
+// Owner 2026-12-23: a native `title` showed the OS tooltip (a white box) next to the app's own tips. lib/tips borrows
+// the title while the pointer / keyboard focus is on the element (the OS draws nothing), shows it as the app tip, and
+// gives it back when both leave; names stay for assistive technology; SVG, frames, empty titles and the page <title>
+// stay native; a title that repeats the element's text shows only while that text is cut off.
+describe("native titles as app tips", () => {
+  let detach: () => void = () => {};
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    detach();
+    vi.useRealTimers();
+  });
+  const over = (el: Element) => el.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
+  const out = (el: Element, to: Element = document.body) => el.dispatchEvent(new window.MouseEvent("pointerout", { bubbles: true, relatedTarget: to }));
+  const tip = () => document.querySelector<HTMLElement>("[data-tip-shown]");
+
+  it("borrows the title on hover (no OS tooltip), shows it as the app tip, gives it back on leave", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<button id="b" title="复制链接">Copy</button>`;
+    const b = document.getElementById("b")!;
+    over(b);
+    expect(b.hasAttribute("title")).toBe(false);
+    expect(b.getAttribute("data-tip-title")).toBe("复制链接");
+    // A named element: the title was its description, and stays one.
+    expect(b.getAttribute("aria-description")).toBe("复制链接");
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(tip()?.textContent).toBe("复制链接");
+    out(b);
+    expect(tip()).toBeNull();
+    expect(b.getAttribute("title")).toBe("复制链接");
+    expect(b.hasAttribute("data-tip-title")).toBe(false);
+    expect(b.hasAttribute("aria-description")).toBe(false);
+  });
+
+  it("an icon button keeps its name (the title) while it is borrowed", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<button id="b" title="关闭"><svg></svg></button>`;
+    const b = document.getElementById("b")!;
+    over(b);
+    expect(b.getAttribute("aria-label")).toBe("关闭");
+    out(b);
+    expect(b.hasAttribute("aria-label")).toBe(false);
+    expect(b.getAttribute("title")).toBe("关闭");
+    // Its own aria-label is never touched.
+    document.body.innerHTML = `<button id="c" title="关闭窗口" aria-label="关闭"><svg></svg></button>`;
+    const c = document.getElementById("c")!;
+    over(c);
+    expect(c.getAttribute("aria-label")).toBe("关闭");
+    out(c);
+    expect(c.getAttribute("aria-label")).toBe("关闭");
+  });
+
+  it("titled ancestors are borrowed too (the OS would fall back to them) and come back", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<div id="row" title="整行说明"><button id="b" title="按钮说明">B</button><span id="plain">x</span></div>`;
+    const row = document.getElementById("row")!, b = document.getElementById("b")!;
+    over(b);
+    expect(row.hasAttribute("title")).toBe(false);
+    expect(b.hasAttribute("title")).toBe(false);
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(tip()?.textContent).toBe("按钮说明");
+    // To the row's own text: the button's title comes back, the row's stays borrowed and is the tip.
+    out(b, document.getElementById("plain")!);
+    over(document.getElementById("plain")!);
+    expect(b.getAttribute("title")).toBe("按钮说明");
+    expect(row.hasAttribute("title")).toBe(false);
+    out(row);
+    expect(row.getAttribute("title")).toBe("整行说明");
+  });
+
+  it("a re-render that sets the title again while hovered is borrowed too, and the newer value is what comes back", async () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<button id="b" title="旧">B</button>`;
+    const b = document.getElementById("b")!;
+    over(b);
+    b.setAttribute("title", "新");
+    await Promise.resolve();
+    expect(b.hasAttribute("title")).toBe(false);
+    expect(b.getAttribute("data-tip-title")).toBe("新");
+    out(b);
+    expect(b.getAttribute("title")).toBe("新");
+  });
+
+  it("a press keeps the title away until the pointer leaves; keyboard focus shows it and blur gives it back", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<button id="b" title="刷新">R</button>`;
+    const b = document.getElementById("b")!;
+    over(b);
+    b.dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true }));
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(tip()).toBeNull();
+    expect(b.hasAttribute("title")).toBe(false);
+    out(b);
+    expect(b.getAttribute("title")).toBe("刷新");
+  });
+
+  it("left native: empty titles, frames, SVG, and nothing outside the hovered chain", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<button id="empty" title="">E</button><iframe id="frame" title="预览"></iframe><svg id="svg"><g id="g" title="图"></g></svg><button id="other" title="别处">O</button>`;
+    for (const id of ["empty", "frame", "g"]) over(document.getElementById(id)!);
+    expect(document.getElementById("empty")!.getAttribute("title")).toBe("");
+    expect(document.getElementById("frame")!.getAttribute("title")).toBe("预览");
+    expect(document.getElementById("g")!.getAttribute("title")).toBe("图");
+    expect(document.getElementById("other")!.getAttribute("title")).toBe("别处");
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(tip()).toBeNull();
+  });
+
+  it("a title that repeats the element's own text: a tip only while the text is cut off", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<span id="name" title="很长的智能体名字">很长的智能体名字</span>`;
+    const name = document.getElementById("name")!;
+    over(name);
+    expect(name.hasAttribute("title")).toBe(false);
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(tip()).toBeNull();
+    out(name);
+    Object.defineProperty(name, "scrollWidth", { configurable: true, value: 300 });
+    Object.defineProperty(name, "clientWidth", { configurable: true, value: 120 });
+    vi.advanceTimersByTime(1000);
+    over(name);
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(tip()?.textContent).toBe("很长的智能体名字");
+  });
+
+  it("a data-tip inside a titled element: the data-tip shows and the outer title does not reach the OS", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<div id="card" title="卡片"><button id="b" data-tip="打开">B</button></div>`;
+    const card = document.getElementById("card")!;
+    over(document.getElementById("b")!);
+    expect(card.hasAttribute("title")).toBe(false);
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(tip()?.textContent).toBe("打开");
+    out(document.getElementById("b")!);
+    expect(card.getAttribute("title")).toBe("卡片");
+  });
+
+  it("detaching gives every borrowed title back", () => {
+    detach = installTips(window);
+    document.body.innerHTML = `<button id="b" title="设置">S</button>`;
+    over(document.getElementById("b")!);
+    detach();
+    detach = () => {};
+    expect(document.getElementById("b")!.getAttribute("title")).toBe("设置");
+  });
+});
+
+// Review of bd7ed8f64 (review-app-tips-bd7ed8f6.md): React re-renders while a title is borrowed.
+describe("borrowed titles under React re-renders", () => {
+  let detach: () => void = () => {};
+  let host: HTMLDivElement;
+  let root: Root;
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    vi.useFakeTimers();
+    host = document.createElement("div");
+    document.body.replaceChildren(host);
+    root = createRoot(host);
+    detach = installTips(window);
+  });
+  afterEach(() => {
+    act(() => root.unmount());
+    detach();
+    vi.useRealTimers();
+  });
+  const over = (el: Element) => el.dispatchEvent(new window.MouseEvent("pointerover", { bubbles: true }));
+  const out = (el: Element) => el.dispatchEvent(new window.MouseEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+  // MutationObserver callbacks are microtasks.
+  const render = async (node: ReturnType<typeof h>) => {
+    await act(async () => root.render(node));
+    await act(async () => {});
+  };
+  const button = () => host.querySelector("button")!;
+
+  it("what was lent follows a title that changes, and none of it stays after leaving", async () => {
+    const Mute = ({ t }: { t: string }) => h("button", { title: t }, h("svg"));
+    await render(h(Mute, { t: "静音" }));
+    over(button());
+    expect(button().getAttribute("aria-label")).toBe("静音");
+    await render(h(Mute, { t: "取消静音" }));
+    expect(button().getAttribute("data-tip-title")).toBe("取消静音");
+    expect(button().getAttribute("aria-label")).toBe("取消静音");
+    out(button());
+    expect(button().getAttribute("title")).toBe("取消静音");
+    expect(button().hasAttribute("aria-label")).toBe(false);
+    // A named element: the lent description follows and goes the same way; its own aria-label is untouched.
+    const Address = ({ t }: { t: string }) => h("button", { title: t, "aria-label": "地址" }, h("svg"));
+    await render(h(Address, { t: "显示地址" }));
+    over(button());
+    expect(button().getAttribute("aria-description")).toBe("显示地址");
+    await render(h(Address, { t: "隐藏地址" }));
+    expect(button().getAttribute("aria-description")).toBe("隐藏地址");
+    out(button());
+    expect(button().hasAttribute("aria-description")).toBe(false);
+    expect(button().getAttribute("aria-label")).toBe("地址");
+  });
+
+  it("a title its owner removes while borrowed is not given back", async () => {
+    const Restart = ({ busy }: { busy: boolean }) => h("button", { title: busy ? "运行中，稍后再试" : undefined }, "重启");
+    await render(h(Restart, { busy: true }));
+    over(button());
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(document.querySelector("[data-tip-shown]")?.textContent).toBe("运行中，稍后再试");
+    await render(h(Restart, { busy: false }));
+    expect(button().hasAttribute("data-tip-title")).toBe(false);
+    expect(button().hasAttribute("aria-description")).toBe(false);
+    vi.advanceTimersByTime(300);
+    expect(document.querySelector("[data-tip-shown]")).toBeNull();
+    out(button());
+    expect(button().hasAttribute("title")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(button(), "removeAttribute")).toBe(false);
+    // Set again later: React writes it, and it is a title like any other.
+    await render(h(Restart, { busy: true }));
+    expect(button().getAttribute("title")).toBe("运行中，稍后再试");
+  });
+
+  it("a removed title that comes back while still borrowed is borrowed and lent again", async () => {
+    const Icon = ({ t }: { t?: string }) => h("button", { title: t }, h("svg"));
+    await render(h(Icon, { t: "复制" }));
+    over(button());
+    await render(h(Icon, {}));
+    expect(button().hasAttribute("aria-label")).toBe(false);
+    await render(h(Icon, { t: "已复制" }));
+    expect(button().hasAttribute("title")).toBe(false);
+    expect(button().getAttribute("aria-label")).toBe("已复制");
+    out(button());
+    expect(button().getAttribute("title")).toBe("已复制");
+    expect(button().hasAttribute("aria-label")).toBe(false);
+  });
+
+  it("a name from a <label> or alt stays the name; the title is lent as the description", async () => {
+    await render(h("div", null,
+      h("label", { htmlFor: "port" }, "端口"), h("input", { id: "port", title: "1024–65535" }),
+      h("label", null, "主机", h("input", { id: "host", title: "名称或地址" })),
+      h("img", { id: "face", alt: "头像", title: "Alice" }),
+    ));
+    for (const id of ["port", "host", "face"]) {
+      const el = document.getElementById(id)!;
+      over(el);
+      expect(el.hasAttribute("aria-label")).toBe(false);
+      expect(el.getAttribute("aria-description")).toBe(el.getAttribute("data-tip-title"));
+      out(el);
+      expect(el.hasAttribute("aria-description")).toBe(false);
+    }
+  });
+
+  it("a tip that repeats the element's name is not linked as its description too", async () => {
+    await render(h("button", { title: "关闭" }, h("svg")));
+    over(button());
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(document.querySelector("[data-tip-shown]")?.textContent).toBe("关闭");
+    expect(button().getAttribute("aria-label")).toBe("关闭");
+    expect(button().hasAttribute("aria-describedby")).toBe(false);
+    out(button());
+    // A tip that says more than the name still describes it.
+    await render(h("button", { title: "关闭这个窗口", "aria-label": "关闭", "aria-description": "x" }, h("svg")));
+    over(button());
+    vi.advanceTimersByTime(TIP_DELAY + 10);
+    expect(button().getAttribute("aria-describedby")).toBe("cutex-tip");
+    out(button());
+    expect(button().hasAttribute("aria-describedby")).toBe(false);
   });
 });

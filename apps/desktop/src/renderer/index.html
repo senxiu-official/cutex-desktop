@@ -4,12 +4,14 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; font-src 'self' cutex-font:; script-src 'self' cutex-module:; style-src 'self' 'unsafe-inline' cutex-module:; img-src 'self' data: blob:; connect-src 'self' ws://localhost:*; frame-src cutex-plugin:"
+      content="default-src 'self'; font-src 'self' cutex-font:; script-src 'self' cutex-module:; style-src 'self' 'unsafe-inline' cutex-module:; img-src 'self' data: blob:; connect-src 'self'; frame-src cutex-plugin:"
     />
-    <title>Cutex</title>
+    <title>TethysUNE</title>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- 启动图标 (public/boot-splash.js): only the app icon until the app's first frame replaces #root's contents. -->
+    <div id="root"><div id="boot-splash" aria-hidden="true" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;user-select:none"><img id="boot-splash-icon" src="./boot-icon.png" width="64" height="64" alt="" draggable="false" decoding="sync" fetchpriority="high" /></div></div>
+    <script src="./boot-splash.js"></script>
     <script type="module" src="./src/main.tsx"></script>
   </body>
 </html>

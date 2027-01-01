@@ -1,7 +1,10 @@
 import type { BrowserCursorView, BrowserCursorPreferences } from "./browserCursor";
 import type { BrowserCarrierFrameRate, BrowserCarrierPreferences } from "./browserCarrier";
+import type { BrowserNativeFeatureChanges, BrowserNativeRequest, BrowserNativeTabsPreferences } from "./browserNativeTabs";
 import type { HostTag, HostTaggedEvent, HOST_TAGGED_EVENTS } from "./ipc";
 import type { BrowserClaimAuditReason, BrowserClaimAutoReason } from "./browserClaim";
+import type { BrowserSiteLock } from "./browserSiteLock";
+import type { BrowserClickDialog } from "@cutex-desktop/browser-protocol";
 
 // Both app typechecks include this file. Adding a tagged event without enrolling it in
 // preload/mock filtering is a compile error (satisfies alone only checks membership).
@@ -61,11 +64,16 @@ export interface BrowserTabIdentityView { kind: "owner" | "own" | "once"; id?: s
 /** An agent's recognised send / submit in an owner identity with 「发送/提交前问我」, held for the owner (r308). */
 export interface BrowserSendConfirmView {
   confirmId: string; tabKey: string; sessionId: string; agentName: string; identityId: string; identityName: string;
-  action: "click" | "press";
+  action: "click" | "dblclick" | "press" | "setFiles";
+  /** File approval displays only the intended site and the proposed leaf names. */
+  files?: string[];
+  site?: string;
   /** The control's accessible name (≤ 120 code points) or a fixed word ("submit"). */
   label: string;
   /** The pressed keys of a press ("Enter", "Ctrl+Enter"). */
   key?: string;
+  /** The requested response on a click. Only the owner's pending approval may carry this text. */
+  dialog?: BrowserClickDialog;
   /** ms epoch; after it the agent's retry needs the owner's allow within 2 minutes or the card closes. */
   expiresAt: number;
 }
@@ -80,16 +88,26 @@ export interface BrowserIdempotencyClearResult { deleted: number; outcomeUnknown
 /** carrier "background": an agent-pool tab main renders off screen (agents act on it while the card
  * or window is hidden); main refuses it for owner tabs. Omitted: the visible webview path. */
 export interface BrowserMountIdentity { pendingOpen?: string; agentOpened?: true; carrier?: "background";
+  /** Explicit Show for a returned native tab with no card. Mount the existing guest or fail. */
+  recoverGuestId?: string;
   /** 浏览器身份 of a new owner tab (shared/browserIdentity); absent = the default identity. Ignored for agent pools. */
   browserIdentityId?: string;
   /** An owner-driven tab in an agent-class identity (「替它登录」 / opening 「智能体共用（旧）」): legacy-agent or an ag- key
    *  the tab key was reserved for (reserveOwnerTab). */
-  agentIdentity?: string }
+  agentIdentity?: string;
+  /** 站点锁定浏览器 (shared/browserSiteLock): an owner tab main keeps on that site's addresses (others go to a new tab
+   *  of the ordinary browser). Only narrows; owner tabs only. */
+  siteLock?: BrowserSiteLock }
 /** pool / identity (r308): an agent's open into an owner identity is an owner-pool tab (no agentOpened flag). Owner
  *  2026-12-02: its card asks for main's background carrier, which runs in that identity's partition. */
 export interface BrowserOpenIntent { requestId: string; hostId: string; epoch: string; tabKey: string; cutexSessionId: string; url: string; remainingMs: number;
-  pool?: "owner" | "agent"; identity?: BrowserTabIdentityView }
-export type BrowserOpenRefusal = "lease_limit" | "scope_invalid" | "scope_unsupported" | "target_closed" | "stale_connection" | "browser_disabled" | "invalid_request";
+  pool?: "owner" | "agent"; identity?: BrowserTabIdentityView; visible?: boolean }
+/**
+ * Agent opens in flight at once (main/browser/install.ts openForAgent, renderer modules/browser/agentOpen.ts): a protocol
+ * bound well above real use (was 16; owner 2026-12-10, an open never fails for an everyday count).
+ */
+export const MAX_PENDING_AGENT_OPENS = 256;
+export type BrowserOpenRefusal = "lease_limit" | "scope_invalid" | "scope_unsupported" | "target_closed" | "stale_connection" | "browser_disabled" | "invalid_request" | "unsupported_operation" | "browser_unavailable";
 /** Owner-only history projection; no filesystem path, arbitrary RPC or agent access. */
 export interface BrowserTurnShot { id: string; turnId: string; createdAt: string; width: number; height: number; mimeType: "image/png" | "image/jpeg" }
 export interface BrowserImage { mimeType: "image/png" | "image/jpeg"; data: string }
@@ -132,6 +150,8 @@ export interface BrowserTabView {
   hostId: string;
   pageGeneration: number;
   url: string;
+  /** Presentation only. A shortened address must never be used for navigation. */
+  address?: { kind: "blank" } | { kind: "shortened"; text: string };
   title: string;
   loading: boolean;
   canGoBack: boolean;
@@ -157,6 +177,10 @@ export interface BrowserTabView {
   /** "background": main's offscreen carrier of an agent tab (live thumbnail in the card, agents act
    * while it is hidden). Absent: a webview in the card (visible-only agent control). */
   carrier?: "background";
+  /** A displayed background card may subscribe to a live frame from its native view. */
+  nativeThumbnail?: true;
+  /** A native tab has returned from the background and is still waiting for its card. */
+  nativeReturning?: true;
   /** A carrier hand-over is running: agent actions wait (busy) until the page reopened. */
   handover?: true;
   /** Main-observed media of the page (Chromium's own media / audio events, never the page's word); absent = silent,
@@ -183,12 +207,16 @@ export interface BrowserTabMount {
   recovery?: "browser_identity_recovered";
   /** An owner tab's 浏览器身份 (absent = default); its partition is browserIdentityPartition(this, hostId). */
   browserIdentityId?: string;
+  /** The pending agent open whose authorized owner carrier main reserved. */
+  pendingOwnerOpen?: string;
   /** An agent-pool tab's identity key; its partition is browserAgentPartition(this, hostId) (absent: legacy-agent). */
   agentIdentity?: string;
   /** One-use main-issued about:blank admission envelope; never persisted. Empty for a background carrier. */
   src: string;
   /** Main created an offscreen carrier for this agent tab: the renderer creates no webview. */
   carrier?: "background";
+  /** Route C phase 2: main's native view shows this tab; the card reserves its page area and reports it (no webview). */
+  engine?: "native";
 }
 /** Main opens an owner tab for a claim: the renderer shows it (held) in the requesting agent's lane. */
 export interface BrowserClaimOpenIntent { tabKey: string; url: string; sessionId: string }
@@ -203,6 +231,11 @@ export type BrowserEvent = HostTag & BrowserTabView & { kind: "changed" | "new-t
   newTabOwner?: true;
   /** new-tab: the host granted it to that agent under the opener's lease (browser-popup-grant). */
   newTabGranted?: true;
+  /** new-tab from a 站点锁定 tab (shared/browserSiteLock): an address on its site — a new tab of that site's browser,
+   *  locked the same way by main (newTabSite); or one off it — a tab of the ordinary browser in the owner's default
+   *  identity (newTabOutside), never beside the opener. */
+  newTabSite?: BrowserSiteLock;
+  newTabOutside?: true;
   /** blocked: what main stopped without the owner's action (shown once as a notice). */
   blocked?: "popup" | "download" | "download-hidden" | "permission-waiting" | "permission-held" | "permission-hidden" | "permission-timeout"; newTabKey?: string; popupDiscardReason?: string; openIntent?: BrowserOpenIntent; openRequestId?: string;
   claimOpen?: BrowserClaimOpenIntent; claimGrant?: { agentName: string; reason: BrowserClaimAutoReason };
@@ -215,6 +248,8 @@ export interface WhatsAppWatchView {
   enabled: boolean;
   preview: boolean;
   status: "link" | "ready" | "offline" | "unknown" | "disabled" | "waiting" | "credential";
+  /** An optional reason for the legacy credential status, understood by newer renderers. */
+  credentialProblem?: "keyring_unavailable";
   linked: boolean;
 }
 export type BrowserRequest =
@@ -232,6 +267,7 @@ export type BrowserRequest =
   | { op: "systemProxy"; enabled?: boolean }
   | { op: "cursorColor"; color?: string | null }
   | { op: "carrierFrameRate"; frameRate?: BrowserCarrierFrameRate }
+  | { op: "nativeTabs"; enabled?: boolean; held?: boolean; features?: BrowserNativeFeatureChanges }
   | { op: "desktopLoopback"; enabled?: boolean }
   | { op: "desktopLoopbackChallenge"; tabKey: string; url: string }
   | { op: "sitePermissions"; forget?: BrowserSitePermissionForget }
@@ -254,7 +290,7 @@ export type BrowserRequest =
   | { op: "releaseLease"; tabKey: string; leaseId: string; owner?: true }
   | { op: "resumeLease"; tabKey: string; leaseId: string; settings: BrowserControlSettings }
   | { op: "pauseLease"; tabKey: string; leaseId: string }
-  | { op: "openRefused"; requestId: string; code: BrowserOpenRefusal }
+  | { op: "openRefused"; requestId: string; code: BrowserOpenRefusal; reason?: "mount_reservation_mismatch" }
   | { op: "clearIdempotency"; cutexSessionId?: string }
   | { op: "open"; tabKey: string; url: string; receipt?: BrowserAttachReceipt; identity?: BrowserMountIdentity; desktopLoopback?: string }
   | { op: "navigate"; tabKey: string; url: string; desktopLoopback?: string }
@@ -263,7 +299,8 @@ export type BrowserRequest =
   | { op: "setMuted"; tabKey: string; muted: boolean }
   | { op: "pauseMedia"; tabKey: string }
   | { op: "rememberView" | "restoreView" | "viewMemory"; tabKey: string }
-  | { op: "back" | "forward" | "reload" | "stop" | "toBackground"; tabKey: string }
+  | { op: "back" | "forward" | "stop" | "toBackground"; tabKey: string }
+  | { op: "reload"; tabKey: string; serviceReopen?: true }
   /** 演讲者视图 (docs/design/presenter-view.md): owner tabs whose page offers `progressReview`. */
   | { op: "presenterStart" | "presenterEnd" | "presenterFocus"; tabKey: string }
   | { op: "close"; tabKey: string; unmount?: boolean };
@@ -314,7 +351,7 @@ export interface HostBrowserBridge {
   resumeLease(tabKey: string, leaseId: string, settings: BrowserControlSettings): Promise<void>;
   /** The owner's explicit 「暂停智能体」: keeps the lease (unlike revoke); 「继续」 resumes it. */
   pauseLease(tabKey: string, leaseId: string): Promise<void>;
-  openRefused(requestId: string, code: BrowserOpenRefusal): Promise<void>;
+  openRefused(requestId: string, code: BrowserOpenRefusal, reason?: "mount_reservation_mismatch"): Promise<void>;
   open(tabKey: string, url: string, receipt?: BrowserAttachReceipt, identity?: BrowserMountIdentity, options?: { desktopLoopback?: string }): Promise<BrowserTabMount>;
   navigate(tabKey: string, url: string, options?: { desktopLoopback?: string }): Promise<void>;
   /** Main-frame-only, epoch-exempt, reduction of authority; never grants or resumes. */
@@ -339,7 +376,7 @@ export interface HostBrowserBridge {
   viewMemory(tabKey: string): Promise<BrowserViewMemory>;
   back(tabKey: string): Promise<void>;
   forward(tabKey: string): Promise<void>;
-  reload(tabKey: string): Promise<void>;
+  reload(tabKey: string, options?: { serviceReopen?: true }): Promise<void>;
   stop(tabKey: string): Promise<void>;
   /** Agent tabs only: move the page from the card's webview to main's background carrier (the
    * running agent action finishes first; the page reloads at its current address). */
@@ -360,6 +397,10 @@ export interface BrowserBridge {
   cursorColor(color?: string | null): Promise<BrowserCursorPreferences>;
   /** 「后台网页帧率」: read (no argument) or set. Host-independent; main applies it to open carriers. */
   carrierFrameRate(frameRate?: BrowserCarrierFrameRate): Promise<BrowserCarrierPreferences>;
+  /** 「原生网页标签」 (route C, Windows only): new ordinary tabs use main's native view. */
+  nativeTabs(enabled?: boolean, held?: boolean, features?: BrowserNativeFeatureChanges): Promise<BrowserNativeTabsPreferences>;
+  /** Route C: the cards' layout and app overlays (BROWSER_NATIVE_CHANNEL). */
+  native(request: BrowserNativeRequest): Promise<unknown>;
   /** Remembered per-origin site permissions; forget one origin (all its permissions) or all. */
   sitePermissions(forget?: BrowserSitePermissionForget): Promise<BrowserSitePermissionView[]>;
   forHost(hostId: string): HostBrowserBridge;
@@ -411,7 +452,7 @@ export function browserOwnerErrorKey(error: unknown): BrowserOwnerErrorKey {
     case "busy": case "tab_busy": case "browser_already_mounted": case "decode_busy": return "browser.error.busy";
     case "idempotency_capacity_exceeded": case "browser_capacity_exceeded": return "browser.error.capacity";
     case "message_too_large": return "browser.error.tooLarge";
-    case "browser_identity_unavailable": case "invalid_browser_identity": return "browser.error.identityUnavailable";
+    case "browser_identity_unavailable": case "browser_identity_storage_unavailable": case "invalid_browser_identity": return "browser.error.identityUnavailable";
     case "browser_identity_recovered": return "browser.error.identityRecovered";
     case "identity_not_allowed": return "browser.error.identityNotAllowed";
     case "identity_unknown": return "browser.error.identityUnknown";

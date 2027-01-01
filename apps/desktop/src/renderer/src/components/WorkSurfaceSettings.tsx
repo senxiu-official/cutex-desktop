@@ -198,6 +198,12 @@ export function ShelfPlacementSection() {
           <Toggle label={t("workSurface.shelfRailAlways")} checked={a.shelfRailAlways} onChange={(v) => setAppearance({ shelfRailAlways: v })} />
         </span>
       </SettingRow>
+      {/* {{shelf}} Rail 显示文字 (owner 2026-12-14, default off): page names beside the icons (lib/railLabels). */}
+      <SettingRow agents="none" source="local" label={t("workSurface.shelfRailLabels")} info={t("workSurface.shelfRailLabelsHint")} reset={<ResetButton disabled={a.shelfRailLabels === DEFAULT_APPEARANCE.shelfRailLabels} onClick={() => setAppearance({ shelfRailLabels: DEFAULT_APPEARANCE.shelfRailLabels })} />}>
+        <span data-shelf-rail-labels-setting="" className="contents">
+          <Toggle label={t("workSurface.shelfRailLabels")} checked={a.shelfRailLabels} onChange={(v) => setAppearance({ shelfRailLabels: v })} />
+        </span>
+      </SettingRow>
       {/* Design 011 (Q6: not adjustable): said here so the owner knows why a page widens its Shelf. */}
       <p className="py-2 text-xs text-subtle">
         {t("settings.ia.pageWidthNote", { width: PAGE_SHELF_WIDTH })} <span data-page-width-note="" className="font-mono tabular-nums">{PAGE_SHELF_WIDTH} px</span>

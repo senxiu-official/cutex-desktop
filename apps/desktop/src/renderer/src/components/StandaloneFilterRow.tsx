@@ -2,6 +2,7 @@
 // name) that created agents in the group, under the group's header while it is open. Shown only when some agent there was
 // made by a PA; the choice stays per group. And the small face on a row an assistant created (「由岸宝创建」).
 import type { KeyboardEvent } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { useAgentAvatar } from "../lib/agentAvatar";
 import { paAgentOf, usePaAgentsVersion, type PaAgentEntry } from "../lib/paNames";
@@ -10,7 +11,7 @@ import { creatorAssistant, type StandaloneFilter, type StandaloneFilterOptions }
 import type { AgentRow } from "../lib/sidebar";
 import { ownerWindowOf } from "../lib/ownerWindow";
 import { Avatar } from "./Avatar";
-import { Info } from "lucide-react";
+
 
 const CHIP = "press flex h-5 max-w-full min-w-0 shrink-0 items-center gap-1 rounded-full px-1.5 text-caption/[inherit] focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none";
 const ON = "bg-surface-2 font-medium text-foreground";
@@ -48,7 +49,7 @@ export function StandaloneFilterRow({ hostId, groupId, options, filter, classNam
       })}
       {/* (i): the app's tip (lib/tips), drawn beside the sidebar instead of clipped inside it. */}
       <span tabIndex={0} role="img" aria-label={t("sidebar.standaloneFilter.info")} data-tip={t("sidebar.standaloneFilter.info")} className="flex size-5 shrink-0 items-center justify-center rounded-full text-subtle hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none" data-standalone-filter-info="">
-        <Info size={12} aria-hidden />
+        <Icon name="info" size="xs" />
       </span>
     </div>
   );

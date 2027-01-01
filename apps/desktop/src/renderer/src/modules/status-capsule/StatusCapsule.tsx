@@ -37,7 +37,7 @@
 // the column by that band (components/Conversation `useReservedBands`), so the capsule never hides the
 // first / last message.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, ListChecks, Minimize2, MoreHorizontal, Settings as SettingsIcon } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { services } from "../app";
 import { useI18n, type MessageKey } from "../../i18n";
 import { CAPSULE_CORNERS, isLeft, isTop } from "../../lib/capsuleLayout";
@@ -53,6 +53,8 @@ import { Tag } from "../../components/Tag";
 import { keyVar, matchesCommand } from "../../lib/keybindings";
 import { useUserLayoutToggle } from "../../lib/userLayoutToggle";
 import { useOwnerWindow } from "../../lib/ownerContext";
+import { menuRow } from "../../lib/menuRow";
+import { MenuSection } from "../../components/MenuParts";
 
 const FLASH_MS = 1600;
 /** Below this text-column width (px) the capsule is a single pill. */
@@ -139,9 +141,9 @@ function Section({ id, first, folded, title, meta, summary, children }: { id: st
           <button id={capsuleSectionId(id)} onClick={() => userToggle(() => toggleCapsuleFolded(id))} aria-expanded={!folded} className={`group flex items-center gap-0.5 rounded hover:text-foreground focus-visible:text-foreground ${LABEL}`}>
             {title}
             {folded ? (
-              <ChevronRight size={12} className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+              <Icon name="collapsed" size="xs" className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
             ) : (
-              <ChevronDown size={12} className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+              <Icon name="expand" size="xs" className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
             )}
           </button>
           {folded && summary ? <div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-subtle">{summary}</div> : <span className="flex-1" />}
@@ -182,7 +184,7 @@ function StatusSettingsRow({ onClose }: { onClose(): void }) {
       }}
       className="mt-1 flex h-7 w-full items-center gap-2 rounded-md border-t border-border px-2 pt-1 text-left text-xs text-muted hover:bg-surface-2 hover:text-foreground"
     >
-      <SettingsIcon size={13} className="shrink-0" />
+      <Icon name="settings" className="shrink-0" />
       <span className="min-w-0 truncate">{t("status-capsule.settingsMenu")}</span>
     </button>
   );
@@ -202,10 +204,9 @@ function PlacementMenu({ items, onClose }: { items: readonly PlacedStatus[]; onC
     return () => win.document.removeEventListener("mousedown", onDown);
   }, [onClose]);
   const set = <K extends keyof UiPrefs>(key: K, value: UiPrefs[K]) => setUiPref(key, value);
-  const label = "px-1 pt-1 pb-0.5 text-caption/[inherit] text-subtle";
   return (
     <div ref={root} role="menu" className="float absolute top-8 right-1 z-[160] w-52 p-1.5">
-      <div className={label}>{t("status-capsule.corner")}</div>
+      <MenuSection>{t("status-capsule.corner")}</MenuSection>
       <div className="grid grid-cols-2 gap-0.5">
         {CAPSULE_CORNERS.map((c) => (
           <button key={c} className={choice(capsuleCorner === c)} onClick={() => set("capsuleCorner", c)}>
@@ -213,7 +214,7 @@ function PlacementMenu({ items, onClose }: { items: readonly PlacedStatus[]; onC
           </button>
         ))}
       </div>
-      <div className={label}>{t("status-capsule.edge")}</div>
+      <MenuSection>{t("status-capsule.edge")}</MenuSection>
       <div className="grid grid-cols-2 gap-0.5">
         {(["window", "content"] as const).map((e) => (
           <button key={e} className={choice(capsuleEdge === e)} onClick={() => set("capsuleEdge", e)}>
@@ -221,7 +222,7 @@ function PlacementMenu({ items, onClose }: { items: readonly PlacedStatus[]; onC
           </button>
         ))}
       </div>
-      <div className={label}>{t("status-capsule.size")}</div>
+      <MenuSection>{t("status-capsule.size")}</MenuSection>
       <div className="grid grid-cols-4 gap-0.5">
         {CAPSULE_PRESETS.map(([s, scale]) => (
           <button key={s} className={choice(capsuleScale === scale)} onClick={() => setAppearance({ capsuleScale: scale })}>
@@ -231,7 +232,7 @@ function PlacementMenu({ items, onClose }: { items: readonly PlacedStatus[]; onC
       </div>
       {items.length > 0 && (
         <>
-          <div className={label}>{t("status-capsule.items")}</div>
+          <MenuSection>{t("status-capsule.items")}</MenuSection>
           {items.map((p) => {
             const on = inCapsule(p.place);
             return (
@@ -240,9 +241,9 @@ function PlacementMenu({ items, onClose }: { items: readonly PlacedStatus[]; onC
                 role="menuitemcheckbox"
                 aria-checked={on}
                 onClick={() => setStatusPlace(p.item, capsuleToggle(p.place))}
-                className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-muted hover:bg-surface-2 hover:text-foreground"
+                className={menuRow({ hover: true })}
               >
-                <span className="flex w-3.5 shrink-0 justify-center">{on && <Check size={13} className="text-accent" />}</span>
+                <span className="flex w-3.5 shrink-0 justify-center">{on && <Icon name="checked" className="text-accent" />}</span>
                 <span className="min-w-0 truncate">{t(p.item.titleKey)}</span>
               </button>
             );
@@ -366,7 +367,7 @@ function CapsuleView({ sessionId, items, all, menu, setMenu, canToggle, compactR
     return (
       <Frame frameRef={setFrame}>
         <div className="pointer-events-auto flex h-7 items-center gap-1.5 rounded-card border border-border bg-surface px-2.5 text-xs text-subtle shadow-sm" style={{ zoom: "var(--capsule-scale, 1)" }}>
-          <ListChecks size={14} className="shrink-0" />
+          <Icon name="task" className="shrink-0" />
           {t("status-capsule.empty")}
         </div>
       </Frame>
@@ -394,10 +395,10 @@ function CapsuleView({ sessionId, items, all, menu, setMenu, canToggle, compactR
           >
             <div className="absolute top-1 right-1 z-10 flex items-center gap-0.5">
               <button data-capsule-more onClick={() => setMenu(!menu)} title={t("status-capsule.more")} aria-label={t("status-capsule.more")} aria-expanded={menu} className={ICON_BUTTON}>
-                <MoreHorizontal size={14} />
+                <Icon name="more" />
               </button>
               <button onClick={() => setOpen(false)} title={`${t("status-capsule.collapse")} (Esc)`} aria-label={t("status-capsule.collapse")} className={ICON_BUTTON}>
-                <Minimize2 size={13} />
+                <Icon name="restoreSize" />
               </button>
             </div>
             {menu && <PlacementMenu items={all} onClose={() => setMenu(false)} />}
@@ -452,7 +453,7 @@ function CapsuleView({ sessionId, items, all, menu, setMenu, canToggle, compactR
                 +{others.length}
               </Tag>
             )}
-            <ChevronDown size={12} className="shrink-0 text-subtle" aria-hidden />
+            <Icon name="expand" size="xs" className="shrink-0 text-subtle" />
           </button>
         ) : (
           // One capsule, one line per item; a single line is a pill (34px tall, 17px radius).

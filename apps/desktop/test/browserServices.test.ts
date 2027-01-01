@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BrowserServiceSession, parseBrowserServiceUrl, safeServicePath, serviceDisplayUrl } from "../src/main/browser/services";
+import { BrowserServiceSession, externalUrlAllowed, parseBrowserServiceUrl, safeServicePath, serviceDisplayUrl } from "../src/main/browser/services";
+
+it("rejects service proxy addresses at the external browser boundary", () => {
+  for (const url of ["https://svc.localhost/", "http://docs.svc.localhost.:8080/", "https://nested.DOCS.SVC.LOCALHOST/", "file:///tmp/view", "cutex:service/docs"])
+    expect(externalUrlAllowed(url)).toBe(false);
+  expect(externalUrlAllowed("https://example.test/path")).toBe(true);
+});
 import { BrowserRelayError, browserServiceRelayError } from "../src/main/browser/relayTypes";
 
 function fixture(lifetime = true, isAvailable?: () => boolean, idempotentLease?: () => boolean) {

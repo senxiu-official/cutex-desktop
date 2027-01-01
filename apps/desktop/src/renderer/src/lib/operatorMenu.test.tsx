@@ -66,10 +66,10 @@ it("shows only for project members on hosts that report deputies, and only to th
   expect(operatorMenuItem("local", "member", t)).toBeNull();
 });
 
-it("toggles the label and confirms in place only when granting", () => {
+it("toggles the label; one click grants and revokes", () => {
   const grant = operatorMenuItem("local", "member", t)!;
   expect(grant.label).toBe("projects.setOperator");
-  expect(grant.armed).toBe('projects.operatorMenuArmed{"name":"Member"}');
+  expect(grant.armed).toBeUndefined();
   expect(grant.disabled).toBeFalsy();
   const revoke = operatorMenuItem("local", "deputy", t)!;
   expect(revoke.label).toBe("projects.revokeOperator");
@@ -86,9 +86,10 @@ it("is disabled with a reason for the Director and where the project page refuse
   expect(operatorMenuItem("local", "member", t)).toMatchObject({ disabled: true, title: "projects.operatorMenuUnavailable" });
 });
 
-it("sits in the agent's menu (sidebar row, conversation header) for members only", () => {
+it("lists 设为 / 取消副主管 in the agent menu itself, with the management rows (owner 2026-12-26, lib/projectRoles)", () => {
   const member = labels("member");
-  expect(member[member.indexOf("menu.editInfo") + 1]).toBe("projects.setOperator");
+  expect(member).toContain("menu.editInfo");
+  expect(member).toContain("projects.setOperator");
   expect(labels("deputy")).toContain("projects.revokeOperator");
   expect(labels("loner")).not.toContain("projects.setOperator");
 });

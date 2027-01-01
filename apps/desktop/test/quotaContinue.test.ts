@@ -1,7 +1,7 @@
 // Claude quota auto-continue (cutex claude-quota-auto-continue): the host-event parser, the strip's
 // clock and its words in both locales; the closed runtime gate's words are in stopHold.test.ts.
 import { describe, expect, it } from "vitest";
-import { continueClock, quotaContinueChangeOf, QUOTA_CONTINUE_CHANGED_EVENT } from "../src/shared/quotaContinue";
+import { accountEffective, continueClock, ownAccountSettings, quotaContinueChangeOf, quotaDefaultsChangeOf, quotaSkipShown, QUOTA_CONTINUE_CHANGED_EVENT, QUOTA_DEFAULTS_CHANGED_EVENT, QUOTA_SKIP_SHOWN_MS } from "../src/shared/quotaContinue";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
 import { en } from "../src/renderer/src/i18n/en";
 
@@ -36,5 +36,42 @@ describe("continue clock", () => {
     expect(zhCN["quotaContinue.cancel"]).toBe("取消");
     expect(en["quotaContinue.strip"].replace("{at}", "14:32")).toBe("Usage limit reached · will try to continue around 14:32");
     expect(zhCN["quotaContinue.menu"]).toBe("额度用完后自动继续");
+  });
+});
+
+describe("Codex skips (e934f5)", () => {
+  const skipped = (reason: string, at: string) => ({ pending: null, last: { at, result: "skipped" as const, reason, resetAt: null } });
+  it("shows a recent skip without a reset to wait for, then lets it go", () => {
+    const now = Date.parse("2026-12-29T06:00:00Z");
+    expect(quotaSkipShown(skipped("creditsDepleted", "2026-12-29T05:00:00Z"), now)).toBe("creditsDepleted");
+    expect(quotaSkipShown(skipped("resetUnknown", new Date(now - QUOTA_SKIP_SHOWN_MS).toISOString()), now)).toBeNull();
+    expect(quotaSkipShown(skipped("windowAlreadyContinued", "2026-12-29T05:00:00Z"), now)).toBeNull();
+    expect(quotaSkipShown({ ...skipped("notIncluded", "2026-12-29T05:00:00Z"), pending: view.pending }, now)).toBeNull();
+  });
+  it("has words for every skip reason, without naming Claude in the hints", () => {
+    for (const reason of ["resetUnknown", "creditsDepleted", "notIncluded"] as const) {
+      expect(zhCN[`quotaContinue.skipped.${reason}`]).toBeTruthy();
+      expect(en[`quotaContinue.skipped.${reason}`]).toBeTruthy();
+    }
+    for (const key of ["quotaContinue.hint", "quotaContinue.hintEstimated", "quotaContinue.hintNoReset", "quotaContinue.hintNone"] as const) {
+      expect(zhCN[key]).not.toContain("Claude");
+      expect(en[key]).not.toContain("Claude");
+    }
+  });
+});
+
+describe("layered defaults (bf29a6)", () => {
+  const defaults = { global: false, accounts: [{ accountId: "p-1", name: "Work", setting: "on" as const }, { accountId: "p-2", name: "Home", setting: "inherit" as const }] };
+  it("parses cutex/quotaAutoContinue/defaultsChanged only", () => {
+    expect(quotaDefaultsChangeOf(event(QUOTA_DEFAULTS_CHANGED_EVENT, { ...defaults, reason: "global", hostId: "h" }))).toEqual(defaults);
+    expect(quotaDefaultsChangeOf(event(QUOTA_DEFAULTS_CHANGED_EVENT, { global: "no", accounts: [] }))).toBeNull();
+    expect(quotaDefaultsChangeOf(event(QUOTA_CONTINUE_CHANGED_EVENT, defaults))).toBeNull();
+  });
+  it("an account follows the global switch unless it has its own", () => {
+    expect(accountEffective(defaults, "p-1")).toBe(true);
+    expect(accountEffective(defaults, "p-2")).toBe(false);
+    expect(accountEffective(defaults, "gone")).toBe(false);
+    expect(ownAccountSettings(defaults).map((a) => a.accountId)).toEqual(["p-1"]);
+    expect(ownAccountSettings(null)).toEqual([]);
   });
 });

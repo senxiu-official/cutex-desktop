@@ -7,6 +7,7 @@ import { browserDownloadDialogTitle, browserPermissionPromptText } from "../src/
 import { alarmClock } from "../src/renderer/src/modules/alarms/model";
 import { alertStrings, timeLabel } from "../src/renderer/src/ownerAlert/model";
 import { localizedText, type LocalizedText } from "../src/shared/knownIssues";
+import { APP_NAME } from "../src/shared/brand";
 import { APP_LOCALES, type AppLocale } from "../src/shared/locales";
 import { pageSubmitMessage, pageSubmitPromptText } from "../src/shared/pagePromptText";
 import { editMenuLabels, overlayDescription, parsePrefs, resolveLocale, trayMenuLabels, trayNoticeText, trayTooltip } from "../src/shared/shell";
@@ -27,7 +28,7 @@ describe("every shipped locale in the shell", () => {
   it("has tray, overlay, edit-menu and close-notice text for all 15 locales", () => {
     for (const id of APP_LOCALES) {
       const tray = trayMenuLabels(id);
-      expect(tray.show && tray.newChat && tray.board && tray.quit).toBeTruthy();
+      expect(tray.show && tray.newChat && tray.quit).toBeTruthy();
       expect(trayTooltip(2, id)).toContain("2");
       expect(overlayDescription(2, id)).toContain("2");
       expect(Object.values(editMenuLabels(id)).every(Boolean)).toBe(true);
@@ -37,22 +38,22 @@ describe("every shipped locale in the shell", () => {
 
   it("keeps a stored regional locale and the zh-Hant-CN / zh-CN defaults unchanged", () => {
     for (const id of REGIONAL) expect(parsePrefs({ locale: id }).locale).toBe(id);
-    expect(trayMenuLabels("zh-CN")).toEqual({ show: "显示窗口", newChat: "快速启动", board: "项目看板", quit: "退出" });
-    expect(trayMenuLabels("zh-Hant-CN")).toEqual({ show: "顯示視窗", newChat: "快速啟動", board: "項目看板", quit: "退出" });
+    expect(trayMenuLabels("zh-CN")).toEqual({ show: "显示窗口", newChat: "快速启动", quit: "退出" });
+    expect(trayMenuLabels("zh-Hant-CN")).toEqual({ show: "顯示視窗", newChat: "快速啟動", quit: "退出" });
     expect(editMenuLabels("zh-Hant-CN").paste).toBe("粘貼");
-    expect(trayNoticeText("zh-Hant-CN").message).toBe("Cutex 仍在系統托盤中運行");
+    expect(trayNoticeText("zh-Hant-CN").message).toBe(`${APP_NAME} 仍在系統托盤中運行`);
     expect(resolveLocale(null, "zh-CN")).toBe("zh-CN");
     expect(resolveLocale("zh-Hant-TW", "en-US")).toBe("zh-Hant-TW");
   });
 
   it("uses Taiwan words for TW and lets HK / MO inherit them", () => {
     for (const id of REGIONAL) {
-      expect(trayMenuLabels(id)).toEqual({ show: "顯示視窗", newChat: "快速啟動", board: "專案看板", quit: "結束" });
+      expect(trayMenuLabels(id)).toEqual({ show: "顯示視窗", newChat: "快速啟動", quit: "結束" });
       expect(editMenuLabels(id)).toMatchObject({ undo: "復原", cut: "剪下", paste: "貼上", addToDictionary: "加入字典" });
-      expect(trayNoticeText(id).message).toBe("Cutex 仍在系統匣中執行");
+      expect(trayNoticeText(id).message).toBe(`${APP_NAME} 仍在系統匣中執行`);
       expect(trayNoticeText(id).detail).toContain("設定 → 通用 → 關閉視窗時");
-      expect(trayTooltip(3, id)).toBe(`Cutex — 3 個${id === "zh-Hant-TW" ? "智慧體" : "智能體"}等待處理`);
-      expect(trayTooltip(3, id, { locale: id, terms: { agent: { one: "代理", many: "代理" }, subagent: { one: "子代理", many: "子代理" }, director: { one: "主管", many: "主管" }, owner: { one: "主人", many: "主人" } } })).toBe("Cutex — 3 個代理等待處理");
+      expect(trayTooltip(3, id)).toBe(`${APP_NAME} — 3 個${id === "zh-Hant-TW" ? "智慧體" : "智能體"}等待處理`);
+      expect(trayTooltip(3, id, { locale: id, terms: { agent: { one: "代理", many: "代理" }, subagent: { one: "子代理", many: "子代理" }, director: { one: "主管", many: "主管" }, owner: { one: "主人", many: "主人" } } })).toBe(`${APP_NAME} — 3 個代理等待處理`);
     }
   });
 });

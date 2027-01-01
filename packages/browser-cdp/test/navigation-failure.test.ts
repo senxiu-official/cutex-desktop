@@ -66,9 +66,11 @@ describe('failed navigation diagnostics without weakening authorization or URL p
   it('treats net::ERR_ABORTED (204, download, superseded) as outcome_unknown, not navigation_failed', async () => {
     const p = setup(); p.setErrorText('net::ERR_ABORTED');
     try {
-      await expect(p.executor.navigate('https://example.com/no-content')).rejects.toMatchObject({
+      let dispatched = 0;
+      await expect(p.executor.navigate('https://example.com/no-content', { onInput: () => { dispatched++; } })).rejects.toMatchObject({
         code: 'outcome_unknown', message: expect.stringContaining('may have reached the server'),
       });
+      expect(dispatched).toBe(1);
       expect(p.calls.filter(c => c === 'Page.navigate')).toHaveLength(1);
       // The old page stays readable (no error document).
       await expect(p.executor.read()).resolves.toMatchObject({ url: 'https://example.com/' });

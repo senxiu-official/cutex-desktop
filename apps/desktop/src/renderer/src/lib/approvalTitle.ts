@@ -4,7 +4,7 @@
 import type { ApprovalRecord } from "../../../shared/ipc";
 import type { MessageKey } from "../i18n";
 import { approvalFacts } from "./approvals";
-import { readProjectRolesCard } from "../../../shared/personalAssistants";
+import { PA_PERMANENT_DELETE_KIND, readProjectRolesCard } from "../../../shared/personalAssistants";
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 type Titled = Pick<ApprovalRecord, "kind" | "summary"> & { details?: ApprovalRecord["details"] };
@@ -20,6 +20,13 @@ function text(value: unknown, max = 160): string | null {
 /** `register` / `update` → their own wording; any other op the generic one. */
 function op(value: unknown): "register" | "update" | null {
   return value === "register" || value === "update" ? value : null;
+}
+
+function paDeleteTitle(operation: unknown, target: string | null, t: Translate): string | null {
+  if (!target) return null;
+  if (operation === "memo") return t("approvals.title.paDelete.memo", { target });
+  if (operation === "schedule") return t("approvals.title.paDelete.schedule", { target });
+  return null;
 }
 
 /** The localized title, or null when this record has none (unknown kind, details missing). */
@@ -68,6 +75,8 @@ export function localizedApprovalTitle(record: Titled, t: Translate): string | n
       const name = text(d.name, 80);
       return name ? t("approvals.title.workflowRun", { name }) : null;
     }
+    case PA_PERMANENT_DELETE_KIND:
+      return paDeleteTitle(d.operation, text(d.targetId), t);
     case "personal_assistant_project_roles": {
       // Rows and notices: plain text (the card itself names the agents, modules/approvals/ProjectRolesTitle).
       const card = readProjectRolesCard(record);
@@ -100,6 +109,17 @@ export function approvalHeading(record: Titled, t: Translate): { title: string; 
   const summary = record.summary?.trim() ?? "";
   if (!title) return { title: summary, detail: null };
   return { title, detail: summary && summary.toLowerCase() !== title.toLowerCase() ? summary : null };
+}
+
+/** The pending owner card can show the target preview. Notifications and history use approvalHeading. */
+export function pendingApprovalHeading(record: Titled, t: Translate): { title: string; detail: string | null } {
+  if (record.kind === PA_PERMANENT_DELETE_KIND) {
+    const targetTitle = text(record.details?.targetTitle);
+    const targetSummary = text(record.details?.targetSummary, 240);
+    const title = paDeleteTitle(record.details?.operation, targetTitle ?? targetSummary, t);
+    if (title) return { title, detail: targetTitle && targetSummary !== targetTitle ? targetSummary : null };
+  }
+  return approvalHeading(record, t);
 }
 
 /**

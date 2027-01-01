@@ -1,5 +1,6 @@
 // Local modules (docs/desktop-modules.md §23.14): main's own dialogs. Nothing here comes from the renderer;
 // names and authors come from the file, so they are cleaned before they reach the dialog.
+import { APP_NAME } from "../shared/brand";
 import { dialog, type BrowserWindow, type MessageBoxOptions, type OpenDialogOptions } from "electron";
 import type { LocalPackPrompt, LocalPackPrompts } from "./modulePacks";
 
@@ -31,12 +32,12 @@ const ZH: Texts = {
   pickFilter: "模块包",
   allowTitle: "允许本地模块",
   allowMessage: "允许从文件安装模块？",
-  allowDetail: "本地模块没有签名，作者也未验证。它会以 Cutex 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。只装你信任来源的模块。",
+  allowDetail: `本地模块没有签名，作者也未验证。它会以 ${APP_NAME} 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。只装你信任来源的模块。`,
   allow: "允许",
   cancel: "取消",
   installTitle: "安装本地模块",
   installMessage: (name) => `安装本地模块「${name}」？`,
-  power: (name) => `「${name}」会以 Cutex 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。只装你信任来源的模块。`,
+  power: (name) => `「${name}」会以 ${APP_NAME} 本身的权限运行：能看到你在应用里能看到的所有内容，能以你的名义给智能体发消息，能在已连接的主机上运行命令。只装你信任来源的模块。`,
   colon: "：",
   version: "版本",
   author: "作者",
@@ -54,12 +55,12 @@ const EN: Texts = {
   pickFilter: "Module pack",
   allowTitle: "Allow local modules",
   allowMessage: "Allow installing modules from a file?",
-  allowDetail: "Local modules are not signed and their authors are not verified. A local module runs with Cutex's own permissions: it can see everything you can see in the app, send messages to agents as you, and run commands on connected hosts. Only install modules from a source you trust.",
+  allowDetail: `Local modules are not signed and their authors are not verified. A local module runs with ${APP_NAME}'s own permissions: it can see everything you can see in the app, send messages to agents as you, and run commands on connected hosts. Only install modules from a source you trust.`,
   allow: "Allow",
   cancel: "Cancel",
   installTitle: "Install local module",
   installMessage: (name) => `Install the local module "${name}"?`,
-  power: (name) => `"${name}" will run with Cutex's own permissions: it can see everything you can see in the app, send messages to agents as you, and run commands on connected hosts. Only install modules from a source you trust.`,
+  power: (name) => `"${name}" will run with ${APP_NAME}'s own permissions: it can see everything you can see in the app, send messages to agents as you, and run commands on connected hosts. Only install modules from a source you trust.`,
   colon: ": ",
   version: "Version",
   author: "Author",

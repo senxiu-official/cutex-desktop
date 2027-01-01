@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement as h, createContext } from "react";
+import { act, createElement as h, createContext, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MemberControls } from "../src/renderer/src/components/AgentList";
@@ -33,8 +33,9 @@ vi.mock("../src/renderer/src/modules/projects/projectNav", () => ({ openProject:
 vi.mock("../src/renderer/src/modules/projects/rotationStore", () => ({ useProjectRotation: () => null, loadProjectRotation: vi.fn() }));
 vi.mock("../src/renderer/src/lib/projectMenus", () => ({ editProjectRemark: vi.fn() }));
 vi.mock("../src/renderer/src/lib/projectArchive", () => ({ archiveProject: vi.fn(), confirmProjectArchive: vi.fn() }));
-vi.mock("../src/renderer/src/lib/remoteMode", () => ({ pickDirectory: vi.fn(), useFolderPickBlocked: () => false }));
+vi.mock("../src/renderer/src/lib/remoteMode", () => ({ pickDirectory: vi.fn(), useFolderPickBlocked: () => false, folderPickBlockedOn: () => false }));
 vi.mock("../src/renderer/src/lib/useCreateHost", () => ({ useCreateHost: () => ({}), rememberCreateHost: vi.fn() }));
+vi.mock("../src/renderer/src/modules/projects/ProjectMcp", () => ({ ProjectMcpCard: () => null }));
 vi.mock("../src/renderer/src/components/settings/SecuritySettings", () => ({ ExternalAgentsSection: () => null, ProjectLinksSection: () => null }));
 vi.mock("../src/renderer/src/components/Sidebar", () => ({ OfflineSection: ({ rows }: { rows: AgentRow[] }) => h("div", null, rows.map((row) => h("span", { key: row.id, "data-agent-id": row.id }, row.name))) }));
 vi.mock("../src/renderer/src/components/AgentRows", () => ({ AgentRowButton: ({ row }: { row: AgentRow }) => h("span", { "data-agent-id": row.id }, row.name) }));
@@ -45,16 +46,21 @@ vi.mock("../src/renderer/src/lib/delegationsView", () => ({ useDelegationContext
 vi.mock("../src/renderer/src/lib/delegationOpen", () => ({ openDelegationDetail: vi.fn() }));
 vi.mock("../src/renderer/src/components/ProjectMemory", () => ({ ProjectMemoryList: () => null }));
 vi.mock("../src/renderer/src/components/ServiceLine", () => ({ ServiceLine: () => null }));
-vi.mock("../src/renderer/src/components/Page", () => ({ PageBody: ({ children }: { children: React.ReactNode }) => h("div", null, children), SubNav: ({ children }: { children: React.ReactNode }) => h("nav", null, children), SUBNAV_ITEM: "", SUBNAV_ON: "", SUBNAV_OFF: "" }));
-vi.mock("../src/renderer/src/components/settings/Form", () => ({ ScopeBaseline: ({ children }: any) => children, SettingsGroup: ({ children }: any) => children, Button: () => null, SettingRow: ({ children }: any) => fx.state.colorTest ? children : null, Section: ({ children }: any) => fx.state.colorTest ? children : null, Select: () => null, TextInput: () => null }));
-vi.mock("../src/renderer/src/components/ProjectColorPicker", () => ({ ProjectColorPicker: ({ value, onChange, preview }: any) => fx.state.colorTest && preview ? h("button", { "data-test-color-row": preview.badge, onClick: () => onChange("#123456") }, value) : null }));
+vi.mock("../src/renderer/src/components/Page", () => ({ PageBody: ({ children }: { children: React.ReactNode }) => h("div", null, children), PageSections: ({ children }: { children: React.ReactNode }) => h("div", null, children), PageFill: ({ children }: { children: React.ReactNode }) => h("div", null, children), SubNav: ({ children }: { children: React.ReactNode }) => h("nav", null, children), SUBNAV_ITEM: "", SUBNAV_ON: "", SUBNAV_OFF: "" }));
+vi.mock("../src/renderer/src/components/settings/Form", () => ({ ScopeBaseline: ({ children }: any) => children, SettingsGroup: ({ children }: any) => children, Button: ({ primary, children, disabled, onClick }: any) => primary && fx.state.colorTest ? h("button", { "data-test-save": "", onClick, disabled }, children) : null, SettingRow: ({ children }: any) => fx.state.colorTest ? children : null, Section: ({ children, actions }: any) => fx.state.colorTest ? h(Fragment, null, actions, children) : null, Select: () => null, TextInput: ({ value, onChange }: any) => h("input", { "data-test-name": "", value, readOnly: true, onClick: () => onChange("Mine") }), Loading: () => null, ErrorNote: ({ children }: any) => h("p", { role: "alert" }, children), Banner: ({ children, actions }: any) => h("div", null, children, actions) }));
+vi.mock("../src/renderer/src/components/ProjectColorPicker", () => ({ ProjectColorButton: ({ value, onChange, preview }: any) => fx.state.colorTest && preview ? h("button", { "data-test-color-row": preview.badge, onClick: () => onChange("#123456") }, value) : null }));
 vi.mock("../src/renderer/src/components/ProjectBadge", () => ({ ProjectBadge: () => null }));
 vi.mock("../src/renderer/src/components/ProjectIconPicker", () => ({ ProjectIconPicker: ({ color, onColor, disabled }: any) => fx.state.colorTest ? h("button", { "data-test-project-color": "", disabled, onClick: () => onColor("#A87956") }, color) : null }));
 vi.mock("../src/renderer/src/components/HostPicker", () => ({ HostPicker: () => null }));
 vi.mock("../src/renderer/src/components/HostMark", () => ({ HostMark: () => null }));
 vi.mock("../src/renderer/src/modules/Outlet", () => ({ ItemBoundary: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("../src/renderer/src/modules/projects/DirectorRotationDialog", () => ({ DirectorRotationDialog: () => null }));
-vi.mock("../src/renderer/src/modules/projects/MemberPicker", () => ({ MemberPicker: () => null }));
+vi.mock("../src/renderer/src/modules/projects/MemberPicker", () => ({
+  MemberPicker: (props: { operators?: ReadonlySet<string>; onPickDirector(row: AgentRow): Promise<boolean> }) => {
+    fx.state.picker = props;
+    return null;
+  },
+}));
 vi.mock("../src/renderer/src/modules/projects/ProjectRootEditor", () => ({ ProjectRootEditor: () => null }));
 vi.mock("../src/renderer/src/modules/projects/useProjectFacts", () => ({ useProjectFacts: (list: any[]) => list.map((p) => ({ key: `${p.hostId}:${p.project.project_id}`, archived: p.archived })) }));
 vi.mock("../src/renderer/src/modules/projects/AllProjects", () => ({ AllProjects: ({ facts }: { facts: unknown[] }) => h("div", { "data-all-projects": facts.length }) }));
@@ -89,6 +95,12 @@ it("概览 v2: the 成员 block lists the Director once and working members only
   // Nothing for the owner to handle: no 需要你处理 block at all (owner 2026-11-26).
   expect(host.querySelector('[data-overview-block="needs"]')).toBeNull();
   expect(host.querySelector("[data-project-role]")).toBeNull();
+  // 委托 is one card (owner 2026-12-11): nothing running is one line, no 最近完成 part without closed ones, one 「全部委托」.
+  const dl = host.querySelector('[data-overview-block="delegations"]')!;
+  expect(dl.querySelector("[data-overview-none-active]")?.textContent).toBe("projects.overview.noneActive");
+  expect(dl.querySelector('[data-overview-part="done"]')).toBeNull();
+  expect([...dl.querySelectorAll("[data-overview-link]")].map((b) => b.textContent)).toEqual(["projects.allTasks"]);
+  expect(host.querySelector('[data-overview-block="active"], [data-overview-block="done"]')).toBeNull();
 });
 
 it("offers grant/revoke only for active non-Directors and calls the action on the project's host then refetches", async () => {
@@ -152,13 +164,93 @@ it("explains that an Operator must be revoked before becoming Director, without 
   fx.state.features.add("owner-rotation");
   fx.api.projectMutation = vi.fn();
   await mount("agents");
-  const item = fx.controls!.rowMenu(row("operator")).find(entry => !!entry && typeof entry === "object" && "label" in entry && entry.label === "projects.setDirector") as MenuAction;
-  expect(item).toBeDefined();
+  const item = fx.controls!.rowMenu(row("operator")).find(entry => !!entry && typeof entry === "object" && "label" in entry && entry.label === "projects.roles.makeDirector") as MenuAction;
+  // Greyed with why, as in the sidebar's agent menu; a member that is not an Operator can be chosen.
+  expect(item).toMatchObject({ disabled: true, title: "projects.roles.operatorFirst" });
+  const member = fx.controls!.rowMenu(row("member")).find(entry => !!entry && typeof entry === "object" && "label" in entry && entry.label === "projects.roles.makeDirector") as MenuAction;
+  expect(member).toMatchObject({ disabled: false, title: undefined });
   await act(async () => { item.onSelect?.(); await Promise.resolve(); await Promise.resolve(); });
   expect(host.textContent).toContain("projects.operatorSuccessor");
   expect(fx.api.projectMutation).not.toHaveBeenCalled();
 });
 
+
+it("shares the roster with the general picker and returns a late operator refusal to it", async () => {
+  fx.state.features.add("owner-rotation");
+  fx.api.projectMutation = vi.fn();
+  await act(async () => root.render(h(ProjectsPage, { params: { project: "p", host: "remote", tab: "agents", pick: "director" } })));
+  expect(fx.state.picker.operators.has("operator")).toBe(true);
+  expect(fx.state.picker.operators.has("member")).toBe(false);
+  fx.view = { ...fx.view, agent_operators: ["operator", "member"] };
+  await act(async () => {
+    await expect(fx.state.picker.onPickDirector(row("member"))).rejects.toMatchObject({ reason: { kind: "operator", name: "member" } });
+  });
+  expect(fx.state.picker.operators.has("member")).toBe(true);
+  expect(host.textContent).not.toContain("projects.operatorSuccessor");
+  expect(fx.api.projectMutation).not.toHaveBeenCalled();
+});
+
+it("the Director's row: 清除主管 is a danger row the agent menu places before 移出项目, which is greyed with the project's name", async () => {
+  fx.state.features.add("owner-rotation");
+  fx.state.features.add("project-optional-director");
+  await mount("agents");
+  const items = fx.controls!.rowMenu(row("director")).filter((entry): entry is MenuAction => !!entry && typeof entry === "object");
+  expect(items.map((item) => item.actionKey)).toEqual(["changeDirector", "clearDirector", "detachMember"]);
+  expect(items[1]).toMatchObject({ label: "projects.clearDirector", danger: true });
+  expect(items[2]).toMatchObject({ disabled: true, title: "projects.detachDirectorBlocked" });
+});
+
+it("claims a presentation write synchronously across save and colour, shows elapsed time and releases after refresh", async () => {
+  fx.state.colorTest = true;
+  fx.tabs.push({ tab: "settings", titleKey: "projects.tab.settings", entry: null });
+  let finish!: () => void;
+  fx.api.projectPresentation = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+  fx.refresh.mockResolvedValue(undefined);
+  try {
+    await mount("settings");
+    const input = host.querySelector<HTMLInputElement>("[data-test-name]")!;
+    await act(async () => input.click());
+    const save = host.querySelector<HTMLButtonElement>("[data-test-save]")!;
+    vi.useFakeTimers();
+    await act(async () => { save.click(); save.click(); host.querySelector<HTMLButtonElement>("[data-test-color-row]")!.click(); });
+    expect(fx.api.projectPresentation).toHaveBeenCalledTimes(1);
+    expect(save.disabled).toBe(true);
+    expect(save.textContent).toBe("info.saving");
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(save.textContent).toBe("common.actionElapsed");
+    await act(async () => finish());
+    expect(fx.refresh).toHaveBeenCalledWith("remote");
+    expect(save.disabled).toBe(false);
+  } finally { vi.useRealTimers(); fx.tabs.pop(); fx.state.colorTest = false; }
+});
+
+it.each([true, false])("refreshes once after a presentation conflict, keeps edits, and only claims a newer revision if loaded (%s)", async loaded => {
+  fx.state.colorTest = true;
+  fx.tabs.push({ tab: "settings", titleKey: "projects.tab.settings", entry: null });
+  fx.api.projectPresentation = vi.fn().mockRejectedValueOnce(new Error("conflict: conflict: project_presentation_revision_conflict"))
+    .mockRejectedValueOnce(new Error("conflict: conflict: newly_added_code"));
+  fx.refresh.mockImplementation(async () => {
+    if (!loaded) throw Error("offline");
+    const project = fx.sidebar.projects.projects[0];
+    project.presentation = { ...project.presentation, display_name: "Remote", badge_label: "R", revision: 2 };
+  });
+  try {
+    await mount("settings");
+    const input = host.querySelector<HTMLInputElement>("[data-test-name]")!;
+    await act(async () => input.click());
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-test-save]")!.click());
+    await mount("settings");
+    expect(fx.refresh).toHaveBeenCalledTimes(1);
+    expect(fx.api.projectPresentation).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain(loaded ? "projects.basicsChanged" : "projects.basicsStale");
+    expect(host.textContent).not.toContain("conflict:");
+    expect(input.value).toBe("Mine");
+    await act(async () => host.querySelector<HTMLButtonElement>("[data-test-save]")!.click());
+    expect(host.textContent).toContain("conflict: newly_added_code");
+    expect(host.textContent).not.toContain("conflict: conflict:");
+    if (loaded) expect(fx.api.projectPresentation).toHaveBeenLastCalledWith("p", expect.objectContaining({ presentationRevision: 2 }), expect.objectContaining({ display_name: "Mine", badge_label: "R" }));
+  } finally { fx.tabs.pop(); fx.state.colorTest = false; }
+});
 
 it("settings shows the colour as its own row with a badge preview, saved at once", async () => {
   fx.state.colorTest = true;

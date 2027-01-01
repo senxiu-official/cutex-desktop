@@ -1,5 +1,5 @@
 {
-  "moduleApi": "1.35",
+  "moduleApi": "1.42",
   "shared": [
     "react",
     "react/jsx-runtime",
@@ -40,6 +40,46 @@
       "openMenu"
     ],
     "@cutex-desktop/module-api/experimental": [
+      "contributeExperimental",
+      "daemonFor",
+      "defineExperimentalModule",
+      "focusTurn",
+      "side"
+    ],
+    "@tethysune/module-api": [
+      "MODULE_API_VERSION",
+      "defineModule",
+      "pageTitle",
+      "services",
+      "useAgents",
+      "useHosts",
+      "useI18n",
+      "useModulePref"
+    ],
+    "@tethysune/module-api/ui": [
+      "Button",
+      "CodeBlockButton",
+      "EmptyState",
+      "HostPicker",
+      "IconButton",
+      "ListRow",
+      "Loading",
+      "Notice",
+      "NumberField",
+      "Page",
+      "PageToolbar",
+      "Section",
+      "Segmented",
+      "Select",
+      "SettingRow",
+      "StatusIcon",
+      "TextField",
+      "TextInput",
+      "Toggle",
+      "TrayButton",
+      "openMenu"
+    ],
+    "@tethysune/module-api/experimental": [
       "contributeExperimental",
       "daemonFor",
       "defineExperimentalModule",

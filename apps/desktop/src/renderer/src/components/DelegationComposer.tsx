@@ -2,12 +2,17 @@
 // hint over the empty input (正在处理 [avatar] Lead 的委托 #3 title · 已运行 2m), the small line above
 // a draft (Enter 排到委托完成后), the 主人插话过 badge, and the send menu with the explicit choices
 // (排队 / 加入此委托 / 打断委托, each with what it means for the requester).
-import { ChevronUp, Hourglass } from "lucide-react";
+import { rowPreview } from "../lib/rowPreview";
+import { useRowWithFacts } from "../lib/continuationReads";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { EVENT_ICONS } from "../lib/eventIcons";
 import type { AskSummary } from "../../../shared/ipc";
 import { useI18n, type MessageKey } from "../i18n";
 import { delegationWait, formatSpan, openContinuationWait } from "../lib/delegations";
-import { pauseReasonOf, STALL_WAKES } from "../lib/continuationWait";
+import { DelegationQuotaRetry } from "./DelegationQuotaRetry";
+import { DelegationStallResume } from "./DelegationStallResume";
+import { useStallWords } from "../lib/useStallWords";
+import { pauseReasonOf, providerLimitWait, STALL_WAKES } from "../lib/continuationWait";
 import { delegationTurnSeconds, type DelegationSendChoice, type DelegationTurn } from "../lib/delegationTurn";
 import { formatAbsolute, useNow } from "../lib/time";
 import { DelegationTag, useContinuationText, useWaitText } from "./DelegationParts";
@@ -46,10 +51,11 @@ export function DelegationTurnHint({ turn, draft }: { turn: DelegationTurn; draf
 }
 
 /**
- * Over the empty input, in place of the placeholder (inside the input row, which is its positioning box). The input is
- * two lines high, so two lines (owner 2026-12-03: the requester's name was folded to 「ctx…」 on one line): who asked,
- * the tag and the time on the first — the name is never folded —, the title on the second, truncated. Never takes
- * clicks (the textarea underneath does).
+ * Over the empty input, in place of the placeholder (inside the input row, which is its positioning box). Two lines
+ * (owner 2026-12-03: the requester's name was folded to 「ctx…」 on one line): who asked, the tag and the time on the
+ * first — the name is never folded —, the title on the second, truncated. The empty input is one line high (发送区 A,
+ * 2026-12-24), so the second line runs in the free left part of the button row under it; the right padding keeps it
+ * clear of the buttons. Never takes clicks (the textarea underneath, or the row's focus handler, does).
  */
 export function DelegationTurnOverlay({ turn }: { turn: DelegationTurn }) {
   const { t } = useI18n();
@@ -66,7 +72,7 @@ export function DelegationTurnOverlay({ turn }: { turn: DelegationTurn }) {
         <DelegationTag askId={turn.askId} />
         {seconds !== null && <span className="min-w-0 truncate tabular-nums">· {t("delegationTurn.elapsed", { t: formatSpan(seconds) })}</span>}
       </span>
-      {turn.title && <span className="col-start-2 min-w-0 truncate" data-delegation-overlay-title="">{turn.title}</span>}
+      {turn.title && <span className="col-start-2 min-w-0 truncate" data-delegation-overlay-title="">{rowPreview(turn.title)}</span>}
     </div>
   );
 }
@@ -89,8 +95,8 @@ export function DelegationSendMenu({ choices, disabled, onPick }: { choices: Del
   const { t } = useI18n();
   if (disabled) return null;
   return (
-    <div className="mb-0.5">
-      <Popover align="right" width="w-80" triggerTitle={t("delegationTurn.menu")} trigger={<ChevronUp size={14} />}>
+    <div>
+      <Popover align="right" width="w-80" triggerTitle={t("delegationTurn.menu")} trigger={<Icon name="up" />}>
         {(close) => (
           <div className="flex flex-col">
             {choices.map((c, i) => (
@@ -121,37 +127,55 @@ export function DelegationSendMenu({ choices, disabled, onPick }: { choices: Del
  * in place of the placeholder (same box as DelegationTurnOverlay, no room taken): 在等委托事件 #3 title · 等 1 个作业 ·
  * 最晚 06:11; with a draft, the short form on the input's top edge. The handler's own note on hover.
  */
-export function DelegationAwaitLine({ d, draft }: { d: AskSummary; draft: boolean }) {
+export function DelegationAwaitLine({ d: row, draft, host: hostProp }: { d: AskSummary; draft: boolean; host?: string }) {
   const { t } = useI18n();
+  const host = hostProp ?? "local";
+  // r357: the tree node's facts (the light ask row lacks them): the stall's words, the condition, 继续.
+  const d = useRowWithFacts(host, row);
   const wait = delegationWait(d);
   const waitWhat = useWaitText()(wait);
   const deadline = wait.timeoutAt ? Date.parse(wait.timeoutAt) : NaN;
   // A yielded wait (r290 P14): 等待中 #3 title · 约 14:15 继续 (the status word, not 在等委托事件).
   const contWait = openContinuationWait(d);
   const cont = useContinuationText(contWait ?? undefined, d.hold?.reason === "waitingForEvent" ? wait : undefined);
+  // r357: a stall in plain words (「75 分钟没有进展，已暂停 · 已通知 Alice 决定」) and 继续 beside it.
+  const stall = useStallWords(d);
+  if (providerLimitWait(contWait)) {
+    const place = draft ? "-top-2 left-2.5 max-w-[calc(100%-1.25rem)] rounded-full bg-surface px-1.5 text-caption/[inherit]"
+      : "-left-1 right-0 top-0 py-1 pl-1 pr-24 text-sm";
+    return (
+      <div role="status" className={"pointer-events-none absolute z-10 flex min-w-0 items-center gap-1 text-subtle " + place} data-delegation-await="" title={cont.hint}>
+        <Icon name="waiting" size="xs" className="shrink-0 text-warn-text" />
+        <span className="min-w-0 truncate"><span className="text-warn-text">{t("delegation.status.providerLimit")}</span> · {cont.trailing}</span>
+        <DelegationTag askId={d.askId} />
+        {host && <DelegationQuotaRetry d={d} host={host} />}
+      </div>
+    );
+  }
   const paused = contWait?.state === "paused" ? pauseReasonOf(contWait) : null;
-  const label = contWait ? (contWait.state === "paused"
+  const label = stall ? stall.text : contWait ? (contWait.state === "paused"
     ? (paused === "stall" ? t("delegation.status.continuationPausedStall", { n: STALL_WAKES }) : t(paused === "quota" ? "delegation.status.continuationPausedQuota" : "delegation.status.continuationPaused"))
     : t(contWait.state === "limited" ? "delegation.status.continuationLimited" : contWait.state === "ready" ? "delegation.status.continuationReady" : "delegation.status.continuationWait")) : t("delegationAwait.waiting");
   const what = contWait ? cont.trailing : waitWhat;
-  const hint = contWait ? cont.hint : [t("delegation.wait.hint"), wait.note, Number.isFinite(deadline) ? formatAbsolute(deadline / 1000) : null].filter(Boolean).join("\n");
+  const hint = stall ? stall.tip : contWait ? cont.hint : [t("delegation.wait.hint"), wait.note, Number.isFinite(deadline) ? formatAbsolute(deadline / 1000) : null].filter(Boolean).join("\n");
   if (draft)
     return (
       <div className="pointer-events-none absolute -top-2 left-2.5 z-10 flex max-w-[calc(100%-1.25rem)] min-w-0 items-center gap-1 rounded-full bg-surface px-1.5 text-caption/[inherit] text-subtle" data-delegation-await="" title={hint}>
-        <Hourglass size={11} className="shrink-0 text-muted" />
-        <span className="shrink-0">{label}</span>
+        <Icon name="waiting" size="xs" className="shrink-0 text-muted" />
+        <span className={stall ? "min-w-0 truncate" : "shrink-0"}>{label}</span>
         <DelegationTag askId={d.askId} />
       </div>
     );
   return (
     <div role="status" className="pointer-events-none absolute -left-1 right-0 top-0 flex min-w-0 items-center gap-1 py-1 pr-24 text-sm text-subtle" data-delegation-await="" title={hint}>
       <span className="-mr-0.5 flex w-[22px] shrink-0 justify-center">
-        <Hourglass size={13} className="text-muted" />
+        <Icon name="waiting" className="text-muted" />
       </span>
-      <span className="shrink-0">{label}</span>
+      <span className={stall ? "min-w-0 truncate text-warn-text" : "shrink-0"}>{label}</span>
       <DelegationTag askId={d.askId} />
-      {d.title && <span className="min-w-0 truncate">{d.title}</span>}
-      {what && <span className="shrink-0 tabular-nums">· {what}</span>}
+      {d.title && <span className="min-w-0 truncate">{rowPreview(d.title)}</span>}
+      {what && !stall && <span className="shrink-0 tabular-nums">· {what}</span>}
+      {stall && host && <DelegationStallResume d={d} host={host} />}
     </div>
   );
 }

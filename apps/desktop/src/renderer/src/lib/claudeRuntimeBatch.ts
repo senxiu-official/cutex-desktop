@@ -1,6 +1,7 @@
 // Desktop-side half of Settings → 运行时 → 升级空闲的. cutex's runtime-package run owns Codex
 // app-server bundles; Claude pins use the separate claude-runtime-repin API. This module makes the
 // latter look like the same per-agent run without changing either wire contract.
+import { CORE_NAME } from "../../../shared/brand";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { OutdatedRuntimeAgent, RuntimePackageRun, RuntimePackageRunItem, RuntimePackageSummary, SidebarSnapshot } from "../../../shared/ipc";
 import {
@@ -12,6 +13,7 @@ import {
   type ClaudeRuntimeView,
 } from "../../../shared/claudeRepin";
 import { isOwnerFeatures } from "../../../shared/users";
+import { RUNTIME_UPGRADE_ARCHIVED_FEATURE } from "../../../shared/runtimes";
 import { runtimeOf } from "./agentList";
 import { isHostBusyActionPending } from "./hostBusyActions";
 
@@ -31,6 +33,8 @@ export interface OutdatedClaudeRuntimeAgent {
   activeTurnId: string | null;
   threadStatus: string | null;
   runtimeGeneration: number | null;
+  /** Archived (cutex runtime-upgrade-archived-v1): moved offline with the others, without an undo record. */
+  archived?: boolean;
 }
 
 export interface ClaudeRuntimeBatch {
@@ -46,8 +50,11 @@ export interface ClaudeRuntimeBatchApi {
   sessionAction(sessionId: string, method: "cutex/runtime/offline" | "cutex/runtime/online", params: Record<string, unknown>): Promise<unknown>;
 }
 
-export function combinedRuntimeCounts(native: readonly Pick<OutdatedRuntimeAgent, "busy">[], claude: readonly Pick<OutdatedClaudeRuntimeAgent, "busy">[]): { outdated: number; idle: number } {
-  return { outdated: native.length + claude.length, idle: native.filter((agent) => !agent.busy).length + claude.filter((agent) => !agent.busy).length };
+/** Archived agents move with a batch but do not count here (the 关于 red dot is about agents in use). */
+export function combinedRuntimeCounts(native: readonly Pick<OutdatedRuntimeAgent, "busy" | "archived">[], claude: readonly Pick<OutdatedClaudeRuntimeAgent, "busy" | "archived">[]): { outdated: number; idle: number } {
+  const inUse = <T extends { archived?: boolean }>(list: readonly T[]) => list.filter((agent) => !agent.archived);
+  const n = inUse(native), c = inUse(claude);
+  return { outdated: n.length + c.length, idle: n.filter((agent) => !agent.busy).length + c.filter((agent) => !agent.busy).length };
 }
 
 function threadStatusType(value: unknown): string | null {
@@ -70,8 +77,15 @@ export function outdatedClaudeRuntimeAgents(features: ReadonlySet<string>, sideb
   if (!sidebar || !features.has(CLAUDE_REPIN_FEATURE) || !features.has(SESSION_CLAUDE_RUNTIME_FEATURE) || !isOwnerFeatures(features)) return [];
   const host = sidebar.claudeRuntime;
   if (!host) return [];
-  return sidebar.active.flatMap((session) => {
-    if (session.lifecycle === "retired" || runtimeOf(session) !== "claude") return [];
+  // Archived agents too where cutex moves them (runtime-upgrade-archived-v1): their old versions can then be cleaned up.
+  const archivedToo = features.has(RUNTIME_UPGRADE_ARCHIVED_FEATURE);
+  const seen = new Set<string>();
+  // Permanently retired agents never move (cutex skips them too).
+  const sessions = [...sidebar.active, ...(archivedToo ? sidebar.retired : [])].filter((s) => s.archiveKind !== "permanent" && !seen.has(s.cutexSessionId) && !!seen.add(s.cutexSessionId));
+  const retired = new Set(sidebar.retired.map((s) => s.cutexSessionId));
+  return sessions.flatMap((session) => {
+    const archived = session.lifecycle === "retired" || retired.has(session.cutexSessionId);
+    if ((archived && !archivedToo) || runtimeOf(session) !== "claude") return [];
     const offer = sessionRepinOffer(session.runtime.claudeRuntime, host);
     if (!offer) return [];
     const busyReason = claudeBusyReason(session);
@@ -89,6 +103,7 @@ export function outdatedClaudeRuntimeAgents(features: ReadonlySet<string>, sideb
       activeTurnId: session.runtime.activeTurnId,
       threadStatus: threadStatusType(session.runtime.threadStatus),
       runtimeGeneration: typeof session.runtime.runtimeGeneration === "number" ? session.runtime.runtimeGeneration : null,
+      ...(archived ? { archived: true } : {}),
     }];
   }).sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -202,7 +217,7 @@ export async function runClaudeRuntimeBatch(
       } else if (offer.to !== pending.targetRuntimeVersion) {
         batch = replaceItem(batch, id, { state: "failed", step: null, code: "selectedChanged", reason: `the selected Claude runtime changed from ${pending.targetRuntimeLabel ?? pending.targetRuntimeVersion ?? "unknown"} to ${offer.toLabel}` });
       } else if (offer.refusal !== null) {
-        batch = replaceItem(batch, id, { state: "failed", step: null, code: "claudeRepinRefused", reason: offer.refusal || "cutex refused the Claude runtime change" });
+        batch = replaceItem(batch, id, { state: "failed", step: null, code: "claudeRepinRefused", reason: offer.refusal || `${CORE_NAME} refused the Claude runtime change` });
       } else {
         const wasOnline = fresh?.online ?? pending.wasOnline;
         let stopped = false;
@@ -292,7 +307,7 @@ export async function runClaudeRuntimeBatch(
           } else if (done.outcome === "unchanged") {
             batch = replaceItem(batch, id, { state: "skipped", step: null, code: "alreadyCurrent", reason: doneReason, backOnline });
           } else {
-            batch = replaceItem(batch, id, { state: "failed", step: null, code: "claudeRepinRefused", reason: doneReason ?? "cutex skipped the Claude runtime change", backOnline });
+            batch = replaceItem(batch, id, { state: "failed", step: null, code: "claudeRepinRefused", reason: doneReason ?? `${CORE_NAME} skipped the Claude runtime change`, backOnline });
           }
         }
       }

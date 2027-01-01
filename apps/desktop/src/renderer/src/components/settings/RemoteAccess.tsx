@@ -33,7 +33,15 @@ import {
 import { formatWhen, useClock } from "../../lib/time";
 import { OwnerCodeWarning, PairingCard, PairScope } from "./PairingParts";
 import { useApp } from "../../store";
-import { AddButton, ArmedRemove, Button, EmptyState, ErrorNote, ListRow, Loading, Notice, RefreshButton, ResetButton, Section, TextInput, SettingsGroup } from "./Form";
+import { ON_PAGE, usePagedList } from "../../lib/listPages";
+import { settingsAnchorId } from "../../lib/settingsNav";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { ListPreview } from "../ListPreview";
+import { ListSubPage, ListSubPageEmpty } from "../ListSubPage";
+import { ListPager } from "../ListPager";
+import { InPlaceList } from "./InPlaceList";
+import { AddButton, ArmedRemove, Button, EmptyState, ErrorNote, ListRow, Loading, NeedsHostCapability, Notice, RefreshButton, RemoveButton, ResetButton, Section, TextInput, SettingsGroup } from "./Form";
+import { offerUndo } from "../../lib/undoToast";
 import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targetHost";
 import { USERS_FEATURE, accessRefusalOf, DEVICE_SCOPE_FEATURE, OWNER_DEVICE_NOTICE_FEATURE, type DeviceScope } from "../../../../shared/users";
 import { accessRefusalText, useOwnerLocalLock } from "./OwnerDevices";
@@ -230,7 +238,7 @@ export function RemoteAccessSection() {
       }
     >
       {!settings && !error && <Loading rows={2} />}
-      {settings && !view && <Notice tone="info">{t("remote.needsUpgrade", { feature: LISTEN_FEATURE })}</Notice>}
+      {settings && !view && <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={LISTEN_FEATURE} /></Notice>}
       {restart && <Notice>{t("remote.restartRequired")}</Notice>}
       {view && needsPairingBanner(view) && <Notice>{t("remote.noTokens")}</Notice>}
       {view?.error && (
@@ -331,14 +339,19 @@ export function CorsSection() {
     >
       {!settings && !error && <Loading rows={1} />}
       {view?.cors.length === 0 && <EmptyState>{t("remote.cors.empty")}</EmptyState>}
-      {view?.cors.map((origin) => (
+      {view && view.cors.length > 0 && <InPlaceList id="remote.cors" items={view.cors} text={(origin) => [origin]} basis={t("remote.cors.order")} none={t("remote.cors.empty")}
+        placeholder={t("remote.cors.filter")} summary={t("remote.cors.summary", { n: view.cors.length })} effect={{ agents: "access", source: "host" }} row={(origin) => (
         <SettingsGroup agents="access" source="host" key={origin}><ListRow
           key={origin}
           title={<span className="font-mono text-xs">{origin}</span>}
           detail={view.corsIsDefault ? t("remote.cors.default") : undefined}
-          actions={<ArmedRemove title={t("remote.remove")} disabled={busy} onRemove={() => void patch({ managementCorsOrigins: view.cors.filter((o) => o !== origin) })} />}
+          actions={<RemoveButton title={t("remote.remove")} disabled={busy} onRemove={() => {
+            // Acts at once; 撤销 writes back the list as it was (null: it was the default; lib/undoToast).
+            const before = view.corsIsDefault ? null : view.cors;
+            void patch({ managementCorsOrigins: view.cors.filter((o) => o !== origin) }).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: origin }), () => patch({ managementCorsOrigins: before })); });
+          }} />}
         /></SettingsGroup>
-      ))}
+      )} />}
       {view && (
         <div className="flex flex-wrap items-center gap-2 py-2.5">
           <SettingsGroup agents="access" source="host"><TextInput
@@ -401,7 +414,9 @@ function TokenRow({ token, own, busy, onRevoke, rename }: { token: ClientTokenVi
  * 配对设备 of an older host (no cutex `users`): a one-time v1 code and the host's token list. A host with
  * `users` adds devices in its 设备 list instead (modules/users/AddDevice.tsx), so there this card is empty.
  */
-export function PairingSection() {
+/** 已配对的设备和客户端. Long lists (owner 2026-12-19, docs/ui/long-list.md §0): the card shows five (devices first,
+ *  newest first) and 「全部（M）›」; `all`: the sub-page with every token, paged (no pairing form there). */
+export function PairingSection({ all = false }: { all?: boolean } = {}) {
   const api = useTargetApi();
   const { t } = useI18n();
   const key = useDaemonKey();
@@ -504,6 +519,18 @@ export function PairingSection() {
     }
   };
   const sorted = tokens ? sortTokens(tokens) : null;
+  const tokenRow = (token: ClientTokenView) => (
+        <TokenRow
+          key={token.tokenId}
+          token={token}
+          own={token.tokenId === ownTokenId}
+          busy={busy}
+          onRevoke={() => void revoke(token)}
+          rename={{ can: canRename, editing: renaming === token.tokenId, start: () => setRenaming(token.tokenId), cancel: () => setRenaming(null), save: (name) => rename(token, name) }}
+        />
+  );
+  if (all) return <PairedAll tokens={sorted} error={error} row={tokenRow} />;
+  const shown = sorted?.slice(0, ON_PAGE) ?? [];
   return (
     <Section title={t("remote.pair.title")} hint={t("remote.pair.hint")} actions={<RefreshButton disabled={busy} onClick={() => load()} />}>
       {code ? (
@@ -528,16 +555,32 @@ export function PairingSection() {
       <div className="pt-2 text-xs font-medium text-subtle">{t("remote.pair.devices")}</div>
       {sorted === null && !error && <Loading rows={2} />}
       {sorted?.length === 0 && <EmptyState>{t("remote.pair.noDevices")}</EmptyState>}
-      {sorted?.map((token) => (
-        <TokenRow
-          key={token.tokenId}
-          token={token}
-          own={token.tokenId === ownTokenId}
-          busy={busy}
-          onRevoke={() => void revoke(token)}
-          rename={{ can: canRename, editing: renaming === token.tokenId, start: () => setRenaming(token.tokenId), cancel: () => setRenaming(null), save: (name) => rename(token, name) }}
-        />
-      ))}
+      {!!sorted?.length && (
+        <ListPreview total={sorted.length} shown={shown.length} effect={{ agents: "access", source: "host" }} basis={t("list.basis.devicesNewest")} none={t("remote.pair.noDevices")}
+          summary={t("remote.pair.summary", { n: sorted.length })} onAll={() => useApp.getState().openSettings("access", { sub: "paired" })}>
+          {shown.map(tokenRow)}
+        </ListPreview>
+      )}
     </Section>
   );
+}
+
+function PairedAll({ tokens, error, row }: { tokens: ClientTokenView[] | null; error: string | null; row(token: ClientTokenView): React.ReactNode }) {
+  const { t } = useI18n();
+  const list = usePagedList(tokens ?? [], { id: "access.pairedTokens", text: (token) => [tokenName(token, t), token.label, token.deviceName] });
+  return (
+    <ListSubPage id={settingsAnchorId("remote-access.pairing-all")} query={list.query} onQuery={list.setQuery} placeholder={t("remote.pair.filter")}
+      order={t("list.basis.devicesNewest")} view={list.view}
+      notice={error ? <span>{error}</span> : undefined}
+      empty={tokens === null && !error ? <Loading rows={3} /> : list.matched.length ? undefined : <ListSubPageEmpty filtered={!!list.query.trim()}>{t("remote.pair.noDevices")}</ListSubPageEmpty>}
+      pager={<ListPager list={list} />}>
+      {list.rows.map(row)}
+    </ListSubPage>
+  );
+}
+
+/** 访问 → 已配对的设备和客户端: every token, paged. */
+export function PairedSubPage() {
+  useScrollToSettingsAnchor();
+  return <PairingSection all />;
 }

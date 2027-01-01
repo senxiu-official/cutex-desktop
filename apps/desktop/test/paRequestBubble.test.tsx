@@ -10,7 +10,7 @@ import type { PaRequest } from "../src/shared/personalAssistants";
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}${JSON.stringify(vars)}` : key) }) }));
 vi.mock("../src/renderer/src/lib/conversationScope", () => ({ useConvHost: () => "h" }));
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: { on: () => () => {} }, cleanIpcMessage: (m: string) => m }));
-vi.mock("../src/renderer/src/components/Parties", () => ({ Who: ({ id, name, label }: { id: string | null; name: string | null; label?: string | null }) => h("span", { "data-who": id ?? "" }, label || name || "session-name") }));
+vi.mock("../src/renderer/src/components/Parties", () => ({ Who: ({ id, name, label, hostId }: { hostId?: string; id: string | null; name: string | null; label?: string | null }) => h("span", { "data-who": id ?? "", "data-who-host": hostId }, label || name || "session-name") }));
 vi.mock("../src/renderer/src/modules/TimelineRowFallback", () => ({ TimelineRowFallback: () => h("div", { "data-fallback": "" }) }));
 const refresh = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("../src/renderer/src/lib/personalAssistantStore", async (importOriginal) => ({ ...(await importOriginal<typeof import("../src/renderer/src/lib/personalAssistantStore")>()), refreshHost: refresh }));
@@ -109,7 +109,10 @@ describe("the request bubble", () => {
 describe("the assistant's name", () => {
   it("is its configured name, else the view's copy, else the session's", async () => {
     store(req(), [{ id: A, config: { name: "生活助理" } }]);
+    const home = usePa.getState().byHost.h!;
+    usePa.setState({ byHost: { other: { ...home, assistants: [{ id: A, config: { name: "Wrong twin" } } as never] }, h: home } });
     await render(view({ assistantName: "Old name" }));
+    expect(head().querySelector("[data-who]")?.getAttribute("data-who-host")).toBe("h");
     expect(head().querySelector("[data-who]")?.textContent).toBe("生活助理");
     store(req());
     await render(view({ assistantName: "Life" }));

@@ -5,8 +5,9 @@
 // displayName / avatar, set from another desktop of yours; on an older host a member's cutex name);
 // the initials' color is the cutex user color where it can be read (the owner: `/v2/users`), else a
 // neutral grey. Narrow sidebar: the avatar only (tooltip).
+import { showFolderResult } from "../lib/openFolder";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, Check, ChevronsUpDown, FolderOpen, Gauge, Languages, LogOut, Palette, RefreshCw, Server, Settings } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { api, bridge } from "../bridge";
 import { useI18n, type MessageKey } from "../i18n";
 import { openMenuAbove, openMenuFrom, useMenuOwner, type MenuEntry } from "../lib/contextMenu";
@@ -50,7 +51,7 @@ function hostEntries(t: ReturnType<typeof useI18n>["t"], hosts: readonly HostLoo
       hint: t(h.connected ? "sidebar.hostReconnect" : "sidebar.hostConnect"),
       onSelect: () => void (h.connected ? api.reconnectHost(h.id).catch(() => {}) : setHostConnected(h.id, true)),
     })),
-    { label: t("identity.hostSettings"), icon: <Server size={14} />, onSelect: () => useApp.getState().openSettings("hosts") },
+    { label: t("identity.hostSettings"), icon: <Icon name="service" />, onSelect: () => useApp.getState().openSettings("hosts") },
     "separator",
   ];
 }
@@ -68,7 +69,7 @@ function identityEntries({ t, locale, setLocale, identity, connected, shell, upd
   const theme = loadTheme();
   const role = t(identity.words.line);
   const title = identity.role === "owner" ? identity.name : `${identity.name} · ${role}`;
-  const checked = (on: boolean) => (on ? <Check size={13} /> : null);
+  const checked = (on: boolean) => (on ? <Icon name="checked" /> : null);
   const build = update?.current?.commit ? [update.current.commit.slice(0, 7), update.channel].filter(Boolean).join(" · ") : update?.channel;
   const checking = update?.state === "checking";
   const updateUsable = !!update && (update.state !== "unsupported" || update.retryable === true);
@@ -77,12 +78,14 @@ function identityEntries({ t, locale, setLocale, identity, connected, shell, upd
       // The header itself opens 设置 → 你 (你的名字和头像), instead of a separate menu item.
       label: title,
       title: t("identity.edit"),
+      // 待确认: what it means, as the row's ⓘ (040 §2 menu notes; was a native title on the role line).
+      info: identity.role === "pending" ? t("identity.pendingHint") : undefined,
       labelNode: (
         <div className="flex min-w-0 items-center gap-2.5">
           <IdentityAvatar identity={identity} size={32} />
           <div className="min-w-0">
-            <div className="truncate text-sm font-medium">{identity.name}</div>
-            <div className="truncate text-xs text-subtle" title={identity.role === "pending" ? t("identity.pendingHint") : undefined}>
+            <div className="truncate text-ui font-medium">{identity.name}</div>
+            <div className="truncate text-xs text-subtle">
               {role}
             </div>
           </div>
@@ -91,12 +94,12 @@ function identityEntries({ t, locale, setLocale, identity, connected, shell, upd
       onSelect: () => useApp.getState().openSettings("me"),
     },
     "separator",
-    { label: t("sidebar.settings"), icon: <Settings size={14} />, hint: bindingLabel("settings"), onSelect: openSettingsFromNav },
+    { label: t("sidebar.settings"), icon: <Icon name="settings" />, hint: bindingLabel("settings"), onSelect: openSettingsFromNav },
     // Profiles and their quota are the host owner's.
-    connected && identity.role === "owner" && { label: t("identity.usage"), icon: <Gauge size={14} />, flyout: <UsageFlyout />, onSelect() {} },
+    connected && identity.role === "owner" && { label: t("identity.usage"), icon: <Icon name="usage" />, flyout: <UsageFlyout />, onSelect() {} },
     {
       label: t("identity.language"),
-      icon: <Languages size={14} />,
+      icon: <Icon name="language" />,
       hint: LANGUAGES.find((l) => l.value === (isTraditionalLocale(locale) ? "zh-Hant-CN" : locale))?.label,
       submenu: LANGUAGES.map((l) => l.value === "zh-Hant-CN" ? {
         label: l.label,
@@ -108,7 +111,7 @@ function identityEntries({ t, locale, setLocale, identity, connected, shell, upd
     },
     {
       label: t("shell.appearance"),
-      icon: <Palette size={14} />,
+      icon: <Icon name="appearance" />,
       submenu: (["light", "dark", "system"] as ThemePref[]).map((v) => ({ label: t(`shell.theme.${v}` as MessageKey), icon: checked(v === theme), onSelect: () => applyTheme(v) })),
       onSelect() {},
     },
@@ -120,18 +123,18 @@ function identityEntries({ t, locale, setLocale, identity, connected, shell, upd
       }
     }),
     "separator",
-    shell?.quickstart && { label: t("identity.help"), icon: <BookOpen size={14} />, onSelect: () => void bridge.shell?.openQuickstart?.() },
+    shell?.quickstart && { label: t("identity.help"), icon: <Icon name="toolNotebook" />, onSelect: () => void bridge.shell?.openQuickstart?.() },
     bridge.update && {
       label: checking ? t("identity.checking") : t("identity.checkUpdate"),
-      icon: <RefreshCw size={14} />,
+      icon: <Icon name="refresh" />,
       hint: build ?? undefined,
       disabled: !updateUsable || checking,
       title: update?.state === "unsupported" ? (update.reason ?? undefined) : undefined,
       onSelect: () => void bridge.update?.check(),
     },
-    bridge.shell && { label: t("identity.openLogs"), icon: <FolderOpen size={14} />, onSelect: () => void bridge.shell?.openLogs() },
+    bridge.shell && { label: t("identity.openLogs"), icon: <Icon name="folderOpen" />, onSelect: () => showFolderResult(bridge.shell?.openLogs()) },
     "separator",
-    bridge.shell?.quit && { label: t("identity.quit"), icon: <LogOut size={14} />, onSelect: () => void bridge.shell?.quit?.() },
+    bridge.shell?.quit && { label: t("identity.quit"), icon: <Icon name="toolPlanExit" />, onSelect: () => void bridge.shell?.quit?.() },
   ];
 }
 
@@ -186,7 +189,7 @@ export function IdentityButton() {
         <span className="min-w-0 truncate text-ui/[inherit] text-foreground">{identity.name}</span>
         {suffix && <span className="shrink-0 text-caption/[inherit] text-subtle">{suffix}</span>}
       </span>
-      <ChevronsUpDown size={12} className="shrink-0 text-subtle group-data-[tight]/footer:hidden" />
+      <Icon name="expandAll" size="xs" className="shrink-0 text-subtle group-data-[tight]/footer:hidden" />
       {dot && <span data-host-unreachable-dot="" role="img" aria-label={t("identity.hostsUnreachable")} className={`absolute top-1 right-1 h-1.5 w-1.5 rounded-full ${dot}`} />}
     </button>
   );

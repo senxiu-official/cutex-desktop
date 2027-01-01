@@ -7,7 +7,7 @@
 // entry again, the page header's 完成调整) returns to how Settings was (closed again when the edit opened
 // it, maximised again). Clicking elsewhere in the main window keeps the edit on, so one can try things.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, SlidersHorizontal } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { placeCustomizePanel, takeCustomizeOpener, type CustomizePlacement, type CustomizeRegion, type Rect } from "../lib/customize";
 import { useUiPrefs } from "../lib/prefs";
@@ -88,7 +88,7 @@ export function CustomizeHost() {
           style={{ left: place.left, width: place.width, ...(place.bottom !== undefined ? { bottom: place.bottom } : { top: place.top }) }}
           className="pointer-events-auto absolute flex items-center gap-2 rounded-xl border border-accent/40 bg-background py-1.5 pr-1.5 pl-3 shadow-e2"
         >
-          <SlidersHorizontal size={14} aria-hidden className="shrink-0 text-accent" />
+          <Icon name="options" className="shrink-0 text-accent" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-ui/[inherit] font-semibold">{t(entry.item.titleKey)}</span>
             <span className="block truncate text-caption/[inherit] text-muted">{t("customize.editing.hint")}</span>
@@ -100,7 +100,7 @@ export function CustomizeHost() {
             onClick={finish}
             className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-xs font-medium text-on-accent outline-none hover:bg-accent/90 focus-visible:ring-2 focus-visible:ring-accent/60"
           >
-            <Check size={13} aria-hidden />
+            <Icon name="checked" />
             {t("customize.done")}
           </button>
         </div>

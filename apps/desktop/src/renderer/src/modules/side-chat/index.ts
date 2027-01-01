@@ -1,6 +1,6 @@
 // Handoff gpt-side-rework: ephemeral Codex side chats are agent-bound cards, not main pages.
-import { Lightbulb, MessageCircle, MessageSquareQuote } from "lucide-react";
 import { translate } from "../../i18n";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { SIDE_CHAT_CAPABILITY } from "../../../../shared/sideChat";
 import { openHostAgent } from "../../lib/hostLists";
 import { sideShowsHost } from "../../lib/sideServices";
@@ -37,14 +37,15 @@ export default defineModule({
   requires: { capabilities: [SIDE_CHAT_CAPABILITY] },
   contributes: {
     "side.component": [{
-      id: "side-chat.chat", titleKey: "side-chat.title", icon: MessageCircle, agentFeature: "sideChat",
+      // The launcher's words say what it opens (owner 2026-12-04); the tab keeps 「侧边对话」 (hooks useSideTab).
+      id: "side-chat.chat", titleKey: "side-chat.launcher", icon: ICONS.sideChat, agentFeature: "sideChat",
       instances: "singleton", defaultBinding: "agent", placement: { home: "chat" },
       parseParams: parseSideParams, init: (params: SideParams, previous: SideState | null) => initSide(params, previous), restore: restoreSide,
       useTab: useSideTab, Body: SideChatCard,
       onClose: instance => instance.binding.kind !== "agent" || closeSideInstance(instance.id, instance.binding.hostId, instance.binding.sessionId, instance.state.chatId),
       launcher: { order: 200, pin: "default", params: launcherParams },
     }],
-    "ref.action": [{ id: "side-chat.fromTurn", titleKey: "side-chat.open", icon: MessageCircle, kinds: ["turn"], useState: useFromTurnState,
+    "ref.action": [{ id: "side-chat.fromTurn", titleKey: "side-chat.open", icon: ICONS.sideChat, kinds: ["turn"], useState: useFromTurnState,
       // The side column shows the open agent's host only: a turn of another host opens its agent instead
       // of an invisible card.
       run: ref => {
@@ -55,7 +56,7 @@ export default defineModule({
     },
     // 解释这段 (a general selection command since owner 2026-11-25): selected agent text (lib/selectionMenu)
     // asked about in a side chat; a new side chat sends it at once, an open one gets it as its draft (state.ts openSideChat).
-    { id: "side-chat.explain", titleKey: "side-chat.explain", icon: Lightbulb, kinds: ["selection"], useState: useFromTurnState,
+    { id: "side-chat.explain", titleKey: "side-chat.explain", icon: ICONS.tip, kinds: ["selection"], useState: useFromTurnState,
       run: ref => {
         const { sessionId, text, turnId } = ref.params;
         if (!sessionId || !text?.trim()) return;
@@ -66,7 +67,7 @@ export default defineModule({
     // 批注追问 (harness survey Z4, owner 2026-11-25): selected agent text goes above the side chat's composer with a link
     // back to its turn; the owner adds a note and sends both. Nothing is sent on open. A new side chat forks at that
     // turn; an open one keeps its start (it offers to reopen there).
-    { id: "side-chat.annotate", titleKey: "side-chat.annotate", icon: MessageSquareQuote, kinds: ["selection"], useState: useFromTurnState,
+    { id: "side-chat.annotate", titleKey: "side-chat.annotate", icon: ICONS.quote, kinds: ["selection"], useState: useFromTurnState,
       run: ref => {
         const { sessionId, text, turnId } = ref.params;
         if (!sessionId || !text?.trim()) return;

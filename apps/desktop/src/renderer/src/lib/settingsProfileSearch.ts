@@ -1,5 +1,5 @@
 /** Search uses distinct ids; old account/quota deep links remain accepted. */
-const PROFILE_DETAIL_ANCHORS = new Set(["account", "models", "tools", "images", "quota", "proxy", "appearance", "browser", "advanced"]);
+const PROFILE_DETAIL_ANCHORS = new Set(["account", "models", "tools", "images", "quota", "proxy", "isolation", "appearance", "browser", "advanced"]);
 
 export function profileSearchAnchor(anchor: string | undefined | null): string | null {
   if (!anchor) return null;

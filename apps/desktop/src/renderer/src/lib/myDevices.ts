@@ -2,6 +2,7 @@
 // Hosts do not share a device identity, so a row is one device only when the name and platform match
 // and no host has that pair twice; when in doubt the rows stay apart.
 import type { UserTokenRecord } from "../../../shared/users";
+import { byName } from "./longList";
 
 export interface HostDevices {
   hostId: string;
@@ -19,7 +20,8 @@ export interface MyDeviceRow {
   on: { hostId: string; hostLabel: string; tokenId: string }[];
 }
 
-export function mergeMyDevices(hosts: readonly HostDevices[], nameOf: (token: UserTokenRecord) => string): MyDeviceRow[] {
+/** Rows: this computer first, the others by name as a person reads them (长列表 B, docs/ui/long-list.md). */
+export function mergeMyDevices(hosts: readonly HostDevices[], nameOf: (token: UserTokenRecord) => string, locale?: string): MyDeviceRow[] {
   const pairOf = (token: UserTokenRecord) => `${nameOf(token).trim().toLowerCase()}\n${token.platform ?? ""}`;
   const twice = new Set<string>();
   for (const host of hosts) {
@@ -41,5 +43,6 @@ export function mergeMyDevices(hosts: readonly HostDevices[], nameOf: (token: Us
       rows.set(key, row);
     }
   }
-  return [...rows.values()].sort((a, b) => Number(b.own) - Number(a.own) || a.name.localeCompare(b.name));
+  const named = byName((row: MyDeviceRow) => row.name, locale);
+  return [...rows.values()].sort((a, b) => Number(b.own) - Number(a.own) || named(a, b));
 }

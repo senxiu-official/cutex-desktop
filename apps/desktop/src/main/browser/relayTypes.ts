@@ -1,7 +1,24 @@
-import { MAX_MESSAGE_BYTES, parseBrowserOperation, parseBrowserOperationResult, type BrowserOperation, type BrowserOperationResult } from "@cutex-desktop/browser-protocol";
+import { MAX_MESSAGE_BYTES, parseBrowserOperation, parseBrowserOperationResult, ProtocolError, type BrowserOperation, type BrowserOperationResult } from "@cutex-desktop/browser-protocol";
 import { browserServiceError, parseBrowserServiceUrl } from "./services";
+import type { BrowserActionEvidence } from "@cutex-desktop/browser-protocol";
+import { validatedEvidence } from "./actionEvidence";
+import { checkClickDialogResult } from "./clickDialog";
+import { portableTaskFileName } from "./taskFileStorage";
 
 export const RELAY_CAPABILITY = "browser-relay-v1";
+export const TASK_FILE_DEADLINE_CAPABILITY = "browser-task-files-transfer-deadline-v1";
+export const DEFAULT_COMMAND_LIMIT_MS = 30_000;
+/** The relay also checks the negotiated device capabilities before dispatch. */
+export function relayCommandLimit(operation: BrowserOperation): number {
+  return operation.kind === "tab.files" && operation.mode === "set" && !operation.checkOnly ? 225_000 : DEFAULT_COMMAND_LIMIT_MS;
+}
+export const ACTION_BATCH_CAPABILITY = "browser-action-batch-v1";
+export const ACTION_BATCH_READBACK_CAPABILITY = "browser-action-batch-readback-v1";
+export const EDIT_ACTIONS_CAPABILITY = "browser-edit-actions-v1";
+export const TAB_OBSERVATION_CAPABILITY = "browser-tab-observation-v1";
+export const LOCATOR_CAPABILITY = "browser-locator-v1";
+export const CONTENT_READ_CAPABILITY = "browser-content-read-v1";
+export const OPEN_VISIBILITY_CAPABILITY = "browser-open-visibility-v1";
 export const RELAY_KEY_HEADER = "X-Cutex-Browser-Key";
 export const RELAY_GENERATION_HEADER = "X-Cutex-Browser-Generation";
 export const RELAY_MAX_BYTES = MAX_MESSAGE_BYTES;
@@ -24,18 +41,54 @@ export class BrowserRelayError extends Error {
  * Mechanical detail of a failure for hosts with browser-error-detail-v1: the stage it failed in,
  * the tab's display-redacted page, Chromium's net error and what was busy. Never raw messages.
  */
-export interface RelayErrorDetail { stage?: string; url?: string; netError?: { code: number; name: string }; reason?: string }
+export interface RelayErrorDetail { stage?: string; url?: string; netError?: { code: number; name: string }; reason?: string; field?: string; rule?: string;
+  evidence?: BrowserActionEvidence;
+}
+/** Only the initial response may include values. Keep these out of relayErrorDetail,
+ * which is retained in the metadata ledger and used by unrelated operations. */
+export function actionErrorEvidence(error: unknown): BrowserActionEvidence | undefined {
+  if (error instanceof BrowserRelayError) return validatedEvidence(error.detail?.evidence);
+  if (error instanceof ProtocolError && "evidence" in error) return validatedEvidence(error.evidence);
+}
 const WORD = /^[a-z][a-z0-9_.]{0,63}$/;
+// Preserve the distinction between malformed input and a target that cannot
+// take the action. Keep the existing wire codes and never forward exception text.
+function actionRefusal(error: ProtocolError, reason: unknown): RelayErrorDetail | undefined {
+  if (error.code === "invalid_request" && reason === "unsupported_key")
+    return { stage: "validate_action", field: "key", rule: "supported_key", reason };
+  if (error.code === "invalid_request" && reason === "invalid_numeric_value")
+    return { stage: "validate_action", field: "text", rule: "finite_number", reason };
+  if (error.code === "not_actionable" && reason === "invalid_temporal_value")
+    return { stage: "validate_action", field: "text", rule: "valid_temporal_value", reason };
+  // Older hosts use the presence of field to identify bad arguments.
+  // A valid ref can still point to a target that cannot take this action.
+  if (error.code === "unsupported_frame")
+    return { stage: "resolve_target", rule: "main_frame_only", reason: "unsupported_frame" };
+  if (error.code === "stale_ref")
+    return { stage: "resolve_target", rule: "fresh_ref", reason: "stale_ref" };
+  if (error.code !== "not_actionable") return undefined;
+  const reasons = ["not_element", "disabled_or_hidden", "outside_viewport", "covered", "not_editable",
+    "not_select", "not_checkbox", "not_focused", "viewport_changed", "multiline_required"];
+  return { stage: "check_target", rule: "actionable_element",
+    reason: typeof reason === "string" && reasons.includes(reason) ? reason : "not_actionable" };
+}
 /** A thrown error's detail: a BrowserRelayError's own, its diagnostic cause, or a `reason` a
  * provider attached (`busyError`). Shape-checked: anything else is dropped. */
 export function relayErrorDetail(error: unknown): RelayErrorDetail | undefined {
   if (!error || typeof error !== "object") return undefined;
   // A BrowserRelayError's own detail, a provider error's attached reason, or a plain detail object.
   const raw: Record<string, unknown> = error instanceof BrowserRelayError ? { ...error.detail } : error instanceof Error ? {} : { ...error };
+  if (raw.stage === undefined && "stage" in error) raw.stage = error.stage;
   if (raw.reason === undefined) raw.reason = error instanceof BrowserRelayError && error.diagnosticCause ? error.diagnosticCause : "reason" in error ? error.reason : undefined;
+  if (error instanceof ProtocolError) {
+    const refusal = actionRefusal(error, raw.reason);
+    if (refusal) return refusal;
+  }
   const detail: RelayErrorDetail = {};
   if (typeof raw.stage === "string" && WORD.test(raw.stage)) detail.stage = raw.stage;
   if (typeof raw.reason === "string" && WORD.test(raw.reason)) detail.reason = raw.reason;
+  if (typeof raw.field === "string" && WORD.test(raw.field)) detail.field = raw.field;
+  if (typeof raw.rule === "string" && WORD.test(raw.rule)) detail.rule = raw.rule;
   if (typeof raw.url === "string" && raw.url.length <= 2048 && /^https?:\/\//.test(raw.url)) detail.url = raw.url;
   const net = raw.netError as { code?: unknown; name?: unknown } | undefined;
   if (net && Number.isSafeInteger(net.code) && (net.code as number) < 0 && (net.code as number) > -1000 && typeof net.name === "string" && /^ERR_[A-Z0-9_]{1,60}$/.test(net.name)) detail.netError = { code: net.code as number, name: net.name };
@@ -55,6 +108,8 @@ export const REFUSAL_REASONS_CAPABILITY = "browser-refusal-reasons";
 export const POPUP_GRANT_CAPABILITY = "browser-popup-grant";
 /** The host accepts the optional tab.act `scroll` outcome ({dx, dy, atEdge}). */
 export const SCROLL_OUTCOME_CAPABILITY = "browser-scroll-outcome";
+/** The host accepts the optional tab.act main-frame navigation outcome. */
+export const ACTION_NAVIGATION_CAPABILITY = "browser-action-navigation-v1";
 /** cutex design 059: the host accepts a tabs.open result with loadState (staged open). */
 export const OPEN_STAGES_CAPABILITY = "browser-open-stages-v1";
 /** The host reads a failed result's `error.detail` (stage, page, Chromium net error, busy reason). */
@@ -106,6 +161,7 @@ export interface RelayCommand extends RelayBase { kind: "command"; requestId: st
   /** browser-identities-v1; read through relayActor (absent / malformed = agent). */
   actor?: unknown }
 export type RelayMessage = RelayCommand
+  | { kind: "rejected-command"; command: RelayCommand; error: BrowserRelayError }
   | (RelayBase & { kind: "inventory"; leases: RelayLease[] })
   | (RelayBase & { kind: "cancel"; requestId: string; dispatchSeq: number; reason: string })
   | (RelayBase & { kind: "lease-revoked"; leaseId: string; reason: string });
@@ -131,6 +187,10 @@ export function parseRelayRegistration(value: unknown, expected: Pick<RelayBindi
   if (v.deviceId !== expected.deviceId || v.hostId !== expected.hostId || v.providerId !== "browser" || v.executor !== "inApp" || typeof v.connectionGeneration !== "string" || !UUID.test(v.connectionGeneration) || typeof v.connectionKey !== "string" || !/^[0-9a-f]{64}$/.test(v.connectionKey)) throw new BrowserRelayError("invalid_request");
   integer(v.heartbeatMs, 100, 60_000); integer(v.offlineMs, 1000, 300_000); if (v.offlineMs <= v.heartbeatMs) throw new BrowserRelayError("invalid_request"); return v as unknown as RelayRegistration;
 }
+export function isTablessOperation(operation: RelayCommand["operation"]): boolean {
+  return operation.kind === "tabs.open" || operation.kind === "identities.list" || operation.kind === "tabs.claim" && "reason" in operation;
+}
+
 export function parseRelayMessage(value: unknown, binding: RelayBinding): RelayMessage {
   boundedRelayJson(value); const common = ["version", "providerId", "deviceId", "connectionGeneration", "kind"];
   const kind = value && typeof value === "object" && "kind" in value ? value.kind : undefined;
@@ -142,7 +202,7 @@ export function parseRelayMessage(value: unknown, binding: RelayBinding): RelayM
   if (kind === "lease-revoked") { relayId(v.leaseId); text(v.reason, 200); }
   if (kind === "cancel") { relayId(v.requestId); integer(v.dispatchSeq, 1, Number.MAX_SAFE_INTEGER); text(v.reason, 200); }
   if (kind === "command") {
-    relayId(v.requestId); relayId(v.cutexSessionId); relayId(v.turnId); integer(v.dispatchSeq, 1, Number.MAX_SAFE_INTEGER); integer(v.remainingMs, 0, 30_000); text(v.title, 200); if (v.leaseId !== undefined) relayId(v.leaseId);
+    relayId(v.requestId); relayId(v.cutexSessionId); relayId(v.turnId); integer(v.dispatchSeq, 1, Number.MAX_SAFE_INTEGER); text(v.title, 200); if (v.leaseId !== undefined) relayId(v.leaseId);
     // Service aliases are relay/main-only: validate the same strict operation shape
     // without broadening the public executor protocol's browser URL grammar.
     const raw = v.operation as Record<string, unknown> | undefined;
@@ -157,22 +217,85 @@ export function parseRelayMessage(value: unknown, binding: RelayBinding): RelayM
     if (serviceUrl !== undefined) { text(serviceUrl, 8192); if (!parseBrowserServiceUrl(serviceUrl as string)) throw new BrowserRelayError("invalid_request"); }
     const validated = service ? { ...raw, url: "http://service-validation.localhost/" } : waitService
       ? { ...raw, action: { ...action, condition: { ...condition, url: "http://service-validation.localhost/" } } }
-      : hintService ? { ...raw, urlHint: "http://service-validation.localhost/" } : raw;
-    const parsed = parseBrowserOperation(validated);
+      : hintService ? { ...raw, urlHint: "http://service-validation.localhost/" }
+      : raw?.kind === "tab.actBatch" && Array.isArray(raw.actions) ? { ...raw, actions: raw.actions.map(action => {
+        if (action?.kind !== "wait" || action.condition?.kind !== "url"
+          || typeof action.condition.url !== "string" || !action.condition.url.startsWith("cutex:service/")) return action;
+        text(action.condition.url, 8192);
+        if (!parseBrowserServiceUrl(action.condition.url)) throw new BrowserRelayError("invalid_request");
+        return { ...action, condition: { ...action.condition, url: "http://service-validation.localhost/" } };
+      }) } : raw;
+    let invalidFileName = false;
+    const shape = raw?.kind === "tab.files" && raw.mode === "set" && Array.isArray(raw.files) && raw.files.length <= 8
+      ? { ...raw, files: raw.files.map((file: unknown) => {
+        if (!file || typeof file !== "object" || Array.isArray(file) || !("name" in file)
+          || typeof file.name !== "string" || portableTaskFileName(file.name)) return file;
+        invalidFileName = true;
+        return { ...file, name: "file" };
+      }) } : validated;
+    const parsed = parseBrowserOperation(shape);
+    integer(v.remainingMs, 0, relayCommandLimit(parsed));
+    if (parsed.kind === "tab.files" && parsed.mode === "set") {
+      if (new Set(parsed.files.map(file => file.fileRef)).size !== parsed.files.length)
+        throw new BrowserRelayError("invalid_request");
+      if (parsed.files.reduce((total, file) => total + file.bytes, 0) > 1024 ** 3)
+        throw new BrowserRelayError("message_too_large");
+    }
     // The service ref itself travels on (main resolves it); only its shape was checked above.
     const operation = hintService && parsed.kind === "tabs.claim" ? { ...parsed, urlHint: raw.urlHint as string } : parsed;
     if (operation !== parsed) v.operation = operation;
     // Operations without a tab: open, the direct claim (reason present) and the identity list.
-    const tabless = operation.kind === "tabs.open" || operation.kind === "identities.list" || operation.kind === "tabs.claim" && "reason" in operation;
-    const t = target(v.target, tabless);
+    const t = target(v.target, isTablessOperation(operation));
     if (t.hostId !== binding.hostId || t.deviceId !== binding.deviceId || !["agent", "owner-turn-shot"].includes(v.purpose as string)) throw new BrowserRelayError("permission_denied");
     if (v.purpose === "owner-turn-shot" && operation.kind !== "tab.screenshot") throw new BrowserRelayError("invalid_request");
     if (operation.kind.startsWith("tab.") && v.leaseId === undefined) throw new BrowserRelayError("permission_denied");
+    // The placeholder validates the envelope only. Retain the exact command
+    // for replay identity and let the relay reject it before dispatch.
+    if (invalidFileName) return { kind: "rejected-command", command: v as unknown as RelayCommand,
+      error: new BrowserRelayError("invalid_request", undefined, undefined, { field: "name", reason: "invalid_task_file_name" }) };
   }
   return v as unknown as RelayMessage;
 }
 export function validateRelayResult(value: BrowserOperationResult, command: RelayCommand): BrowserOperationResult {
-  try { boundedRelayJson(value); const result = parseBrowserOperationResult(value); if (result.kind !== command.operation.kind) throw new BrowserRelayError("invalid_result"); return result; }
+  try {
+    boundedRelayJson(value);
+    const result = parseBrowserOperationResult(value);
+    if (result.kind === "tab.find" && command.operation.kind === "tab.find") {
+      const query = command.operation.query, match = result.match;
+      if (("locator" in query) !== !!match) throw new BrowserRelayError("invalid_result");
+      if (match?.matched && "locator" in query && (
+        match.count > 1 && (query.strict !== false || query.state === "actionable")
+        || match.count === 0 && query.state !== "hidden" && query.state !== "detached"
+        || match.count > 0 && query.state === "detached"
+        || query.state === "hidden" && match.visible
+        || (query.state === "visible" || query.state === "actionable") && match.visible === false
+        || (query.state === "enabled" || query.state === "actionable") && match.enabled === false
+      )) throw new BrowserRelayError("invalid_result");
+    }
+    if (result.kind === "tab.snapshot" && command.operation.kind === "tab.snapshot") {
+      const query = command.operation.content, page = result.content;
+      if (query?.format !== page?.format || query && page &&
+        ((query.cursor === undefined) !== (page.offset === 0) || query.cursor !== undefined && (!page.text || page.nextCursor === query.cursor)
+          || query.maxChars !== undefined && [...page.text].length > query.maxChars))
+        throw new BrowserRelayError("invalid_result");
+    }
+    if (result.kind === "tab.files") {
+      const input = command.operation;
+      if (input.kind !== "tab.files" || input.mode !== result.mode) throw new BrowserRelayError("invalid_result");
+      if (result.mode === "set") {
+        if (input.mode !== "set" || result.count !== input.files.length || (!result.multiple && result.count > 1)
+          || result.selected === !!input.checkOnly) throw new BrowserRelayError("invalid_result");
+      } else if (new Set(result.downloads.map(row => row.downloadId)).size !== result.downloads.length ||
+        input.mode === "cancelDownload" && !result.downloads.some(row => row.downloadId === input.downloadId &&
+          row.state !== "pending" && row.state !== "transferring") ||
+        result.downloads.some(row => row.state === "completed" && (!row.file.fileRef.startsWith("cutex:file/") ||
+          row.file.bytes !== row.receivedBytes || row.file.name !== row.name))) throw new BrowserRelayError("invalid_result");
+    }
+    if (result.kind !== command.operation.kind || result.kind === "tab.actBatch" && command.operation.kind === "tab.actBatch"
+      && result.steps.length !== command.operation.actions.length) throw new BrowserRelayError("invalid_result");
+    checkClickDialogResult(command.operation, result);
+    return result;
+  }
   catch (error) { throw new BrowserRelayError(relayError(error) === "message_too_large" ? "message_too_large" : "invalid_result"); }
 }
 export function parseRelayGrant(value: unknown, deviceId: string): RelayGrant {

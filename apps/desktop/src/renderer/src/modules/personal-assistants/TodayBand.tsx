@@ -2,7 +2,7 @@
 // into one line (待你确认 / 在办 counts) that opens the compact view. `conversation.overlay`, mounted for every agent,
 // so this file stays small and loads the view only when the band is opened.
 import { useEffect } from "react";
-import { CalendarCheck, ChevronDown, ChevronUp } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { CountBadge } from "../../components/Tag";
 import { useI18n } from "../../i18n";
 import { useConvHost } from "../../lib/conversationScope";
@@ -44,7 +44,7 @@ export function TodayBand({ sessionId, reserve }: { sessionId: string; reserve(l
       <div className="pointer-events-auto w-full max-w-[44rem] overflow-hidden rounded-xl border border-border bg-surface/95 shadow-md backdrop-blur">
         <div className="flex min-w-0 items-center gap-2 px-3 py-1.5">
           <button type="button" className="press flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setBandOpen(!open)} aria-expanded={open} data-pa-today-band-toggle="">
-            <CalendarCheck size={13} className="shrink-0 text-subtle" aria-hidden />
+            <Icon name="today" className="shrink-0 text-subtle" />
             <span className="text-ui/[inherit] font-semibold">{t("personal-assistants.todayView.title")}</span>
             {decide ? (
               <span className="inline-flex items-center gap-1 text-caption/[inherit] font-medium text-attention"><CountBadge count={decide} tone="attention" />{t("personal-assistants.todayView.decide")}</span>
@@ -53,7 +53,7 @@ export function TodayBand({ sessionId, reserve }: { sessionId: string; reserve(l
             )}
             {inFlight ? <span className="text-caption/[inherit] text-subtle">· {t("personal-assistants.todayView.bandOpen", { n: inFlight })}</span> : null}
             <span className="flex-1" />
-            {open ? <ChevronUp size={14} className="text-subtle" aria-hidden /> : <ChevronDown size={14} className="text-subtle" aria-hidden />}
+            {open ? <Icon name="up" className="text-subtle" /> : <Icon name="expand" className="text-subtle" />}
           </button>
           {open && (
             <button type="button" className="press shrink-0 rounded-sm text-caption/[inherit] text-accent hover:underline" onClick={openFullShelf} data-pa-band-full="">

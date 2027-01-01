@@ -16,12 +16,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "markdown.callout.warning": "Warning",
   "markdown.callout.caution": "Caution",
 };
-
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "markdown.callout.explain": "講解",
-  "markdown.callout.note": "說明",
-  "markdown.callout.tip": "提示",
-  "markdown.callout.important": "重要",
-  "markdown.callout.warning": "注意",
-  "markdown.callout.caution": "警告",
-};

@@ -18,7 +18,7 @@ export type GuideAction =
 /** The named actions of the 新版本 dialog and 帮助 (tips and 新功能 cards use `settingsAction`). */
 export const GUIDE_ACTIONS = {
   "profile.add": { kind: "settings", tab: "profiles", create: true },
-  "whatsNew.more": { kind: "settings", tab: "about" },
+  "whatsNew.more": { kind: "settings", tab: "whats-new" },
   "help.features": { kind: "settings", tab: "whats-new" },
 } as const satisfies Record<string, GuideAction>;
 
@@ -46,19 +46,36 @@ const SHOWN: Record<GuideAction["kind"], string> = {
   shelf: "[data-shelf]:not([data-shelf-collapsed]), [data-side-box]",
 };
 
+// The flash's timers, so a window (or a test environment) going away can drop them (cancelGuideFlashes).
+const flashTimers = new Set<ReturnType<typeof setTimeout>>();
+function later(run: () => void, ms: number): void {
+  const id = setTimeout(() => {
+    flashTimers.delete(id);
+    // The document can be gone by then (a closed window; a test environment torn down).
+    if (typeof document !== "undefined") run();
+  }, ms);
+  flashTimers.add(id);
+}
+
+/** Drops every pending flash (its search and its end). */
+export function cancelGuideFlashes(): void {
+  for (const id of flashTimers) clearTimeout(id);
+  flashTimers.clear();
+}
+
 /** Marks what opened for a moment (an accent ring), so the owner sees where it went. */
 export function flashShown(selector: string, ms = 1800): void {
   let tries = 0;
   const find = () => {
     const el = queryAppWindows<HTMLElement>(selector);
-    if (!el) return void (++tries < 20 && setTimeout(find, 50));
+    if (!el) return void (++tries < 20 && later(find, 50));
     el.setAttribute("data-guide-flash", "");
     if (typeof el.animate === "function") {
       el.animate([{ boxShadow: "0 0 0 3px var(--color-accent)" }, { boxShadow: "0 0 0 3px var(--color-accent)", offset: 0.6 }, { boxShadow: "0 0 0 0 transparent" }], { duration: ms, easing: "ease-out" });
     }
-    setTimeout(() => el.removeAttribute("data-guide-flash"), ms);
+    later(() => el.removeAttribute("data-guide-flash"), ms);
   };
-  setTimeout(find, 0);
+  later(find, 0);
 }
 
 /**

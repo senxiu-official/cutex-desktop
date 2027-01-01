@@ -43,6 +43,7 @@ vi.mock("../src/renderer/src/store", () => ({
 }));
 import browserModule from "../src/renderer/src/modules/browser";
 import { BrowserBody } from "../src/renderer/src/modules/browser/BrowserBody";
+import * as sizeFlags from "../src/renderer/src/lib/sizeFlags";
 import { BrowserMaidRow } from "../src/renderer/src/modules/browser/BrowserControls";
 import { BrowserSettings } from "../src/renderer/src/modules/browser/BrowserSettings";
 import { useBrowserControlSettings } from "../src/renderer/src/modules/browser/controlSettings";
@@ -299,6 +300,31 @@ describe("I2b explicit browser controls", () => {
     browserCache.clear();
     expect(renderToStaticMarkup(createElement(BrowserMaidRow, controls))).toContain("data-browser-maid-row");
   });
+  it("describes a blocked handover and only offers to pick an agent on a ready tab", () => {
+    const trigger = () => renderToStaticMarkup(createElement(BrowserMaidRow, controls)).match(/<button[^>]*data-browser-agent-select="grant"[^>]*>/)![0];
+    const blocked = (reason: string) => {
+      const tag = trigger();
+      expect(tag).toContain(' disabled=""');
+      expect(tag).toContain(`data-tip="${reason}"`);
+      expect(tag).toContain(`aria-description="${reason}"`);
+      expect(tag).not.toContain("browser.maid.handOverTip");
+    };
+    browserCache.update(view());
+    blocked("browser.error.unavailable");
+    enable();
+    setHosts(hosts([["ssh-other", null]]));
+    blocked("browser.error.unavailable");
+    setHosts(hosts([["ssh-other", "epoch"]]));
+    browserCache.update(view({ status: "pending", pageGeneration: 2 }));
+    blocked("browser.owner.resumeBlocked.notReady");
+    browserCache.update(view({ control: granted, pageGeneration: 3 }));
+    blocked("browser.error.busy");
+    browserCache.update(view({ pageGeneration: 4 }));
+    expect(trigger()).not.toContain(" disabled=");
+    expect(trigger()).toContain('data-tip="browser.maid.handOverTip"');
+    expect(fakes.browser.forHost).not.toHaveBeenCalled();
+  });
+
   it("explains why a desktop loopback page cannot be granted", () => {
     enable();
     browserCache.update(view({ desktopLoopback: true }));
@@ -333,6 +359,59 @@ describe("I2b explicit browser controls", () => {
     expect(agentPool).toContain("browser.owner.loginAgent");
     expect(agentPool).not.toContain("browser.maid.ownerLogins");
     expect(fakes.hostApi.grantAgent).toHaveBeenCalledTimes(0);
+  });
+
+  it.each(["granted", "paused", "operating", "pending"])("prioritizes the %s state and identity over the duplicate login label on compact cards", (state) => {
+    enable();
+    const lease = { leaseId: "lease-1", sessionId: "agent-1", agentName: "Moth", state: state === "pending" ? "pending" : "active", origin: "owner" } as const;
+    const control = state === "pending" ? undefined : { ...granted, state: state === "paused" ? "paused" : "granted", operating: state === "operating" } as const;
+    browserCache.update(view({ control, lease, pool: "owner", identity: { kind: "owner", id: "1a2b3c4d", name: "Work Outlook" } }));
+    const flags = vi.spyOn(sizeFlags, "useSizeFlags").mockReturnValueOnce([() => undefined, { compact: true, tight: false }]);
+    try {
+      const row = renderToStaticMarkup(createElement(BrowserMaidRow, controls));
+      expect(row).toContain(`data-browser-control-state="${state}"`);
+      expect(row).toContain("Work Outlook");
+      expect(row).not.toContain("data-browser-owner-logins");
+      expect(row).toContain('aria-label="browser.maid.ownerLogins · browser.maid.details"');
+      expect(row).toContain('data-tip="browser.owner.loginOwner"');
+      expect(row).toContain("data-browser-revoke");
+    } finally { flags.mockRestore(); }
+  });
+
+  it("stacks a long grantee and identity on a compact card with three held tabs and keeps the controls accessible", () => {
+    enable();
+    const lease = { leaseId: "lease-1", sessionId: "agent-1", agentName: "demo-cluster-r3", state: "active", origin: "owner" } as const;
+    for (const tabKey of [controls.tabKey, "other-1", "other-2"]) {
+      browserCache.update(view({ tabKey, control: granted, lease, pool: "owner", identity: { kind: "owner", id: "1a2b3c4d", name: "Work Outlook" } }));
+    }
+    const flags = vi.spyOn(sizeFlags, "useSizeFlags").mockReturnValueOnce([() => undefined, { compact: true, tight: false }]);
+    try {
+      const row = renderToStaticMarkup(createElement(BrowserMaidRow, controls));
+      expect(row).toContain("data-browser-stacked");
+      expect(row).toContain("browser.maid.granted");
+      expect(row).toContain("Work Outlook");
+      expect(row).toContain('data-browser-control-details="held"');
+      expect(row).toContain('aria-label="browser.owner.pause"');
+      expect(row).toContain("browser.maid.revoke");
+      expect(row).toContain("browser.owner.loginOwner");
+    } finally { flags.mockRestore(); }
+  });
+
+  it("继续 says why it cannot resume (UI audit P1-10: it only went grey), and is a plain button when it can", () => {
+    enable();
+    const lease = { leaseId: "lease-1", sessionId: "agent-1", agentName: "Test agent", state: "active", origin: "owner" } as const;
+    browserCache.update(view({ control: { ...granted, state: "paused" }, lease }));
+    const ready = renderToStaticMarkup(createElement(BrowserMaidRow, controls));
+    expect(ready).toMatch(/<button[^>]*data-browser-resume[^>]*>/);
+    const readyTag = ready.match(/<button[^>]*data-browser-resume[^>]*>/)![0];
+    expect(readyTag).not.toContain("aria-disabled=\"");
+    expect(readyTag).toContain("data-tip=\"browser.owner.resume\"");
+    expect(readyTag).not.toMatch(/ title=/);
+    browserCache.update(view({ control: { ...granted, state: "paused" }, lease, status: "crashed", pageGeneration: 2 }));
+    const blockedTag = renderToStaticMarkup(createElement(BrowserMaidRow, controls)).match(/<button[^>]*data-browser-resume[^>]*>/)![0];
+    expect(blockedTag).toContain("aria-disabled=\"true\"");
+    expect(blockedTag).toContain("data-tip=\"browser.owner.resumeBlocked.notReady\"");
+    expect(blockedTag).not.toContain(" disabled=\"\"");
   });
 
   it("preserves immutable control metadata and derives outline/tab busy solely from main", () => {

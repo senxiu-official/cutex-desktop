@@ -133,7 +133,7 @@ describe("the folder", () => {
     const s = service();
     expect(await code(s.write("notes", "a.txt", text("x")))).toBe("invalid");
     expect(existsSync(join(outside, "a.txt"))).toBe(false);
-    expect(s.folders()).toEqual([]);
+    expect(await s.folders()).toEqual([]);
   });
 
   it("keeps to the limits: one file, the whole folder, the number of entries", async () => {
@@ -147,6 +147,30 @@ describe("the folder", () => {
     expect(await code(s.write("notes", "d/e", new Uint8Array(1)))).toBe("quota_exceeded");
     expect(await s.usage("notes")).toEqual({ used: 20, limit: 25, fileLimit: 10 });
   });
+
+  it("yields to main at the entry limit, serializes quota checks and reports both modules", async () => {
+    const s = service();
+    const dir = join(root, "notes");
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 4095; i++) writeFileSync(join(dir, String(i)), "x");
+    let tick = false;
+    setImmediate(() => { tick = true; });
+    const writes = await Promise.all([
+      code(s.write("notes", "last", text("y"))),
+      code(s.write("notes", "extra", text("z"))),
+      code(s.write("other", "first", text("a"))),
+    ]);
+    expect(writes).toEqual(["resolved", "quota_exceeded", "resolved"]);
+    expect(tick).toBe(true);
+    tick = false;
+    setImmediate(() => { tick = true; });
+    expect(await s.folders()).toEqual([
+      { id: "notes", bytes: 4096, known: true },
+      { id: "other", bytes: 1, known: true },
+    ]);
+    expect(tick).toBe(true);
+    expect(await s.read("notes", "extra")).toBeNull();
+  }, 30_000);
 });
 
 describe("pick and save", () => {
@@ -191,7 +215,7 @@ describe("Settings and removal", () => {
     await s.write("notes", "a", text("abc"));
     mkdirSync(join(root, "gone-module"));
     writeFileSync(join(root, "gone-module", "x"), "12345");
-    expect(s.folders()).toEqual([{ id: "gone-module", bytes: 5, known: false }, { id: "notes", bytes: 3, known: true }]);
+    expect(await s.folders()).toEqual([{ id: "gone-module", bytes: 5, known: false }, { id: "notes", bytes: 3, known: true }]);
     prompts.clearYes = false;
     expect(await s.clear("gone-module")).toBe(false);
     expect(existsSync(join(root, "gone-module", "x"))).toBe(true);

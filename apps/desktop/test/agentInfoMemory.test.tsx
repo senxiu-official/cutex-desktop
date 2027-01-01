@@ -15,7 +15,9 @@ vi.mock("../src/renderer/src/components/EmojiGrid", () => ({ EmojiGrid: () => nu
 vi.mock("../src/renderer/src/components/DirectorAvatarGrid", () => ({ DirectorAvatarGrid: () => null }));
 vi.mock("../src/renderer/src/components/PortraitPackGrid", () => ({ PortraitPackGrid: () => null }));
 vi.mock("../src/renderer/src/components/settings/ProfilePictureCrop", () => ({ ProfilePictureCrop: () => null }));
-vi.mock("../src/renderer/src/components/settings/Form", () => ({ Segmented: () => null, InfoTip: () => null }));
+vi.mock("../src/renderer/src/components/settings/Form", () => ({ Segmented: () => null, InfoTip: () => null,
+  Toggle: ({ checked, onChange, label, size: _s, reason: _r, ...rest }: { checked: boolean; onChange(v: boolean): void; label?: string; size?: string; reason?: string } & Record<string, unknown>) => h("button", { type: "button", role: "switch", "aria-checked": checked, "aria-label": label, ...rest, onClick: () => onChange(!checked) }),
+}));
 import { AgentInfoDialog } from "../src/renderer/src/components/AgentInfoDialog";
 import { agentInfoPatch } from "../src/renderer/src/lib/avatar";
 import { zhCN } from "../src/renderer/src/modules/agent-config/i18n";
@@ -40,7 +42,7 @@ it("hidden when the host has no agent-memory-injection (no value passed)", () =>
 it("turning it off says 下次启动生效 and returns the new value; the metadata patch stays empty", () => {
   const initial: AgentInfo = { avatar: null, note: null, memoryInjection: true };
   draw(initial);
-  expect(box()!.checked).toBe(true);
+  expect(box()!.getAttribute("aria-checked")).toBe("true");
   expect(host.querySelector("[data-testid=agent-info-memory-pending]")).toBeNull();
   act(() => box()!.click());
   expect(host.querySelector("[data-testid=agent-info-memory-pending]")!.textContent).toBe("agent-config.memoryInjection.nextLaunch");

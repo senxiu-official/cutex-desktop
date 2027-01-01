@@ -533,3 +533,46 @@ describe("desk windows get the webview tag only after the browser's hardening (m
     expect(guest.loads).toEqual(["http://localhost:26180/"]);
   });
 });
+
+// P0 2026-12-28 「输入的时候经常被打断」: an agent's press in a legacy <webview> makes that webview the app document's
+// focused element (measured, Electron 44.5.1); main gives the focus back on the press's release, in the window that
+// draws the tab, so the owner's next keys still land in the composer. The owner's own presses keep theirs.
+describe("an agent's press in a webview gives the app focus back on release (main/browser/install.ts)", () => {
+  const restores = (win: AppWindow) => (win.webContents.executeJavaScriptInIsolatedWorld.mock.calls as unknown[][])
+    .filter(([world, scripts]) => world === 1005 && String((scripts as { code: string }[])[0]?.code).includes("data-browser-focus-return")).length;
+  const later = () => new Promise(resolve => setTimeout(resolve, 5));
+  it.each(["main", "desk"] as const)("in the %s window", async where => {
+    const f = fixture(); await f.ipc({ op: "setEnabled", enabled: true });
+    const win = where === "main" ? f.main : f.desk();
+    const { guest } = await f.mountIn(win, `${where}-tab`);
+    const focusReturn = vi.spyOn(electron.provider.instance, "focusReturn");
+    const agentMouse = vi.spyOn(electron.provider.instance, "agentMouse");
+    cleanup.push(() => { focusReturn.mockRestore(); agentMouse.mockRestore(); });
+    // The agent's press (its own dispatched echo), while it pulls the focus out of the app: given back after the release.
+    focusReturn.mockReturnValue(true); agentMouse.mockReturnValue(true);
+    guest.emit("before-mouse-event", {}, { type: "mouseDown", button: "left" });
+    expect(restores(win)).toBe(0);
+    guest.emit("before-mouse-event", {}, { type: "mouseUp", button: "left" });
+    await later();
+    expect(restores(win)).toBe(1);
+    // The owner's own press (no agent action giving focus back): the page keeps the focus they gave it.
+    focusReturn.mockReturnValue(false); agentMouse.mockReturnValue(false);
+    guest.emit("before-mouse-event", {}, { type: "mouseDown", button: "left" });
+    guest.emit("before-mouse-event", {}, { type: "mouseUp", button: "left" });
+    await later();
+    expect(restores(win)).toBe(1);
+    // The owner's press into the page while the agent's action runs (review P3): not the agent's echo, so it keeps it.
+    focusReturn.mockReturnValue(true); agentMouse.mockReturnValue(false);
+    guest.emit("before-mouse-event", {}, { type: "mouseDown", button: "left" });
+    guest.emit("before-mouse-event", {}, { type: "mouseUp", button: "left" });
+    await later();
+    expect(restores(win)).toBe(1);
+    agentMouse.mockReturnValue(true);
+    // A tab closed before the turn came: nothing is run against it.
+    focusReturn.mockReturnValue(true);
+    guest.emit("before-mouse-event", {}, { type: "mouseUp", button: "left" });
+    guest.close();
+    await later();
+    expect(restores(win)).toBe(1);
+  });
+});

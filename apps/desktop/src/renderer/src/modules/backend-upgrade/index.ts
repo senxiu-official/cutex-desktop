@@ -12,6 +12,7 @@ import { useSettingsHost } from "../../lib/settingsHost";
 import { defineModule } from "../slots";
 import { upgradeAttention } from "./model";
 import { startUpgradeSync, useHostUpgrade } from "./store";
+import { startHostUpgradeSync } from "./hostUpgradeStore";
 import { lazyPage } from "../../lib/lazyPage";
 
 // Loaded on first open (lib/lazyPage).
@@ -27,7 +28,12 @@ export default defineModule({
   id: "backend-upgrade",
   titleKey: "backend-upgrade.title",
   descriptionKey: "backend-upgrade.description",
-  activate: (ctx) => startUpgradeSync(ctx),
+  // Required (owner 2026-12-09, with 已安装的运行时): the only way to update or roll back a host's cutex.
+  required: true,
+  activate: (ctx) => {
+    startUpgradeSync(ctx);
+    startHostUpgradeSync(ctx);
+  },
   contributes: {
     "settings.page": [
       {

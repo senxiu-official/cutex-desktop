@@ -48,7 +48,7 @@ const onSendNow = vi.fn();
 const onEdit = vi.fn();
 const onDelete = vi.fn();
 
-function mount(running = true, custom: { items?: QueueItem[]; sessionId?: string; steers?: PendingSteer[] } = {}) {
+function mount(running = true, custom: { items?: QueueItem[]; sessionId?: string; steers?: PendingSteer[]; paused?: boolean; resumeWithAgent?: boolean } = {}) {
   const items = custom.items ?? [queued("A"), queued("B"), queued("C")];
   const { turns, nextStep } = turnGroups({ revision: 1, items: items.map((q, i) => owner(q.queueId, i + 1)), nextStep: [] }, items, {});
   act(() =>
@@ -59,7 +59,8 @@ function mount(running = true, custom: { items?: QueueItem[]; sessionId?: string
         outbox: { onRetry() {}, onEdit() {}, onDiscard() {} },
         onInterruptSendSteers() {},
         onDismissSteer() {},
-        paused: { steers: [], items: [], count: 0 },
+        paused: { steers: [], items: custom.paused ? items : [], count: custom.paused ? items.length : 0 },
+        resumeWithAgent: custom.resumeWithAgent,
         onResumePaused() {},
         onRestorePaused() {},
         onClearPaused() {},
@@ -156,6 +157,8 @@ describe("insert feedback belongs to its message row", () => {
     act(() => void vi.advanceTimersByTime(DELIVERED_FEEDBACK_MS / 2 - 1));
     expect(host.querySelector('[data-testid="queue-insert-receipt"]')).not.toBeNull();
     act(() => void vi.advanceTimersByTime(1));
+    // The emptied tray goes at once (lib/steadyTray, owner 2026-12-10).
+    expect(host.querySelector('[data-testid="queue-insert-receipt"]')).toBeNull();
     expect(host.querySelector('[data-testid="queue-tray"]')).toBeNull();
     expect(insertFeedbackOf("local", "feedback")(useQueueInsertFeedback.getState())).toEqual([]);
   });
@@ -270,6 +273,7 @@ describe("insert feedback belongs to its message row", () => {
     mount(true, { sessionId: "feedback", items: [] });
     expect(q('[data-testid="queue-insert-receipt"]').textContent).toContain("queue.insert.delivered");
     act(() => void vi.advanceTimersByTime(DELIVERED_FEEDBACK_MS - 600));
+    expect(host.querySelector('[data-testid="queue-insert-receipt"]')).toBeNull();
     expect(host.querySelector('[data-testid="queue-tray"]')).toBeNull();
     expect(insertFeedbackOf("remote", "feedback")(useQueueInsertFeedback.getState())).toMatchObject([{ state: "unknown" }]);
   });
@@ -372,6 +376,16 @@ describe("keyboard", () => {
 });
 
 describe("「接下来」 above the input box (owner 2026-10-26)", () => {
+  it("suppresses the legacy header and divider resume only while the agent action handles sending", () => {
+    mount(false, { paused: true });
+    expect(q('[data-testid="queue-header-resume"]')).not.toBeNull();
+    expect(q('[data-testid="paused-restore"]')).not.toBeNull();
+    mount(false, { paused: true, resumeWithAgent: true });
+    expect(q('[data-testid="queue-header-resume"]')).toBeNull();
+    expect(q('[data-testid="paused-restore"]')).not.toBeNull();
+    expect(q('[data-testid="queue-paused-divider"] button:not([data-testid="paused-restore"])')).toBeNull();
+  });
+
   it("the queue tray is its own block: framed, square bottom, no bottom edge (the input box's top border is it)", () => {
     mount();
     const tray = q('[data-testid="queue-tray"]');
@@ -396,7 +410,7 @@ describe("「接下来」 above the input box (owner 2026-10-26)", () => {
     // The chain down from the conversation column may shrink: composer block → Composer → input card → tray → rows.
     const { readFileSync } = await import("node:fs");
     expect(readFileSync("src/renderer/src/components/Conversation.tsx", "utf8")).toMatch(/<div data-composer-block className=\{[^}]*\? "hidden" : "flex min-h-0 flex-col"\}>/);
-    expect(readFileSync("src/renderer/src/components/Composer.tsx", "utf8")).toMatch(/<div className="side-col side-col-composer flex min-h-0 w-full flex-col px-4 pb-3">/);
+    expect(readFileSync("src/renderer/src/components/Composer.tsx", "utf8")).toMatch(/<div ref=\{rootRef\} className="side-col side-col-composer relative flex min-h-0 w-full flex-col px-4 pb-3">/);
     const sh = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get");
     const ch = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(100);
     // The list is measured on mount and when its observer reports a size change (not on every render).

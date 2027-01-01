@@ -7,10 +7,9 @@ import type { ReactNode } from "react";
 import { create } from "zustand";
 import { BLOCKING_REASONS, STOP_IDLE_FEATURE, type IdleAgent, type IdleReason, type StopIdleItemResult, type StopIdleMode } from "../../../shared/stopIdle";
 import { translate, type MessageKey } from "../i18n";
-import type { MenuAction, MenuEntry } from "./contextMenu";
+import type { MenuEntry } from "./contextMenu";
 import { isOwnerFeatures } from "../../../shared/users";
 import { featuresOf, hostApi, pinnedOn, sidebarOf, useApp } from "../store";
-import { showShelfToast } from "./shelves";
 import { parseHostKey } from "./hostKeys";
 import { INDEPENDENT_GROUP } from "./agentList";
 import { beginOperation, trackedOperationItem, updateOperationItem } from "./backgroundOperations";
@@ -28,6 +27,9 @@ export interface StopIdleScope {
   projectId?: string;
   /** Only agents without a project (the sidebar's 独立智能体). */
   independent?: boolean;
+  /** A sidebar folder's projects on this host (null = the host's independent agents); `folder` is its name. */
+  folder?: string;
+  projects?: readonly (string | null)[];
   /** The scope's name (host, project or 独立). */
   label: string;
 }
@@ -45,6 +47,12 @@ export interface IdleRow extends IdleAgent {
 interface StopIdleState {
   open: boolean;
   scope: StopIdleScope | null;
+  /** The scopes the entry offered (本项目 / its folder on each host / the host): first in the scope dropdown. */
+  offered: StopIdleScope[];
+  /** Showing the last listing of this scope while cutex is asked again (owner 2026-12-16: never wait on a load to act). */
+  refreshing: boolean;
+  /** Asking again failed: the rows shown are the last listing. */
+  refreshError: string | null;
   /** The idle time that pre-ticks (0 = every stoppable agent); never filters. */
   minIdleSecs: number;
   phase: StopIdlePhase;
@@ -62,7 +70,7 @@ interface StopIdleState {
 }
 
 const initial: StopIdleState = {
-  open: false, scope: null, minIdleSecs: DEFAULT_IDLE_SECS, phase: "loading", rows: [], selected: new Set(), touched: new Map(), mode: "wakeable", results: [], error: null, undone: null, undoing: false,
+  open: false, scope: null, offered: [], refreshing: false, refreshError: null, minIdleSecs: DEFAULT_IDLE_SECS, phase: "loading", rows: [], selected: new Set(), touched: new Map(), mode: "wakeable", results: [], error: null, undone: null, undoing: false,
 };
 
 export const useStopIdle = create<StopIdleState>(() => initial);
@@ -71,10 +79,10 @@ export const useStopIdle = create<StopIdleState>(() => initial);
 export const NEVER_STOP: ReadonlySet<IdleReason> = new Set<IdleReason>(["director", "awaitingDelegations"]);
 
 /** The rows for `agents` in `scope`: pinned stoppable agents become a caution (not ticked); the Director and agents awaiting their delegations are blocked. */
-export function idleRows(agents: readonly IdleAgent[], scope: Pick<StopIdleScope, "independent">, pinned: ReadonlySet<string>): IdleRow[] {
+export function idleRows(agents: readonly IdleAgent[], scope: Pick<StopIdleScope, "projectId" | "independent" | "projects">, pinned: ReadonlySet<string>): IdleRow[] {
   const order = { stoppable: 0, caution: 1, blocked: 2 } as const;
   return agents
-    .filter((agent) => !scope.independent || agent.projectId === null)
+    .filter((agent) => (!scope.projectId || agent.projectId === scope.projectId) && (!scope.independent || agent.projectId === null) && (!scope.projects || scope.projects.includes(agent.projectId)))
     .map((agent) => {
       const never = agent.reasons.some((reason) => NEVER_STOP.has(reason));
       const pin = !never && agent.verdict === "stoppable" && pinned.has(agent.cutexSessionId);
@@ -100,25 +108,85 @@ export const blockingReasons = (row: Pick<IdleAgent, "reasons">): IdleReason[] =
 
 let loadSeq = 0;
 
-/** Open the dialog for `scope`, pre-ticking agents idle at least `minIdleSecs` (0 = all). cutex lists every online agent of the scope (asked with 0). */
-export async function openStopIdle(scope: StopIdleScope, minIdleSecs = DEFAULT_IDLE_SECS): Promise<void> {
+/**
+ * Which project each listed agent is in. cutex (through r337) leaves `projectId` off active sessions, so its listing
+ * says null for every agent and its `projectId` filter matches none (owner 2026-12-18: a project showed 0 agents).
+ * The host's own membership (the sidebar's `/v2/host/sessions` rows) decides where it has the agent; otherwise the
+ * listing's value stands.
+ */
+export function withProjects(agents: readonly IdleAgent[], hostRows: Readonly<Record<string, { projectId?: string | null }>> | null | undefined): IdleAgent[] {
+  return agents.map((agent) => {
+    const row = hostRows?.[agent.cutexSessionId];
+    return row && row.projectId !== undefined ? { ...agent, projectId: row.projectId ?? null } : agent;
+  });
+}
+
+/** The last listing of each host (this window's life): shown at once while cutex is asked again. The whole host is
+ *  always asked (cutex's project filter cannot be relied on, see withProjects); the scope is applied here. */
+const listings = new Map<string, readonly IdleAgent[]>();
+const listingKey = (scope: StopIdleScope) => `${scope.hostId}|*`;
+
+/** Forget the remembered listings (tests). */
+export function clearIdleListings(): void {
+  listings.clear();
+}
+
+/** The scope's rows from the last listing, or null (never listed). */
+function cachedRows(scope: StopIdleScope): IdleRow[] | null {
+  const agents = listings.get(listingKey(scope));
+  return agents ? idleRows(withProjects(agents, sidebarOf(useApp.getState(), scope.hostId)?.hostRows), scope, pinnedOn(scope.hostId)) : null;
+}
+
+/** Show `scope`: its last listing at once (if any) while cutex is asked again, else the loading state. */
+function show(scope: StopIdleScope): void {
+  const rows = cachedRows(scope);
+  useStopIdle.setState((s) =>
+    rows
+      ? { scope, phase: "review", rows, selected: tickedRows(rows, s.minIdleSecs, s.touched), error: null, refreshing: true, refreshError: null }
+      : { scope, phase: "loading", rows: [], selected: new Set(), error: null, refreshing: false, refreshError: null },
+  );
+  void load(scope);
+}
+
+/**
+ * Open the dialog for `scope` at once (owner 2026-12-16: a menu entry never waits on a load; the window shows it),
+ * pre-ticking agents idle at least `minIdleSecs` (0 = all). cutex lists every online agent of the scope (asked with 0).
+ * `offered`: the entry's other scopes (its folder, the host), first in the scope dropdown.
+ */
+export function openStopIdle(scope: StopIdleScope, minIdleSecs = DEFAULT_IDLE_SECS, offered: readonly StopIdleScope[] = []): void {
   const prev = useStopIdle.getState();
-  useStopIdle.setState({ ...initial, open: true, scope, minIdleSecs, mode: prev.mode });
-  await load(scope);
+  useStopIdle.setState({ ...initial, open: true, minIdleSecs, mode: prev.mode, offered: [...offered] });
+  show(scope);
 }
 
 async function load(scope: StopIdleScope): Promise<void> {
   const seq = ++loadSeq;
   try {
-    const listing = await hostApi(scope.hostId).idleRuntimes({ minIdleSecs: 0, ...(scope.projectId ? { projectId: scope.projectId } : {}) });
+    const listing = await hostApi(scope.hostId).idleRuntimes({ minIdleSecs: 0 });
     if (seq !== loadSeq) return;
     if (!listing) throw new Error("unsupported");
-    const rows = idleRows(listing.agents, scope, pinnedOn(scope.hostId));
-    const { minIdleSecs, touched } = useStopIdle.getState();
-    useStopIdle.setState({ phase: "review", rows, selected: tickedRows(rows, minIdleSecs, touched) });
+    listings.set(listingKey(scope), listing.agents);
+    const rows = idleRows(withProjects(listing.agents, sidebarOf(useApp.getState(), scope.hostId)?.hostRows), scope, pinnedOn(scope.hostId));
+    const { minIdleSecs, touched, phase } = useStopIdle.getState();
+    // Stopping (or done) on the last listing: the new one is only remembered.
+    if (phase !== "review" && phase !== "loading") return;
+    useStopIdle.setState({ phase: "review", rows, selected: tickedRows(rows, minIdleSecs, touched), refreshing: false, refreshError: null });
   } catch (error) {
-    if (seq === loadSeq) useStopIdle.setState({ phase: "error", error: error instanceof Error ? error.message : String(error) });
+    if (seq !== loadSeq) return;
+    const message = error instanceof Error ? error.message : String(error);
+    // With the last listing shown, keep it (still usable: cutex checks each agent again when stopping).
+    if (useStopIdle.getState().refreshing) useStopIdle.setState({ refreshing: false, refreshError: message });
+    else useStopIdle.setState({ phase: "error", error: message });
   }
+}
+
+/** 重试: ask cutex again for the open scope (after a failed listing or a failed update). */
+export function retryStopIdle(): void {
+  const s = useStopIdle.getState();
+  if (!s.open || !s.scope || s.phase === "stopping" || s.phase === "done") return;
+  if (s.phase === "review") useStopIdle.setState({ refreshing: true, refreshError: null });
+  else useStopIdle.setState({ phase: "loading", error: null });
+  void load(s.scope);
 }
 
 /** The scopes the dialog offers on `hostId`: 所有项目, each project, 独立 (the dialog's scope dropdown). */
@@ -130,8 +198,9 @@ export function stopIdleScopes(hostId: string, projects: readonly { project_id: 
   ];
 }
 
-/** The same key for a scope (the dropdown's value). */
-export const scopeKey = (scope: Pick<StopIdleScope, "projectId" | "independent">): string => (scope.projectId ? `p:${scope.projectId}` : scope.independent ? "independent" : "all");
+/** The same key for a scope (the dropdown's value; a folder's per host). */
+export const scopeKey = (scope: Pick<StopIdleScope, "projectId" | "independent" | "folder" | "hostId">): string =>
+  scope.folder !== undefined ? `f:${scope.hostId}:${scope.folder}` : scope.projectId ? `p:${scope.projectId}` : scope.independent ? "independent" : "all";
 
 /** The host's name (the dialog title). */
 export function hostLabel(hostId: string): string {
@@ -141,9 +210,8 @@ export function hostLabel(hostId: string): string {
 /** Another scope in the open dialog: a new listing; the idle time, the mode and the owner's own ticks stay. */
 export function setStopIdleScope(scope: StopIdleScope): void {
   const s = useStopIdle.getState();
-  if (!s.open || (s.scope && scopeKey(s.scope) === scopeKey(scope))) return;
-  useStopIdle.setState({ scope, phase: "loading", rows: [], selected: new Set(), error: null });
-  void load(scope);
+  if (!s.open || (s.scope && s.scope.hostId === scope.hostId && scopeKey(s.scope) === scopeKey(scope))) return;
+  show(scope);
 }
 
 /** A new idle time: it re-ticks the rows the owner has not ticked by hand (no new listing). */
@@ -204,6 +272,8 @@ async function trackedStopIdle(host: string, ids: readonly string[], minIdleSecs
   for (const id of ids) updateOperationItem({operationId,key:id}, {state:"running"});
   try {
     const result = await hostApi(host).stopIdle({requestId:crypto.randomUUID(),sessionIds:[...ids],minIdleSecs,mode});
+    // The last listings of this host no longer hold (the stopped ones are offline now): the next open asks first.
+    for (const key of [...listings.keys()]) if (key.startsWith(`${host}|`)) listings.delete(key);
     for (const id of ids) {
       const item = result.results.find(row => row.cutexSessionId === id);
       updateOperationItem({operationId,key:id}, {
@@ -243,41 +313,6 @@ async function bringBack(host: string, ids: readonly string[]): Promise<number> 
   return back;
 }
 
-// ── The quick path (owner 2026-10-23: medium risk = confirm in place, not a dialog) ───────────────────
-
-/**
- * Stop each host's `ids` (下线，可唤醒; a folder may hold projects of more than one host: each host stops its own
- * agents with the same cutex action) and say so in one toast with 撤销, which brings each back on its host.
- */
-export async function stopQuick(batches: readonly { hostId: string; ids: readonly string[] }[], secs: number, t: T): Promise<void> {
-  const notify = (text: string) => useApp.getState().notify(text, "error");
-  const stopped: { hostId: string; ids: string[] }[] = [];
-  let skipped = 0;
-  const failed: StopIdleItemResult[] = [];
-  const errors: string[] = [];
-  for (const batch of batches) {
-    if (!batch.ids.length) continue;
-    try {
-      const result = await trackedStopIdle(batch.hostId, batch.ids, secs, "wakeable");
-      const ids = result.results.filter((r) => r.result === "stopped").map((r) => r.cutexSessionId);
-      if (ids.length) stopped.push({ hostId: batch.hostId, ids });
-      skipped += result.results.filter((r) => r.result === "skipped").length;
-      failed.push(...result.results.filter((r) => r.result === "failed"));
-    } catch (error) {
-      errors.push(error instanceof Error ? error.message : String(error));
-    }
-  }
-  if (errors.length) notify(t("stopIdle.failed", { error: errors.join("; ") }));
-  if (failed.length) notify(t("stopIdle.failedSome", { n: failed.length, error: failed.map((r) => r.error ?? "").join("; ") }));
-  const n = stopped.reduce((sum, b) => sum + b.ids.length, 0);
-  if (!n) {
-    if (!failed.length && !errors.length) showShelfToast(t("stopIdle.quickNone"));
-    return;
-  }
-  const text = skipped ? t("stopIdle.toastSkipped", { n, m: skipped }) : t("stopIdle.done", { n });
-  showShelfToast(text, () => void Promise.all(stopped.map((b) => bringBack(b.hostId, b.ids))).then((backs) => showShelfToast(t("stopIdle.undone", { n: backs.reduce((a, b) => a + b, 0) }))));
-}
-
 /** Whether `hostId` offers stop-idle and this connection may use it (the owner). */
 export function stopIdleAvailable(hostId: string): boolean {
   const features = featuresOf(useApp.getState(), hostId);
@@ -297,10 +332,12 @@ export function customIdleSecs(amount: string, unit: "m" | "h" | "d"): number | 
   return n * (unit === "m" ? 60 : unit === "h" ? 3600 : 86400);
 }
 
-// ── The menu (owner 2026-11-06: scope, then idle time, each with its count) ─────────────────────────────
+// ── The menu entry (owner 2026-12-16: a plain item that opens the dialog at once; a menu never waits on a load) ──
 
-/** The menu's idle times, longest last; 0 = every idle one. */
-export const QUICK_IDLE_SECS = [30 * 60, 60 * 60, 3 * 60 * 60, 24 * 60 * 60, 0] as const;
+/** How many each idle time would pre-tick: `rows` (stoppable) idle at least that long (0: all of them). */
+export function idleCounts(rows: readonly Pick<IdleRow, "idleSecs">[], secsList: readonly number[] = IDLE_PRESETS): number[] {
+  return secsList.map((secs) => rows.filter((row) => secs === 0 || (row.idleSecs !== null && row.idleSecs >= secs)).length);
+}
 
 /** Agents of one host a menu scope covers: some projects (null = an independent agent), or all (`projects` absent). */
 export interface StopIdleTarget {
@@ -314,107 +351,34 @@ export interface StopIdleMenuScope {
   /** The project, folder or host name. */
   label: string;
   targets: StopIdleTarget[];
-  /** The dialog's scope for 选择… (single-host scopes only). */
+  /** The dialog's scope (single-host scopes; a folder gets one per host). */
   dialog?: StopIdleScope;
 }
 
-const inTarget = (target: StopIdleTarget, projectId: string | null) => !target.projects || target.projects.has(projectId);
-/** The cutex filter for a target: one project asks for that project only; otherwise the host's whole listing. */
-const projectFilter = (target: StopIdleTarget): { projectId?: string } => {
-  const only = target.projects && target.projects.size === 1 ? [...target.projects][0] : undefined;
-  return typeof only === "string" ? { projectId: only } : {};
-};
-
-/** The clear 会停的 rows of a target as cutex lists them at `secs` (stoppable only: cautions, pinned, the Director, busy and waiting ones stay out). */
-async function stoppableRows(target: StopIdleTarget, secs: number): Promise<IdleRow[]> {
-  const listing = await hostApi(target.hostId).idleRuntimes({ minIdleSecs: secs, ...projectFilter(target) });
-  if (!listing) throw new Error("unsupported");
-  return idleRows(listing.agents, {}, pinnedOn(target.hostId)).filter((row) => row.verdict === "stoppable" && inTarget(target, row.projectId));
-}
-
-/** How many each idle time would take offline: `rows` (stoppable, listed at 0) idle at least that long (0: all of them). */
-export function idleCounts(rows: readonly Pick<IdleRow, "idleSecs">[], secsList: readonly number[] = QUICK_IDLE_SECS): number[] {
-  return secsList.map((secs) => rows.filter((row) => secs === 0 || (row.idleSecs !== null && row.idleSecs >= secs)).length);
-}
-
-/** The ids each host would stop at `secs` (asked again on the second look, so the armed count is cutex's own). */
-export async function scopeIdleIds(scope: Pick<StopIdleMenuScope, "targets">, secs: number): Promise<{ hostId: string; ids: string[] }[]> {
-  return Promise.all(scope.targets.map(async (target) => ({ hostId: target.hostId, ids: (await stoppableRows(target, secs)).map((row) => row.cutexSessionId) })));
-}
-
-/** The idle time's label: 「空闲 30 分钟以上」 / 「所有空闲的」. */
-function idleLabel(secs: number, t: T): string {
-  return secs === 0 ? t("stopIdle.idleAny") : t("stopIdle.idleOver", { time: t(presetKey(secs)) });
-}
-
-/** One idle time of a scope: its count on the right, what it does in ⓘ; counts again and arms in place, the second click takes them offline. */
-function idleRow(scope: StopIdleMenuScope, secs: number, count: number, t: T): MenuAction {
-  let batches: { hostId: string; ids: string[] }[] = [];
-  const time = idleLabel(secs, t);
-  return {
-    label: time,
-    hint: String(count),
-    disabled: count === 0,
-    info: t(secs === 0 ? "stopIdle.rowInfoAny" : "stopIdle.rowInfo", { scope: scope.label, time: secs === 0 ? "" : t(presetKey(secs)), n: count }),
-    preparing: t("stopIdle.checking"),
-    prepare: async () => {
-      batches = await scopeIdleIds(scope, secs);
-      const n = batches.reduce((sum, b) => sum + b.ids.length, 0);
-      return n ? { armed: t("stopIdle.armedScope", { scope: scope.label, n }) } : { empty: t("stopIdle.quickNone") };
-    },
-    onSelect: () => stopQuick(batches, secs, t),
-  };
-}
-
-/** The scope's idle-time rows, counted from one listing per host (asked with 0). */
-async function idleRowsFor(scope: StopIdleMenuScope, t: T): Promise<{ rows: MenuAction[]; total: number }> {
-  const listed = (await Promise.all(scope.targets.map((target) => stoppableRows(target, 0)))).flat();
-  const counts = idleCounts(listed);
-  return { rows: QUICK_IDLE_SECS.map((secs, i) => idleRow(scope, secs, counts[i]!, t)), total: counts[counts.length - 1]! };
-}
-
-/** The scope row's name: 「本项目 · X」, 「独立{{agent}}」, 「文件夹 · X」, 「主机 X 的所有项目」. */
-function scopeName(scope: StopIdleMenuScope, t: T): string {
-  return t(`stopIdle.scope${scope.kind}` as MessageKey, { name: scope.label });
+/** The dialog scopes of a menu scope: its own, or a folder's on each of its hosts (「文件夹 · X（主机）」 when on several). */
+function dialogScopesOf(scope: StopIdleMenuScope, t: T): StopIdleScope[] {
+  if (scope.dialog) return [scope.dialog];
+  const several = scope.targets.length > 1;
+  return scope.targets.map((target) => ({
+    hostId: target.hostId,
+    folder: scope.label,
+    ...(target.projects ? { projects: [...target.projects] } : {}),
+    label: several ? t("stopIdle.scopeFolderOn", { name: scope.label, host: hostLabel(target.hostId) }) : t("stopIdle.scopeFolder", { name: scope.label }),
+  }));
 }
 
 /**
- * The menu entry (empty without the capability): 下线空闲的{{agent}} › with one row per scope (本项目 or 独立, its folder,
- * the host), each › its idle times with their counts (owner 2026-11-06: scope, then duration), then 选择… (the dialog).
- * With one scope the idle times stand directly in the submenu. Each idle time counts, arms in place and acts on the
- * second click (the same medium-risk confirm as before); only the clear 会停的 set goes, on each agent's own host.
+ * The menu entry (empty without the capability): 下线空闲的{{agent}} — a plain item that opens the dialog at once on
+ * the first scope (本项目 / 独立 / the folder / the host); the dialog lists, shows the last listing while it asks
+ * again, and offers 重试. The entry's other scopes (its folder on each host) stand first in the dialog's scope dropdown.
  */
 export function stopIdleMenuEntries(scopes: StopIdleMenuScope | readonly StopIdleMenuScope[], t: T, icon?: ReactNode): MenuEntry[] {
   const usable = (Array.isArray(scopes) ? (scopes as readonly StopIdleMenuScope[]) : [scopes as StopIdleMenuScope])
     .map((scope) => ({ ...scope, targets: scope.targets.filter((target) => stopIdleAvailable(target.hostId)) }))
     .filter((scope) => scope.targets.length > 0);
   if (!usable.length) return [];
-  const dialog = usable.find((scope) => scope.dialog)?.dialog;
-  const review: MenuEntry[] = dialog ? ["separator", { label: t("stopIdle.review"), title: t("stopIdle.reviewHint"), onSelect: () => void openStopIdle(dialog, DEFAULT_IDLE_SECS) }] : [];
-  const fail = (error: unknown): MenuEntry[] => [{ label: t("stopIdle.failed", { error: error instanceof Error ? error.message : String(error) }), note: true, disabled: true, onSelect: () => {} }];
-  const submenu = async (): Promise<MenuEntry[]> => {
-    if (usable.length === 1) {
-      try {
-        return [...(await idleRowsFor(usable[0]!, t)).rows, ...review];
-      } catch (error) {
-        return [...fail(error), ...review];
-      }
-    }
-    const rows = await Promise.all(
-      usable.map(async (scope): Promise<MenuAction> => {
-        try {
-          const { rows, total } = await idleRowsFor(scope, t);
-          // No ⓘ here: its tooltip would cover the idle times beside it; each idle time says what it does.
-          return { label: scopeName(scope, t), hint: String(total), onSelect: () => {}, submenu: rows };
-        } catch (error) {
-          return { label: scopeName(scope, t), onSelect: () => {}, submenu: fail(error) };
-        }
-      }),
-    );
-    return [...rows, ...review];
-  };
-  const title = usable.length === 1 ? t(`stopIdle.menuHint${usable[0]!.kind}` as MessageKey) : undefined;
-  return [{ label: t("stopIdle.menu"), icon, title, onSelect: () => {}, submenu }];
+  const offered = usable.flatMap((scope) => dialogScopesOf(scope, t));
+  return [{ label: t("stopIdle.menu"), icon, title: t("stopIdle.entryHint"), onSelect: () => openStopIdle(offered[0]!, DEFAULT_IDLE_SECS, offered) }];
 }
 
 /** A host's scope: every project on it. */
@@ -449,4 +413,11 @@ export function hostStopIdleEntries(t: T, icon?: ReactNode): MenuEntry[] {
   const label = app.hosts?.hosts.find((h) => h.id === hostId)?.label ?? hostId;
   const entries = stopIdleMenuEntries(hostIdleScope(hostId, label), t, icon);
   return entries.length ? [...entries, "separator"] : [];
+}
+
+/** Why 下线 cannot act now (review P1-7): no online agent here, none that can go offline now, or none ticked. */
+export function stopIdleBlock(listed: number, blocked: number, chosen: number): "noneOnline" | "none" | "pickFirst" | null {
+  if (chosen > 0) return null;
+  if (listed === 0) return blocked > 0 ? "none" : "noneOnline";
+  return "pickFirst";
 }

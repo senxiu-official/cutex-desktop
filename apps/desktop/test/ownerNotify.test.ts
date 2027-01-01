@@ -62,7 +62,8 @@ describe("owner notify predicates", () => {
   it("parses events defensively", () => {
     expect(recordOfEvent("cutex/ownerNotify/created", { notification: rec("1") })?.notificationId).toBe("1");
     expect(recordOfEvent("cutex/other", { notification: rec("1") })).toBeNull();
-    expect(asRecord({ notificationId: "x", agentId: "a", text: "t", level: "loud", state: "open" })).toBeNull();
+    // An unknown level is kept at info with its code (owner 2026-12-06), not dropped.
+    expect(asRecord({ notificationId: "x", agentId: "a", text: "t", level: "loud", state: "open" })).toMatchObject({ level: "info", unknownCodes: { level: "loud" } });
     expect(asRecord({ notificationId: "x", agentId: "a", text: "t", level: "info", state: "open", channels: ["desktop", "fax"] })?.channels).toEqual(["desktop"]);
   });
   it("preview collapses whitespace and cuts", () => {
@@ -127,6 +128,16 @@ describe("settings patch", () => {
   it("overrides: whole map, removed keys as null", () => {
     expect(ownerNotifyPatch(settings(), { agentOverrides: { b: "force" } })).toEqual({ agentOverrides: { a: null, b: "force" } });
     expect(ownerNotifyPatch(settings(), { agentOverrides: { a: "mute" } })).toBeNull();
+  });
+  it("overrides on a merging host (owner-notify-agent-allowlist): only the changed keys", () => {
+    const s = { ...settings(), agentOverrides: { a: "mute" as const, c: "force" as const } };
+    // Another window's change to a or c is not overwritten when only b changes.
+    expect(ownerNotifyPatch(s, { agentOverrides: { a: "mute", c: "force", b: "force" } }, { mergeOverrides: true })).toEqual({ agentOverrides: { b: "force" } });
+    expect(ownerNotifyPatch(s, { agentOverrides: { c: "force" } }, { mergeOverrides: true })).toEqual({ agentOverrides: { a: null } });
+    expect(ownerNotifyPatch(s, { agentOverrides: { a: "force", c: "force" } }, { mergeOverrides: true })).toEqual({ agentOverrides: { a: "force" } });
+    expect(ownerNotifyPatch(s, { agentOverrides: { a: "mute", c: "force" } }, { mergeOverrides: true })).toBeNull();
+    // An older host replaces the map: it still gets every key.
+    expect(ownerNotifyPatch(s, { agentOverrides: { a: "mute", c: "force", b: "force" } })).toEqual({ agentOverrides: { a: "mute", c: "force", b: "force" } });
   });
   it("toggleChannel keeps canonical order", () => {
     expect(toggleChannel(["bigAlert"], "desktop", true)).toEqual(["desktop", "bigAlert"]);

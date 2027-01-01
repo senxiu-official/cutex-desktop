@@ -35,6 +35,7 @@ vi.mock("../src/renderer/src/lib/conversationScope", async () => {
     convSidebarOf: (_scope: unknown, s: { sidebar: unknown }) => s.sidebar,
     convSessionOf: (_scope: unknown, s: { selectedId: string | null }) => s.selectedId,
     useConvSidebar: () => useApp((s) => s.sidebar),
+    useConvSession: () => useApp((s) => s.selectedId),
   };
 });
 vi.mock("../src/renderer/src/lib/userLayoutToggle", () => ({ useUserLayoutToggle: () => (action: () => void) => action() }));

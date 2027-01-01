@@ -94,7 +94,10 @@ describe("assistant request confirmation card", () => {
   it("no Director: sending is disabled and the card says why", async () => {
     detail = { ...detail, currentDirector: { sessionId: null, epoch: 3 } };
     await render();
-    expect(buttonByText("发给")!.disabled).toBe(true);
+    expect(buttonByText("发给")!.getAttribute("aria-disabled")).toBe("true");
+    expect(buttonByText("发给")!.getAttribute("data-disabled-reason")).toBeTruthy();
+    await act(async () => buttonByText("发给")!.click());
+    expect(calls.some((c) => c.method === "paConfirm")).toBe(false);
     expect($("[data-pa-no-director]")).not.toBeNull();
   });
 

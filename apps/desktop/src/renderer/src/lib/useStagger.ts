@@ -9,6 +9,35 @@ export const EAGER_ICONS = 40;
 /** Rows added per frame after that. */
 export const ICON_CHUNK = 60;
 
+/** One frame clock per list. Only cells still waiting for a face subscribe, in mount order. */
+export function createIconQueue(win: Window) {
+  const pending = new Set<() => void>();
+  let frame: number | null = null;
+  function flush() {
+    frame = null;
+    let left = ICON_CHUNK;
+    for (const show of pending) {
+      pending.delete(show);
+      show();
+      if (--left === 0) break;
+    }
+    if (pending.size) frame = win.requestAnimationFrame(flush);
+  }
+  return {
+    enqueue(show: () => void) {
+      pending.add(show);
+      if (frame === null) frame = win.requestAnimationFrame(flush);
+      return () => {
+        pending.delete(show);
+        if (!pending.size && frame !== null) {
+          win.cancelAnimationFrame(frame);
+          frame = null;
+        }
+      };
+    },
+  };
+}
+
 /** How many of `total` rows show their icon now (all of them within a few frames); `enabled` false = stays at the first rows. */
 export function useStaggeredCount(total: number, enabled = true): number {
   const win = useOwnerWindow();

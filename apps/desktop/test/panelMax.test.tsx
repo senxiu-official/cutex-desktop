@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Every API call resolves to null (a focus change opens an agent: subscribe / unsubscribe / bootstrap).
 vi.mock("../src/renderer/src/modules/react", async (importOriginal) => ({ ...(await importOriginal<object>()), useSlot: () => [] }));
-vi.mock("../src/renderer/src/modules/app", () => ({ appModules: () => ({ snapshot: () => [] }) }));
+vi.mock("../src/renderer/src/modules/app", () => ({ appModules: () => ({ snapshot: () => [] }), startedAppModules: () => null }));
 vi.mock("../src/renderer/src/bridge", () => {
   const api = new Proxy({}, { get: (_t, m) => (m === "then" ? undefined : () => Promise.resolve(null)) });
   return { api, apiFor: () => api, bridge: { api, apiFor: () => api, on: () => () => {} }, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m };
@@ -413,7 +413,7 @@ describe("全屏: the window's chrome", () => {
   it("the tray auto-hides (its handle stays) even with 托盘常驻 on; back afterwards", async () => {
     const { DesktopStage, TrayFrame } = await import("../src/renderer/src/components/ChipTray");
     const { DEFAULT_TRAY_PREFS, useTrayPrefs } = await import("../src/renderer/src/lib/trayPrefs");
-    useTrayPrefs.setState({ ...DEFAULT_TRAY_PREFS, persistent: true });
+    useTrayPrefs.setState({ ...DEFAULT_TRAY_PREFS, mode: "fixed", persistent: true });
     const entry = {
       moduleId: "fake",
       mode: "show",

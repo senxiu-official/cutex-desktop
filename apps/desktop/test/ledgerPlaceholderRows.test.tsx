@@ -136,6 +136,22 @@ describe("ledger placeholder rows", () => {
     expect(native.querySelector("[data-ask-row] [data-ask-title]")?.textContent).toBe("Fix the flaky test");
   });
 
+  it("a cross-host notice has a safe placeholder before native history arrives", () => {
+    const sender = { kind: "alarm", id: "Cutex Alarm", name: "Cutex Alarm", host: null, cutexSessionId: null } as const;
+    const pending = record("alarm-notice", { kind: "alarm", sender, preview: '{"type":"remoteRevisionResult","detail":"private"}', state: "accepted" });
+    const old = placeholderMessage(pending);
+    expect(old.peerNotice?.source).toBeNull();
+    expect(old.text).toContain("remoteRevisionResult");
+    expect(old.text).not.toContain("private");
+    const source = { role: "director", instanceId: "ci-" + "a".repeat(32), hostLabel: "Remote", sessionId: "cutex.00000000-0000-0000-0000-00000000000b" };
+    const current = placeholderMessage({ ...pending, kind: "systemNotice", sender: { ...sender, kind: "cutex", id: "cutex-personal-assistants" },
+      details: { notice: { code: "personal_assistant_cross_host_notice",
+      kind: "remoteDirectorResponse", body: "Checked", source } } });
+    expect(current.peerNotice?.source?.sessionId).toBe(source.sessionId);
+    expect(current.text).toContain("Checked");
+    expect(current.text).not.toContain("private");
+  });
+
   it("an uncached delegation from a paired host keeps its requester a peer: no local agent, no local jump", async () => {
     // Review 2026-11-13: the remote session id must never become a local agent (wrong-agent navigation on a collision).
     const sender = { kind: "peer", id: LEAD, name: "Lead", host: "host-b", cutexSessionId: LEAD } as const;

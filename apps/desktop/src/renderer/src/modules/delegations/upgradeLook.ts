@@ -4,6 +4,7 @@
 import type { StatusGlyph, StatusTone } from "../../lib/delegations";
 import type { TagTone } from "../../components/Tag";
 import type { UpgradeApproval, UpgradeNode, UpgradeRunControl } from "./upgradeTypes";
+import { dialogNative } from "../../lib/dialogShell";
 
 /** A text field / select: 28 px, `rounded-ctl`, the page background inside a surface. */
 export const FIELD = "h-7 min-w-0 rounded-ctl border border-border bg-background px-2 text-ui text-foreground outline-none placeholder:text-subtle focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-40";
@@ -16,7 +17,7 @@ export const GROUP_TITLE = "flex h-6 items-center gap-1.5 text-meta font-medium 
 /** A grouped block on the panel: the `--surface` face, no border (cards in a card get no frame, 040 §2). */
 export const BLOCK = "rounded-inner bg-surface p-3";
 /** Dialog frame: the app's typed-confirmation dialogs (TypedRuleConfirmation, storage cleanup). */
-export const DIALOG = "fixed inset-0 m-auto max-h-[90vh] w-[460px] max-w-[95vw] overflow-y-auto rounded-dialog border border-border bg-surface p-5 text-ui text-foreground shadow-e3 backdrop:bg-foreground/30";
+export const DIALOG = dialogNative({ width: "md", className: "p-5" });
 /** One choice of a dialog (stop scope, archive kind): a bordered row, the checked one on the accent face. */
 export const CHOICE = "flex cursor-pointer items-center gap-2 rounded-ctl border border-border px-3 py-2 text-ui hover:bg-hover has-[:checked]:border-accent has-[:checked]:bg-accent-soft has-[:disabled]:cursor-default has-[:disabled]:opacity-50";
 /** The confirm button of a destructive dialog: solid red. Its own fill (--danger-solid), not --danger: dark --danger is a light

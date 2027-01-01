@@ -8,9 +8,10 @@ describe("migrateReasoningView", () => {
     expect(migrateReasoningView("bogus", REASONING_VIEW_REV)).toBe("collapsed");
   });
 
-  it("turns the old default 'expanded' saved before rev 2 into collapsed", () => {
-    expect(migrateReasoningView("expanded", undefined)).toBe("collapsed");
-    expect(migrateReasoningView("expanded", 1)).toBe("collapsed");
+  // Public-release defaults audit (2026-12-21): an unmarked value may be a choice; upgrades never change it.
+  it("keeps 'expanded' saved before rev 2 (the old default or a choice: not known)", () => {
+    expect(migrateReasoningView("expanded", undefined)).toBe("expanded");
+    expect(migrateReasoningView("expanded", 1)).toBe("expanded");
   });
 
   it("keeps choices made since, and non-default old values", () => {

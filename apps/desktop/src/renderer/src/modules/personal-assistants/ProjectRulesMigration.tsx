@@ -87,7 +87,7 @@ export function ProjectRulesMigration({ hostId, assistantId, view, host, text, r
   const check = (key: string, label: string) => <span className="pt-0.5"><Checkbox checked={checked.has(key)} disabled={locked || edited} label={label} onChange={(on) => toggle(key, on)} /></span>;
   return (
     <div data-pa-prules-migration={preview ? left : "loading"}>
-      <Section title={title} actions={
+      <Section pin title={title} actions={
         edited
           ? <Button primary disabled={locked || missingRoles(draft) > 0} onClick={() => void run(draft)}>{t("personal-assistants.prules.mig.repreview")}</Button>
           : <Button primary disabled={locked || !preview || left > 0} onClick={() => void confirm()}>{t("personal-assistants.prules.mig.confirm")}</Button>

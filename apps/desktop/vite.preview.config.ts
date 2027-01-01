@@ -9,6 +9,7 @@ import { defineConfig, type Plugin } from "vite";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
+import { katexFontInlineLimit } from "./scripts/katexFonts";
 
 /**
  * Agent pages in the preview (dev/mockFrames.ts): main's one-use frame documents, played by this
@@ -112,7 +113,7 @@ export default defineConfig({
   // Build a fixed mock preview for the service proxy: no HMR timestamps or source-module requests.
   define: { "import.meta.env.DEV": "true" },
   // Keep prior hashed chunks so already-open review tabs can finish lazy-loading after a rebuild.
-  build: { outDir: resolve(__dirname, "out/mock-preview"), emptyOutDir: false },
+  build: { outDir: resolve(__dirname, "out/mock-preview"), emptyOutDir: false, assetsInlineLimit: katexFontInlineLimit },
   preview: { host: "127.0.0.1", strictPort: true, headers: { "Cache-Control": "no-store" } },
   plugins: [react(), tailwindcss(), mockFrames(), mockModulePacks()],
   resolve: { alias: { "@": resolve(__dirname, "src/renderer/src") } },

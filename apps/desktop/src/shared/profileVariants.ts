@@ -5,6 +5,7 @@
 // (computed there); the desktop never derives the compatibility matrix itself and never infers a new
 // agent's runtime from the profile kind when the host reports variants. The request builders are what main
 // sends: rebuilt from known fields, so a key reaches cutex only as the write-only `apiKey`.
+import type { DeviceScope, ProfileFingerprint } from "./profileIsolation";
 import type { CutexRefusal, ProfileDetail } from "./ipc";
 
 /** featureList entry; without it the desktop sends none of the fields below and keeps the old forms. */
@@ -19,6 +20,9 @@ export interface VariantDefaults {
 }
 
 export interface ProfileRuntimeVariant {
+  /** Provided on account detail by hosts that report the selected Codex runtime. */
+  device?: DeviceScope;
+  fingerprint?: ProfileFingerprint;
   /** `[a-z0-9-]{1,32}`; the primary's id is its runtime name. */
   id: string;
   runtime: VariantRuntime;

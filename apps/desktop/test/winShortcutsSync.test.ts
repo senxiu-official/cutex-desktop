@@ -31,6 +31,7 @@ const io = {
     return true;
   },
   links: (d: string) => (existsSync(fsPath(d)) ? readdirSync(fsPath(d)).filter((n) => n.toLowerCase().endsWith(".lnk")) : []),
+  remove: (p: string) => rmSync(fsPath(p)),
   exists: (p: string) => existsSync(fsPath(p)),
   log: () => {},
 };
@@ -108,5 +109,38 @@ describe("launcherSpec icon", () => {
   it("uses the style's .ico when given, the release's classic one otherwise", () => {
     expect(launcherSpec(layout, STYLE_ICO).icon).toBe(STYLE_ICO);
     expect(launcherSpec(layout).icon).toBe("D:\\Apps\\cutex-desktop-app\\current\\resources\\app\\resources\\icons\\icon.ico");
+  });
+});
+
+describe("managed Start menu migration", () => {
+  it("verifies the new launcher before removing Cutex.lnk and preserves a customised command", () => {
+    const appData = root;
+    const old = startMenuShortcutPath(appData, true);
+    const current = startMenuShortcutPath(appData);
+    const spec = launcherSpec(layout);
+    put(old, { ...spec, description: "Cutex" });
+    const where = { appData, desktop: null };
+    syncShortcutsIn({ ...io, write: () => true }, where, layout, spec);
+    expect(io.exists(old)).toBe(true);
+    put(current, { ...spec, args: "--different-profile" });
+    syncShortcutsIn(io, where, layout, spec);
+    expect(io.exists(old)).toBe(true);
+    expect(io.read(current)?.args).toBe("--different-profile");
+    io.remove(current);
+    syncShortcutsIn(io, where, layout, spec);
+    expect(io.read(current)).toEqual(spec);
+    expect(io.exists(old)).toBe(false);
+  });
+
+  it("does not overwrite unreadable links, links with foreign identities, or a manual icon", () => {
+    const current = startMenuShortcutPath(root);
+    const spec = launcherSpec(layout);
+    for (const change of [{ appUserModelId: "other" }, { icon: "C:\\Custom\\icon.ico" }, { description: "Manual" }]) {
+      put(current, { ...spec, ...change });
+      expect(syncShortcutsIn(io, { appData: root, desktop: null }, layout, spec)).toBe(0);
+      expect(io.read(current)).toEqual({ ...spec, ...change });
+    }
+    expect(syncShortcutsIn({ ...io, read: () => null }, { appData: root, desktop: null }, layout, spec)).toBe(0);
+    expect(writes).toEqual([]);
   });
 });

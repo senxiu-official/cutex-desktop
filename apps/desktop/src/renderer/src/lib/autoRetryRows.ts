@@ -25,7 +25,7 @@ export function foldAutomaticRetryRows(entries: TimelineEntry[], turns: readonly
   const folded = new Set<string>();
   if (!enabled) return { entries, retried, folded };
   const visible = new Set(entries.map((entry) => entry.turnId));
-  const errors = new Set(turns.filter((turn) => visible.has(turn.id) && turn.status === "failed" && turn.error).map((turn) => turn.id));
+  const errors = new Set(turns.filter((turn) => visible.has(turn.id) && turn.status === "failed" && (turn.error || turn.failureKind)).map((turn) => turn.id));
   for (const entry of entries) {
     const link = entry.kind === "received" ? automaticRetryLink(entry.message) : null;
     if (!link || !errors.has(link.failedTurnId)) continue;

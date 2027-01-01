@@ -1,4 +1,5 @@
 import { isImeComposing } from "../../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 // 复制到其他主机 (cutex `profile-transfer`; docs/research/profile-migration-design-20261016.md §7): one
 // page — target host (connected hosts whose cutex imports), new name (the source name, else a free
 // one on the target), the credential row of this profile's kind (API key: 「同时复制 API key」, on by
@@ -6,18 +7,18 @@ import { isImeComposing } from "../../lib/ime";
 // result's warnings and 「在 <host> 上打开」. main moves the bundle (HostApi copyProfileToHost): this
 // dialog sends names and gets a secret-free result.
 import { useEffect, useState } from "react";
-import { ArrowRightLeft } from "lucide-react";
 import type { ProfileItem } from "../../../../shared/ipc";
 import { transferName, type ProfileTransferResult } from "../../../../shared/profileTransfer";
 import { api } from "../../bridge";
 import { useI18n } from "../../i18n";
-import { transferWarningText } from "../../lib/profileTransfer";
+import { transferFailureText, transferWarningText } from "../../lib/profileTransfer";
 import { useTransferTargets } from "../../lib/useTransferTargets";
 import { setSettingsHost } from "../../lib/settingsHost";
 import { daemonApiOf, TargetHostContext } from "../../lib/targetHost";
 import { useHostScope } from "../../lib/useHostScope";
 import { useApp } from "../../store";
-import { Checkbox, FormFields, SettingsGroup } from "./Form";
+import { FormFields, SettingsGroup, Toggle } from "./Form";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 export function CopyProfileToHostDialog({ item, sourceHostId, onClose }: { item: ProfileItem; sourceHostId: string; onClose(): void }) {
   const { t } = useI18n();
@@ -72,8 +73,8 @@ export function CopyProfileToHostDialog({ item, sourceHostId, onClose }: { item:
     setBusy(true);
     try {
       setResult(await api.copyProfileToHost({ sourceHostId, profile: item.id || item.name, targetHostId: target, name: trimmed, includeApiKey: hasKey && includeKey }));
-    } catch (e) {
-      setResult({ ok: false, stage: "request", error: { code: "error", message: e instanceof Error ? e.message : String(e) } });
+    } catch {
+      setResult({ ok: false, stage: "request", error: { code: "error", message: "" } });
     } finally {
       setBusy(false);
     }
@@ -92,17 +93,17 @@ export function CopyProfileToHostDialog({ item, sourceHostId, onClose }: { item:
     : t("agent-config.profile.transfer.none");
 
   return (
-    <div className="fixed inset-0 z-[151] flex items-start justify-center bg-black/30 pt-[14vh]" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+    <div {...dialogScrim({ layer: 151, onDismiss: () => void (!busy && onClose()) })}>
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="profile-transfer-title"
         data-testid="profile-transfer-dialog"
-        className="w-[30rem] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-surface p-4 shadow-2xl"
+        className={dialogPanel({ width: "md", className: "p-4" })}
         onKeyDown={(e) => !isImeComposing(e) && (e.key === "Escape" && !busy && onClose())}
       >
         <div id="profile-transfer-title" className="mb-1 flex items-center gap-2 text-sm font-medium">
-          <ArrowRightLeft size={16} className="shrink-0 text-muted" />
+          <Icon name="copyToHost" size="md" className="shrink-0 text-muted" />
           <span className="min-w-0 break-words">{t("agent-config.profile.transfer.title", { name: item.name })}</span>
         </div>
         <p className="mb-4 text-xs text-subtle">{t("agent-config.profile.transfer.intro", { host: sourceLabel })}</p>
@@ -163,7 +164,7 @@ export function CopyProfileToHostDialog({ item, sourceHostId, onClose }: { item:
               {hasKey && (
                 <div className="flex items-start gap-2">
                   <span className="mt-0.5">
-                    <Checkbox checked={includeKey} disabled={busy} onChange={setIncludeKey} label={t("agent-config.profile.transfer.apiKey")} />
+                    <Toggle size="sm" checked={includeKey} disabled={busy} onChange={setIncludeKey} label={t("agent-config.profile.transfer.apiKey")} />
                   </span>
                   <span className="flex flex-col gap-0.5">
                     <span className="text-sm">{t("agent-config.profile.transfer.apiKey")}</span>
@@ -175,9 +176,7 @@ export function CopyProfileToHostDialog({ item, sourceHostId, onClose }: { item:
             </div>
             {result && !result.ok && (
               <p role="alert" className="text-xs text-danger">
-                {result.error.code === "credentials_loopback_only"
-                  ? t("agent-config.profile.transfer.loopbackOnly", { host: sourceLabel })
-                  : t("agent-config.profile.transfer.failed", { message: result.error.message || result.error.code })}
+                {transferFailureText(result.error.code, sourceLabel, t)}
               </p>
             )}
             <div className="mt-2 flex justify-end gap-2">

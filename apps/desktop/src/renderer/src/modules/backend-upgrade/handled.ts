@@ -14,9 +14,10 @@ export function readHandled(hostId: string): string | null {
   }
 }
 
-export function writeHandled(hostId: string, runId: string): void {
+export function writeHandled(hostId: string, runId: string | null): void {
   try {
-    localStorage.setItem(KEY(hostId), runId);
+    if (runId === null) localStorage.removeItem(KEY(hostId));
+    else localStorage.setItem(KEY(hostId), runId);
   } catch {
     // not remembered: the card shows again next time
   }

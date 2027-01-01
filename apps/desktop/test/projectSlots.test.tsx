@@ -20,7 +20,7 @@ const { defineModule } = await import("../src/renderer/src/modules/slots");
 const { I18nProvider, registerModuleMessages } = await import("../src/renderer/src/i18n");
 const { mergeProjectTabs } = await import("../src/renderer/src/lib/projectTabs");
 const { projectPageTabs, tabId } = await import("../src/renderer/src/lib/projectPages");
-const { useProjectAddonPages } = await import("../src/renderer/src/lib/projectAddonsView");
+const { useProjectAddonPages, setOverviewCardLead } = await import("../src/renderer/src/lib/projectAddonsView");
 const { useProjectSlotProps, projectSummaryView } = await import("../src/renderer/src/modules/projects/pages/addonSummary");
 const { AddonOverviewCards, AddonPageBody } = await import("../src/renderer/src/modules/projects/pages/ProjectAddons");
 const exampleModule = await import("../src/renderer/src/modules/project-addon-example");
@@ -47,7 +47,9 @@ const probe = defineModule({
   contributes: {
     "project.overviewCard": [
       { id: "slot-probe.boom", order: 50, titleKey: "projects.team", Body: Boom },
-      { id: "slot-probe.spy", order: 200, titleKey: "projects.overview.spend", Body: Spy },
+      { id: "slot-probe.spy", order: 200, titleKey: "projects.overview.stats", Body: Spy },
+      // A leading card (app-internal: built-ins only, as 议程): above the app's sections, not among the others.
+      { id: "slot-probe.lead", order: 900, titleKey: "projects.overview.stats", Body: Spy },
     ],
     "project.page": [
       { id: "slot-probe.page", page: "probe", order: 300, titleKey: "projects.nav", Body: Spy },
@@ -59,6 +61,7 @@ const probe = defineModule({
   },
 });
 
+setOverviewCardLead("slot-probe.lead");
 startAppModules([example, probe]);
 await appModules().idle();
 
@@ -84,13 +87,13 @@ afterEach(() => {
 });
 
 /** The project page's wiring in small: the tab list, the current page, the 概览 cards. */
-function Harness({ page, narrow = false, open = () => {} }: { page: string | null; narrow?: boolean; open?: (page: string) => void }) {
+function Harness({ page, narrow = false, open = () => {}, lead = false }: { page: string | null; narrow?: boolean; open?: (page: string) => void; lead?: boolean }) {
   const pages = useProjectAddonPages("local");
   const props = useProjectSlotProps("local", PROJECT, narrow, open);
   const tabs = projectPageTabs(mergeProjectTabs([]), pages);
   const current = tabs.find((x) => tabId(x) === page);
   return h("div", { "data-tabs": tabs.map(tabId).join(" ") },
-    page === null && h(AddonOverviewCards, { props }),
+    page === null && h(AddonOverviewCards, { props, place: lead ? "lead" : "rest" }),
     current?.kind === "addon" && h(AddonPageBody, { entry: current.entry, props }));
 }
 
@@ -149,6 +152,13 @@ describe("project.overviewCard", () => {
     act(() => ex.querySelector<HTMLButtonElement>("[data-project-addon-example-open]")!.click());
     act(() => ex.querySelector<HTMLButtonElement>("[data-overview-link]")!.click());
     expect(open.mock.calls).toEqual([["project-addon-example"], ["project-addon-example"]]);
+  });
+
+  it("a leading card (setOverviewCardLead) goes only where the page puts lead cards, not after its own sections", async () => {
+    await draw(h(Harness, { page: null, lead: true }));
+    expect([...el.querySelectorAll<HTMLElement>("[data-overview-addon]")].map((b) => b.dataset.overviewAddon)).toEqual(["slot-probe.lead"]);
+    await draw(h(Harness, { page: null }));
+    expect(el.querySelector('[data-overview-addon="slot-probe.lead"]')).toBeNull();
   });
 
   it("nothing for a module that is off", async () => {

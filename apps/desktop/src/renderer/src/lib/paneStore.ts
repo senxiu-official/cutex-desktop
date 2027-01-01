@@ -128,7 +128,7 @@ function keepFromLayout(key: WindowKey, layout: PaneLayout): void {
  * The owner came to window `key` (lib/windowRoute activateWindow; it is the active window now): the selection
  * becomes its focused pane's agent, `view` its page — or the full-window page (设置) it showed when left.
  */
-export function enterWindow(key: WindowKey, kept: WindowSelection | null): void {
+export function enterWindow(key: WindowKey, kept: WindowSelection | null, keepUnread = false): void {
   inWindow(key, () => {
     const { layout } = usePanes.getState();
     const focused = focusedConversation(layout);
@@ -139,7 +139,7 @@ export function enterWindow(key: WindowKey, kept: WindowSelection | null): void 
     mirroring = true;
     try {
       const app = useApp.getState();
-      if (b?.sessionId) void app.openAgent(b.sessionId, b.hostId);
+      if (b?.sessionId) void app.openAgent(b.sessionId, b.hostId, keepUnread ? { keepUnread: true } : undefined);
       else if (app.selectedId) useApp.setState({ selectedId: null, selectedHost: null });
       useApp.setState({ view: fullWindow ?? (page ? { kind: "page", page: page.page as ItemId, params: page.params as PageParams } : { kind: "conversation" }) });
     } finally {
@@ -173,6 +173,20 @@ function settleRestore(s: AppNow): void {
     const now = useApp.getState();
     if (now.selectedId || usePanes.getState().scope !== scope || listed(now, restore.hostId, restore.sessionId) !== true) return;
     void now.openAgent(restore.sessionId, restore.hostId);
+  });
+}
+
+/**
+ * The restored agent's bootstrap starts as soon as its host is connected and its features are known (load speed
+ * #4): its open (settleRestore) waits for the host's agent list; its read need not.
+ */
+function prefetchRestore(s: AppNow): void {
+  const restore = usePanes.getState().restore;
+  if (!restore || s.selectedId) return;
+  // Not inside a host notification's delivery (preload refuses daemon calls then; see settleRestore).
+  queueMicrotask(() => {
+    const now = useApp.getState();
+    if (!now.selectedId && usePanes.getState().restore === restore) now.prefetchAgent(restore.sessionId, restore.hostId);
   });
 }
 
@@ -221,6 +235,7 @@ export function startPaneSync(key: WindowKey = MAIN_WINDOW): () => void {
         // At start the selection is empty while the restored agent waits for its host's list.
         if (s.selectedId || !usePanes.getState().restore) setLayout(followSelection(usePanes.getState().layout, s, Date.now()));
       }
+      if (active && (entered || s.featuresKnown !== prev.featuresKnown || s.daemon !== prev.daemon || s.byHost !== prev.byHost)) prefetchRestore(s);
       if (entered || s.sidebar !== prev.sidebar || s.byHost !== prev.byHost) {
         if (active) settleRestore(s);
         // Agents deleted meanwhile (their host's list no longer has them) leave their pane.

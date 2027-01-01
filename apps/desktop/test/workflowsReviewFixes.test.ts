@@ -6,7 +6,7 @@ const env = vi.hoisted(() => ({ workflowRun: vi.fn() }));
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: undefined, api: {} }));
 vi.mock("../src/renderer/src/modules/app", () => ({ services: { daemonFor: () => ({ workflowRun: env.workflowRun }) } }));
 vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign(vi.fn(), { getState: () => ({}) }), featuresOf: () => new Set() }));
-const { autoExpandWaiting } = await import("../src/renderer/src/modules/workflows/model");
+const { autoExpandWaiting, workflowFailure } = await import("../src/renderer/src/modules/workflows/model");
 const { detailKey, isRunGone, loadRun, useWorkflowCache } = await import("../src/renderer/src/modules/workflows/store");
 
 beforeEach(() => {
@@ -15,6 +15,12 @@ beforeEach(() => {
 });
 
 describe("workflows page", () => {
+  it("keeps endpoint and host prose out of list and action failures", () => {
+    expect(workflowFailure(k => k, "cutex management API unreachable at mock://private")).toBe("hostAction.unreachable");
+    expect(workflowFailure(k => k, { code: "run_not_found", message: "secret" })).toBe("workflows.runGone");
+    expect(workflowFailure(k => k, { code: "approval_not_pending" })).toBe("workflows.alreadyDecided");
+    expect(workflowFailure(k => k, Error("secret"), true)).toBe("actionFailure.uncertain");
+  });
   it("opens each waiting run once; a collapsed one stays collapsed on later polls", () => {
     const first = autoExpandWaiting(["a", "b"], new Set());
     expect(first.open).toEqual(["a", "b"]);

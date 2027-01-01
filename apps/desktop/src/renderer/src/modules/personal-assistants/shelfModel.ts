@@ -10,12 +10,20 @@ import { createContext, useCallback, useContext } from "react";
 import { create, type StoreApi, type UseBoundStore } from "zustand";
 import type { TemplateFocus } from "./detailTabs";
 import { services } from "../app";
-import { TODAY_KIND } from "./todayModel";
+import { rightKindNow } from "./todayModel";
 
 export type ManageTab = "templates" | "notes" | "settings" | "grants" | "contacts" | "history";
 export const MANAGE_TABS: readonly ManageTab[] = ["templates", "notes", "settings", "grants", "contacts", "history"];
-export type ShelfTab = "today" | "projects" | "requests" | ManageTab;
+/**
+ * `progress` (进展, owner 2026-12-17): the 「{{agent}}」 page's status panels, a tab only where that page draws this
+ * surface for the assistant's own conversation (`progressTabs`); anywhere else it shows as 今日.
+ */
+export type ShelfTab = "today" | "progress" | "projects" | "requests" | ManageTab;
 export const SHELF_TABS: readonly ShelfTab[] = ["today", "projects", "requests", ...MANAGE_TABS];
+/** The tabs with 进展 (second, after 今日 — the owner's default 2026-12-17). */
+export const PROGRESS_SHELF_TABS: readonly ShelfTab[] = ["today", "progress", "projects", "requests", ...MANAGE_TABS];
+/** The tab a surface shows: 进展 only where it has one. */
+export const shownShelfTab = (tab: ShelfTab, hasProgress: boolean): ShelfTab => (tab === "progress" && !hasProgress ? "today" : tab);
 /** What an entry asks for: a tab, or 「manage」 (the former 管理 tab: its section `manage`, else the last one shown). */
 export type ShelfTarget = ShelfTab | "manage";
 export const isManageTab = (tab: string): tab is ManageTab => (MANAGE_TABS as readonly string[]).includes(tab);
@@ -84,10 +92,10 @@ export function setShelf(patch: ShelfPatch): void {
   setShelfIn(usePaShelf, patch);
 }
 
-/** Shows the 今日 Shelf on a tab (the conversation's right view; opened when it is not). */
+/** Shows the 今日 Shelf on a tab (the conversation's right view — the 「{{agent}}」 page beside the assistant's own). */
 export function openShelf(tab: ShelfTarget, patch: Partial<Omit<ShelfState, "tab">> = {}): void {
   setShelf({ ...patch, tab });
-  void services.panes.open(TODAY_KIND, {}, { focus: true });
+  void services.panes.open(rightKindNow(), {}, { focus: true });
 }
 
 /** Hysteresis (px) of the flat ↔ grouped switch: back to flat only with this much room to spare, so it doesn't flicker. */
@@ -100,6 +108,16 @@ export const FLAT_TABS_SLACK = 24;
 export function flatShelfTabs(wasFlat: boolean, need: number, width: number, slack = FLAT_TABS_SLACK): boolean {
   if (width <= 0 || need <= 0) return wasFlat;
   return wasFlat ? need <= width : need <= width - slack;
+}
+
+/**
+ * The grouped row (今日 · 进展 · 项目 · 请求 · 管理) when it still does not fit (Astra review of 1c05ebf31 §2: English at
+ * ~328 px cut 「Manage」 off): it wraps, so every entry, 管理 included, stays on screen and clickable.
+ */
+export type ShelfTabsMode = "flat" | "grouped" | "wrap";
+export function shelfTabsMode(wasFlat: boolean, need: number, groupedNeed: number, width: number): ShelfTabsMode {
+  if (flatShelfTabs(wasFlat, need, width)) return "flat";
+  return width > 0 && groupedNeed > width ? "wrap" : "grouped";
 }
 
 export function openQuickAdd(kind: QuickKind): void {

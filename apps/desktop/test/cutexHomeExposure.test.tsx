@@ -32,8 +32,8 @@ describe("exposesCutexHome", () => {
     expect(normalizeHostPath("/")).toEqual({ key: "/", windows: false });
     expect(normalizeHostPath("x/y")).toBeNull();
   });
-  it("ships the warning in zh-CN (Profile untranslated) and en (no Chinese)", () => {
-    expect(zhCN["launch.rootExposesCutex"]).toContain("Profile");
+  it("ships the warning in zh-CN (names 账号) and en (no Chinese)", () => {
+    expect(zhCN["launch.rootExposesCutex"]).toContain("账号");
     expect(zhCN["launch.rootExposesCutex"]).toContain("~/.cutex");
     expect(en["launch.rootExposesCutex"]).toMatch(/^[\x20-\x7e]+$/);
   });

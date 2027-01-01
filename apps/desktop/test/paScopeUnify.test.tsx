@@ -23,6 +23,8 @@ vi.mock("../src/renderer/src/modules/personal-assistants/TemplatesCard", () => (
 vi.mock("../src/renderer/src/lib/personalAssistantStore", () => ({ ensureDetail: () => Promise.resolve() }));
 vi.mock("../src/renderer/src/store", () => ({ sidebarOf: () => null, useApp: (f: (s: unknown) => unknown) => f({}) }));
 vi.mock("../src/renderer/src/modules/personal-assistants/paHooks", () => ({ usePaTick: () => 0 }));
+// No module host here: the 设置 tab's module cards (assistant.settingsCard, contract 1.36) are none.
+vi.mock("../src/renderer/src/modules/react", async (orig) => ({ ...(await orig<typeof import("../src/renderer/src/modules/react")>()), useSlot: () => [] }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 
 import { AssistantDetail } from "../src/renderer/src/modules/personal-assistants/AssistantDetail";

@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { browserGuestKeyboardFocused, browserKeyboardFocusScript, browserVisibilityScript, ensureBrowserVisible } from "../src/main/browser/visibility";
+import { browserDrawingScript, browserGuestKeyboardFocused, browserKeyboardFocusScript, browserVisibilityScript, browserWindowDrawing, ensureBrowserVisible } from "../src/main/browser/visibility";
 
 const guestId = "browser-0123456789abcdef";
 function fixture() {
@@ -95,36 +95,10 @@ describe("main-owned browser visibility gate", () => {
   it("does not interpolate unvalidated script or selectors", () => {
     expect(() => browserVisibilityScript('guest\"];alert(1);//')).toThrow();
   });
-  it("accepts the exact passive marker with every sample on the guest itself", () => {
+  it("allows a visible webview without a readiness marker", () => {
     const f = dom();
+    f.document.querySelectorAll = selector => selector.startsWith("webview") ? [f.guest] : [];
     expect(runInNewContext(browserVisibilityScript(guestId), f.context)).toEqual({ width: 640, height: 360 });
-    // A marker that would intercept the owner's input is no co-control marker.
-    f.markerStyle.pointerEvents = "auto";
-    expect(runInNewContext(browserVisibilityScript(guestId), f.context)).toEqual({ capturePending: true });
-  });
-  it.each(["different-guest", "duplicate", "wrong-parent", "wrong-card", "no-viewport", "partial", "child", "detached", "hidden", "inert", "transparent", "shell-overlay"])("rejects capture exception for %s", reason => {
-    const f = dom();
-    f.document.querySelectorAll = selector => selector.startsWith("webview") ? [f.guest] : [f.capture];
-    if (reason === "different-guest") f.capture.getAttribute = () => "another-guest";
-    if (reason === "duplicate") f.document.querySelectorAll = selector => selector.startsWith("webview") ? [f.guest] : [f.capture, f.capture];
-    if (reason === "wrong-parent") f.capture.parentElement = {} as any;
-    if (reason === "wrong-card") f.capture.closest = () => ({ getAttribute: () => "true" });
-    if (reason === "no-viewport") f.ancestor.hasAttribute = () => false;
-    if (reason === "partial") f.capture.getBoundingClientRect = () => ({ ...f.rect, width: 600 });
-    if (reason === "child") f.capture.childElementCount = 1;
-    if (reason === "detached") f.capture.isConnected = false;
-    if (reason === "hidden") f.capture.hidden = true;
-    if (reason === "inert") f.capture.inert = true;
-    if (reason === "transparent") f.markerStyle.opacity = "0";
-    if (reason === "shell-overlay") { f.document.elementFromPoint = () => ({}); expect(runInNewContext(browserVisibilityScript(guestId), f.context)).toEqual({ covered: { width: 640, height: 360 } }); return; }
-    expect(runInNewContext(browserVisibilityScript(guestId), f.context)).toEqual({ capturePending: true });
-  });
-  it.each(["missing", "not-ready", "not-granted"])("never returns actionable bounds when capture is %s", reason => {
-    const f = dom();
-    if (reason === "missing") f.document.querySelectorAll = selector => selector.startsWith("webview") ? [f.guest] : [];
-    if (reason === "not-ready") f.capture.getAttribute = name => name === "data-browser-owner-capture" ? guestId : null;
-    if (reason === "not-granted") f.card.getAttribute = () => null;
-    expect(runInNewContext(browserVisibilityScript(guestId), f.context)).toEqual({ capturePending: true });
   });
   it("one covered sample (app menu, dialog, the old shield) denies dispatch", () => {
     const f = dom(); let hits = 0;
@@ -139,18 +113,6 @@ describe("main-owned browser visibility gate", () => {
     const error = await ensureBrowserVisible({ ...f.options, hiddenTarget: "reject" }).catch(value => value);
     expect(error).toMatchObject({ code: "target_hidden" });
     expect(error.layout).toBeUndefined();
-  });
-  it("waits for visible capture readiness in reject mode without revealing or retrying an action", async () => {
-    vi.useFakeTimers(); const f = fixture(); f.inspect.mockResolvedValueOnce({ capturePending: true } as any);
-    const result = ensureBrowserVisible({ ...f.options, hiddenTarget: "reject" });
-    await vi.advanceTimersByTimeAsync(25); expect(await result).toEqual({ width: 640, height: 360 });
-    expect(f.inspect).toHaveBeenCalledTimes(2); expect(f.reveal).not.toHaveBeenCalled();
-  });
-  it("fails closed when a visible guest never installs its capture listeners", async () => {
-    vi.useFakeTimers(); const f = fixture(); f.inspect.mockResolvedValue({ capturePending: true } as any);
-    const result = expect(ensureBrowserVisible(f.options)).rejects.toMatchObject({ code: "target_hidden" });
-    await vi.advanceTimersByTimeAsync(1000); await result;
-    expect(f.reveal).not.toHaveBeenCalled(); expect(vi.getTimerCount()).toBe(0);
   });
   it.each(["abort", "deadline"] as const)("never reveals after an awaited inspection passes its %s", async mode => {
     vi.useFakeTimers(); const f = fixture(), controller = new AbortController();
@@ -182,5 +144,19 @@ describe("app keyboard focus check for keyboard actions", () => {
     expect(await browserGuestKeyboardFocused(f.window as any, "bad id")).toBe(false);
     f.inspect.mockRejectedValueOnce(new Error("gone")); expect(await browserGuestKeyboardFocused(f.window as any, guestId)).toBe(false);
     f.window.isMinimized.mockReturnValue(true); expect(await browserGuestKeyboardFocused(f.window as any, guestId)).toBe(false);
+  });
+  it("drawing check: one animation frame of the app document in time; none (another virtual desktop) or a hidden window is false", async () => {
+    const run = (frame: boolean) => runInNewContext(browserDrawingScript(80), { setTimeout, clearTimeout,
+      requestAnimationFrame: (cb: () => void) => { if (frame) setTimeout(cb, 5); return 1; } }) as Promise<boolean>;
+    expect(await run(true)).toBe(true);
+    expect(await run(false)).toBe(false);
+    expect(browserDrawingScript(Number.NaN)).toContain("500");
+    expect(browserDrawingScript(1)).toContain("50");
+    const f = fixture();
+    f.inspect.mockResolvedValueOnce(true as any); expect(await browserWindowDrawing(f.window as any)).toBe(true);
+    expect(f.inspect).toHaveBeenLastCalledWith(1005, [{ code: browserDrawingScript(500) }], false);
+    f.inspect.mockResolvedValueOnce(false as any); expect(await browserWindowDrawing(f.window as any)).toBe(false);
+    f.inspect.mockRejectedValueOnce(new Error("gone")); expect(await browserWindowDrawing(f.window as any)).toBe(false);
+    f.window.isMinimized.mockReturnValue(true); expect(await browserWindowDrawing(f.window as any)).toBe(false);
   });
 });

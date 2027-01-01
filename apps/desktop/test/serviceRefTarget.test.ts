@@ -52,10 +52,11 @@ describe("open a service link", () => {
     expect(sideOpen).toHaveBeenCalledWith("browser.service", { url: "cutex:service/web/docs/index.html" }, expect.objectContaining({ binding: { kind: "host", hostId: "local" } }));
     expect(openExternal).not.toHaveBeenCalled();
   });
-  it("another host's link is unavailable (the side shows the open agent's host only)", async () => {
+  it("another host's link opens its tab in the 公共区, bound to that host, without the focus (owner 2026-12-05)", async () => {
+    sideOpen.mockReturnValue({ status: "opened" });
     const r = await openServiceRef(refOf("cutex:service/web", "remote-1"), "auto");
-    expect(r).toEqual({ status: "unavailable", reason: "host-offline" });
-    expect(sideOpen).not.toHaveBeenCalled();
+    expect(r).toEqual({ status: "opened", where: "card" });
+    expect(sideOpen).toHaveBeenCalledWith("browser.service", { url: "cutex:service/web/" }, expect.objectContaining({ binding: { kind: "host", hostId: "remote-1" }, focus: false }));
   });
   it("browser module off → the system browser, path kept", async () => {
     sideOpen.mockReturnValue({ status: "unavailable", reason: "module-off" });

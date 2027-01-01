@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { useI18n } from "../../i18n";
 import { useAppearance } from "../../lib/appearance";
-import { COLUMN_PADDING, freeSpan, gutterLayout, gutterTriggerLocation, placeBelow, popoverWidth, topStripMode, type CardRect, type GutterGeometry } from "../../lib/gutterLayout";
+import { bottomStripTop, COLUMN_PADDING, freeSpan, gutterLayout, gutterTriggerLocation, placeAbove, placeBelow, stripAtBottom, popoverWidth, topStripMode, type CardRect, type GutterGeometry } from "../../lib/gutterLayout";
 import { clampDockPref, DOCK_WIDTH_DEFAULT, DOCK_WIDTH_RANGE, DOCK_WIDTH_STEP, dockWidth, dragDockWidth } from "../../lib/gutterDock";
 import { useGutterItems, type GutterEntry } from "../../lib/gutterItems";
 import { setGutterGeometry, setGutterPopover, setGutterTopStackBottom, toggleFolded, useGutter } from "../../lib/gutterStore";
@@ -16,6 +16,7 @@ import { useSide } from "../../lib/sideLayoutStore";
 import { ItemBoundary } from "../../modules/Outlet";
 import { GutterPopover } from "./GutterPopover";
 import { GutterTrigger } from "./GutterTrigger";
+import { QuickBarIcon } from "./QuickBarIcon";
 import { PeekHost } from "./PeekCard";
 import { sharedResizeObserver } from "../../lib/resizeHub";
 import { isHTMLElement } from "../../lib/ownerWindow";
@@ -91,11 +92,17 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
   const g = geometry[side];
   const popover = useGutter((s) => s.popover);
   const folded = useGutter((s) => s.folded);
-  const { gutterDocked } = useUiPrefs();
+  const { gutterDocked, quickBarPlace } = useUiPrefs();
+  // 快捷栏位置 (owner 2026-12-17): the composer's row draws the top entries itself (StatusQuickBar); at the history's
+  // bottom the strip stands above the composer area instead of at the corner.
+  const wantBottom = quickBarPlace === "historyBottom";
+  // In the composer's row only while the input shows: an approval card / archived banner in its place hides that row,
+  // and the strip then stays at the history's top left, never gone.
+  const inComposerRow = quickBarPlace === "composer" && box.anchor?.kind === "composer";
   const triggers = useRef(new Map<string, HTMLDivElement>());
   const stack = useRef<HTMLDivElement>(null);
   const topStack = useRef<HTMLDivElement>(null);
-  const topItems = items.filter((e) => gutterTriggerLocation(e.item.anchor, g) === "top" && (e.item.Body || e.item.Trigger));
+  const topItems = inComposerRow ? [] : items.filter((e) => gutterTriggerLocation(e.item.anchor, g) === "top" && (e.item.Body || e.item.Trigger));
   const composerItems = items.filter((e) => e.item.anchor !== "top");
   const inGutter = g.trigger === "gutter";
   // Narrow gutter but no composer on screen (archived {{agent}}): a row at the card's bottom corner.
@@ -152,6 +159,19 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
   }, [compact]);
   const topX0 = side === "left" ? 8 : box.width - 8 - (topSize?.width ?? 0);
   const topY = topSize ? placeBelow(topX0, topX0 + topSize.width, g.topInset + 8, topSize.height, box.overlays) : g.topInset + 8;
+  // 历史区左下: just above the composer area (px from the card's bottom).
+  // 历史区左下: above the history's bottom and any overlay box there (the status capsule); at the top instead while the
+  // history leaves no room for a popover above it (lib/gutterLayout bottomStripTop).
+  const bottomTop = wantBottom ? bottomStripTop({ x0: topX0, x1: topX0 + (topSize?.width ?? 0), scrollerBottom: box.scrollerBottom, topInset: g.topInset, height: topSize?.height ?? 30, overlays: box.overlays }) : null;
+  // Kept while a popover from the strip is open (its editor's draft lives in it); decided again once it closes.
+  const stripOpen = !!popover && topIds.includes(popover);
+  const placeRef = useRef(bottomTop !== null);
+  const atBottom = stripAtBottom({ want: wantBottom, fits: bottomTop !== null, popoverOpen: stripOpen, previous: placeRef.current });
+  useEffect(() => {
+    placeRef.current = atBottom;
+  });
+  // Held at the bottom without room: still inside the card (under its top), just above the history's bottom.
+  const stripTop = bottomTop ?? Math.max(g.topInset + 8, placeAbove(topX0, topX0 + (topSize?.width ?? 0), box.scrollerBottom - 8, topSize?.height ?? 30, box.overlays));
   useLayoutEffect(() => {
     const el = topStack.current;
     if (!el || !layer) {
@@ -164,13 +184,14 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
       const height = el.offsetHeight;
       if (!compact && width > 0) setNatural(width);
       setTopSize((old) => (old && old.width === width && old.height === height ? old : { width, height }));
-      setGutterTopStackBottom(side, Math.ceil(el.getBoundingClientRect().bottom - layer.getBoundingClientRect().top));
+      // The reference card starts below a strip at the top; one at the bottom keeps nothing from it.
+      setGutterTopStackBottom(side, atBottom ? null : Math.ceil(el.getBoundingClientRect().bottom - layer.getBoundingClientRect().top));
     };
     measure();
     const observer = sharedResizeObserver(measure);
     observer.observe(el);
     return () => { observer.disconnect(); setGutterTopStackBottom(side, null); };
-  }, [items, box.width, topY, layer, side, compact]);
+  }, [items, box.width, topY, bottomTop, atBottom, layer, side, compact]);
   if (!items.length) return null;
   const dockable = (e: GutterEntry) => !!e.item.Body && !!e.item.dockMinWidth && gutterDocked.includes(e.item.id) && g.width >= e.item.dockMinWidth;
   const docked = items.filter((e) => dockable(e) && !folded.includes(e.item.id));
@@ -184,15 +205,18 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
       ? { right: box.width - (geometry.columnLeft + COLUMN_PADDING - 8), bottom: 12 }
       : { left: geometry.columnLeft + geometry.columnWidth - COLUMN_PADDING + 8, bottom: 12 };
   const toggle = (e: GutterEntry) => () => {
+    // An entry without a list (its Trigger acts itself, e.g. 「{{agent}}页」): only the folded strip's list closes.
+    if (!e.item.Body) return setMenu(false);
     if (compact && topIds.includes(e.item.id)) {
       setMenu(false);
-      setHeld(popover === e.item.id || dockable(e) ? null : e.item.id);
+      // At the bottom the list closes and the popover opens from the strip (room above it, not above the list).
+      setHeld(popover === e.item.id || dockable(e) || atBottom ? null : e.item.id);
     }
     if (dockable(e)) return toggleFolded(e.item.id);
     setGutterPopover(popover === e.item.id ? null : e.item.id, triggers.current.get(e.item.id) ?? null);
   };
   const open = items.find((e) => e.item.id === popover && !dockable(e));
-  const openAnchor = open ? triggers.current.get(open.item.id) : undefined;
+  const openAnchor = open ? (atBottom && compact && topIds.includes(open.item.id) ? topStack.current ?? undefined : triggers.current.get(open.item.id)) : undefined;
   // Only read (a forced layout) while a popover is open.
   const card = open && openAnchor ? layer?.getBoundingClientRect() : undefined;
   const renderTrigger = (e: GutterEntry, where: "gutter" | "composer") => (
@@ -217,8 +241,9 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
           data-gutter-root
           data-gutter-top={side}
           data-gutter-top-mode={stripMode}
+          data-gutter-top-place={atBottom ? "bottom" : "top"}
           className={`pointer-events-none absolute z-[6] flex flex-nowrap gap-1.5 rounded-lg border border-card-border bg-background shadow-sm ${side === "left" ? "left-2" : "right-2 justify-end"}`}
-          style={{ top: topY }}
+          style={{ top: atBottom ? stripTop : topY }}
         >
           {compact ? (
             <div className="pointer-events-auto flex">
@@ -231,10 +256,7 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
                 aria-haspopup="true"
                 className={`flex h-[30px] items-center gap-1 rounded-full border border-border bg-background px-2 text-muted shadow-sm transition-colors hover:bg-surface hover:text-foreground ${menuShown ? "bg-surface text-foreground" : ""}`}
               >
-                {topItems.map((e) => {
-                  const Icon = e.item.icon;
-                  return <Icon key={e.item.id} size={13} />;
-                })}
+                {topItems.map((e) => <QuickBarIcon key={e.item.id} entry={e} hostId={hostId} sessionId={sessionId} size={13} />)}
               </button>
             </div>
           ) : (
@@ -248,7 +270,7 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
           data-gutter-top-menu={side}
           role="group"
           className={`pointer-events-auto absolute z-[7] flex flex-col gap-1.5 rounded-lg border border-transparent bg-background p-1.5 shadow-e2 ${side === "left" ? "left-2 items-start" : "right-2 items-end"}`}
-          style={{ top: topY + (topSize?.height ?? 30) + 4 }}
+          style={atBottom ? { bottom: box.height - stripTop + 4 } : { top: topY + (topSize?.height ?? 30) + 4 }}
         >
           {topItems.map((e) => renderTrigger(e, "gutter"))}
         </div>
@@ -272,7 +294,7 @@ function GutterSide({ side, items, geometry, box, hostId, sessionId, layer, onSt
           edge={side === "left" ? card.left + 8 : win.innerWidth - card.right + 8}
           top={card.top + g.topInset + 8}
           width={popoverWidth(g.width)}
-          direction={open.item.anchor === "top" ? "down" : "up"}
+          direction={open.item.anchor === "top" && !atBottom ? "down" : "up"}
           close={() => setGutterPopover(null)}
         />
       )}

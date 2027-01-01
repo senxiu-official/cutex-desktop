@@ -53,7 +53,7 @@ describe("外观 → 头像", () => {
     const rows = [...box.querySelectorAll<HTMLButtonElement>("[data-settings-subpage]")];
     expect(rows).toHaveLength(2);
     const summary = box.querySelector("[data-avatar-summary]")!.textContent!;
-    expect(summary).toContain("Downloaded 3 / 6 · 1 with an update");
+    expect(summary).toContain("Downloaded 3 / 20 · 1 with an update");
     expect(box.querySelector("[data-headwear-summary]")!.textContent).not.toBe("");
     // The lists and galleries stay on the sub-page (settings-rules §7)…
     for (const sel of ["[data-portrait-library]", "[data-avatar-style-settings]", "[data-headwear-picker]", "[data-portrait-bulk]"]) expect(box.querySelector(sel), sel).toBeNull();
@@ -91,7 +91,7 @@ describe("外观 → 头像", () => {
     expect(Object.keys(page.subPages ?? {})).toEqual([AVATAR_SUB, HEADWEAR_SUB]);
     for (const anchor of AVATAR_SUB_ANCHORS) expect(subPageOfAnchor(page, anchor), anchor).toBe(AVATAR_SUB);
     for (const anchor of HEADWEAR_SUB_ANCHORS) expect(subPageOfAnchor(page, anchor), anchor).toBe(HEADWEAR_SUB);
-    for (const anchor of ["colors", "fonts", "layout", "avatar", "work-surface", "launchArt"]) expect(subPageOfAnchor(page, anchor), anchor).toBeUndefined();
+    for (const anchor of ["colors", "fonts", "layout", "avatar", "work-surface"]) expect(subPageOfAnchor(page, anchor), anchor).toBeUndefined();
     const searched = APPEARANCE_SEARCH.sections!.map((s) => s.anchor);
     for (const anchor of [...AVATAR_SUB_ANCHORS, ...HEADWEAR_SUB_ANCHORS, "avatar"]) expect(searched).toContain(anchor);
   }, 30000);

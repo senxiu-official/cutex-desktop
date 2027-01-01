@@ -1,5 +1,5 @@
-import { ChevronRight } from "lucide-react";
 import { useId, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useSettingsRowDecoration, type SettingsRowDecoration } from "./Form";
 
 /** Settings card disclosure. Keep the panel mounted so collapsing preserves drafts. */
@@ -30,7 +30,7 @@ export function SettingsDisclosureRow({ title, summary, status, attention = fals
           onClick={() => onOpenChange(!open)}
           className="press absolute inset-0 rounded-md outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60"
         />
-        <ChevronRight size={14} aria-hidden className={`pointer-events-none shrink-0 text-subtle ${open ? "rotate-90" : ""}`} />
+        <Icon name="collapsed" className={`pointer-events-none shrink-0 text-subtle ${open ? "rotate-90" : ""}`} />
         <span id={titleId} data-disclosure-title className="pointer-events-none min-w-0 max-w-[55%] shrink-0 truncate text-sm font-normal text-foreground">{title}</span>
         {/* Marker buttons are siblings of the disclosure button, never nested inside it. */}
         {decoration?.marker}

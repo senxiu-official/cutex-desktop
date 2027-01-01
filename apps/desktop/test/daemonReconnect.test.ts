@@ -29,6 +29,8 @@ vi.mock("@cutex-desktop/cutex-client", () => ({
   openStream: vi.fn(),
 }));
 import { DaemonService } from "../src/main/daemon";
+import { CutexApiError } from "@cutex-desktop/cutex-client";
+import { admitHostBinding } from "../src/main/hostFence";
 
 async function settle() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
 const sessionFeeds = () => fixture.feeds.filter((f) => f.options?.cutexSessionId);
@@ -130,6 +132,77 @@ describe("connection reads and host feed ownership", () => {
     expect(emit).toHaveBeenCalledWith("hostResync", { reason: "cursor_expired" });
     await settle(); expect(fixture.feeds).toHaveLength(2);
   });
+
+  it("recovers only previously requested lists on a new tail, never on ordinary cursor retries", async () => {
+    const emit = vi.fn();
+    service = new DaemonService(emit);
+    fixture.host = async () => ({ hostId: "h" });
+    service.useEndpoint(endpoint, { remote: true });
+    await settle();
+    const first = fixture.feeds[0];
+    const approvals = first.client.approvals = vi.fn().mockResolvedValueOnce([{ approvalId: "before" }]).mockResolvedValue([{ approvalId: "after" }]);
+    await service.approvals("pending");
+    first.handlers.status("live");
+    expect(emit).toHaveBeenLastCalledWith("hostResync", { reason: "session_status_reconnected", refreshLists: ["approvals"] });
+    // Still inside the 1.5s shared read window.
+    expect(await service.approvals("pending")).toEqual([{ approvalId: "after" }]);
+    first.handlers.status("retrying");
+    first.handlers.status("live");
+    expect(emit).toHaveBeenLastCalledWith("hostResync", { reason: "session_status_reconnected" });
+    await service.approvals("pending");
+    expect(approvals).toHaveBeenCalledTimes(2);
+    first.handlers.resync("cursor_expired");
+    await settle();
+    const next = fixture.feeds[1];
+    next.handlers.status("live");
+    next.handlers.status("live");
+    expect(emit.mock.calls.filter(([name, data]) => name === "hostResync" && data.refreshLists)).toHaveLength(2);
+    await service.approvals("pending");
+    expect(approvals).toHaveBeenCalledTimes(3);
+  });
+
+  it("joins a late pre-gap read to the recovery and keeps changes streamed during that recovery", async () => {
+    const emit = vi.fn();
+    service = new DaemonService(emit);
+    fixture.host = async () => ({ hostId: "h" });
+    service.useEndpoint(endpoint, { remote: true });
+    await settle();
+    const first = fixture.feeds[0];
+    first.handlers.status("live");
+    const old = deferred<unknown>(), fresh = deferred<unknown>();
+    const request = first.client.request = vi.fn().mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
+    const pending = service.services();
+    first.handlers.resync("stream_reset");
+    await settle();
+    const next = fixture.feeds[1];
+    next.handlers.status("live");
+    expect(emit).toHaveBeenLastCalledWith("hostResync", { reason: "session_status_reconnected", refreshLists: ["services"] });
+    const recovery = service.services();
+    old.resolve({ services: [{ slug: "old" }] });
+    await settle();
+    const change = (params: unknown) => next.handlers.event({ cutexSessionId: "cutex.host", cutex: { method: "cutex/services/changed", params } });
+    change({ slug: "gone", reason: "removed" });
+    change({ slug: "new", service: { slug: "new" } });
+    fresh.resolve({ services: [{ slug: "gone" }, { slug: "kept" }] });
+    for (const read of [pending, recovery]) expect((await read).services).toEqual([{ slug: "kept" }, { slug: "new" }]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("never retries an old read across an access change", async () => {
+    fixture.host = async () => ({ hostId: "h" });
+    service.useEndpoint(endpoint, { remote: true });
+    await settle();
+    const first = fixture.feeds[0];
+    const old = deferred<unknown>();
+    const request = first.client.request = vi.fn().mockReturnValueOnce(old.promise);
+    const pending = service.services();
+    first.handlers.resync("access_changed");
+    await settle();
+    fixture.feeds[1].handlers.status("live");
+    old.resolve({ services: [] });
+    await expect(pending).rejects.toThrow("access changed");
+    expect(request).toHaveBeenCalledTimes(1);
+  });
 });
 afterEach(() => {
   service.stop();
@@ -193,4 +266,133 @@ it("refreshes capabilities when SSE reconnects after an upgrade without a discon
  feed.handlers.status("retrying",new Error("stream reconnect"));feed.handlers.status("live");
  expect(service.currentState.kind).toBe("connected");
  expect((await service.capabilities())?.featureList).toContain("after-upgrade");
+});
+
+describe("local Core identity binding", () => {
+  const local = { baseUrl: "http://127.0.0.1:28411", token: "fixture", expectedInstanceId: "ci-original" };
+
+  async function pendingRecheck() {
+    const host = { hostId: "host", instanceId: local.expectedInstanceId };
+    fixture.host = async () => host;
+    service.useEndpoint(local, { remote: false });
+    await settle();
+    const feed = fixture.feeds[0];
+    feed.handlers.status("live");
+    let answer!: (value: typeof host) => void;
+    let fail!: (error: Error) => void;
+    const probe = new Promise<typeof host>((resolve, reject) => { answer = resolve; fail = reject; });
+    fixture.host = () => probe;
+    feed.handlers.status("retrying", new Error("gap"));
+    feed.handlers.status("live");
+    expect(service.activeClient()).toBeNull();
+    return { feed, answer, fail, host };
+  }
+
+  it("waits for a verified local read once, without exposing a client or queuing mutations or cancellation", async () => {
+    const { answer, host } = await pendingRecheck();
+    const read = vi.fn(() => service.capabilities());
+    const result = service.dispatchAfterLocalCheck("capabilities", read);
+    const write = vi.fn(async () => {
+      if (!service.activeClient()) throw new Error("offline");
+    });
+    await expect(service.dispatchAfterLocalCheck("submit", write)).rejects.toThrow("offline");
+    const cancel = vi.fn(async () => {});
+    await service.dispatchAfterLocalCheck("cancelDefaultClaudeLogin", cancel);
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(cancel).toHaveBeenCalledWith(false);
+    expect(read).not.toHaveBeenCalled();
+    answer(host);
+    await expect(result).resolves.toMatchObject({ featureList: [] });
+    expect(read).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledWith(true);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
+  it.each(["identity", "generation", "access", "probe", "delay"])("drops a pending read on %s change or timeout", async reason => {
+    const { feed, answer, host } = await pendingRecheck();
+    const read = vi.fn(async () => "unreachable");
+    const refusal = expect(service.dispatchAfterLocalCheck("history", read)).rejects.toThrow(/not connected/);
+    if (reason === "generation") service.useEndpoint(local, { remote: false });
+    if (reason === "access") feed.handlers.status("retrying", Object.assign(new CutexApiError(403, "access", "access"), { status: 403 }));
+    if (reason === "probe") {
+      feed.handlers.status("retrying", new Error("another gap"));
+      feed.handlers.status("live");
+    }
+    if (reason === "delay") await vi.advanceTimersByTimeAsync(1001);
+    answer(reason === "identity" ? { ...host, instanceId: "ci-other" } : host);
+    await refusal;
+    await settle();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("rejects a read on probe failure even when overload keeps the host marked connected", async () => {
+    const { fail } = await pendingRecheck();
+    const read = vi.fn(async () => "unreachable");
+    const result = service.dispatchAfterLocalCheck("bootstrap", read);
+    fail(Object.assign(new CutexApiError(503, "busy", "busy"), { status: 503 }));
+    await expect(result).rejects.toThrow(/not connected/);
+    expect(service.currentState.kind).toBe("connected");
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each(["focus", "epoch"])("checks the host fence again before dispatch after a %s change", async reason => {
+    const { answer, host } = await pendingRecheck();
+    let focus = "local";
+    const conn = { daemon: service, routingEpoch: "original" };
+    const fence = admitHostBinding(() => ({ connection: () => conn, focus: () => focus }),
+      { hostId: "local", epoch: "original", focus: true });
+    const read = vi.fn(async () => "unreachable");
+    const result = fence.daemon.dispatchAfterLocalCheck("history", waited => {
+      if (waited) fence.check();
+      return read();
+    });
+    if (reason === "focus") focus = "other";
+    else conn.routingEpoch = "new";
+    answer(host);
+    await expect(result).rejects.toThrow("host switched");
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("never retries a dispatched read if it fails", async () => {
+    const { answer, host } = await pendingRecheck();
+    const read = vi.fn(async () => { throw new Error("route failed"); });
+    const result = service.dispatchAfterLocalCheck("sidebar", read);
+    answer(host);
+    await expect(result).rejects.toThrow("route failed");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(read).toHaveBeenCalledOnce();
+  });
+  it.each(["ci-other", "ci-tmp-session", undefined])("rejects mismatched or missing identity %s before exposing a client", async instanceId => {
+    fixture.host = vi.fn(async () => ({ hostId: "host", instanceId }));
+    service.useEndpoint(local, { remote: false });
+    expect(service.activeClient()).toBeNull();
+    await settle();
+    expect(service.currentState.kind).toBe("error");
+    expect(service.activeClient()).toBeNull();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(fixture.host).toHaveBeenCalledOnce();
+    expect(fixture.feeds).toEqual([]);
+  });
+
+  it.each([true, false])("pins the same instance across a live stream restart (has marker %s)", async marked => {
+    let id = "ci-original";
+    fixture.host = () => Promise.resolve({ hostId: "host", instanceId: id });
+    service.useEndpoint({ ...local, expectedInstanceId: marked ? id : undefined }, { remote: false });
+    await settle();
+    const feed = fixture.feeds[0];
+    expect(service.currentState).toMatchObject({ kind: "connected", instanceId: id, baseUrl: local.baseUrl });
+    feed.handlers.status("live");
+    feed.handlers.status("retrying", new Error("transport gap"));
+    feed.handlers.status("live");
+    await settle();
+    expect(service.currentState.kind).toBe("connected");
+    id = "ci-unrelated";
+    feed.handlers.status("retrying", new Error("transport gap"));
+    feed.handlers.status("live");
+    expect(service.activeClient()).toBeNull();
+    await settle();
+    expect(feed.stop).toHaveBeenCalledOnce();
+    expect(service.currentState.kind).toBe("error");
+    expect(service.activeClient()).toBeNull();
+  });
 });

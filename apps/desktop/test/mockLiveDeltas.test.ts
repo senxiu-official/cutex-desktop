@@ -9,7 +9,7 @@ type Driver = {
 };
 async function install(search = "?live-deltas") {
   vi.resetModules(); vi.useFakeTimers();
-  const win: { cutex?: PreloadBridge; __cutexMockLiveDeltas?: Driver } = {};
+  const win: EventTarget & { cutex?: PreloadBridge; __cutexMockLiveDeltas?: Driver } = new EventTarget();
   vi.stubGlobal("window", win);
   vi.stubGlobal("location", { search: `${search}&perf=quiet` });
   vi.stubGlobal("document", { title: "" });

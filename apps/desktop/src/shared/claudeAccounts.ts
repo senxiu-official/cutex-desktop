@@ -122,6 +122,53 @@ export interface ProfileQuotaDetail {
   source: string | null;
   gauges: QuotaGauge[];
   nativeQuota: Record<string, unknown> | null;
+  /** `cacheOnly` read refused with 422 `quota_cache_unsupported` (not a Claude subscription, or its own quota reader). */
+  cacheUnsupported?: boolean;
+}
+
+/** cutex `profile-quota-cache-only`: `GET /v2/profiles/{p}/quota?cacheOnly=true` answers from the daemon's snapshot only. */
+export const PROFILE_QUOTA_CACHE_ONLY_FEATURE = "profile-quota-cache-only";
+
+/** `nativeQuota.lastErrorCode`: this host has no Claude OAuth access token for the account (not logged in, or the login was lost). */
+export const CLAUDE_QUOTA_LOGIN_REQUIRED = "claude_quota_login_required";
+
+/** `nativeQuota.lastErrorCode` when cutex sent one. */
+export function quotaLastErrorCode(meta: Record<string, unknown> | null | undefined): string | null {
+  const code = meta?.lastErrorCode;
+  return typeof code === "string" && code ? code : null;
+}
+
+/**
+ * Why this host cannot read a Claude account's quota because of its access token (owner 2026-12-17: a logged-in account
+ * read 「Claude OAuth access token missing」 and looked broken). The token expires and Claude Code refreshes it only when a
+ * session on the account runs, so a fresh or long-unused login reads nothing for a while.
+ * `missing`: no access token (`nativeQuota.lastErrorCode` `claude_quota_login_required`, cutex r337+); `expired`: the
+ * stored token expired (`loginDiagnostic` `loginExpired`, or `credentialsExpired` on hosts before r295). null otherwise.
+ */
+export type ClaudeTokenProblem = "missing" | "expired";
+
+/**
+ * cutex r336 and older send only the text (src/profiles/claude_usage.rs: "read failed for Claude account <id>: Claude OAuth
+ * access token missing"). TEMPORARY text match for those hosts; r337 derives `lastErrorCode` itself, also for snapshots it
+ * stored before. Drop this once no host older than r337 is in use.
+ */
+const LEGACY_TOKEN_MISSING = /Claude OAuth access token missing/;
+
+export function claudeTokenProblem(meta: Record<string, unknown> | null | undefined): ClaudeTokenProblem | null {
+  if (!meta) return null;
+  if (quotaLastErrorCode(meta) === CLAUDE_QUOTA_LOGIN_REQUIRED) return "missing";
+  if (!quotaLastErrorCode(meta) && typeof meta.lastError === "string" && LEGACY_TOKEN_MISSING.test(meta.lastError)) return "missing";
+  const login = loginDiagnosticOf(meta);
+  if (login === undefined ? meta.credentialsExpired === true : login === "loginExpired") return "expired";
+  return null;
+}
+
+/** What cutex said, as it said it (code · text), for the hint's tooltip; "" when it said nothing. */
+export function claudeTokenRaw(meta: Record<string, unknown> | null | undefined): string {
+  if (!meta) return "";
+  const text = typeof meta.lastError === "string" ? meta.lastError : "";
+  const expired = loginDiagnosticOf(meta) === "loginExpired" ? "loginExpired" : meta.credentialsExpired === true ? "credentialsExpired" : "";
+  return [quotaLastErrorCode(meta), text, text ? "" : expired].filter(Boolean).join(" · ");
 }
 
 // ---------- request bodies (main validates what the renderer sends) ----------
@@ -244,6 +291,9 @@ export interface ClaudeAccountQuota {
   /** `windows`: subscription 5h / 7d gauges; `apiUsage`: ledger totals of an API account. */
   kind: "windows" | "apiUsage";
   gauges: QuotaGauge[];
+  /** The access-token problem behind a failed read (claudeTokenProblem) and cutex's own words for it. */
+  tokenProblem?: ClaudeTokenProblem | null;
+  tokenRaw?: string;
   /** Subscription reads: last error, staleness and whether cutex is reading right now. */
   lastError: string | null;
   stale: boolean;
@@ -288,6 +338,8 @@ export function claudeAccountQuota(detail: ProfileQuotaDetail | null): ClaudeAcc
   return {
     kind: "windows",
     gauges: detail.gauges ?? [],
+    tokenProblem: claudeTokenProblem(meta),
+    tokenRaw: claudeTokenRaw(meta),
     lastError: typeof meta.lastError === "string" && meta.lastError ? meta.lastError : null,
     stale: meta.stale === true,
     refreshing: meta.refreshing === true,

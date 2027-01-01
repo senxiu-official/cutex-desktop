@@ -47,20 +47,36 @@ export interface ResetCreditsView {
 
 export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed" | "cooldown" | "ineligible" | "unavailable";
 
-export interface ResetConsumeResult {
+export type ResetFailure =
+  | { outcome: "invalidRequest" }
+  | { outcome: "unsupported" }
+  | { outcome: "inProgress" }
+  | { outcome: "unconfirmed"; code: string };
+
+export type ResetConsumeResult = ResetFailure | {
   outcome: ResetOutcome;
   reason?: string | null;
   resetsLeft?: number | null;
+};
+
+/** Only cutex's own pre-dispatch refusals are conclusive. Provider errors can quote unrelated HTTP numbers. */
+export function consumeErrorOf(status: number, code: string): ResetFailure {
+  if (status === 400 && code === "invalid_request") return { outcome: "invalidRequest" };
+  if (status === 409 && code === "reset_credits_unsupported") return { outcome: "unsupported" };
+  if (status === 409 && code === "reset_credit_consume_in_progress") return { outcome: "inProgress" };
+  return { outcome: "unconfirmed", code };
 }
 
 const OUTCOMES: readonly ResetOutcome[] = ["reset", "nothingToReset", "noCredit", "alreadyRedeemed", "cooldown", "ineligible", "unavailable"];
 
-/** Coerce cutex's reply (unknown outcome → unavailable). */
+/** Coerce cutex's reply (unknown outcome → keep the retry key). */
 export function consumeResultOf(raw: unknown): ResetConsumeResult {
   const r = (raw ?? {}) as Record<string, unknown>;
-  const outcome = OUTCOMES.includes(r.outcome as ResetOutcome) ? (r.outcome as ResetOutcome) : "unavailable";
+  if (!OUTCOMES.includes(r.outcome as ResetOutcome)) {
+    return { outcome: "unconfirmed", code: typeof r.outcome === "string" ? r.outcome : "" };
+  }
   return {
-    outcome,
+    outcome: r.outcome as ResetOutcome,
     reason: typeof r.reason === "string" ? r.reason : null,
     resetsLeft: typeof r.resetsLeft === "number" ? r.resetsLeft : null,
   };
@@ -109,26 +125,87 @@ export function resetCreditsViewOf(raw: unknown): ResetCreditsView | null {
   };
 }
 
-/** Credits that can be used now (not paused), soonest expiry first; undated last. */
-export function usableCredits(view: ResetCreditsView): ResetCredit[] {
+/** Credits that can be used now (not paused, not past their expiry), soonest expiry first; undated last. A view read
+ *  before a credit expired still lists it until the next read: `now` leaves it out (review 31faeac72). */
+export function usableCredits(view: ResetCreditsView, now = Date.now()): ResetCredit[] {
   return view.credits
-    .filter((c) => c.status === "available" && c.resetsLeft > 0)
+    .filter((c) => c.status === "available" && c.resetsLeft > 0 && (c.expiresAt === null || c.expiresAt * 1000 > now))
     .sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
 }
 
 /** The soonest expiry among usable credits (unix s), null when none is dated. */
-export function soonestExpiry(view: ResetCreditsView): number | null {
-  return usableCredits(view).find((c) => c.expiresAt !== null)?.expiresAt ?? null;
+export function soonestExpiry(view: ResetCreditsView, now = Date.now()): number | null {
+  return usableCredits(view, now).find((c) => c.expiresAt !== null)?.expiresAt ?? null;
 }
 
-/** There is something to use: a known count above 0 (rows may be capped). */
-export function hasResetCredits(view: ResetCreditsView | null | undefined): boolean {
-  return !!view && view.supported && (view.availableCount ?? 0) > 0;
+/** What a view says is left at `now` (review a014f1e87). `availableCount` counts uses (Codex: one per credit; Claude:
+ *  the uses left on its unpaused grants, cutex `claude_resets::Status::available_count`), so a listed credit that has
+ *  passed its expiry since the read takes its uses off the count; it never turns into an unlisted one. `pending`: the
+ *  list is capped and something expired, so the unlisted ones may have expired too and the count waits for a read. */
+export interface CreditsAt {
+  usable: ResetCredit[];
+  count: number | null;
+  unlisted: number;
+  pending: boolean;
 }
 
-/** Which credit a 「用一张」 click uses: the soonest-expiring usable one (null = let the server pick). */
-export function creditToUse(view: ResetCreditsView): string | null {
-  return usableCredits(view)[0]?.id ?? null;
+export function creditsAt(view: ResetCreditsView, now = Date.now()): CreditsAt {
+  const usable = usableCredits(view, now);
+  const expired = view.credits
+    .filter((c) => c.status === "available" && c.resetsLeft > 0 && c.expiresAt !== null && c.expiresAt * 1000 <= now)
+    .reduce((n, c) => n + c.resetsLeft, 0);
+  const count = view.availableCount === null ? null : Math.max(0, view.availableCount - expired);
+  const listed = usable.reduce((n, c) => n + c.resetsLeft, 0);
+  const unlisted = count !== null && !view.detailsComplete ? Math.max(0, count - listed) : 0;
+  return { usable, count, unlisted, pending: expired > 0 && unlisted > 0 };
+}
+
+/** The latest expiry a listed credit has passed by `now` (unix s), null when none: each new one is worth a read. */
+export function lastPassedExpiry(view: ResetCreditsView, now = Date.now()): number | null {
+  let last: number | null = null;
+  for (const c of view.credits) {
+    if (c.status === "available" && c.resetsLeft > 0 && c.expiresAt !== null && c.expiresAt * 1000 <= now && (last === null || c.expiresAt > last)) last = c.expiresAt;
+  }
+  return last;
+}
+
+/** There is something to use at `now`: a known count above 0 once expired listed credits are taken off (rows may be capped). */
+export function hasResetCredits(view: ResetCreditsView | null | undefined, now = Date.now()): boolean {
+  return !!view && view.supported && (creditsAt(view, now).count ?? 0) > 0;
+}
+
+/**
+ * What a 「用一张」 click uses, chosen once, before the confirm dialog, which names it (review a014f1e87: the dialog showed
+ * A's expiry and the request, chosen again after it, went to B or to the server's pick once A expired meanwhile):
+ * the soonest-expiring usable credit; `credit: null` only when the list is capped and none of the listed ones is usable,
+ * so only the count is known and the server picks; null when nothing is left to use.
+ */
+export function creditTarget(view: ResetCreditsView, now = Date.now()): { credit: ResetCredit | null } | null {
+  const at = creditsAt(view, now);
+  if (at.usable[0]) return { credit: at.usable[0] };
+  return !view.detailsComplete && (at.count ?? 0) > 0 ? { credit: null } : null;
+}
+
+/** Which credit id a click at `now` would use (null = the server picks, or nothing is left). */
+export function creditToUse(view: ResetCreditsView, now = Date.now()): string | null {
+  return creditTarget(view, now)?.credit?.id ?? null;
+}
+
+/** A read that says for certain nothing can be used: the account no longer supports resets, or it holds none (review
+ *  6cd527efa: a count-only reply of 0 was let through). A count left unknown (null: the read failed) rules nothing out. */
+export function readRulesOutUse(latest: ResetCreditsView): boolean {
+  return !latest.supported || latest.availableCount === 0;
+}
+
+/** The chosen credit can still be used at `now`, as `latest` (a newer read, when there is one) lists it. */
+export function targetStillUsable(credit: ResetCredit, latest: ResetCreditsView | null | undefined, now = Date.now()): "ok" | "expired" | "gone" {
+  if (credit.expiresAt !== null && credit.expiresAt * 1000 <= now) return "expired";
+  if (!latest) return "ok";
+  if (readRulesOutUse(latest)) return "gone";
+  const row = latest.credits.find((c) => c.id === credit.id);
+  if (!row) return latest.detailsComplete ? "gone" : "ok";
+  if (row.expiresAt !== null && row.expiresAt * 1000 <= now) return "expired";
+  return row.status === "available" && row.resetsLeft > 0 ? "ok" : "gone";
 }
 
 /** Idempotency key for one click (retries of that click reuse it). */

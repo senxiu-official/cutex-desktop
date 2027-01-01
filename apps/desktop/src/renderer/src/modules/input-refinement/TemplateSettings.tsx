@@ -6,8 +6,9 @@
 // r298 hosts (text-rewrite-global-route): a template 跟随全局 (the detail page's 全局顺序, shown read-only here with a way
 // there; new templates and 恢复默认 follow it) or 单独设置 (the editor below); switching back to follow = PATCH route null.
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
+import { useModelName } from "../../lib/modelDisplay";
 import type { ProfileItem } from "../../../../shared/ipc";
 import { FEATURE_PROFILES_FEATURE } from "../../../../shared/featureProfiles";
 import { TEXT_REWRITE_MAX_PROFILES, utf8Bytes } from "../../../../shared/textRewrite";
@@ -43,9 +44,10 @@ function CandidateList({ hostId, list, max, onChange }: { hostId: string; list: 
   const hasFeatureProfiles = useTargetFeatures().has(FEATURE_PROFILES_FEATURE);
   const features = useFeatureProfiles(hostId, hasFeatureProfiles).list ?? [];
   const profiles = useProfiles(hostId) ?? [];
+  const modelName = useModelName();
   const choices = [
-    ...features.map((f) => ({ value: `featureProfile:${f.id}`, label: `${f.name} · ${f.model}`, group: t("input-refinement.template.candidateKind.featureProfile") })),
-    ...profiles.map((p) => ({ value: `profile:${p.id}`, label: p.model ? `${p.name} · ${p.model}` : p.name, group: t("input-refinement.template.candidateKind.profile"), entity: { kind: "profile" as const, profile: p, hostId } })),
+    ...features.map((f) => ({ value: `featureProfile:${f.id}`, label: `${f.name} · ${modelName(f.model, null, f.id) || f.model}`, group: t("input-refinement.template.candidateKind.featureProfile") })),
+    ...profiles.map((p) => ({ value: `profile:${p.id}`, label: p.model ? `${p.name} · ${modelName(p.model, null, p.id) || p.model}` : p.name, group: t("input-refinement.template.candidateKind.profile"), entity: { kind: "profile" as const, profile: p, hostId } })),
   ];
   const keyOf = (c: RewriteCandidate) => `${c.kind}:${c.profileId}`;
   const nameOf = (c: RewriteCandidate) => (c.kind === "featureProfile" ? features.find((f) => f.id === c.profileId)?.name : profiles.find((p) => p.id === c.profileId)?.name) ?? c.profileId;
@@ -65,9 +67,9 @@ function CandidateList({ hostId, list, max, onChange }: { hostId: string; list: 
             <span className="w-4 shrink-0 text-right font-mono text-caption/[inherit] text-subtle">{i + 1}</span>
             <span className="shrink-0 text-caption/[inherit] text-subtle">{t(c.kind === "featureProfile" ? "input-refinement.template.candidateKind.featureProfile" : "input-refinement.template.candidateKind.profile")}</span>
             <span className="min-w-0 flex-1 truncate text-sm">{nameOf(c)}</span>
-            <IconButton label={t("input-refinement.settings.moveUp")} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={13} /></IconButton>
-            <IconButton label={t("input-refinement.settings.moveDown")} disabled={i === list.length - 1} onClick={() => move(i, 1)}><ArrowDown size={13} /></IconButton>
-            <IconButton label={t("input-refinement.settings.remove")} onClick={() => onChange(list.filter((_, j) => j !== i))}><X size={13} /></IconButton>
+            <IconButton label={t("input-refinement.settings.moveUp")} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="send" /></IconButton>
+            <IconButton label={t("input-refinement.settings.moveDown")} disabled={i === list.length - 1} onClick={() => move(i, 1)}><Icon name="moveDown" /></IconButton>
+            <IconButton label={t("input-refinement.settings.remove")} onClick={() => onChange(list.filter((_, j) => j !== i))}><Icon name="close" /></IconButton>
           </div>
           <div className="flex items-center gap-1.5 pl-5.5">
             <span className="shrink-0 text-caption/[inherit] text-subtle">{t("input-refinement.template.model")}</span>
@@ -185,7 +187,7 @@ function Editor({ hostId, template, initial, copiedFrom, globalHost }: { hostId:
         actions={<>
           {builtIn && <Button onClick={copy}>{t("input-refinement.settings.copy")}</Button>}
           {builtIn && !(globalHost && template?.routeOverride === null) && <Button disabled={busy} onClick={() => void restore()} title={t(globalHost ? "input-refinement.template.restoreGlobalHint" : "input-refinement.template.restoreHint")}>{t("input-refinement.template.restore")}</Button>}
-          {template && !builtIn && <ArmedRemove title={t("input-refinement.template.delete")} armedLabel={t("input-refinement.template.deleteArmed")} disabled={busy} onRemove={() => void remove()} />}
+          {template && !builtIn && <ArmedRemove key={template.id} title={t("input-refinement.template.delete")} armedLabel={t("input-refinement.template.deleteArmed")} disabled={busy} onRemove={() => void remove()} />}
         </>}>
         <SettingRow agents="none" source="host" label={t("input-refinement.template.name")}>
           {builtIn ? <span className="text-sm">{title}</span>

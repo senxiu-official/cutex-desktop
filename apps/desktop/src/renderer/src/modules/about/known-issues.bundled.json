@@ -2,65 +2,113 @@
   "schema": 1,
   "issues": [
     {
-      "id": "phone",
+      "id": "fedoraTimeoutDropInMask",
       "title": {
-        "zh-CN": "手机配对与推送通知不可用",
-        "zh-Hant-CN": "手機配對與推送通知不可用",
-        "en": "Phone pairing and push notifications unavailable"
+        "zh-CN": "Fedora：屏蔽用户服务的超时 drop-in 会让服务模式无法使用",
+        "zh-Hant-CN": "Fedora：遮蔽使用者服務的逾時 drop-in 會讓服務模式無法使用",
+        "en": "Fedora: masking the user-service timeout drop-in blocks service mode"
       },
       "body": {
-        "zh-CN": "尚未发布公开手机应用，手机配对与手机推送通知暂不可用。",
-        "zh-Hant-CN": "尚未發布公開手機應用，手機配對與手機推送通知暫不可用。",
-        "en": "A public mobile app is not available. Phone pairing and mobile push notifications are unavailable."
-      }
-    },
-    {
-      "id": "jobsLinux",
-      "title": {
-        "zh-CN": "Job Service 与 NCI 远程作业仅支持 Linux",
-        "zh-Hant-CN": "Job Service 與 NCI 遠程作業僅支持 Linux",
-        "en": "Job Service and NCI remote jobs require Linux"
-      },
-      "body": {
-        "zh-CN": "Job Service 组件（作业页、NCI 远程作业都依赖它）只能装在 Linux 的 cutex 主机上。",
-        "zh-Hant-CN": "Job Service 組件（作業頁、NCI 遠程作業都依賴它）只能裝在 Linux 的 cutex 主機上。",
-        "en": "The Job Service component (needed by the Jobs page and NCI remote jobs) runs only on Linux cutex hosts."
+        "zh-CN": "Fedora 为每个用户服务提供 /usr/lib/systemd/user/service.d/10-timeout-abort.conf。TethysUNE Core 0.3.1 接受这个文件，但如果在 /etc/systemd/user/service.d/ 里用指向 /dev/null 的符号链接屏蔽了它，服务的安装和启动会被拒绝，报错会点名这个路径。",
+        "zh-Hant-CN": "Fedora 為每個使用者服務提供 /usr/lib/systemd/user/service.d/10-timeout-abort.conf。TethysUNE Core 0.3.1 接受這個檔案，但如果在 /etc/systemd/user/service.d/ 裡用指向 /dev/null 的符號連結遮蔽了它，服務的安裝和啟動會被拒絕，錯誤訊息會指出這個路徑。",
+        "en": "Fedora ships /usr/lib/systemd/user/service.d/10-timeout-abort.conf for every user service. TethysUNE Core 0.3.1 accepts that file, but if it is masked with a symbolic link to /dev/null in /etc/systemd/user/service.d/, service install and start are refused, and the error names that path."
       },
       "workaround": {
-        "zh-CN": "在 Linux 主机上使用这些功能。",
-        "zh-Hant-CN": "在 Linux 主機上使用這些功能。",
-        "en": "Run these from a Linux host."
-      }
+        "zh-CN": "删除这个屏蔽（符号链接），再按下一条的做法重试。",
+        "zh-Hant-CN": "刪除這個遮蔽（符號連結），再按下一條的做法重試。",
+        "en": "Remove the mask (the symbolic link), then retry as described in the next entry."
+      },
+      "fixedIn": "TethysUNE Core 0.3.2"
     },
     {
-      "id": "macos",
+      "id": "serviceReinstallAfterRefusal",
       "title": {
-        "zh-CN": "macOS 需要远端 cutex 主机",
-        "zh-Hant-CN": "macOS 需要遠端 cutex 主機",
-        "en": "macOS requires a remote cutex host"
+        "zh-CN": "服务安装被拒后直接重装，服务仍未启用",
+        "zh-Hant-CN": "服務安裝被拒後直接重裝，服務仍未啟用",
+        "en": "A plain re-install after a refused service install leaves the services disabled"
       },
       "body": {
-        "zh-CN": "macOS 目前仅提供 Cutex Desktop，用于连接运行 cutex 的兼容远端主机。macOS 本地后端和 Native 运行时将在修复后提供。",
-        "zh-Hant-CN": "macOS 目前僅提供 Cutex Desktop，可連線至執行 cutex 的相容遠端主機。macOS 本機後端和 Native 執行階段將在修正後提供。",
-        "en": "On macOS, Cutex Desktop connects to a compatible remote host running cutex. The local macOS backend and Native runtime will be available after the fix."
+        "zh-CN": "service install 被拒绝时（例如因为报错点名的某个 drop-in），unit 文件和安装记录已经写入。再次运行 service install 会显示成功，但不会启用或启动服务。",
+        "zh-Hant-CN": "service install 被拒絕時（例如因為錯誤訊息指出的某個 drop-in），unit 檔案和安裝紀錄已經寫入。再次執行 service install 會顯示成功，但不會啟用或啟動服務。",
+        "en": "When service install is refused (for example by a drop-in it names), the unit files and the install record are already written. Running service install again reports success but does not enable or start the services."
+      },
+      "workaround": {
+        "zh-CN": "先处理报错指出的原因，再依次运行 cutex service uninstall 和 cutex service install。",
+        "zh-Hant-CN": "先處理錯誤訊息指出的原因，再依次執行 cutex service uninstall 和 cutex service install。",
+        "en": "Fix the reported cause, then run cutex service uninstall followed by cutex service install."
+      },
+      "fixedIn": "TethysUNE Core 0.3.2"
+    },
+    {
+      "id": "serviceModeInContainers",
+      "title": {
+        "zh-CN": "容器或无 root 用户命名空间里的服务模式",
+        "zh-Hant-CN": "容器或無 root 使用者命名空間裡的服務模式",
+        "en": "Service mode inside containers or rootless namespaces"
+      },
+      "body": {
+        "zh-CN": "服务模式会检查 systemd drop-in 是否归 root 所有。在容器或无 root 的用户命名空间里，文件所有者和主机上不一样，服务模式可能因此被拒绝。",
+        "zh-Hant-CN": "服務模式會檢查 systemd drop-in 是否歸 root 所有。在容器或無 root 的使用者命名空間裡，檔案擁有者和主機上不一樣，服務模式可能因此被拒絕。",
+        "en": "Service mode checks that systemd drop-ins are owned by root. Inside a container or a rootless user namespace, ownership is not what it is on the host, so service mode may be refused there."
+      },
+      "workaround": {
+        "zh-CN": "在主机本身上安装和管理服务模式。",
+        "zh-Hant-CN": "在主機本身上安裝和管理服務模式。",
+        "en": "Install and manage service mode on the host itself."
       }
     },
     {
       "id": "linuxNativeSandboxHost",
       "title": {
-        "zh-CN": "Linux 原生沙盒需要系统 bubblewrap",
-        "zh-Hant-CN": "Linux 原生沙盒需要系統 bubblewrap",
-        "en": "Linux Native sandbox requires system bubblewrap"
+        "zh-CN": "Linux 上 Codex 沙盒需要系统安装 bubblewrap",
+        "zh-Hant-CN": "Linux 上 Codex 沙盒需要系統安裝 bubblewrap",
+        "en": "Codex sandbox on Linux needs bubblewrap installed"
       },
       "body": {
-        "zh-CN": "Native 0.172.0-r74 不内置 bubblewrap，需要系统已安装可用的 bwrap、Linux 5.3 或更新版本的 pidfd_open，以及主机策略允许相应沙盒调用。AppArmor 拒绝用户命名空间时，透明 TCP 代理模式不能启动。缺少所需能力时会拒绝启动，不会自动降低沙盒限制。",
-        "zh-Hant-CN": "Native 0.172.0-r74 不內置 bubblewrap，需要系統已安裝可用的 bwrap、Linux 5.3 或更新版本的 pidfd_open，以及主機策略允許相應沙盒調用。AppArmor 拒絕使用者命名空間時，透明 TCP 代理模式不能啟動。缺少所需能力時會拒絕啟動，不會自動降低沙盒限制。",
-        "en": "The Linux Native 0.172.0-r74 package requires system bubblewrap (bwrap), pidfd_open (Linux 5.3 or newer), and a host policy that permits sandbox startup. AppArmor rules that block user namespaces can prevent transparent TCP proxy mode from starting."
+        "zh-CN": "Linux 版 Native 0.177.3-r86 不自带 bubblewrap，Linux 主机上的 Codex 智能体使用系统里的 bwrap。系统没有安装 bwrap，或主机策略（例如 AppArmor）不允许它创建用户命名空间时，需要在沙盒里运行的命令无法启动。透明 TCP 代理模式另外需要网络命名空间、IPv6、/dev/net/tun 的读写权限，以及 Linux 5.3 或更新版本（pidfd_open）。",
+        "zh-Hant-CN": "Linux 版 Native 0.177.3-r86 不自帶 bubblewrap，Linux 主機上的 Codex 智能體使用系統裡的 bwrap。系統沒有安裝 bwrap，或主機策略（例如 AppArmor）不允許它建立使用者命名空間時，需要在沙盒裡運行的命令無法啟動。透明 TCP 代理模式另外需要網路命名空間、IPv6、/dev/net/tun 的讀寫權限，以及 Linux 5.3 或更新版本（pidfd_open）。",
+        "en": "Native 0.177.3-r86 for Linux does not include bubblewrap, so Codex agents on a Linux host use the system bwrap. If bwrap is not installed, or the host policy (for example AppArmor) does not let it create user namespaces, commands that run in the sandbox cannot start. Transparent TCP proxy mode also needs network namespaces, IPv6, read/write access to /dev/net/tun, and Linux 5.3 or newer (pidfd_open)."
       },
       "workaround": {
-        "zh-CN": "使用满足上述要求的 Linux 主机；显式代理模式的支持不代表透明 TCP 模式也兼容。",
-        "zh-Hant-CN": "使用滿足上述要求的 Linux 主機；顯式代理模式的支持不代表透明 TCP 模式也相容。",
-        "en": "Use a Linux host that meets these requirements."
+        "zh-CN": "安装 bubblewrap（例如 sudo apt install bubblewrap），并确认主机允许它创建用户命名空间。显式代理模式能用，不代表透明 TCP 模式也能用。",
+        "zh-Hant-CN": "安裝 bubblewrap（例如 sudo apt install bubblewrap），並確認主機允許它建立使用者命名空間。顯式代理模式能用，不代表透明 TCP 模式也能用。",
+        "en": "Install bubblewrap (for example sudo apt install bubblewrap) and make sure the host lets it create user namespaces. Explicit proxy mode working on a host does not mean transparent TCP mode will."
+      }
+    },
+    {
+      "id": "thirdPartyTelemetry",
+      "title": {
+        "zh-CN": "第三方运行时的遥测未能验证",
+        "zh-Hant-CN": "第三方運行時的遙測未能驗證",
+        "en": "Telemetry of third-party runtimes could not be verified"
+      },
+      "body": {
+        "zh-CN": "Claude Code、Kimi Code、Google Antigravity 等第三方运行时的遥测行为，TethysUNE 无法验证，因此不会显示为已关闭。",
+        "zh-Hant-CN": "Claude Code、Kimi Code、Google Antigravity 等第三方運行時的遙測行為，TethysUNE 無法驗證，因此不會顯示為已關閉。",
+        "en": "TethysUNE cannot verify the telemetry behaviour of third-party runtimes such as Claude Code, Kimi Code and Google Antigravity, so it does not report their telemetry as off."
+      },
+      "workaround": {
+        "zh-CN": "请查阅各运行时厂商文档中的遥测设置。",
+        "zh-Hant-CN": "請查閱各運行時廠商文檔中的遙測設置。",
+        "en": "Review each vendor's documentation for its telemetry settings."
+      }
+    },
+    {
+      "id": "claudeManagedFeatures",
+      "title": {
+        "zh-CN": "受管的 Claude Code 进程中部分远端功能受影响",
+        "zh-Hant-CN": "受管的 Claude Code 進程中部分遠端功能受影響",
+        "en": "Some remote Claude Code features are affected in managed processes"
+      },
+      "body": {
+        "zh-CN": "TethysUNE 启动的 Claude Code 进程默认关闭遥测、错误上报和非必要的后台请求。依赖远端功能标志的功能会受影响，包括远程控制、channels、部分连接器的文件传输，以及技能和插件的自动同步。非交互会话和子智能体中的 MCP tasks 不可用，advisor 工具是否可用取决于提供商和版本。已选择的快速模式会保留，组织明确禁用时仍遵循组织设置。不会改写你的全局 Claude 设置。",
+        "zh-Hant-CN": "TethysUNE 啟動的 Claude Code 進程默認關閉遙測、錯誤上報和非必要的後台請求。依賴遠端功能標誌的功能會受影響，包括遠程控制、channels、部分連接器的文件傳輸，以及技能和插件的自動同步。非交互會話和子智能體中的 MCP tasks 不可用，advisor 工具是否可用取決於提供商和版本。已選擇的快速模式會保留，組織明確禁用時仍遵循組織設置。不會改寫你的全局 Claude 設置。",
+        "en": "Claude Code processes started by TethysUNE turn off telemetry, error reporting and non-essential background requests. Features that depend on remote feature flags are affected, including remote control, channels, file transfer in some connectors, and automatic skill and plugin sync. MCP tasks are unavailable in non-interactive sessions and subagents, and the advisor tool depends on the provider and version. A fast mode you have chosen is kept unless your organization disables it. Your global Claude settings are not changed."
+      },
+      "workaround": {
+        "zh-CN": "需要这些功能时，在 TethysUNE 之外单独运行 Claude Code。",
+        "zh-Hant-CN": "需要這些功能時，在 TethysUNE 之外單獨運行 Claude Code。",
+        "en": "Run Claude Code on its own, outside TethysUNE, when you need these features."
       }
     }
   ]

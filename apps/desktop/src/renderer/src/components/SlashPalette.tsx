@@ -2,7 +2,8 @@
 // "sigil+name  muted description", the keyboard-selected row highlighted, footer hint.
 // Keyboard handling lives in the Composer (the textarea keeps focus).
 import { useEffect, useRef, type ReactNode, Fragment } from "react";
-import { Info } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+
 
 export interface PaletteRow {
   key: string;
@@ -13,6 +14,8 @@ export interface PaletteRow {
   tag?: string;
   group?: string;
   icon?: ReactNode;
+  /** Right after the label (an agent row's profile chip, components/AgentProfileChip). */
+  meta?: ReactNode;
   ariaLabel?: string;
 }
 
@@ -63,6 +66,7 @@ export function SlashPalette({
           >
             {row.icon && <span aria-hidden="true" className="shrink-0 self-center">{row.icon}</span>}
             <span className="min-w-0 max-w-[60%] truncate text-sm text-foreground">{row.label}</span>
+            {row.meta && <span className="inline-flex min-w-0 max-w-[30%] shrink">{row.meta}</span>}
             {row.description && <span className="min-w-0 flex-1 truncate text-sm text-subtle">{row.description}</span>}
             {row.tag && <span className="ml-auto shrink-0 rounded bg-surface-2 px-1.5 py-px text-caption/[inherit] text-muted">{row.tag}</span>}
           </button>
@@ -70,7 +74,7 @@ export function SlashPalette({
       </div>
       {footer && (
         <div className="mt-1 flex items-center gap-2 border-t border-border px-2.5 pt-1.5 pb-1 text-xs text-subtle">
-          <Info size={13} className="shrink-0" />
+          <Icon name="info" className="shrink-0" />
           <span>{footer}</span>
         </div>
       )}

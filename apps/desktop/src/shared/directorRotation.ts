@@ -3,6 +3,8 @@
 import type { DirectorRotationStart, DirectorRotationState, PredecessorDisposition } from "./ipc";
 
 export const OWNER_ROTATION_FEATURE = "owner-rotation";
+/** cutex: a rotation may hand the seat to an existing member after the handoff note (`successorCutexSessionId`). */
+export const OWNER_ROTATION_EXISTING_FEATURE = "owner-rotation-existing-v1";
 export const ROTATION_UPDATED_METHOD = "cutex/ownerRotation/updated";
 export const MIN_HANDOFF_TIMEOUT_SECS = 60;
 export const MAX_HANDOFF_TIMEOUT_SECS = 86_400;
@@ -88,6 +90,13 @@ export function directorRotationBody(input: unknown): DirectorRotationStart {
     const secs = r.handoffTimeoutSecs;
     if (typeof secs !== "number" || !Number.isInteger(secs) || secs < MIN_HANDOFF_TIMEOUT_SECS || secs > MAX_HANDOFF_TIMEOUT_SECS) throw new Error("bad handoff timeout");
     body.handoffTimeoutSecs = secs;
+  }
+  // An existing member takes the seat: no successor to create, so no successor fields with it.
+  if (r.successorCutexSessionId !== undefined) {
+    const member = text(r.successorCutexSessionId, 256);
+    if (!member || member === director) throw new Error("bad successor");
+    body.successorCutexSessionId = member;
+    return body;
   }
   const s = (r.successor ?? {}) as Record<string, unknown>;
   for (const key of ["name", "profile", "model", "reasoningEffort", "cwd"] as const) {

@@ -4,6 +4,7 @@
 // place (ProjectView.tsx). 钉到托盘 (pin.tsx): a home pin of kind `page` (`project-view:<projectId>`) on hosts with cutex
 // `user-home-page-pins`, from the sidebar project menu.
 import { LayoutDashboard } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { defineModule } from "../slots";
 import type { Json } from "../types";
@@ -13,6 +14,7 @@ import { startPins } from "./pin";
 import { lazyPage } from "../../lib/lazyPage";
 import { registerShelfAction } from "../../lib/shelfActions";
 import { openProjectInShelf } from "../../lib/projectFollow";
+import { pageKind } from "../../lib/paneLayout";
 
 const ProjectViewBody = lazyPage(() => import("./ProjectView").then((m) => m.ProjectViewBody));
 
@@ -46,8 +48,10 @@ export default defineModule({
     "nav.primary": [{ id: "project-view.nav", order: 310, icon: LayoutDashboard, titleKey: "project-view.title", target: { run: () => openProjectView() } }],
   },
   activate: (ctx) => {
-    // The Shelf's ＋ tile (was the pane kind's launcher): the project page following the current conversation.
-    const offTile = registerShelfAction({ id: OPEN_ACTION, titleKey: "project-view.title", Icon: LayoutDashboard, category: "tool", order: 450, run: (side) => openProjectInShelf(null, { open: side.open }) });
+    // The Shelf's one 项目 tile (owner 2026-12-04; was 项目页 under 工具 beside 项目 under 页面): the project page following
+    // the current conversation, among the pages where the projects list was. The list stays reachable from the 项目页's
+    // picker and ⌘K; title-bar pins keep their ids (this action's, and the nav entries').
+    const offTile = registerShelfAction({ id: OPEN_ACTION, titleKey: "project-view.tile", Icon: ICONS.project, category: "page", order: 300, replaces: [pageKind("projects.page")], run: (side) => openProjectInShelf(null, { open: side.open }) });
     ctx.signal.addEventListener("abort", offTile, { once: true });
     movePinnedLauncher();
     // 钉到托盘: the pinned page's look / opener and the project menu row (pin.tsx).

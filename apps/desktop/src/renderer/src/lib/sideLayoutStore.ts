@@ -13,7 +13,7 @@ import { agentHost, selectedSidebar, useApp } from "../store";
 import { translate } from "../i18n";
 import { getUiPrefs } from "./prefs";
 import { setStorageFullNotifier } from "./storageFull";
-import { migrateSideOnce, pruneConvShelves, readConvShelf, readPanesFile, setStoredShelfRails, singleShelfDefault, takeClosedToolChips, writeConvShelf, writeShelfTemplate } from "./paneFile";
+import { migrateSideOnce, publicScopeOf, pruneConvShelves, readConvShelf, readPanesFile, setStoredShelfRails, singleShelfDefault, takeClosedToolChips, writeConvShelf, writeShelfTemplate } from "./paneFile";
 import { conversationPanes, focusedConversation, paneBinding, restoreLayout } from "./paneLayout";
 import { convKey, fromTemplate, maxSeq, mergeShared, metaOf, parseConvKey, rebindFollow, renumber, sharedPages, splitShared, templateOf, type ShelfMeta } from "./convShelves";
 import { growStoredLayout, growStoredMeta } from "./panelGrow";
@@ -24,10 +24,15 @@ import { applyCrossDrop, applyCrossPageDrop, crossPageTarget, resolveDrop, type 
 import {
   adoptInstance,
   bindingVisible,
+  placedVisible,
+  publicInstanceIds,
+  zoneOrder,
+  paneIconsHome,
   collapseShelf,
   shelvesOf,
   closeIfEmptied,
   closeInstances,
+  discardEmptyLaunchers,
   dropDeletedAgents,
   emptyLayout,
   findCard,
@@ -51,6 +56,9 @@ import { sideRegistry, sideViewFor, sideViewNow } from "./sideComponents";
 import { peekOpen } from "./peekStore";
 import { settingsShelfCovers } from "./settingsShelf";
 import { scopeFor, scopeKey } from "./workspace";
+import { isRetiredKind } from "./retiredModules";
+import { openingElsewhere } from "./openCapture";
+
 
 
 export interface SideMode {
@@ -227,6 +235,53 @@ function remember(key: string, input: SideLayout, meta: ShelfMeta, save = true):
   bumpConv();
 }
 
+/** Where a Shelf part was taken from (lib/shelves 撤销): the window's scope and the conversation live then. */
+export interface ShelfPlace {
+  scope: string | null;
+  conv: string | null;
+}
+
+export function shelfPlaceNow(): ShelfPlace {
+  return { scope: useSide.getState().scope, conv: curConv() };
+}
+
+/**
+ * Puts something back into the Shelf it was taken from (owner 2026-12-05: 撤销 never lands in another conversation).
+ * `shared`: the window's shared pages — every conversation of the scope shows them, so the live layout. Else the
+ * conversation's own Shelf: the live layout while it is still live, else as it is remembered / stored (a different
+ * host's scope: stored). False when that conversation's Shelf is gone (its agent deleted, no longer kept) — nothing put back.
+ */
+export function restoreAt(place: ShelfPlace, shared: boolean, fn: (layout: SideLayout) => SideLayout): boolean {
+  const s = useSide.getState();
+  const here = place.scope === s.scope;
+  if (shared) {
+    // The window's 公共区 (one per window, every host): back into it while that window's Shelf is this one.
+    if (!place.scope || !s.scope || publicScopeOf(place.scope) !== publicScopeOf(s.scope)) return false;
+    updateLayout(fn);
+    return true;
+  }
+  const key = place.conv;
+  if (!key || (here && key === curConv())) {
+    if (!here) return false;
+    updateLayout(fn);
+    return true;
+  }
+  const k = parseConvKey(key);
+  if (!k || !place.scope) return false;
+  if (here) {
+    const mem = ownMem.get(key);
+    if (mem) {
+      remember(key, fn(mem.own), mem.meta);
+      return true;
+    }
+  }
+  const read = readConvShelf(place.scope, key);
+  if (!read.own) return false;
+  if (here) remember(key, fn(followHere(key, read.own, true)), read.meta);
+  else writeConvShelf(place.scope, key, fn(read.own), read.meta, null);
+  return true;
+}
+
 /** The conversation whose Shelf holds instance `id`: null = the live layout, a `convKey` = a peer, undefined = none. */
 export function instanceOwner(id: string): string | null | undefined {
   const s = useSide.getState();
@@ -271,7 +326,8 @@ export function withLiveShelf<T>(key: string, fn: () => T): T {
   const keep = { mode: s.mode, focusedCard: s.focusedCard, revealed: s.revealed, flash: s.flash };
   switchConversation(key);
   try {
-    return fn();
+    // Not the focused Shelf's: 「在公共区打开」 moves nothing for it (lib/openCapture).
+    return openingElsewhere(fn);
   } finally {
     const after = useSide.getState();
     switchConversation(prev);
@@ -434,7 +490,8 @@ function repairLive(fromStorage: boolean): void {
 
 /** The shared pages of the live layout, the same object while they do not change (a peer's view merges them). */
 let sharedMemo: { sig: string; shared: SideLayout } | null = null;
-function sharedOf(live: SideLayout): SideLayout {
+function sharedOf(input: SideLayout): SideLayout {
+  const live = discardEmptyLaunchers(input, true);
   const pages = sharedPages(live);
   if (!pages.length) {
     if (sharedMemo?.sig === "") return sharedMemo.shared;
@@ -460,15 +517,15 @@ export function peerView(peer: PeerShelf, live: SideLayout): SideLayout {
 }
 
 /** The conversations on screen besides the focused one (the pane layout's conversation panes). */
-function screenPeers(): { key: string; hostId: string; sessionId: string }[] {
-  if (!curConv()) return [];
+function screenPeers(focused = curConv()): { key: string; hostId: string; sessionId: string }[] {
+  if (!focused) return [];
   const work = usePanes.getState().layout;
   const out: { key: string; hostId: string; sessionId: string }[] = [];
   for (const pane of conversationPanes(work)) {
     const b = paneBinding(work, pane);
     if (!b?.sessionId) continue;
     const key = convKey(b.hostId, b.sessionId);
-    if (key !== curConv() && !out.some((x) => x.key === key)) out.push({ key, hostId: b.hostId, sessionId: b.sessionId });
+    if (key !== focused && !out.some((x) => x.key === key)) out.push({ key, hostId: b.hostId, sessionId: b.sessionId });
   }
   return out;
 }
@@ -528,6 +585,11 @@ function peersFor(scope: string, live: SideLayout, prev: Record<string, PeerShel
     next[w.key] = { hostId: w.hostId, sessionId: w.sessionId, own, meta };
     const top = maxSeq(own);
     if (top > out.seq) out = { ...out, seq: top };
+  }
+  for (const [key, peer] of Object.entries(prev)) {
+    if (next[key] || key === curConv()) continue;
+    const own = discardEmptyLaunchers(peer.own);
+    if (own !== peer.own) ownMem.set(key, { own, meta: peer.meta });
   }
   return { peers: changed ? next : prev, live: out };
 }
@@ -730,7 +792,10 @@ export function updateLayout(fn: (layout: SideLayout) => SideLayout, opts: { sys
   if (changed === s.layout) return;
   // A pane / page brought over from another host's conversation: its file tree follows this one.
   const conv = curConv();
-  const next = conv ? followHere(conv, changed) : changed;
+  // 公共区 (owner 2026-12-05): each Shelf's private pages, then its 公共区 pages.
+  // Owner 2026-12-21: a capsule draws an icon per pane; a page icon it still has goes to its first pane.
+  const zoned = paneIconsHome(zoneOrder(changed));
+  const next = conv ? followHere(conv, zoned) : zoned;
   const layout = opts.system ? next : closeIfEmptied(s.layout, next, bindingCtx());
   const mode = validMode(layout, s.mode);
   const focusedCard = s.focusedCard && findCard(layout, s.focusedCard) ? s.focusedCard : null;
@@ -749,7 +814,7 @@ function switchAgent(): void {
   const ctx = bindingCtx();
   const sees = !!at && at.card.tabs.some((id) => {
     const inst = s.layout.instances[id];
-    return !!inst && bindingVisible(inst.binding, ctx);
+    return !!inst && placedVisible(inst.binding, ctx, publicInstanceIds(s.layout).has(id));
   });
   if (!sees) useSide.setState({ mode: null });
 }
@@ -886,6 +951,12 @@ function restorePending(): void {
   const restore = (inst: SideInstance, id: string): { state: Json; v: number } | null | "keep" => {
       if (!pendingNow().has(id)) return "keep";
       const entry = registry.get(inst.kind);
+      if (!entry && isRetiredKind(inst.kind)) {
+        // A removed module's tab (lib/retiredModules): dropped, never kept dormant.
+        pendingNow().delete(id);
+        unrestored.delete(id);
+        return null;
+      }
       if (!entry) return "keep";
       pendingNow().delete(id);
       unrestored.delete(id);
@@ -1129,10 +1200,11 @@ export function switchConversation(key: string | null): void {
     saveTimers.delete(currentWindow());
   }
   const scope = s.scope;
-  const live = splitShared(s.layout);
+  const was = curConv();
+  // Keep a private launcher only while its workspace is still on screen as a peer.
+  const live = splitShared(was ? discardEmptyLaunchers(s.layout, screenPeers(key).some((peer) => peer.key === was)) : s.layout);
   // The conversation coming in may be the other workspace's live Shelf: its own Shelf is the peer's as it is now.
   if (s.peers[key]) savePeerNow(key);
-  const was = curConv();
   if (was) {
     ownMem.set(was, { own: live.own, meta: live.meta });
     const stored = growStoredLayout(s.layout, was);
@@ -1151,6 +1223,8 @@ export function switchConversation(key: string | null): void {
   if (collapseOnEnter.delete(key)) meta = { ...meta, collapsed: Object.fromEntries(shelvesOf(own).map((x) => [x.id, true])) };
   ownMem.delete(key);
   let layout = mergeShared({ ...own, seq: Math.max(own.seq, seq) }, live.shared, meta);
+  // The 公共区's follow-the-agent panes (a file tree …) follow this conversation to its host too (all hosts in view).
+  layout = followHere(key, layout);
   layout = withSingleShelf(layout, next.stored);
   const memory = new Set<string>([...Object.keys(live.shared.instances), ...(next.memory || (!curConv() && !next.stored) ? Object.keys(own.instances) : [])]);
   for (const id of Object.keys(own.instances)) if (unrestored.delete(id)) memory.delete(id);

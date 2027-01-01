@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act, createElement as h, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AgentMentionInput, type AgentMentionInputHandle, type AgentMentionInputProps } from "../src/renderer/src/components/AgentMentionInput";
 import { profileMentionText, agentMentionMarkdown } from "@cutex-desktop/cutex-client/mentions";
 import { agentMentionEditorValue, atomicMentionSelection } from "../src/renderer/src/lib/agentMentionEditor";
+import { useApp } from "../src/renderer/src/store";
 
 vi.mock("../src/renderer/src/components/AgentMentionChip", () => ({
   AgentMentionChip: ({ name }: { name: string }) => h("span", null, "@" + name),
@@ -53,7 +54,7 @@ describe("agent mention composer editor", () => {
     const profile = profileMentionText("Ada", "gpt-6-astra", "high");
     const element = render(token + " " + profile);
     expect(element.querySelectorAll("[data-agent-mention-raw]")).toHaveLength(2);
-    expect(element.querySelector("[data-profile-mention-chip]")?.textContent).toContain("Ada · gpt-6-astra");
+    expect(element.querySelector("[data-profile-mention-chip]")?.textContent).toContain("Ada · Astra 6");
     select(token.length + 1, token.length + 1 + profile.length);
     expect(clipboard(element, "copy").data.setData).toHaveBeenCalledWith("text/plain", profile);
     select(token.length + 1 + profile.length);
@@ -89,6 +90,26 @@ describe("agent mention composer editor", () => {
     expect(ref.current!.selectionEnd).toBe(1 + token.length);
     key(element, "z", { ctrlKey: true, shiftKey: true });
     expect(ref.current!.value).toBe("ab");
+  });
+
+  it("copies and cuts a resolved chip with its host instance while keeping the draft's original form", () => {
+    const { hosts, daemon, sidebar } = useApp.getState();
+    onTestFinished(() => useApp.setState({ hosts, daemon, sidebar }));
+    const instanceId = `ci-${"e".repeat(32)}`;
+    useApp.setState({
+      hosts: { active: "local", hosts: [{ id: "local", label: "this-box" }] },
+      daemon: { kind: "connected", instanceId },
+      sidebar: { active: [{ cutexSessionId: id, displayName: "A [review]" }], retired: [] },
+    } as never);
+    const element = render("a" + token + "b", { hostId: "local" });
+    select(1, 1 + token.length);
+    const qualified = agentMentionMarkdown("A [review]", id, "this-box", instanceId);
+    expect(clipboard(element, "copy").data.setData).toHaveBeenCalledWith("text/plain", qualified);
+    expect(ref.current!.value).toBe("a" + token + "b");
+    expect(clipboard(element, "cut").data.setData).toHaveBeenCalledWith("text/plain", qualified);
+    expect(ref.current!.value).toBe("ab");
+    key(element, "z", { ctrlKey: true });
+    expect(ref.current!.value).toBe("a" + token + "b");
   });
 
   it("backspace/delete remove one complete token and arrows cross it atomically", () => {

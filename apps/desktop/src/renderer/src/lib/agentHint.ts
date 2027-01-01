@@ -22,6 +22,8 @@ export interface AgentHint {
   profile?: string | null;
   model?: string | null;
   cliKind?: string | null;
+  /** An explicit provider outline supplied with verified display data. */
+  tint?: ProviderTint | null;
 }
 
 const PENDING = "\u0000pending";
@@ -46,6 +48,7 @@ export function hintInitials(snapshot: SidebarSnapshot | null, name: string, pro
 /** The provider colour a hint names (its model / CLI, else its Profile's); null = unknown (a neutral frame). */
 export function hintTint(hint: AgentHint | null | undefined, focusHost = "local"): ProviderTint | null {
   if (!hint) return null;
+  if (hint.tint) return hint.tint;
   const profile = hint.profile ? profileLookOf(hint.hostId ?? focusHost, hint.profile) : null;
   const model = hint.model ?? profile?.model ?? null;
   const cliKind = hint.cliKind ?? profile?.cliKind ?? null;

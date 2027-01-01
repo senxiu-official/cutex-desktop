@@ -22,6 +22,7 @@ import { CLEANUP_ACTION, CLEANUP_ACTION_DANGER, cleanupAge } from "./cleanupText
 import type { StaleDelegationsState } from "./useCleanup";
 import { EntityMention } from "../../components/EntityIcon";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 export function StaleDelegationsTable({ state, minAge, nameOf }: { state: StaleDelegationsState; minAge: number; nameOf(id: string): string }) {
   const { t } = useI18n();
@@ -88,7 +89,7 @@ export function StaleDelegationsTable({ state, minAge, nameOf }: { state: StaleD
                 {error && <p className="text-danger [overflow-wrap:anywhere]">{t("agent-bus.cleanup.lastError", { error })}</p>}
                 {state.refusals[d.askId] && <p role="status" className="text-warn-text [overflow-wrap:anywhere]">{refusalText(state.refusals[d.askId]!)}</p>}
                 <p className="text-subtle [overflow-wrap:anywhere]">
-                  {from(d)} → {to(d)} · {new Date(d.createdAt).toLocaleString()} · {d.askId}
+                  {from(d)} → {to(d)} · {new Date(d.createdAt).toLocaleString()} · {delegationDisplayId(d.askId)}
                 </p>
                 {requester && (
                   <div>

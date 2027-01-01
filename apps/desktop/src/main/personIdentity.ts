@@ -8,17 +8,20 @@
 // upgrade claims once for every connected host, and a still-pending device again when 「你」's name
 // changes (its pending card shows it). Errors are never remembered: `challenge_invalid` is retried at
 // once with a fresh challenge, busy / unavailable stores a minute later, anything else on the next
-// connect. Signing never crosses IPC — the renderer only sees the public key, the fingerprint and the
+// connect. An owner claim an older cutex only recorded (`recorded`, userId owner, personUserId null) is
+// claimed once more where the host advertises `personClaimOwnerAdditionalKeys` (R8; the record then
+// carries `ownerReclaim`, so never twice). Signing never crosses IPC — the renderer only sees the public key, the fingerprint and the
 // per-host claim state; export / import go through main's own file dialogs, and the identity key
 // string (main/personKey.ts) goes straight to / comes from the clipboard here: copyKeyString never
 // returns it, importKeyString only receives what the person pasted. Never log the string or the key.
+import { APP_NAME } from "../shared/brand";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { downloadFilename, downloadFilters } from "../shared/downloadFilename";
 import { clipboard, dialog, type BrowserWindow } from "electron";
 import { CutexApiError } from "@cutex-desktop/cutex-client";
-import { CLAIM_RETRY_LATER, CLAIM_RETRY_ONCE, claimDecision, claimDisplayName, claimedView, type ClaimRecord, type HostClaimView, type IdentityChallenge, type IdentityClaimResult, type IdentityFileResult, type IdentityImportTexts, type IdentityKeyCopyResult, type PersonIdentityView } from "../shared/personIdentity";
+import { CLAIM_RETRY_LATER, CLAIM_RETRY_ONCE, claimDecision, claimDisplayName, claimedView, OWNER_ADDITIONAL_KEYS_FEATURE, OWNER_RECLAIM_VERSION, ownerReclaimCandidate, type ClaimRecord, type HostClaimView, type IdentityChallenge, type IdentityClaimResult, type IdentityFileResult, type IdentityImportTexts, type IdentityKeyCopyResult, type PersonIdentityView } from "../shared/personIdentity";
 import { encodePersonKeyString, loadOrCreatePersonKey, parseKeyJson, parsePersonKey, parsePersonKeyString, PersonKeyStringError, serializePersonKey, signClaim, writePersonKeyFile, type PersonKey } from "./personKey";
 
 /** A connected host the key can be presented to. */
@@ -113,6 +116,19 @@ export class PersonIdentityService {
     this.running.set(target.hostId, run);
   }
 
+  /**
+   * The connection's capabilities cache was dropped while it stayed connected (HostManager.onHostResync:
+   * a feed resync, or the status stream back after a gap — the process behind a surviving SSH tunnel may
+   * have been upgraded). Decide again for this connection: a done record costs nothing, an old recorded
+   * owner claim reads the fresh capabilities (claimed once if the new feature is there), and a host
+   * found without person-identity on this connection is asked again. A claim in flight runs this once
+   * more after it (onConnected's rerun), so two resyncs never claim twice.
+   */
+  onResync(target: ClaimTarget): void {
+    this.unsupported.delete(`${target.hostId}|${target.epoch}`);
+    this.onConnected(target);
+  }
+
   /** 「你」's name changed (renderer): remembered, and pending devices are claimed again with it. */
   setDisplayName(name: unknown): void {
     const next = claimDisplayName(name);
@@ -149,11 +165,18 @@ export class PersonIdentityService {
     const displayName = this.displayName;
     const base = { credential, publicKey: key?.publicKey ?? null, record, displayName };
     let decision = claimDecision({ ...base, features: this.unsupported.has(`${hostId}|${target.epoch}`) ? new Set() : null });
+    // The same credential and key as a remembered owner claim an older cutex only recorded: claimed
+    // again only if the host now advertises OWNER_ADDITIONAL_KEYS_FEATURE, else it stays done.
+    const remembered = !!record && record.publicKey === key?.publicKey && record.credential === credential && ownerReclaimCandidate(record);
+    let ownerKeys = false;
     if (decision === "claim") {
       try {
         const caps = await target.client.capabilities();
-        decision = claimDecision({ ...base, features: new Set(caps?.featureList ?? []) });
+        const features = new Set(caps?.featureList ?? []);
+        ownerKeys = features.has(OWNER_ADDITIONAL_KEYS_FEATURE);
+        decision = claimDecision({ ...base, features });
       } catch (error) {
+        if (remembered) return this.setLive(hostId, claimedView(record!));
         return this.setLive(hostId, { state: "failed", error: message(error) });
       }
     }
@@ -181,7 +204,7 @@ export class PersonIdentityService {
       // The key was replaced meanwhile: this claim is stale (claimAll after the import queued a rerun).
       if (this.key !== key) return;
       const { challenge, result } = done;
-      const next: ClaimRecord = { publicKey: key.publicKey, credential, tokenId: challenge.tokenId, outcome: result.outcome, at: new Date().toISOString(), userId: result.userId, pending: result.pending, personUserId: result.personUserId, displayName };
+      const next: ClaimRecord = { publicKey: key.publicKey, credential, tokenId: challenge.tokenId, outcome: result.outcome, at: new Date().toISOString(), userId: result.userId, pending: result.pending, personUserId: result.personUserId, displayName, ...(ownerKeys ? { ownerReclaim: OWNER_RECLAIM_VERSION } : {}) };
       this.claims[hostId] = next;
       this.saveClaims();
       this.setLive(hostId, claimedView(next));
@@ -225,7 +248,7 @@ export class PersonIdentityService {
     if (!key) return { ok: false, error: this.keyError ?? "no identity" };
     const win = this.window();
     const defaultPath = downloadFilename(`cutex-identity-${key.fingerprint}`, { extension: "json" });
-    const options = { title: clip(title, 200) || undefined, defaultPath, filters: downloadFilters(defaultPath, "Cutex identity") };
+    const options = { title: clip(title, 200) || undefined, defaultPath, filters: downloadFilters(defaultPath, `${APP_NAME} identity`) };
     const picked = win ? await dialog.showSaveDialog(win, options) : await dialog.showSaveDialog(options);
     if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
     try {
@@ -247,7 +270,7 @@ export class PersonIdentityService {
   /** 导入身份: an exported key file replaces this desktop's key after a confirm dialog; then every host is claimed again. */
   async importIdentity(texts: Partial<IdentityImportTexts> | null | undefined): Promise<IdentityFileResult> {
     const win = this.window();
-    const openOptions = { title: clip(texts?.title, 200) || undefined, properties: ["openFile" as const], filters: [{ name: "Cutex identity", extensions: ["json"] }] };
+    const openOptions = { title: clip(texts?.title, 200) || undefined, properties: ["openFile" as const], filters: [{ name: `${APP_NAME} identity`, extensions: ["json"] }] };
     const picked = win ? await dialog.showOpenDialog(win, openOptions) : await dialog.showOpenDialog(openOptions);
     const path = picked.filePaths[0];
     if (picked.canceled || !path) return { ok: false, canceled: true };

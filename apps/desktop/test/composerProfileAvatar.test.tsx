@@ -88,7 +88,7 @@ describe("composer profile chip avatar", () => {
     expect(host.textContent).not.toContain("+host02");
     const trigger = [...host.querySelectorAll<HTMLElement>("button")].find((b) => (b.dataset.tip ?? "").includes("composer.quota.title"))!;
     await act(async () => trigger.click());
-    expect(document.body.textContent).toContain("composer.quota.title");
+    expect(document.querySelector("[data-popover] [data-quota-panel=\"quota\"]")).not.toBeNull();
     expect(document.querySelector("[data-profile-account-link]")).toBeNull();
   });
 });

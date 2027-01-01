@@ -7,7 +7,7 @@ import type { UserLayout } from "@cutex-desktop/cutex-client";
 
 const a = `ci-${"a".repeat(32)}`, b = `ci-${"b".repeat(32)}`;
 const hosts: LayoutHost[] = [{ id: "local", instanceId: a, label: "Host-A", online: true, supported: true, eligible: true }, { id: "ssh-b", instanceId: b, label: "Remote", online: true, supported: true, eligible: true }];
-const local = (): SidebarLocal => ({ sidebarSections: [{ id: "s", name: "Work", collapsed: false, members: [hostKey("local", "p")] }], starredProjects: [hostKey("ssh-b", "p2")], projectOrder: [hostKey("local", "p")], foldedProjects: [], pinned: [hostKey("local", "agent")], navPins: ["home.nav"], turnBarPins: { reply: ["copy", "quote"] } });
+const local = (): SidebarLocal => ({ sidebarSections: [{ id: "s", name: "Work", collapsed: false, members: [hostKey("local", "p")] }], starredProjects: [hostKey("ssh-b", "p2")], projectOrder: [hostKey("local", "p")], foldedProjects: [], pinned: [hostKey("local", "agent")], navPins: ["home.nav"], turnBarPins: { reply: ["copy", "quote"] }, sidebarViews: [] });
 function fixture(initial: SidebarDoc | null = null, seed = local()) {
   let revision = 0; let doc = initial; let identity = "owner"; let conflicts = 0;
   let puts = 0; const disk = new Map<string, string>();
@@ -319,5 +319,24 @@ describe("操作栏 pins in the user layout", () => {
     const f = fixture(d); await f.store.choose({ instanceId: a, label: "Host-A" });
     await f.store.resolveMigration(false); await f.store.refresh();
     expect(f.doc().turnBarPins).toEqual({ reply: null, user: null });
+  });
+});
+
+describe("a layout cache written by an older build", () => {
+  it("loads without views and still decodes the sidebar (owner crash 2026-12-27)", async () => {
+    const f = fixture(); await f.store.choose({ instanceId: a, label: "Host-A" });
+    const cache = JSON.parse(f.disk.get(USER_LAYOUT_KEY)!);
+    for (const e of Object.values(cache.entries) as { confirmed: Record<string, unknown>; operations: { kind: string; data?: Record<string, unknown> }[] }[]) {
+      delete e.confirmed.views;
+      e.operations = [];
+    }
+    f.disk.set(USER_LAYOUT_KEY, JSON.stringify(cache));
+    const restarted = f.make();
+    expect(() => restarted.setHosts(hosts)).not.toThrow();
+    expect(restarted.local()?.sidebarViews).toEqual([]);
+  });
+  it("decodeSidebar accepts a document missing views", () => {
+    const { views: _drop, ...old } = emptySidebar();
+    expect(decodeSidebar(old as unknown as SidebarDoc, hosts).sidebarViews).toEqual([]);
   });
 });

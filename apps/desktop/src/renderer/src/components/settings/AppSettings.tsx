@@ -1,10 +1,11 @@
-import { UserLayoutSettings } from "../UserLayoutMemory";
+import { showFolderResult } from "../../lib/openFolder";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { Kbd } from "../MenuParts";
 import { agentFeaturesOf, lacks } from "../../lib/agentFeatures";
 // Settings pages for this machine (group 「应用」): 通用 (+ 更新与诊断 from the updater module), 对话,
 // 左侧栏 (+ 会话两侧) — plus 归档 (数据) and 键盘快捷键, 关于 (系统: versions, licenses, the app icon). Desktop-local prefs live in localStorage
 // (lib/prefs, lib/appearance) or the main process (close behaviour, update interval).
 import { useEffect, useState } from "react";
-import { Trash2 } from "lucide-react";
 import type { CapabilitiesView, CloseBehavior, ShellState, UpdateStatus } from "../../../../shared/ipc";
 import { api, bridge } from "../../bridge";
 import { useI18n, type Locale, type MessageKey } from "../../i18n";
@@ -18,40 +19,58 @@ import type { ImageBusyBehavior } from "../../../../shared/ipc";
 import { setOwnerMayPassAsks } from "../../lib/admissionOrderView";
 import { FOLD_LINE_OPTIONS, migrateFoldLines } from "../../lib/messageFold";
 import { deleteAgent, SESSION_FEATURES } from "../../lib/menus";
+import { archiveWord } from "../../lib/archiveWords";
 import { archivedProjectOf, projectOfArchived } from "../../lib/archivedAgent";
 import { restoreWithDirector } from "../../lib/projectArchive";
 import type { AgentRow } from "../../lib/sidebar";
-import { PERF_MODES, setUiPref, useUiPrefs, type PerfMode } from "../../lib/prefs";
+import { CHAT_TABLES, PERF_MODES, setUiPref, useUiPrefs, type ChatTables, type PerfMode } from "../../lib/prefs";
 import { setMultiWindow, useMultiWindow } from "../../lib/multiWindowPref";
 import { displayKey, shortcutsFor } from "../../lib/shortcuts";
 import { KeybindingsSection } from "./KeybindingsSection";
+import { KeepAliveRows } from "./KeepAliveSettings";
+import { OpenAtLoginRow } from "./OpenAtLoginRow";
 import { GestureGuide } from "./GestureGuide";
 import { useSidebarModel } from "../../lib/sidebarView";
+import { useArchivedAgents } from "../../lib/useArchivedAgents";
 import { useTargetFeatures, useTargetHostId, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
 import { packageLabel } from "../../lib/runtimePackages";
 import { refreshRuntimePackages } from "../../lib/runtimePackageStore";
 import { useHostRuntimePackages, useOutdatedAgentCount } from "../../lib/runtimePackagesView";
 import { buildLabel, cutexBuildText, settingsAnchorId } from "../../lib/settingsNav";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { openStorageAt, STORAGE_ANCHOR } from "../../lib/storageLinks";
+import { STORAGE_FEATURE } from "../../../../shared/storage";
+import { STORAGE_CLEANUP_FEATURE } from "../../../../shared/storageCleanup";
+import { ARCHIVED_WORKSPACE_FEATURE } from "../../../../shared/archivedWorkspaces";
 import { INPUT_REFINEMENT_SECTION } from "../../lib/inputRefinementNav";
-import { channelLabel, unsupportedHintKey, updateButtonVisible, updateSummary, useUpdateStatus } from "../../lib/update";
+import { uninstallAvailability } from "../../lib/uninstall";
+import { openUninstallDialog } from "../../lib/uninstallDialog";
+import { channelLabel, unsupportedHint, updateButtonVisible, updateErrorHint, updateSummary, useUpdateStatus } from "../../lib/update";
+import { withCode } from "../../lib/unknownCode";
+import { UpdateFailure } from "./UpdateFailure";
 import { formatAbsolute, formatWhen } from "../../lib/time";
 import { BACKEND_UPGRADE_FEATURE } from "../../../../shared/backendUpgrade";
 import { useApp } from "../../store";
 import { confirmDialog } from "../../lib/contextMenu";
-import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
-import { requestSettingsReveal } from "../../lib/settingsSearchView";
-import { useSettingsRisk } from "../../lib/useSettingsRisk";
-import { formatBytes } from "../../../../shared/releases";
+import { formatBytes, OLD_RELEASE_RESOURCES_PENDING } from "../../../../shared/releases";
 import { effectiveUpdateCheckMinutes, updateCheckChoices } from "../../../../shared/binaryUpdate";
 import { Avatar } from "../Avatar";
+import { EntityMention } from "../EntityIcon";
+import { projectEntityIn } from "../../lib/entityIcon";
+import { tNodes } from "../../lib/textNodes";
+import { DetailParts } from "../DetailParts";
 import { UpdateButton } from "../UpdateButton";
 import { AboutDragon } from "./AboutDragon";
+import { GpuStatusRow } from "./GpuStatusRow";
 import { SidebarSettingsCards } from "./regions/SidebarSettings";
 import { OwnerNotifySection } from "./OwnerNotifySettings";
-import { Button, IconButton, useCompactSettings, EmptyState, ErrorNote, HintAction, LinkRow, ListRow, PartHeading, PartNav, Section, Segmented, Select, SettingRow, SubPageRow, TextLink, Toggle, SettingsGroup } from "./Form";
+import { ArchivedEmpty } from "./ArchivedEmpty";
+import { Button, IconButton, useCompactSettings, EmptyState, ErrorNote, HintAction, LinkRow, ListRow, PartHeading, Section, Segmented, Select, SettingRow, SubPageRow, TextLink, Toggle, SettingsGroup } from "./Form";
 import { StatusRowChecks } from "./StatusItemChecks";
 import { TermsSection } from "./TermsSettings";
+import { offersEnglishTerms, setEnglishTerms, termDefaultLocale } from "../../lib/terms";
 import { SettingsSections } from "../../modules/Outlet";
+import { ShellSection } from "./SettingsShell";
 import { services } from "../../modules/app";
 import { useModuleEnabled, useModulePref } from "../../modules/react";
 import { Tag } from "../../components/Tag";
@@ -79,6 +98,7 @@ function useShellState(): [ShellState | null, (s: ShellState) => void] {
 // ---- 通用 ----
 
 export function GeneralPage() {
+  useScrollToSettingsAnchor();
   const { t, locale, setLocale } = useI18n();
   return (
     <>
@@ -97,6 +117,11 @@ export function GeneralPage() {
               options={(["CN", "HK", "MO", "TW"] as const).map((region) => ({ value: region, label: t(`shell.language.traditional.${region}` as MessageKey) }))}
               onChange={(region) => setLocale(traditionalLocale(region))}
             />
+          </SettingRow>
+        )}
+        {offersEnglishTerms(locale) && (
+          <SettingRow agents="none" source="local" label={t("shell.language.englishTerms")} info={t("shell.language.englishTerms.hint")}>
+            <Toggle checked={termDefaultLocale(locale) === "en"} label={t("shell.language.englishTerms")} onChange={(enabled) => setEnglishTerms(locale, enabled)} />
           </SettingRow>
         )}
       </Section>
@@ -122,6 +147,8 @@ function PerfSection() {
       <SettingRow agents="none" source="local" label={t("shell.perf.mode")} hint={t(mode === "smooth" ? "shell.perf.smoothHint" : "shell.perf.saveHint")}>
         <Segmented<PerfMode> label={t("shell.perf.mode")} value={mode} options={PERF_MODES.map((m) => ({ value: m, label: t(labels[m]) }))} onChange={(v) => setUiPref("perfMode", v)} />
       </SettingRow>
+      {/* 后台页面保留 (owner 2026-12-06): which hidden Shelf pages stay loaded (./KeepAliveSettings). */}
+      <KeepAliveRows />
     </Section>
   );
 }
@@ -133,10 +160,10 @@ function WindowSection() {
   if (!bridge.shell || !state) return null;
   return (
     <Section id={settingsAnchorId("window")} title={t("shell.general.window")}>
+      <OpenAtLoginRow trayAvailable={state.trayAvailable && !state.trayHostMissing} />
       <CloseBehaviorRow />
       <AllowRemoteCloseRow />
       <MultiWindowRow />
-      <BoardRow />
     </Section>
   );
 }
@@ -203,28 +230,6 @@ export function MultiWindowRow() {
   );
 }
 
-/** 项目看板 (main/board.ts): open the board window; 启动时打开 is stored by main. Only in the Electron app. */
-function BoardRow() {
-  const { t } = useI18n();
-  const shell = bridge.shell;
-  const [onLaunch, setOnLaunch] = useState<boolean | null>(null);
-  useEffect(() => {
-    let live = true;
-    void shell?.boardOpenOnLaunch?.().then((v) => { if (live) setOnLaunch(v); }, () => {});
-    return () => { live = false; };
-  }, [shell]);
-  if (!shell?.openBoard || onLaunch === null) return null;
-  return (
-    <SettingRow agents="none" source="local" label={t("board.setting")} hint={t("board.settingHint")}>
-      <span className="flex items-center gap-3">
-        <Toggle checked={onLaunch} label={t("board.openOnLaunch")} onChange={(v) => { setOnLaunch(v); void shell.setBoardOpenOnLaunch?.(v).then(setOnLaunch, () => {}); }} />
-        <span className="text-sm text-muted">{t("board.openOnLaunch")}</span>
-        <Button onClick={() => void shell.openBoard?.()}>{t("board.open")}</Button>
-      </span>
-    </SettingRow>
-  );
-}
-
 /** A 检查更新 choice in words: 从不 / 每 10 分钟 / 每小时 / 每 6 小时 / 每天. */
 function updateIntervalLabel(t: (key: MessageKey, vars?: Record<string, string | number>) => string, minutes: number): string {
   if (minutes <= 0) return t("updater.updateCheck.off");
@@ -276,7 +281,7 @@ function useUpdateStatusLine(status: UpdateStatus | null): string | null {
   if (!status) return null;
   switch (status.state) {
     case "unsupported":
-      return t(unsupportedHintKey(status.code));
+      return unsupportedHint(t, status.code);
     case "checking":
       return t("updater.status.checking");
     case "available":
@@ -286,7 +291,7 @@ function useUpdateStatusLine(status: UpdateStatus | null): string | null {
     case "ready":
       return t("update.restarting");
     case "error":
-      return t("updater.status.error");
+      return updateErrorHint(t, status.error) ?? t("updater.status.error");
     default: {
       if (status.latest) return updateSummary(t, status.latest, status.channel);
       const at = status.checkedAt ? Date.parse(status.checkedAt) : NaN;
@@ -350,14 +355,22 @@ function UpdateDetails({ status }: { status: UpdateStatus }) {
  * 旧版本: releases moved to `<base>/old-releases` after updates (never deleted silently except 30 days
  * after the move); 删除旧版本 deletes them now, after a second click.
  */
-function OldReleasesRow({ status }: { status: UpdateStatus }) {
+export function OldReleasesRow({ status }: { status: UpdateStatus }) {
   const { t } = useI18n();
   const update = bridge.update;
   const [deleting, setDeleting] = useState(false);
+  const [failure, setFailure] = useState<"migration" | "delete" | null>(null);
   const old = status.oldReleases!;
+  const partial = old.partialCode && withCode(t, t("updater.oldReleases.partial"), old.partialCode);
+  const confirm = t("updater.oldReleases.confirmDialog", { n: old.count, size: formatBytes(old.bytes) });
   const busy = deleting || status.state === "updating" || status.state === "ready";
   return (
-    <SettingRow agents="none" source="local" label={t("updater.oldReleases")} hint={t("updater.oldReleasesHint")}>
+    <SettingRow agents="none" source="local" label={t("updater.oldReleases")} hint={<>
+      {failure
+        ? <span role="alert" className="text-warn-text">{t(failure === "migration" ? "updater.oldReleases.migrationPending" : "updater.oldReleases.deleteFailed")}</span>
+        : t("updater.oldReleasesHint")}
+      {partial && <span role="status" className="block text-warn-text">{partial}</span>}
+    </>}>
       <span className="flex items-center gap-3">
         <span className="text-xs text-muted tabular-nums" title={old.dir}>
           {t("updater.oldReleases.summary", { n: old.count, size: formatBytes(old.bytes), days: old.autoDeleteDays })}
@@ -366,13 +379,13 @@ function OldReleasesRow({ status }: { status: UpdateStatus }) {
           <Button
             disabled={busy}
             onClick={() =>
-              void confirmDialog(t("updater.oldReleases.confirmDialog", { n: old.count, size: formatBytes(old.bytes) }), true, { ok: t("updater.oldReleases.confirmOk", { n: old.count }), cancel: t("settings.cancel") }).then((yes) => {
+              void confirmDialog(partial ? `${confirm}\n\n${partial}` : confirm, true, { ok: t("updater.oldReleases.confirmOk", { n: old.count }), cancel: t("settings.cancel") }).then((yes) => {
                 if (!yes) return;
                 setDeleting(true);
-                update.deleteOldReleases!().then(
-                  () => setDeleting(false),
-                  () => setDeleting(false),
-                );
+                setFailure(null);
+                void update.deleteOldReleases!().catch(error => {
+                  setFailure(String(error).includes(OLD_RELEASE_RESOURCES_PENDING) ? "migration" : "delete");
+                }).finally(() => setDeleting(false));
               })
             }
           >
@@ -380,6 +393,43 @@ function OldReleasesRow({ status }: { status: UpdateStatus }) {
           </Button>
         )}
       </span>
+    </SettingRow>
+  );
+}
+
+export function OldReleasesSection({ status }: { status: UpdateStatus | null }) {
+  if (status?.oldReleases) return status.oldReleases.count > 0 ? <OldReleasesRow status={status} /> : null;
+  return <OldReleasesRequest issue={status?.oldReleasesIssue} />;
+}
+
+function OldReleasesRequest({ issue }: { issue: UpdateStatus["oldReleasesIssue"] }) {
+  const { t } = useI18n();
+  const request = bridge.update?.requestOldReleases;
+  const [phase, setPhase] = useState<"initial" | "retry" | "failed" | "done">("initial");
+  const loading = phase === "retry" || (phase === "initial" && !issue);
+  useEffect(() => {
+    if (!request || !loading) return;
+    let live = true;
+    void request().then(
+      () => { if (live) setPhase("done"); },
+      () => { if (live) setPhase("failed"); },
+    );
+    return () => { live = false; };
+  }, [request, loading]);
+  if (!request || (!issue && phase === "done")) return null;
+  const message = t("updater.oldReleases.measureFailed");
+  return (
+    <SettingRow agents="none" source="local" label={t("updater.oldReleases")} hint={issue?.deleteFailed
+      ? <span role="alert" className="text-warn-text">{t("updater.oldReleases.deleteFailed")}</span>
+      : t("updater.oldReleasesHint")}>
+      {loading ? (
+        <span role="status" className="text-xs text-muted">{t("updater.oldReleases.measuring")}</span>
+      ) : (
+        <span className="flex items-center gap-3">
+          <span role="alert" className="text-xs text-warn-text">{issue?.code ? withCode(t, message, issue.code) : message}</span>
+          <Button onClick={() => setPhase("retry")}>{t("updater.updateCheck.retry")}</Button>
+        </span>
+      )}
     </SettingRow>
   );
 }
@@ -409,10 +459,20 @@ export function UpdatesPage() {
             label={t("updater.updateCheck.current")}
             hint={
               <>
-                <span className={status.state === "error" ? "text-danger" : updateButtonVisible(status) ? "text-foreground" : undefined} title={status.state === "unsupported" ? (status.reason ?? undefined) : status.state === "error" ? (status.error ?? undefined) : undefined}>
-                  {line}
-                </span>
-                <HintAction onClick={() => openSettings("about", { anchor: "about.changelog" })}>{t("updater.whatsNew")}</HintAction>
+                {status.state === "error" ? (
+                  <>
+                    <UpdateFailure status={status} />
+                    <button type="button" className="press mt-1 mr-1.5 rounded text-accent hover:underline focus-visible:outline focus-visible:outline-accent"
+                      onClick={() => showFolderResult(shell.openUpdateLog())}>
+                      {t("updater.failure.openLog")}
+                    </button>
+                  </>
+                ) : (
+                  <span className={updateButtonVisible(status) ? "text-foreground" : undefined} title={status.state === "unsupported" ? (status.reason ?? undefined) : undefined}>
+                    {line}
+                  </span>
+                )}
+                <HintAction onClick={() => openSettings("whats-new")}>{t("updater.whatsNew")}</HintAction>
               </>
             }
           >
@@ -437,6 +497,9 @@ export function UpdatesPage() {
             )}
           </SettingRow>
         )}
+        {status?.state === "error" && status.appArmorBlocked && status.error && (
+          <div role="alert" className="min-w-0 whitespace-pre-wrap break-words select-text px-4 py-3 text-sm text-danger-text">{status.error}</div>
+        )}
         {supported && (
           <SettingRow agents="none" source="local" label={t("updater.updateCheck")} hint={t("updater.updateCheckHint")}>
             <Select
@@ -449,12 +512,12 @@ export function UpdatesPage() {
           </SettingRow>
         )}
         {status?.channel && <UpdateChannelRow status={status} />}
-        {status?.oldReleases && status.oldReleases.count > 0 && <OldReleasesRow status={status} />}
+        <OldReleasesSection status={status} />
         {status ? <UpdateDetails status={status} /> : <EmptyState>{t("updater.status.none")}</EmptyState>}
       </Section>
       <Section id={settingsAnchorId("diagnostics")} title={t("updater.section.diagnostics")}>
         <SettingRow navigation agents="none" source="local" label={t("updater.errorLog")} hint={t("updater.errorLogHint")}>
-          <Button onClick={() => void shell.openLogs()}>{t("updater.errorLog.open")}</Button>
+          <Button onClick={() => showFolderResult(shell.openLogs())}>{t("updater.errorLog.open")}</Button>
         </SettingRow>
       </Section>
       {/* Modules' diagnostics (design 006 v1 Q7: 性能记录 from 关于). */}
@@ -471,7 +534,11 @@ const CONVERSATION_LAYOUT_SECTIONS = ["shell.convWidth", "shell.gutter", "shell.
 const CONVERSATION_SIDE_SECTIONS = ["side-chat.settings", "side-chat.summarySettings"] as const;
 const CONVERSATION_PLACED_SECTIONS = [...CONVERSATION_INPUT_SECTIONS, ...CONVERSATION_LAYOUT_SECTIONS, ...CONVERSATION_SIDE_SECTIONS];
 
+/** 会话中的表格 (owner 2026-12-15, UiPrefs.chatTables). */
+const CHAT_TABLES_KEY = { capped: "conversation.tables.capped", expanded: "conversation.tables.expanded" } as const satisfies Record<ChatTables, MessageKey>;
+
 export function ConversationPage() {
+  useScrollToSettingsAnchor();
   const { t } = useI18n();
   const ui = useUiPrefs();
   // 在时间线里显示批注 is the notes module's pref, shown in 消息显示 while that module is on (owner 2026-10-19).
@@ -486,7 +553,8 @@ export function ConversationPage() {
   };
   return (
     <>
-      <PartNav label={t("settings.ia.conversationNav")} onJump={requestSettingsReveal} parts={([ ["conv-messages", "settings.ia.messages"], ["conv-input", "settings.ia.input"], ["conv-layout", "settings.ia.layout"], ...(sideChatOn ? [["conv-side-chat", "settings.ia.sideChat"]] : []) ] as const).map(([anchor, label]) => ({ anchor, label: t(label as MessageKey) }))} />
+      {/* The page's parts are its sections in the settings shell's nav row (owner 2026-12-16; was a jump bar here). */}
+      <ShellSection id="conv-messages" label={t("settings.ia.messages")}>
       <div id={settingsAnchorId("conv-messages")}>
       <PartHeading>{t("settings.ia.messages")}</PartHeading>
       {/* 对话顶部 (moved from 侧栏与顶栏, owner 2026-10-18: settings grouped by screen region). */}
@@ -526,6 +594,13 @@ export function ConversationPage() {
             value={ui.messageImages}
             options={(["thumbnail", "link"] as const).map((v) => ({ value: v, label: t(`appearance.messageImages.${v}` as MessageKey) }))}
             onChange={(v) => setUiPref("messageImages", v)}
+          />
+        </SettingRow>
+        <SettingRow agents="none" source="local" label={t("conversation.tables")} info={t("conversation.tables.hint")}>
+          <Segmented
+            value={ui.chatTables}
+            options={CHAT_TABLES.map((v) => ({ value: v, label: t(CHAT_TABLES_KEY[v]) }))}
+            onChange={(v) => setUiPref("chatTables", v)}
           />
         </SettingRow>
         <SettingRow agents="none" source="local" label={t("conversation.showMyAvatar")} info={t("conversation.showMyAvatar.hint")}>
@@ -592,18 +667,25 @@ export function ConversationPage() {
       {/* Unknown module contributions stay with messages instead of disappearing when grouped. */}
       <SettingsSections page="conversation" except={CONVERSATION_PLACED_SECTIONS} />
       </div>
+      </ShellSection>
+      <ShellSection id="conv-input" label={t("settings.ia.input")}>
       <div id={settingsAnchorId("conv-input")}>
         <PartHeading>{t("settings.ia.input")}</PartHeading>
         <SettingsSections page="conversation" only={CONVERSATION_INPUT_SECTIONS} />
       </div>
+      </ShellSection>
+      <ShellSection id="conv-layout" label={t("settings.ia.layout")}>
       <div id={settingsAnchorId("conv-layout")}>
         <PartHeading>{t("settings.ia.layout")}</PartHeading>
         <SettingsSections page="conversation" only={CONVERSATION_LAYOUT_SECTIONS} />
       </div>
-      {sideChatOn && <div id={settingsAnchorId("conv-side-chat")}>
+      </ShellSection>
+      {sideChatOn && <ShellSection id="conv-side-chat" label={t("settings.ia.sideChat")}>
+      <div id={settingsAnchorId("conv-side-chat")}>
         <PartHeading>{t("settings.ia.sideChat")}</PartHeading>
         <SettingsSections page="conversation" only={CONVERSATION_SIDE_SECTIONS} />
-      </div>}
+      </div>
+      </ShellSection>}
     </>
   );
 }
@@ -778,7 +860,7 @@ export function ComposerPage() {
 
 export function SidebarPage() {
   // The cards are shared with the 调整左侧栏 panel (regions/SidebarSettings).
-  return <><UserLayoutSettings /><SidebarSettingsCards /></>;
+  return <SidebarSettingsCards />;
 }
 
 // ---- 键盘快捷键 ----
@@ -809,9 +891,7 @@ export function ShortcutsPage() {
             <div key={i} className="flex items-center gap-4 border-b border-border py-2 last:border-b-0">
               <span className="flex w-44 shrink-0 flex-wrap gap-1">
                 {s.keys.map((k) => (
-                  <kbd key={k} className="rounded border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-caption/[inherit] text-foreground">
-                    {displayKey(k, mac)}
-                  </kbd>
+                  <Kbd key={k} tone="key">{displayKey(k, mac)}</Kbd>
                 ))}
               </span>
               <span className="min-w-0 flex-1 text-sm text-muted">{t(s.desc)}</span>
@@ -842,8 +922,28 @@ export function ArchivePage() {
     <>
       <ArchiveBehaviour />
       <IdleEntry />
+      <ArchiveStorageLinks />
       <ArchivedList />
     </>
+  );
+}
+
+/**
+ * 存储 (owner 2026-12-16): the storage settings that concern archiving, each a link to its card on 存储 (lib/storageLinks;
+ * one place per setting, nothing to keep in step). A row shows only where the host has that card.
+ */
+function ArchiveStorageLinks() {
+  const { t } = useI18n();
+  const features = useTargetFeatures();
+  if (!features.has(STORAGE_FEATURE)) return null;
+  return (
+    <Section id={settingsAnchorId("archive-storage")} title={t("archive.storage.title")} info={t("archive.storage.info")}>
+      <div data-archive-storage-links="">
+        <LinkRow agents="none" source="host" label={t("archive.storage.coldArchive")} hint={t("archive.storage.coldArchiveHint")} link={t("archive.storage.open")} onClick={() => openStorageAt(STORAGE_ANCHOR.coldArchive)} />
+        {features.has(STORAGE_CLEANUP_FEATURE) && <LinkRow agents="none" source="host" label={t("archive.storage.cleanup")} hint={t("archive.storage.cleanupHint")} link={t("archive.storage.open")} onClick={() => openStorageAt(STORAGE_ANCHOR.cleanup)} />}
+        {features.has(ARCHIVED_WORKSPACE_FEATURE) && <LinkRow agents="none" source="host" label={t("archive.storage.workspaces")} hint={t("archive.storage.workspacesHint")} link={t("archive.storage.view")} onClick={() => openStorageAt(STORAGE_ANCHOR.archivedWorkspaces)} />}
+      </div>
+    </Section>
   );
 }
 
@@ -860,14 +960,17 @@ function IdleEntry() {
 /** The first archived agents; all of them, with filters, batch actions and figures: 归档 → 已归档的智能体 (modules/archive/ArchivedManager). */
 function ArchivedList() {
   const { t } = useI18n();
-  // The settings host's archived agents (the page header's host picker; lib/targetHost).
+  // The settings host's archived agents (the page header's host picker; lib/targetHost), read on demand while shown.
   const { archived } = useSidebarModel();
+  const hostId = useTargetHostId();
+  useArchivedAgents(hostId);
+  const reading = !!useTargetSidebar()?.archivedPending;
   const canDelete = useTargetFeatures().has(SESSION_FEATURES.delete);
   const rows = archived.slice(0, ARCHIVED_ON_PAGE);
   return (
     <Section id={settingsAnchorId("list")} title={t("archive.list")} hint={archived.length ? t(canDelete ? "archive.archiveHintDelete" : "archive.archiveHint") : undefined}>
       {archived.length === 0 ? (
-        <EmptyState>{t("archive.archiveEmpty")}</EmptyState>
+        <ArchivedEmpty hostId={hostId} pending={reading} />
       ) : (
         <div>
           {rows.map((row) => (
@@ -892,10 +995,13 @@ function ArchivedRow({ row, canDelete }: { row: AgentRow; canDelete: boolean }) 
   const own = projectOfArchived(session);
   const archivedProject = archivedProjectOf(session, projects);
   const retiredAt = session.retiredAt ? new Date(session.retiredAt) : null;
-  const detail = [
-    own ? (archivedProject ? t("archive.row.projectArchived", { project: archivedProject.name }) : (own.name ?? own.id)) : null,
+  // The project with its icon (docs/ui/identity.md), as on the full archived list (modules/archive).
+  const project = own && <EntityMention plain entity={projectEntityIn(projects, hostId, own.id, own.name ?? own.id)}>{archivedProject?.name ?? own.name ?? own.id}</EntityMention>;
+  const detail = <DetailParts parts={[
+    archiveWord(session) === "permanent" ? t("agentLifecycle.permanentlyRetired") : null,
+    project && archivedProject ? tNodes(t, "archive.row.projectArchived", { project }) : project,
     retiredAt && !Number.isNaN(retiredAt.getTime()) ? t("archive.row.archivedAt", { when: retiredAt.toLocaleDateString(locale) }) : null,
-  ].filter(Boolean).join(" · ");
+  ]} />;
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setError(null);
@@ -911,17 +1017,17 @@ function ArchivedRow({ row, canDelete }: { row: AgentRow; canDelete: boolean }) 
     <SettingsGroup agents="now" source="host"><ListRow
       leading={<Avatar name={row.name} color={row.color} avatar={session.avatar} seed={session.cutexSessionId} size={20} />}
       title={row.name}
-      detail={detail || undefined}
+      detail={detail}
       actions={
         <>
           <Button disabled={busy} onClick={() => void select(row.id)}>{t("archive.row.view")}</Button>
-          <Button disabled={busy} onClick={() => void act(() => restoreWithDirector(session, t, hostId))} title={archivedProject ? t("archive.banner.projectArchived", { project: archivedProject.name }) : undefined}>
+          <Button disabled={busy} reason={archiveWord(session) === "permanent" ? t("agentLifecycle.permanentlyRetiredHint") : null} onClick={() => void act(() => restoreWithDirector(session, t, hostId))} title={archivedProject ? t("archive.banner.projectArchived", { project: archivedProject.name }) : undefined}>
             {t("archive.row.restore")}
           </Button>
           {/* Permanent delete: the same high-risk dialog as the agent menu's 永久删除 (deleteAgent). */}
           {canDelete && !lacks(agentFeaturesOf(session), "threadDelete") && (
             <IconButton label={t("archive.row.delete")} danger disabled={busy} onClick={() => void act(() => deleteAgent(session, t, hostId))}>
-              <Trash2 size={14} />
+              <Icon name="delete" />
             </IconButton>
           )}
         </>
@@ -936,24 +1042,15 @@ export function ArchiveBehaviour() {
   const { t } = useI18n();
   const supported = useTargetFeatures().has(SESSION_FEATURES.deleteEmpty);
   const { settings, error, patch } = useGlobalSettings();
-  const hostId = useTargetHostId();
-  const host = useApp((s) => s.hosts?.hosts.find((h) => h.id === hostId)?.label) ?? hostId;
   const enabled = settings?.archiveDeleteEmpty ?? true;
-  const [armed, setArmed] = useArmed(`${hostId}:${enabled}`);
-  const risk = useSettingsRisk([supported, enabled]);
-  const [pending, setPending] = useState<{ valid(): boolean } | null>(null);
   if (!supported) return null;
+  // A recoverable setting: switches at once either way (owner 2026-12-05: no confirmation for recoverable settings).
   return (
     <Section>
       {error && <ErrorNote>{error}</ErrorNote>}
       <SettingRow agents="now" source="host" label={t("archive.deleteEmpty")} hint={t("archive.deleteEmptyHint")}>
-        <Toggle disabled={!settings} checked={enabled} onChange={(v) => { if (v) { setPending({ valid: risk.capture() }); setArmed(true); } else { setArmed(false); setPending(null); void patch({ archiveDeleteEmpty: false }); } }} />
+        <Toggle disabled={!settings} checked={enabled} onChange={(v) => void patch({ archiveDeleteEmpty: v })} />
       </SettingRow>
-      {armed && !enabled && pending?.valid() && <div className="flex flex-wrap items-center gap-2 py-2">
-        <p className="w-full text-xs text-danger">{t("settings.ia.emptyConfirm", { host })}</p>
-        <SettingsGroup agents="now" source="host"><button type="button" className={ARMED_FORM_BUTTON} disabled={!settings} onClick={() => { if (!pending.valid()) return; setArmed(false); setPending(null); void patch({ archiveDeleteEmpty: true }); }}>{t("settings.ia.emptyEnable")}</button></SettingsGroup>
-        <Button onClick={() => { setArmed(false); setPending(null); }}>{t("settings.ia.emptyCancel")}</Button>
-      </div>}
     </Section>
   );
 }
@@ -965,6 +1062,25 @@ export function ArchiveBehaviour() {
  * ready, → 更新与诊断), the connected host's cutex (→ 主机后端更新) and its runtime (→ 运行时), with the
  * exact builds under 详细信息 — then the about module's cards (已知问题, 更新记录, 项目) and the app icon (AboutDragon).
  */
+/**
+ * 卸载 cutex… (docs/deploy/UNINSTALL.md): quiet but findable at the end of 关于. macOS keeps the manual path for now
+ * (steps in the row); a build without the uninstall bridge says so. The dialog shows main's preview first.
+ */
+function UninstallRow() {
+  const { t } = useI18n();
+  const availability = uninstallAvailability(bridge);
+  const reason = availability === "unsupported" ? t("uninstall.about.unsupported") : availability === "missing" ? t("uninstall.missing") : null;
+  return (
+    <Section id={settingsAnchorId("uninstall")}>
+      <SettingRow agents="none" source="local" label={t("uninstall.about.label")} hint={t(availability === "unsupported" ? "uninstall.about.manualHint" : "uninstall.about.hint")} info={availability === "unsupported" ? t("uninstall.about.manualSteps") : undefined}>
+        <span data-tip={reason ?? undefined} tabIndex={reason ? 0 : undefined} aria-label={reason ?? undefined}>
+          <Button disabled={!!reason} onClick={openUninstallDialog}>{t("uninstall.about.button")}</Button>
+        </span>
+      </SettingRow>
+    </Section>
+  );
+}
+
 export function AboutPage() {
   const { t } = useI18n();
   const caps = useCapabilities();
@@ -999,11 +1115,12 @@ export function AboutPage() {
           {updateButtonVisible(status) && <UpdateButton />}
           {bridge.shell && <TextLink onClick={() => openSettings("updates")}>{t("shell.about.updatesLink")}</TextLink>}
         </SettingRow>
+        <GpuStatusRow />
         <SettingRow readOnly agents="none" source="host" label="cutex" hint={!connected ? t("shell.about.noHost") : hostLabel ? t("shell.about.cutexHintHost", { host: hostLabel }) : t("shell.about.cutexHint")}>
           <span className="font-mono text-sm tabular-nums select-text">{cutexShort ?? "—"}</span>
           {backendPage && connected && <TextLink onClick={() => openSettings("backend")}>{t("shell.about.backendLink")}</TextLink>}
         </SettingRow>
-        {/* Versions and the agent upgrade live on Settings → 运行时; this row links there. */}
+        {/* Versions and the agent upgrade live on Settings → 智能体程序 (page `runtime`); this row links there. */}
         <SettingRow readOnly agents="none" source="host"
           label={t("shell.about.native")}
           hint={outdated > 0 ? <span className="text-warn">{t("runtimePackages.dotHint", { n: outdated })}</span> : runtime ? t("shell.about.nativeSelected") : t("settings.pendingCutex", { api: "GET /v2/runtime-packages" })}
@@ -1029,6 +1146,7 @@ export function AboutPage() {
       </Section>
       {/* The about module: known issues, changelog, project (repositories, license, notices). */}
       <SettingsSections page="about" />
+      <UninstallRow />
       <AboutDragon />
     </>
   );

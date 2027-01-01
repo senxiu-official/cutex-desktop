@@ -1,6 +1,7 @@
 // 主管改成员设置 (cutex `project-member-settings-v1`, r311; upstream docs/management/project-member-settings.md; owner
 // 2026-12-02): a project's current Director may change a member's model, reasoning effort and speed tier with the
-// `member_settings` tool. Each change is a durable event on the member's stream; the owner can undo it.
+// `member_settings` tool. A permitted personal assistant can also update a member through `pa_member_settings`.
+// Each change is a durable event on the member's stream; the owner can undo it.
 //
 //   cutex/session/memberSettingsChanged        {actionId, projectId, targetSessionId, actor, changedAt, effectiveWhen,
 //                                               changes: {model?|reasoningEffort?|serviceTier?: {before, after}}, revertsEventId?}
@@ -82,7 +83,9 @@ export function memberSettingsRecordOf(envelope: { eventId?: unknown; cutexSessi
   };
 }
 
-/** The owner may undo it: an applied Director change no later event has undone yet. */
+/** The owner can undo an applied Director or assistant change until an applied undo records it. */
 export function memberSettingsUndoable(record: MemberSettingsRecord, all: readonly MemberSettingsRecord[]): boolean {
-  return record.outcome === "applied" && record.actor.kind === "director" && !all.some((r) => r.revertsEventId === record.eventId && r.outcome === "applied");
+  const { kind } = record.actor;
+  return record.outcome === "applied" && (kind === "director" || kind === "personalAssistant")
+    && !all.some((r) => r.revertsEventId === record.eventId && r.outcome === "applied");
 }

@@ -379,8 +379,9 @@ describe("the conversation header's 「N 个服务」", () => {
     // tingshu is in reader's Shelf already (the tests above): 定位; lab has no pane yet unless it opened with the agent
     const open = (slug: string) => pop.querySelector(`[data-agent-service="${slug}"] [data-agent-service-open]`)!.getAttribute("data-agent-service-open");
     expect(open("tingshu")).toBe("locate");
-    const box = pop.querySelector<HTMLInputElement>('[data-agent-service-with="tingshu"]')!;
-    expect(box.checked).toBe(false);
+    const box = pop.querySelector<HTMLButtonElement>('[data-agent-service-with="tingshu"]')!;
+    expect(box.getAttribute("role")).toBe("switch");
+    expect(box.getAttribute("aria-checked")).toBe("false");
     act(() => box.click());
     expect(useServiceWithAgent.getState().on).toEqual({ "local\ntingshu": true });
   });
@@ -472,6 +473,63 @@ describe("the conversation header's 「N 个服务」", () => {
   it("an agent without services: nothing", async () => {
     await render(h(AgentServices, { paneId: "main", hostId: "local", sessionId: "solo", agentName: "x" }));
     expect(container.querySelector('[data-conv-item="network"]')).toBeNull();
+  });
+
+  // 长列表 A (docs/ui/long-list.md): a filter row once an agent has more services than a glance holds.
+  it("more than 8 services: a filter row matching the names; none for a short list", async () => {
+    const many = Array.from({ length: 10 }, (_, i) => svc(`tool${i}`, `Tool ${i}`, "director"));
+    useApp.setState({ selectedId: "director", services: [...SERVICES, ...many, svc("board", "Board", "director")] });
+    await render(h(AgentServices, { paneId: "main", hostId: "local", sessionId: "director", agentName: "cutex-director" }));
+    act(() => container.querySelector<HTMLButtonElement>('[data-conv-item="network"]')!.click());
+    const pop = document.querySelector("[data-agent-services='director']")!;
+    const input = pop.querySelector<HTMLInputElement>("[data-agent-services-filter]")!;
+    expect(input).not.toBeNull();
+    const type = (value: string) => act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    type("boa");
+    expect([...pop.querySelectorAll("[data-agent-service]")].map((r) => r.getAttribute("data-agent-service"))).toEqual(["board"]);
+    type("nothing like it");
+    expect(pop.querySelectorAll("[data-agent-service]")).toHaveLength(0);
+    expect(pop.querySelector("[data-agent-services-filter-none]")).not.toBeNull();
+    // Closing and opening again starts with every service.
+    act(() => container.querySelector<HTMLButtonElement>('[data-conv-item="network"]')!.click());
+    act(() => container.querySelector<HTMLButtonElement>('[data-conv-item="network"]')!.click());
+    const again = document.querySelector("[data-agent-services='director']")!;
+    expect(again.querySelector<HTMLInputElement>("[data-agent-services-filter]")!.value).toBe("");
+    expect(again.querySelectorAll("[data-agent-service]").length).toBeGreaterThan(10);
+    useApp.setState({ services: SERVICES });
+  });
+
+  // Review 988db6ac8 P2-3 / P3: a query keeps the filter row when the list drops to 8 (it can still be cleared); names in
+  // the order a person reads them (Tool 2 before Tool 10); the popover says what it is ordered by.
+  it("a query keeps its row when the list shrinks under 9; names in natural order", async () => {
+    const tools = (n: number) => Array.from({ length: n }, (_, i) => svc(`tool${i + 1}`, `Tool ${i + 1}`, "director"));
+    useApp.setState({ selectedId: "director", services: [...SERVICES, ...tools(10)] });
+    await render(h(AgentServices, { paneId: "main", hostId: "local", sessionId: "director", agentName: "cutex-director" }));
+    act(() => container.querySelector<HTMLButtonElement>('[data-conv-item="network"]')!.click());
+    const pop = () => document.querySelector("[data-agent-services='director']")!;
+    const names = () => [...pop().querySelectorAll("[data-agent-service]")].map((r) => r.getAttribute("data-agent-service"));
+    expect(names().slice(0, 3)).toEqual(["tool1", "tool2", "tool3"]);
+    expect(names().indexOf("tool10")).toBe(names().length - 1);
+    expect(pop().querySelector("[data-list-order]")).not.toBeNull();
+    const input = pop().querySelector<HTMLInputElement>("[data-agent-services-filter]")!;
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "nothing like it"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+    act(() => useApp.setState({ services: [...SERVICES, ...tools(7)] }));
+    expect(pop().querySelector<HTMLInputElement>("[data-agent-services-filter]")?.value).toBe("nothing like it");
+    const again = pop().querySelector<HTMLInputElement>("[data-agent-services-filter]")!;
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(again, ""); again.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(pop().querySelector("[data-agent-services-filter]")).toBeNull();
+    expect(names().length).toBeGreaterThan(0);
+    useApp.setState({ services: SERVICES });
+  });
+
+  it("a short list has no filter row", async () => {
+    useApp.setState({ selectedId: "reader" });
+    await render(h(AgentServices, { paneId: "main", hostId: "local", sessionId: "reader", agentName: "reader" }));
+    act(() => container.querySelector<HTMLButtonElement>('[data-conv-item="network"]')!.click());
+    expect(document.querySelector("[data-agent-services='reader'] [data-agent-services-filter]")).toBeNull();
   });
 });
 

@@ -2,8 +2,10 @@
 // account is in, its one-line summary, the add request, the terminal command that stores an API
 // account's key, and the refusals the section explains. The commands only reference the account id; a
 // key typed in the desktop is sent write-only with the add request or setClaudeAccountKey, never read back.
+import { coreCommand } from "../../../../shared/brand";
 import { CLAUDE_ACCOUNT_ID, claudeAccountLabel, type ClaudeAccount, type ClaudeAccountCreate, type ClaudeAccountKind, type ClaudeAccountQuota, type ClaudeKeyEnv } from "../../../../shared/claudeAccounts";
 import type { MessageKey } from "../../i18n";
+import { credentialFailureKey } from "../../lib/credentialFailure";
 import { accountState, type AccountState } from "../../lib/claudeAccounts";
 
 // The account state is shared with the profile editor's 账户 select (core), so it lives in lib/.
@@ -53,6 +55,15 @@ export function checkedAtSeconds(a: Pick<ClaudeAccount, "status">): number | nul
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
+/** Only a matching login instruction for this account proves the host offers the new CLI.
+ * Keep the wire key "cutex" and construct the line locally, including for older hosts. */
+export function claudeLoginCommand(id: string, reported?: string) {
+  if (!CLAUDE_ACCOUNT_ID.test(id)) return null;
+  const args = `human claude account login ${id}`;
+  const program = coreCommand({ line: reported, args });
+  return { program, text: `${program} ${args}` };
+}
+
 export type KeyShell = "powershell" | "posix";
 
 /** The shell a key guide starts on: PowerShell when the account home is a Windows path. */
@@ -67,7 +78,7 @@ export function guessKeyShell(home: string | null | undefined): KeyShell {
  */
 export function apiKeyCommand(id: string, shell: KeyShell): string | null {
   if (!CLAUDE_ACCOUNT_ID.test(id) || id === "default") return null;
-  const set = `cutex human claude account set ${id} --api-key-stdin`;
+  const set = `${coreCommand()} human claude account set ${id} --api-key-stdin`;
   return shell === "powershell"
     ? `[Net.NetworkCredential]::new('', (Read-Host 'API key' -AsSecureString)).Password | ${set}`
     : `printf 'API key: '; stty -echo; read -r k; stty echo; echo; printf '%s' "$k" | ${set}; unset k`;
@@ -124,7 +135,7 @@ const REFUSALS: Record<string, MessageKey> = {
 };
 
 export function refusalKey(code: string): MessageKey | null {
-  return REFUSALS[code] ?? null;
+  return credentialFailureKey(code) ?? REFUSALS[code] ?? null;
 }
 
 const SYMBOL: Record<string, string> = { USD: "$", CNY: "¥", EUR: "€", GBP: "£", JPY: "¥", AUD: "A$" };

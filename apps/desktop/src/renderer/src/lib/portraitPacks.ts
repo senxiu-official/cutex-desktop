@@ -16,6 +16,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import type { SessionAvatar } from "@cutex-desktop/protocol";
 import type { PreloadBridge } from "../../../shared/ipc";
+import { DEFAULT_PORTRAIT_PACK, DEFAULT_PORTRAIT_THEME_IDS } from "../../../shared/portraitDefaults";
 import {
   familyOfModel,
   modelOfStem,
@@ -311,8 +312,12 @@ export function pickForNewAgent(index: PortraitIndex, enabled: readonly string[]
 
 // ── the collection, loaded once per window ─────────────────────────────────────────────────────────
 
+const manifests = import.meta.glob<{ themes?: { id: string; name: PortraitName }[] }>("../assets/avatars/portraits/*.json", { eager: true, import: "default" });
+export const OFFICIAL_PORTRAIT_THEMES = manifests[`../assets/avatars/portraits/${DEFAULT_PORTRAIT_PACK}.json`]?.themes ?? [];
+const officialOrder = new Map<string, number>(DEFAULT_PORTRAIT_THEME_IDS.map((theme, index) => [theme, index]));
+
 export const BUNDLED_PORTRAIT_PACKS: readonly PortraitPack[] = bundledPacks(
-  import.meta.glob("../assets/avatars/portraits/*.json", { eager: true, import: "default" }),
+  manifests,
   // "/" in dev, "./" in the packaged app (index.html loads from file://).
   import.meta.env.BASE_URL,
 );
@@ -343,17 +348,21 @@ const emit = () => {
   for (const l of listeners) l();
 };
 
+export function availablePortraitPacks(bundled: readonly PortraitPack[], state: PortraitPacksState | null): PortraitPack[] {
+  const packs = new Map(bundled.map(pack => [pack.id, pack]));
+  for (const data of state?.official ?? []) {
+    const official = packOf(data.id, data, "user");
+    const previous = packs.get(official.id);
+    const themes = new Map(previous?.themes.map(theme => [theme.id, theme]));
+    for (const theme of official.themes) themes.set(theme.id, theme);
+    const ordered = [...themes.values()].sort((left, right) => (officialOrder.get(left.id) ?? Infinity) - (officialOrder.get(right.id) ?? Infinity));
+    packs.set(official.id, { ...(previous ?? official), source: "bundled", themes: ordered });
+  }
+  return mergePacks([...packs.values()], (state?.packs ?? []).map(pack => packOf(pack.id, pack, "user")));
+}
+
 function apply(state: PortraitPacksState | null): void {
-  const user = (state?.packs ?? []).map((p) => packOf(p.id, p, "user"));
-  // An installed official theme augments the starter pack while user packs keep their replacement rule.
-  const official = (state?.official ?? []).map(p => packOf(p.id, p, "user"));
-  const bundled = BUNDLED_PORTRAIT_PACKS.map(pack => {
-    const extension = official.find(p => p.id === pack.id);
-    if (!extension) return pack;
-    const byTheme = new Map(extension.themes.map(theme => [theme.id, theme]));
-    return { ...pack, themes: pack.themes.map(theme => byTheme.get(theme.id) ?? theme) };
-  });
-  view = viewOf(mergePacks(bundled, user), typeof state?.dir === "string" ? state.dir : null, state?.skipped ?? 0, true);
+  view = viewOf(availablePortraitPacks(BUNDLED_PORTRAIT_PACKS, state), typeof state?.dir === "string" ? state.dir : null, state?.skipped ?? 0, true);
   images.clear();
   emit();
 }
@@ -418,7 +427,7 @@ export function usePortraitPacks(): PortraitPacksView {
 
 /** A missing official picture can be fetched by theme. The stored reference remains authoritative. */
 export function missingOfficialPortrait(index: PortraitIndex, ref: PortraitRef): string | null {
-  return BUNDLED_PORTRAIT_PACKS.some(pack => pack.id === ref.pack && pack.themes.some(theme => theme.id === ref.theme))
+  return ref.pack === DEFAULT_PORTRAIT_PACK && officialOrder.has(ref.theme)
     && !index.byKey.has(portraitKey(ref)) ? ref.theme : null;
 }
 

@@ -7,7 +7,7 @@
 // Esc closes it after whatever is on top (a menu, a dialog, a drag) has had it. It closes when its panel goes (another
 // host, the pane closed, another agent in that pane) and gives the focus back to where it was asked from.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Lightbulb, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { useOverlayState } from "../lib/contextMenu";
 import { anyOverlayOpen } from "../lib/openOverlays";
@@ -239,7 +239,7 @@ export function PanelGuideHost() {
           className="float fixed z-[160] flex items-center gap-2 px-3 py-2 text-ui"
           style={sheet ? position : { left: place.left, top: place.top }}
         >
-          <Lightbulb size={14} className="shrink-0 text-accent" aria-hidden />
+          <Icon name="tip" className="shrink-0 text-accent" />
           <span id={titleId} className="min-w-0 truncate text-meta text-muted">
             {t("onboarding.panel.watching", { label: current.tryIt ? t(current.tryIt) : t(text.title) })}
           </span>
@@ -247,7 +247,7 @@ export function PanelGuideHost() {
             {t("onboarding.panel.resume")}
           </button>
           <button type="button" className="shrink-0 rounded-ctl p-1 text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent" aria-label={t("onboarding.panel.close", { title: t(def.title) })} onClick={closePanelGuide}>
-            <X size={14} />
+            <Icon name="close" />
           </button>
         </div>
       </>
@@ -270,7 +270,7 @@ export function PanelGuideHost() {
         style={position}
       >
         <div className="flex shrink-0 items-center gap-2 px-3 pt-3">
-          <Lightbulb size={14} className="shrink-0 text-accent" aria-hidden />
+          <Icon name="tip" className="shrink-0 text-accent" />
           <p id={titleId} className="min-w-0 flex-1 truncate text-meta font-semibold text-accent">
             {t(def.title)}
           </p>
@@ -278,7 +278,7 @@ export function PanelGuideHost() {
             {t("onboarding.panel.count", { n: at + 1, total: steps.length })}
           </span>
           <button type="button" className="shrink-0 rounded-ctl p-1 text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent" aria-label={t("onboarding.panel.close", { title: t(def.title) })} onClick={closePanelGuide}>
-            <X size={14} />
+            <Icon name="close" />
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1.5 pb-2">

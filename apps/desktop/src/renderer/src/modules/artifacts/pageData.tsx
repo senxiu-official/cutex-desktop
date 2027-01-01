@@ -1,6 +1,6 @@
 // Channel A of agent pages, owner side (docs/design/004-artifact-page-bridge.md): what each page saved on
 // this computer (main/pageStorage.ts, limits there), cleared only by the owner — from the artifact's ⋯ menu
-// or 设置 → 右侧栏与留白 → 页面数据. Nothing is ever evicted automatically.
+// or 设置 → 存储 → 页面数据. Nothing is ever evicted automatically.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PageDataUsage } from "../../../../shared/pageBridge";
 import { bridge } from "../../bridge";

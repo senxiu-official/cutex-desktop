@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionResource } from "@cutex-desktop/protocol";
 
 const api = { updateThreadSettings: vi.fn(async () => {}), sessionAction: vi.fn(async () => ({})), listModels: vi.fn(), profileModels: vi.fn() };
-vi.mock("../src/renderer/src/store", () => ({ hostApi: () => api, sidebarOf: () => null, useApp: { getState: () => ({}) } }));
+vi.mock("../src/renderer/src/store", () => ({ hostApi: () => api, sidebarOf: () => null, useApp: { getState: () => ({ noteSettingsResult: () => {} }) } }));
 
 const { useBatchModel, applyBatch, applyOne, batchAgent, batchRows, batchSources, chooseEffort, chooseSource, chooseTarget, closeBatchModel, effortFor, inScope, openBatchModel, runtimeModel, tickedRows } = await import("../src/renderer/src/lib/batchModel");
 const rm = (...ids: string[]) => ids.map((id) => runtimeModel({ id, model: id, efforts: ["low", "medium", "high"], defaultEffort: "medium" }));

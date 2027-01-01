@@ -7,8 +7,8 @@
 //   plainly; SSH hosts switch between connecting as member and as owner; 管理用户 opens 用户.
 // Owner and permissions are kept apart on purpose: full control does not make you the owner.
 import { useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { isTokenImportHost } from "../../lib/hostTokenImport";
-import { ShieldCheck } from "lucide-react";
 import type { SshErrorView } from "../../../../shared/hosts";
 import { api } from "../../bridge";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -65,7 +65,7 @@ export function HostInfoSection({ hostId }: { hostId: string }) {
             {o.mine === true && <Tag tone="accent">{t("host.info.you")}</Tag>}
             {owner?.confirmed && (
               <span className="inline-flex items-center gap-0.5 text-caption/[inherit] text-ok-text">
-                <ShieldCheck size={11} />
+                <Icon name="secure" size="xs" />
                 {t("host.info.confirmed")}
               </span>
             )}

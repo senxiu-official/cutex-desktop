@@ -117,6 +117,31 @@ describe("a sent message and the call that sent it are one row, paired by messag
     expect(rows(state)).toEqual([{ tool: "44536333" }, { sent: PLAIN_ID, preview: undefined, text: TEXT }]);
   });
 
+  it("does not reparse unchanged completed receipts when a sent row is present", () => {
+    const sent = orderedEntries(turn(s => {
+      applyEvent(s, messageSent(PLAIN_ID, RENAME, "agent-rename-impl", TEXT));
+    }));
+    const text = JSON.stringify({ ok: true, agents: [], marker: "sent-pairs" }).padEnd(32768);
+    const receipt = (id: string, body: string) => ({
+      kind: "tool" as const, id, turnId: TURN, item: {
+        id, type: "mcpToolCall", server: "cutex", tool: "agent_list", status: "completed",
+        result: { content: [{ type: "text", text: body }] },
+      },
+    });
+    const entries = Array.from({ length: 80 }, (_, n) => receipt(String(n), text));
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      for (let pass = 0; pass < 8; pass++) expect(pairSentCalls([...entries, ...sent])).toHaveLength(81);
+      expect(parse.mock.calls.filter(([source]) => source === text)).toHaveLength(80);
+      // An updated receipt with the same item id is a new snapshot. Keep matching by message id.
+      const corrected = receipt("0", JSON.stringify({ messageId: PLAIN_ID }));
+      expect(pairSentCalls([corrected, ...sent])).toEqual(sent);
+      expect(pairSentCalls([...entries, ...sent])).toHaveLength(81);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it("the paired entry keeps its identity across renders", () => {
     const state = turn(s => {
       applyEvent(s, messageSent(REV_ID, INTEGRATOR, "r276-integrator", REVISION_BODY));

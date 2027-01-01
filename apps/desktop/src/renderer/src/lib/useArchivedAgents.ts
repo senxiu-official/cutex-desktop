@@ -3,11 +3,12 @@
 import { useEffect } from "react";
 import { useApp } from "../store";
 
-type Lists = { sidebar?: { archivedPending?: unknown } | null; byHost?: Record<string, { sidebar?: { archivedPending?: unknown } | null } | undefined> };
+type Lists = { sidebar?: { archivedPending?: unknown } | null; byHost?: Record<string, { sidebar?: { archivedPending?: unknown } | null } | undefined>; hosts?: { active?: string } | null };
 
 /** Some host in view has not read its archived agents yet. */
-export const archivedUnread = (state: Lists): boolean =>
-  !!state.sidebar?.archivedPending || Object.values(state.byHost ?? {}).some((h) => !!h?.sidebar?.archivedPending);
+export const archivedUnread = (state: Lists, hostId?: string | null): boolean =>
+  hostId ? !!(hostId === (state.hosts?.active ?? "local") ? state.sidebar : state.byHost?.[hostId]?.sidebar)?.archivedPending
+    : !!state.sidebar?.archivedPending || Object.values(state.byHost ?? {}).some((h) => !!h?.sidebar?.archivedPending);
 
 /** Reads the archived agents of `hostId` (default: every host) while the calling view is shown. */
 export function useArchivedAgents(hostId?: string | null): void {

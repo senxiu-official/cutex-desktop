@@ -5,16 +5,15 @@
 // r299 hosts say it for the saved grants (`capabilityDetails`, with the reason when the assistant itself can't act);
 // for a draft or an older host only what the host can carry out at most. One PATCH at the revision shown.
 import { useEffect, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ArmedButton } from "../../components/ArmedButton";
 import { btnFace, btnShape } from "../../components/Button";
 import { Tag } from "../../components/Tag";
-import { Check } from "lucide-react";
 import { Button, Section, SettingRow } from "../../components/settings/Form";
 import { PA_OPERATIONS, PA_TIERS, type PaGrants, type PaOperation, type PaTier, type PaView } from "../../../../shared/personalAssistants";
-import { paErrorCode, STALE_CODES } from "../../lib/personalAssistants";
-import { refreshAssistant, updateAssistant } from "../../lib/personalAssistantStore";
-import { paErrorText } from "./paHooks";
+import { updateAssistant } from "../../lib/personalAssistantStore";
+import { useAssistantSave } from "./useAssistantSave";
 import { grantSupport, liveGrants } from "./readiness";
 
 const tierKey = (tier: PaTier) => `personal-assistants.grants.tier.${tier}` as MessageKey;
@@ -37,7 +36,7 @@ function Pills<T extends string>({ items, on, label, onToggle, disabled, kind }:
           <button key={o.value} type="button" role={kind} aria-checked={checked} disabled={blocked} data-tip={o.tip} data-pa-pill={o.value} data-pa-pill-off={o.off || undefined}
             onClick={() => onToggle(o.value)}
             className={`press inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs whitespace-nowrap ${checked ? "border-accent bg-accent/10 text-foreground" : "border-border text-muted hover:bg-surface-2"} ${o.off ? "opacity-50" : ""} disabled:cursor-default`}>
-            {kind === "checkbox" && checked && <Check size={11} aria-hidden />}
+            {kind === "checkbox" && checked && <Icon name="checked" size="xs" />}
             {o.label}
           </button>
         );
@@ -51,8 +50,7 @@ export function GrantsCard({ hostId, hostLabel, view, readOnly }: { hostId: stri
   const a = view.assistant;
   const [tier, setTier] = useState<PaTier>(a.grants.tier);
   const [ops, setOps] = useState<PaOperation[]>(a.grants.operations);
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+  const { busy, run, note } = useAssistantSave(hostId, a.id);
   const [base, setBase] = useState(a.revision);
   useEffect(() => {
     if (a.revision === base) return;
@@ -64,21 +62,7 @@ export function GrantsCard({ hostId, hostLabel, view, readOnly }: { hostId: stri
   const support = grantSupport(view.capabilities, details);
   const sortedOps = PA_OPERATIONS.filter((op) => ops.includes(op));
   const changed = tier !== a.grants.tier || sortedOps.join() !== PA_OPERATIONS.filter((op) => a.grants.operations.includes(op)).join();
-  const write = async (grants: PaGrants) => {
-    setBusy(true);
-    setNote(null);
-    try {
-      await updateAssistant(hostId, a, { kind: "grants", grants });
-      setNote({ tone: "ok", text: t("personal-assistants.form.saved") });
-    } catch (e) {
-      if (STALE_CODES.has(paErrorCode(e) ?? "")) {
-        await refreshAssistant(hostId, a.id).catch(() => {});
-        setNote({ tone: "warn", text: t("personal-assistants.form.stale") });
-      } else setNote({ tone: "error", text: paErrorText(e, t) });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const write = (grants: PaGrants) => run(() => updateAssistant(hostId, a, { kind: "grants", grants }), t("personal-assistants.form.saved"));
   // The full grant is kept as it is (only 撤销 changes it); level and operations keep theirs when it is revoked.
   const save = () => void write({ tier, operations: sortedOps, fullOwner: a.grants.fullOwner });
   const opsText = (list: readonly PaOperation[]) => (list.length ? list.map((op) => t(opKey(op))).join(locale.startsWith("zh") ? "、" : ", ") : t("personal-assistants.grants.effectNoOps"));
@@ -100,7 +84,7 @@ export function GrantsCard({ hostId, hostLabel, view, readOnly }: { hostId: stri
   const opInfo = infoList(PA_OPERATIONS.map((op) => [t(opKey(op)), t(`${opKey(op)}Hint` as MessageKey)]));
   return (
     <div data-pa-grants="">
-      <Section title={t("personal-assistants.tab.grants")} actions={<Button primary disabled={readOnly || busy || !changed} onClick={save}>{t("personal-assistants.form.save")}</Button>}>
+      <Section pin title={t("personal-assistants.tab.grants")} actions={<Button primary disabled={readOnly || busy || !changed} onClick={save}>{t("personal-assistants.form.save")}</Button>}>
         {note && <div className={`mb-2 text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status" data-pa-grants-note={note.tone}>{note.text}</div>}
         <SettingRow agents="none" source="host" label={t("personal-assistants.grants.tier")} info={tierInfo} hint={offTiers.length ? t("personal-assistants.grants.unsupportedNames", { names: offTiers.join(sep) }) : undefined}>
           <Pills kind="radio" label={t("personal-assistants.grants.tier")} disabled={readOnly || busy} on={(v) => v === tier} onToggle={(v) => setTier(v)}

@@ -21,12 +21,18 @@ import { settingsRiskText as riskText } from "../../lib/settingsRiskText";
 import { SettingsRiskConfirmation } from "./SettingsRiskConfirmation";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
-import { matchesFilter } from "../../lib/listFilter";
+import { ON_PAGE, usePagedList } from "../../lib/listPages";
+import { ListPreview } from "../ListPreview";
+import { ListSubPage, ListSubPageEmpty } from "../ListSubPage";
+import { ListPager } from "../ListPager";
 import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
 import { SettingsSections } from "../../modules/Outlet";
 import { MessageTemplatesSection } from "./GlobalSettings";
-import { AddButton, ArmedRemove, Button, EmptyState, ErrorNote, ListFilter, Loading, Notice, ResetButton, SettingRow, Section, Segmented, SettingsGroup, SubPageRow } from "./Form";
+import { AddButton, Button, EmptyState, ErrorNote, Loading, Notice, RemoveButton, ResetButton, SettingRow, Section, Segmented, SettingsGroup, SubPageRow } from "./Form";
+import { InPlaceList } from "./InPlaceList";
+import { byName } from "../../lib/longList";
+import { offerUndo } from "../../lib/undoToast";
 import { useTargetFeatures, useTargetHostId, useTargetHostLabel, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
 import { projectIcon } from "../../lib/projectIcons";
 import { useProjectIcons } from "../../lib/projectIconSync";
@@ -35,6 +41,10 @@ import { useUiPrefs } from "../../lib/prefs";
 import { ProjectBadge } from "../ProjectBadge";
 import { EntityMention } from "../EntityIcon";
 import { Icon } from "@cutex-desktop/ui-icons";
+import { ShellSection } from "./SettingsShell";
+import { usePa } from "../../lib/personalAssistantStore";
+import { hasAssistantContacts } from "../../lib/settingsCardsShown";
+import { openPaSurface } from "../../lib/paOpen";
 
 /** A link end: the project's / agent's own icon (components/EntityIcon; owner 2026-11-24), a generic glyph only when unknown. */
 function DomainName({ domain }: { domain: DomainKey }) {
@@ -120,6 +130,27 @@ function ProjectGrants({ projectId, security, patch, saving, showProject }: { pr
   const icon = projectIcon(useProjectIcons(), hostId, projectId);
   const picker = useGrantMenu(security, setPending, setError, projectId)(projectId);
   const all = [...(sidebar?.active ?? []), ...(sidebar?.retired ?? [])];
+  const agentName = (agent: string) => all.find((x) => x.cutexSessionId === agent)?.displayName ?? agent;
+  // Long lists batch 2 (owner 2026-12-19): on the project's page five agents and 「全部（M）›」, which lists them all in
+  // place (filter + pages, 返回). The collab sub-page (showProject) pages by project and shows each project's agents whole.
+  const [allRows, setAllRows] = useState(false);
+  const pagedMine = usePagedList(mine, { id: "project.externalAgents", text: (g) => [agentName(g.agent)] });
+  const grantRow = (g: (typeof mine)[number]) => {
+    const s = all.find((x) => x.cutexSessionId === g.agent);
+    const pid = sidebar?.hostRows[g.agent]?.projectId ?? null;
+    const where = pid ? (sidebar?.projects?.projects.find((p) => p.project_id === pid)?.presentation.display_name ?? pid) : t("security.independent");
+    return (
+      <div key={g.agent} className="flex h-8 items-center gap-2 pl-1">
+        <Avatar name={s?.displayName ?? g.agent} avatar={s?.avatar} seed={g.agent} size={20} />
+        <SettingsGroup navigation agents="none" source="local"><button disabled={!s} onClick={() => void select(g.agent)} className="min-w-0 truncate text-left text-sm enabled:hover:underline" title={g.agent}>
+          {s?.displayName ?? g.agent}
+        </button></SettingsGroup>
+        <span className="shrink-0 text-xs text-subtle">· {s ? <EntityMention entity={pid ? { kind: "project", id: pid, hostId } : null}>{where}</EntityMention> : t("security.unknownAgent")}</span>
+        <span className="ml-auto" />
+        <SettingsGroup agents="now" source="host"><RemoveButton title={t("security.external.remove")} disabled={saving} onRemove={() => void patch({ externalAgents: removeGrant(grants, projectId, g.agent) }).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: s?.displayName ?? g.agent }), () => patch({ externalAgents: grants })); })} /></SettingsGroup>
+      </div>
+    );
+  };
   return (
     <div className="border-b border-border py-2.5 last:border-b-0">
       <div className="flex h-7 items-center gap-2">
@@ -136,22 +167,24 @@ function ProjectGrants({ projectId, security, patch, saving, showProject }: { pr
           </span>
         )}
       </div>
-      {mine.map((g) => {
-        const s = all.find((x) => x.cutexSessionId === g.agent);
-        const pid = sidebar?.hostRows[g.agent]?.projectId ?? null;
-        const where = pid ? (sidebar?.projects?.projects.find((p) => p.project_id === pid)?.presentation.display_name ?? pid) : t("security.independent");
-        return (
-          <div key={g.agent} className="flex h-8 items-center gap-2 pl-1">
-            <Avatar name={s?.displayName ?? g.agent} avatar={s?.avatar} seed={g.agent} size={20} />
-            <SettingsGroup navigation agents="none" source="local"><button disabled={!s} onClick={() => void select(g.agent)} className="min-w-0 truncate text-left text-sm enabled:hover:underline" title={g.agent}>
-              {s?.displayName ?? g.agent}
-            </button></SettingsGroup>
-            <span className="shrink-0 text-xs text-subtle">· {s ? <EntityMention entity={pid ? { kind: "project", id: pid, hostId } : null}>{where}</EntityMention> : t("security.unknownAgent")}</span>
-            <span className="ml-auto" />
-            <SettingsGroup agents="now" source="host"><ArmedRemove title={t("security.external.remove")} disabled={saving} onRemove={() => void patch({ externalAgents: removeGrant(grants, projectId, g.agent) })} /></SettingsGroup>
-          </div>
-        );
-      })}
+      {!showProject && allRows && (
+        <div>
+          <button type="button" className="mb-1 text-xs text-accent hover:underline" onClick={() => setAllRows(false)}>{t("settings.back")}</button>
+          <ListSubPage id="project-external-all" query={pagedMine.query} onQuery={pagedMine.setQuery} placeholder={t("security.external.filterAgents")}
+            order={t("security.external.order")} view={pagedMine.view}
+            empty={pagedMine.matched.length ? undefined : <ListSubPageEmpty filtered={!!pagedMine.query.trim()}>{t("security.external")}</ListSubPageEmpty>}
+            pager={<ListPager list={pagedMine} />}>
+            {pagedMine.rows.map(grantRow)}
+          </ListSubPage>
+        </div>
+      )}
+      {!showProject && !allRows && mine.length > 0 && (
+        <ListPreview total={mine.length} shown={Math.min(mine.length, ON_PAGE)} basis={t("security.external.order")} none={t("security.external")}
+          summary={t("security.external.count", { n: mine.length })} onAll={() => setAllRows(true)}>
+          {mine.slice(0, ON_PAGE).map(grantRow)}
+        </ListPreview>
+      )}
+      {showProject && mine.map(grantRow)}
       {error && <p className="pt-1 text-xs text-danger">{error}</p>}
       {pending && <SettingsRiskConfirmation message={pending.message} valid={pending.valid} busy={saving}
         onCancel={() => setPending(null)} onConfirm={() => {
@@ -214,8 +247,10 @@ function LinksEditor({ security, patch, saving, projectId }: { security: AgentSe
   const selectOptions = fixed ? allOptions.filter((o) => o.value !== fixed) : allOptions;
   const own = fixed ? security.links.filter((link) => link[0] === fixed || link[1] === fixed) : security.links;
   const max = security.maxLinks ?? DEFAULT_MAX_LINKS;
-  const [filter, setFilter] = useState("");
-  const shown = own.filter((link) => matchesFilter(filter, domainLabel(link[0], sidebar).label, domainLabel(link[1], sidebar).label));
+  // Long lists batch 2 (owner 2026-12-19): the collab sub-page's pairs are paged under the sticky filter; on a project's
+  // page five pairs and 「全部（M）›」, which lists them all in place (filter + pages, 返回).
+  const paged = usePagedList(own, { id: fixed ? "project.links" : "collab.links", text: (link) => [domainLabel(link[0], sidebar).label, domainLabel(link[1], sidebar).label] });
+  const [allLinks, setAllLinks] = useState(false);
   const add = () => {
     const next = addLink(security.links, a, b, max);
     if (typeof next === "string") return setError(t(listErrorKey[next], { max }));
@@ -225,6 +260,19 @@ function LinksEditor({ security, patch, saving, projectId }: { security: AgentSe
       host, a: domainLabel(a, sidebar).label, b: domainLabel(b, sidebar).label,
     }) });
   };
+  const linkRow = (link: (typeof own)[number]) => (
+    <div key={link.join("|")} className="flex items-center gap-2 border-b border-border py-2 text-sm">
+      <DomainName domain={link[0]} />
+      <ArrowLeftRight size={13} className="shrink-0 text-subtle" />
+      <DomainName domain={link[1]} />
+      <span className="ml-auto" />
+      <SettingsGroup agents="now" source="host"><RemoveButton title={t("security.links.remove")} disabled={saving} onRemove={() => {
+        // Acts at once; 撤销 writes back the pairs as they were (lib/undoToast).
+        const before = security.links;
+        void patch({ links: removeLink(before, link) }).then((ok) => { if (ok) offerUndo(t("undoToast.removed", { name: link.map((d) => domainLabel(d, sidebar).label).join(" · ") }), () => patch({ links: before })); });
+      }} /></SettingsGroup>
+    </div>
+  );
   return (
     <>
       <div ref={card.ref} className="flex flex-wrap items-center gap-2 py-2.5">
@@ -243,18 +291,24 @@ function LinksEditor({ security, patch, saving, projectId }: { security: AgentSe
         }} />}
       {/* Reserved line: an error never moves the section below. */}
       <p className="h-5 truncate text-xs text-danger">{error}</p>
-      <div role="search" className="contents"><ListFilter count={own.length} value={filter} onChange={setFilter} /></div>
-      {own.length > 0 && shown.length === 0 && <p className="py-2 text-xs text-subtle">{t("settings.filterNone")}</p>}
       {own.length === 0 && <p className="py-2 text-xs text-subtle">{t(fixed ? "security.links.projectNone" : "security.links.none")}</p>}
-      {shown.map((link) => (
-        <div key={link.join("|")} className="flex items-center gap-2 border-b border-border py-2 text-sm">
-          <DomainName domain={link[0]} />
-          <ArrowLeftRight size={13} className="shrink-0 text-subtle" />
-          <DomainName domain={link[1]} />
-          <span className="ml-auto" />
-          <SettingsGroup agents="now" source="host"><ArmedRemove title={t("security.links.remove")} disabled={saving} onRemove={() => void patch({ links: removeLink(security.links, link) })} /></SettingsGroup>
+      {own.length > 0 && (!fixed || allLinks) && (
+        <div>
+          {fixed && <button type="button" className="mb-1 text-xs text-accent hover:underline" onClick={() => setAllLinks(false)}>{t("settings.back")}</button>}
+          <ListSubPage id={fixed ? "project-links-all" : settingsAnchorId("links-all")} query={paged.query} onQuery={paged.setQuery} placeholder={t("security.links.filter")}
+            order={t("security.links.order")} view={paged.view}
+            empty={paged.matched.length ? undefined : <ListSubPageEmpty filtered={!!paged.query.trim()}>{t("security.links")}</ListSubPageEmpty>}
+            pager={<ListPager list={paged} />}>
+            {paged.rows.map(linkRow)}
+          </ListSubPage>
         </div>
-      ))}
+      )}
+      {own.length > 0 && fixed && !allLinks && (
+        <ListPreview total={own.length} shown={Math.min(own.length, ON_PAGE)} basis={t("security.links.order")} none={t("security.links.projectNone")}
+          summary={t("security.links.summary", { n: own.length })} onAll={() => setAllLinks(true)}>
+          {own.slice(0, ON_PAGE).map(linkRow)}
+        </ListPreview>
+      )}
     </>
   );
 }
@@ -293,10 +347,10 @@ function ExternalGrantsSection({ security, patch, saving, host }: { security: Ag
   const listed = grantedProjects(sidebar, security.externalAgents);
   const grants = security.externalAgents ?? [];
   const everyone = [...(sidebar?.active ?? []), ...(sidebar?.retired ?? [])];
-  const [filter, setFilter] = useState("");
-  // A project stays whole: by its name, or by the name of an agent granted to it.
-  const shown = listed.filter((id) => matchesFilter(filter, projects.find((p) => p.project_id === id)?.presentation.display_name ?? id,
-    ...grantsFor(grants, id).map((g) => everyone.find((s) => s.cutexSessionId === g.agent)?.displayName ?? g.agent)));
+  // A project stays whole: by its name, or by the name of an agent granted to it. Long lists batch 2 (owner 2026-12-19):
+  // the projects are paged (每页 20 / 50 / 100 / 全部) under the sticky filter.
+  const paged = usePagedList(listed, { id: "collab.external", text: (id) => [projects.find((p) => p.project_id === id)?.presentation.display_name ?? id,
+    ...grantsFor(grants, id).map((g) => everyone.find((s) => s.cutexSessionId === g.agent)?.displayName ?? g.agent)] });
   const activeProjects = securityProjectIds(sidebar, projectOrder ?? [], hostId).flatMap(id => projects.filter(p => p.project_id === id && (p.lifecycle ?? "active") === "active"));
   const icons = useProjectIcons();
   const pick = (el: HTMLElement) => {
@@ -325,12 +379,16 @@ function ExternalGrantsSection({ security, patch, saving, host }: { security: Ag
       }
     >
       {host && <p className="border-b border-border py-2 text-xs text-warn">{t("security.hostModeNote")}</p>}
-      <div role="search" className="contents"><ListFilter count={listed.length} value={filter} onChange={setFilter} /></div>
-      {listed.length === 0 && <EmptyState>{t("security.external.none")}</EmptyState>}
-      {listed.length > 0 && shown.length === 0 && <p className="py-2 text-xs text-subtle">{t("settings.filterNone")}</p>}
-      {shown.map((id) => (
-        <ProjectGrants key={id} projectId={id} security={security} patch={patch} saving={saving} showProject />
-      ))}
+      {listed.length === 0 ? <EmptyState>{t("security.external.none")}</EmptyState> : (
+        <ListSubPage id={settingsAnchorId("external-all")} query={paged.query} onQuery={paged.setQuery} placeholder={t("security.external.filter")}
+          order={t("list.order.sidebar")} view={paged.view}
+          empty={paged.matched.length ? undefined : <ListSubPageEmpty filtered={!!paged.query.trim()}>{t("security.external.none")}</ListSubPageEmpty>}
+          pager={<ListPager list={paged} />}>
+          {paged.rows.map((id) => (
+            <ProjectGrants key={id} projectId={id} security={security} patch={patch} saving={saving} showProject />
+          ))}
+        </ListSubPage>
+      )}
       {error && <p className="py-1 text-xs text-danger">{error}</p>}
       {pending && <SettingsRiskConfirmation message={pending.message} valid={pending.valid} busy={saving}
         onCancel={() => setPending(null)} onConfirm={() => {
@@ -355,14 +413,75 @@ export function CollabAuditSubPage() {
   return <SettingsSections page="collab" only={AUDIT_SECTIONS} />;
 }
 
+/**
+ * 协作's parts (owner 2026-12-16, multi-host study v2 + Astra review), in the settings shell's nav: who may reach whom,
+ * by who the other side is. Modules' cards go to their part by id; a card no part lists (a module added later) still
+ * shows, after 审批. 跨主机设置 (peers.access, users.peers) is the sub-page 跨主机, not on the page.
+ */
+export const COLLAB_PARTS: readonly { id: string; label: MessageKey; sections: readonly string[] }[] = [
+  { id: "projects", label: "collab.part.projects", sections: ["mention-grants.settings", "projects.rotation.settings"] },
+  { id: "cross-host", label: "collab.crossHost", sections: ["peers.crossHost"] },
+  { id: "assistants", label: "collab.part.assistants", sections: [] },
+  { id: "delivery", label: "collab.part.delivery", sections: ["agent-bus.delivery", "shell.queueOrder", "shell.imageBusy", "agent-bus.advanced"] },
+  { id: "approvals", label: "collab.part.approvals", sections: ["services.persistApproval.settings", "approvals.rules.settings"] },
+];
+/** On the sub-page 跨主机 only. */
+export const CROSS_HOST_SUB_SECTIONS = ["peers.access", "users.peers"];
+const NOT_ON_THE_PAGE = [...AUDIT_SECTIONS, ...RULES_SECTIONS, ...CROSS_HOST_SUB_SECTIONS];
+const PLACED = COLLAB_PARTS.flatMap((p) => p.sections);
+
 export function CollabPage() {
+  const { t } = useI18n();
   useScrollToSettingsAnchor();
+  const part = (id: string) => COLLAB_PARTS.find((p) => p.id === id)!;
   return (
     <>
-      <BoundarySections />
-      <MessageTemplatesSection />
-      <SettingsSections page="collab" except={[...AUDIT_SECTIONS, ...RULES_SECTIONS]} />
+      <ShellSection id="projects" label={t(part("projects").label)}>
+        <BoundarySections />
+        <SettingsSections page="collab" only={part("projects").sections} />
+      </ShellSection>
+      <ShellSection id="cross-host" label={t(part("cross-host").label)}>
+        <SettingsSections page="collab" only={part("cross-host").sections} />
+      </ShellSection>
+      <ShellSection id="assistants" label={t(part("assistants").label)}>
+        <AssistantContactsEntry />
+      </ShellSection>
+      <ShellSection id="delivery" label={t(part("delivery").label)}>
+        <MessageTemplatesSection />
+        <SettingsSections page="collab" only={part("delivery").sections} />
+      </ShellSection>
+      <ShellSection id="approvals" label={t(part("approvals").label)}>
+        <SettingsSections page="collab" only={part("approvals").sections} />
+        <SettingsSections page="collab" except={[...PLACED, ...NOT_ON_THE_PAGE]} />
+      </ShellSection>
     </>
+  );
+}
+
+/** 协作 → 跨主机设置: pairing, the global switch, every record and one record's details; which user each belongs to. */
+export function CollabPeersSubPage() {
+  useScrollToSettingsAnchor();
+  return <SettingsSections page="collab" only={CROSS_HOST_SUB_SECTIONS} />;
+}
+
+/**
+ * 个人助理之间的联络 is set per assistant (个人助理 › 联络): one row per assistant of the target host, opening it there.
+ * Nothing without assistants on the host (the part then has no nav item).
+ */
+export function AssistantContactsEntry() {
+  const { t, locale } = useI18n();
+  const hostId = useTargetHostId();
+  const assistants = usePa((s) => s.byHost[hostId]?.assistants ?? null);
+  // The same test as the search index (lib/settingsCardsShown): no card, no search result.
+  const shown = usePa((s) => hasAssistantContacts(s.byHost, hostId));
+  if (!shown || !assistants) return null;
+  return (
+    <Section id={settingsAnchorId("assistant-contacts")} title={t("collab.part.assistants")} info={t("collab.assistants.info")}>
+      {/* Five by name and 全部 in place (review e86a1cf04 P2-6, inventory #11). */}
+      <InPlaceList id="collab.assistants" items={[...assistants].sort(byName((a) => a.config.name, locale))} text={(a) => [a.config.name]}
+        basis={t("list.basis.name")} none={t("collab.part.assistants")}
+        row={(a) => <SubPageRow key={a.id} title={a.config.name} summary={t("collab.assistants.contacts")} onOpen={() => openPaSurface("main", { host: hostId, id: a.id, tab: "contacts" })} />} />
+    </Section>
   );
 }
 

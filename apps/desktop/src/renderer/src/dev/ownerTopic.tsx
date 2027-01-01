@@ -2,6 +2,7 @@
 // owner, a local identity (the only designated root identity); what you can do there (你的权限) is told
 // apart from who owns it. A: one overview of every host; B: one host at a time (host picker), with who
 // else has full control and changing the owner. C: how 设备 rows then read. Mock data only.
+import { APP_NAME, coreCommand, CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Copy, Monitor, Server, ShieldCheck } from "lucide-react";
 import { Button, Section, Segmented, SettingRow } from "../components/settings/Form";
@@ -9,7 +10,7 @@ import { Button, Section, Segmented, SettingRow } from "../components/settings/F
 const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-caption/[inherit] whitespace-nowrap";
 const T = {
   local: <span className={`${CHIP} bg-surface-2 text-muted`}><Monitor size={11} />本地桌面应用</span>,
-  host: (picker: ReactNode) => <span className={`${CHIP} bg-accent/12 pr-0.5 text-accent`}><Server size={11} />cutex 后端 ·{picker}</span>,
+  host: (picker: ReactNode) => <span className={`${CHIP} bg-accent/12 pr-0.5 text-accent`}><Server size={11} />{CORE_NAME} ·{picker}</span>,
   self: <span className={`${CHIP} bg-accent/12 text-accent`}>此设备</span>,
   you: <span className={`${CHIP} bg-accent/12 text-accent`}>你</span>,
   backend: <span className={`${CHIP} border border-dashed border-warn/60 text-warn-text`}>需后端</span>,
@@ -76,7 +77,7 @@ function MyIdentity() {
 function OverviewA({ open }: { open(h: HostId): void }) {
   return (
     <>
-      <Header hint="每台主机只有一个所有者。所有者决定设备归谁，你在上面能做什么另算。" tags={<span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />cutex 后端 · 每台主机</span>} />
+      <Header hint="每台主机只有一个所有者。所有者决定设备归谁，你在上面能做什么另算。" tags={<span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME} · 每台主机</span>} />
       <MyIdentity />
       <Section title="各主机的所有者" hint="只能在那台主机本机更换所有者。">
         <div className="-mx-4 grid grid-cols-[1.2fr_1fr_1.6fr_auto] items-center gap-x-3 border-b border-border/70 bg-win px-4 py-1.5 text-caption/[inherit] text-subtle">
@@ -207,7 +208,7 @@ function HostB({ host, setHost }: { host: HostId; setHost(h: HostId): void }) {
             </SettingRow>
           </>
         ) : (
-          <p className="py-3 text-xs text-subtle">只能在 {h.id} 本机更换所有者（在那台电脑上打开 Cutex，或运行 cutex human owner set-person）。</p>
+          <p className="py-3 text-xs text-subtle">只能在 {h.id} 本机更换所有者（在那台电脑上打开 {APP_NAME}，或运行 {coreCommand()} human owner set-person）。</p>
         )}
       </Section>
     </>

@@ -90,14 +90,14 @@ describe("font picker previews", () => {
 });
 
 describe("中文字体包 row", () => {
-  it("one row in the 字体 card: status and size, 删除 once any is installed, the two links", async () => {
+  it("one quiet line (owner 2026-12-17): status and size, and 导入 / 打开文件夹 / 删除 inside 管理", async () => {
     const host = await mount(h(section.FontPackRow));
-    const html = host.innerHTML;
     expect(host.querySelector("#settings-fontPack")).not.toBeNull();
-    expect(html).toContain("appearance.fontPack.import");
-    expect(html).toContain("appearance.fontPack.openFolder");
     expect(host.querySelector("[data-font-pack-status]")!.getAttribute("data-font-pack-status")).toBe("partial");
-    expect(html).toContain("appearance.fontPack.removeShort");
+    expect(host.innerHTML).not.toContain("appearance.fontPack.removeAll");
+    await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "appearance.fontPack.manage")!.click());
+    const menu = [...document.body.querySelectorAll("[data-popover] button")].map((b) => b.textContent ?? "");
+    for (const label of ["appearance.fontPack.download", "appearance.fontPack.import", "appearance.fontPack.openFolder", "appearance.fontPack.removeAll"]) expect(menu.some((m) => m.startsWith(label))).toBe(true);
     // No list of families any more.
     expect(host.querySelectorAll("[data-font-pack]")).toHaveLength(0);
   });

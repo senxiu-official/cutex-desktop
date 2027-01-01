@@ -1,11 +1,11 @@
 // 主管改成员设置 in a member's timeline (shared/memberSettings.ts; owner 2026-12-02): one compact row per change — who,
-// what, before → after, when it applies — and the owner's 撤销 for a Director's applied change. A request cutex could
+// what, before → after, when it applies — and the owner's 撤销 for an applied Director or assistant change. A request cutex could
 // not confirm is a row of its own look (结果未确认) with nothing to undo; an owner's undo is a row saying what went back.
 import { useState } from "react";
-import { LoaderCircle, SlidersHorizontal } from "lucide-react";
 import { memberSettingsUndoable, type MemberSettingKey, type MemberSettingsRecord } from "../../../shared/memberSettings";
 import { apiFor } from "../bridge";
 import { useI18n, type MessageKey } from "../i18n";
+import { gptFamilyLabel } from "../lib/modelDisplay";
 import { effortName } from "../lib/effortDisplay";
 import { featuresOf, sidebarOf, useApp } from "../store";
 import { isOwnerFeatures } from "../../../shared/users";
@@ -18,6 +18,7 @@ type T = ReturnType<typeof useI18n>["t"];
 
 function valueText(t: T, key: MemberSettingKey, value: string | null): string {
   if (value === null) return t("projects.memberSettings.unset");
+  if (key === "model") return gptFamilyLabel(value) ?? value;
   if (key === "reasoningEffort") return effortName(t, value);
   if (key === "serviceTier") return SPEED[value] ? t(SPEED[value] as MessageKey) : value;
   return value;
@@ -57,7 +58,8 @@ export function MemberSettingsRow({ record, all, hostId, sessionId }: { record: 
       setBusy(false);
     }
   };
-  const who = record.actor.kind === "owner" ? t("projects.memberSettings.you") : t("projects.memberSettings.director", { name: actorName });
+  const actorLabel = record.actor.kind === "personalAssistant" ? "projects.memberSettings.assistant" : "projects.memberSettings.director";
+  const who = record.actor.kind === "owner" ? t("projects.memberSettings.you") : t(actorLabel, { name: actorName }).trim();
   const lead = isUndo ? t("projects.memberSettings.undid", { who }) : unknown ? t("projects.memberSettings.requested", { who }) : t("projects.memberSettings.changed", { who });
   const at = new Date(record.changedAt);
   const time = Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -67,10 +69,11 @@ export function MemberSettingsRow({ record, all, hostId, sessionId }: { record: 
       data-member-settings={record.eventId}
       data-member-settings-outcome={record.outcome}
     >
-      <SlidersHorizontal size={12} className="shrink-0 text-subtle" />
+      <Icon name="options" size="xs" className="shrink-0 text-subtle" />
       <span className="text-foreground">{lead}</span>
       {changeParts(t, record).map((p) => (
-        <span key={p.key} className="whitespace-nowrap" data-member-settings-change={p.key}>
+        <span key={p.key} className="whitespace-nowrap" data-member-settings-change={p.key}
+          title={p.key === "model" ? [record.changes.model?.before, record.changes.model?.after].filter(Boolean).join(" → ") : undefined}>
           <span className="text-subtle">{p.label}</span> {p.from} <Icon name="to" size="xs" inline className="text-subtle" /> <span className="text-foreground">{p.to}</span>
         </span>
       ))}
@@ -91,7 +94,7 @@ export function MemberSettingsRow({ record, all, hostId, sessionId }: { record: 
           className="ml-auto flex items-center gap-1 rounded px-1 text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none disabled:opacity-50"
           data-member-settings-undo=""
         >
-          {busy && <LoaderCircle size={11} className="animate-spin" />}
+          {busy && <Icon name="loading" size="xs" className="animate-spin" />}
           {t("projects.memberSettings.undo")}
         </button>
       )}

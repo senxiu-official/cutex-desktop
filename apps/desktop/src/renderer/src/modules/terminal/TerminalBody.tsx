@@ -3,19 +3,21 @@
 // over, and the card's ＋. Closing the tab ends the PTY (index.ts onClose); moving, maximising or
 // hiding the column only moves the view (the instance layer never remounts it).
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { useModuleHostGate } from "../../lib/hostGatingView";
 import type { SideBodyProps } from "../slots";
-import { adoptTerminals, createTerminal, refreshList, scopeOfBinding, useTerminals } from "./terminals";
+import { adoptTerminals, createTerminal, refreshList, scopeOfBinding, terminalApi, useTerminals } from "./terminals";
+import { terminalInputOf } from "./codeRun";
 import { TERMINAL, type TerminalState } from "./terminalState";
-import { btn } from "../../components/Button";
+import { btn, PANE_ICON_GHOST } from "../../components/Button";
 
 // xterm.js stays out of the main bundle until a PTY is shown.
 const XtermView = lazy(() => import("./XtermView").then((m) => ({ default: m.XtermView })));
 const XTERM_PLACEHOLDER = <div className="h-full min-h-0 w-full flex-1 bg-background" />;
 
-const BTN = "press-icon flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground";
+/** A pane header's icon button (components/Button; UI audit P1-10). */
+const BTN = PANE_ICON_GHOST;
 
 /** A PTY that ended / that the daemon no longer has: say so, offer a new one or closing the tab. */
 function Ended({ props, code, gone }: { props: SideBodyProps<TerminalState>; code: number | null; gone: boolean }) {
@@ -64,7 +66,7 @@ function PtyBody({ props, terminalId }: { props: SideBodyProps<TerminalState>; t
 // Placeholders run once per id (StrictMode mounts effects twice; the run outlives a remount).
 const runs = new Map<string, Promise<void>>();
 
-function PendingBody({ props, pending, adopt }: { props: SideBodyProps<TerminalState>; pending: string; adopt: boolean }) {
+function PendingBody({ props, pending, adopt, line }: { props: SideBodyProps<TerminalState>; pending: string; adopt: boolean; line?: string }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const latest = useRef(props);
@@ -79,6 +81,8 @@ function PendingBody({ props, pending, adopt }: { props: SideBodyProps<TerminalS
       if (adopt && (await adoptTerminals(hostId, scope, openOne)) > 0) return;
       const created = await createTerminal(hostId, scope);
       openOne(created.terminalId);
+      // A script run from its preview: the confirmed line, as ▶ 运行 types a code block (codeRun terminalInputOf).
+      if (line) await terminalApi(hostId).terminalInput(created.terminalId, terminalInputOf(line));
     })().then(
       () => latest.current.close(),
       (e: unknown) => setError(e instanceof Error ? e.message : String(e)),
@@ -114,7 +118,7 @@ export function TerminalBody(props: SideBodyProps<TerminalState>) {
       </p>
     );
   const state = props.instance.state;
-  if ("pending" in state) return <PendingBody props={props} pending={state.pending} adopt={state.adopt} />;
+  if ("pending" in state) return <PendingBody props={props} pending={state.pending} adopt={state.adopt} line={state.run} />;
   return <PtyBody props={props} terminalId={state.terminalId} />;
 }
 
@@ -122,8 +126,8 @@ export function TerminalBody(props: SideBodyProps<TerminalState>) {
 export function TerminalActions(props: SideBodyProps<TerminalState>) {
   const { t } = useI18n();
   return (
-    <button onClick={() => props.open(TERMINAL, { create: true }, { focus: true })} title={t("terminal.new")} aria-label={t("terminal.new")} className={BTN}>
-      <Plus size={13} />
+    <button onClick={() => props.open(TERMINAL, { create: true }, { focus: true })} data-tip={t("terminal.new")} aria-label={t("terminal.new")} className={BTN}>
+      <Icon name="add" />
     </button>
   );
 }

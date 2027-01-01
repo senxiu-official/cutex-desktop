@@ -3,6 +3,7 @@
 // do, and from where), 连接, 用户, 登录设备, 别的主机, 接入方式. A: the host list on top of the page (grouped,
 // 添加主机; click = show that host below); B: the host only in the header picker, the multi-host desktop
 // settings moved to 通用. Mock data only.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { ChevronDown, Copy, Laptop, Monitor, Plus, Server, ShieldCheck, Smartphone } from "lucide-react";
 import { Button, Section, Segmented, SettingRow, Toggle } from "../components/settings/Form";
@@ -11,7 +12,7 @@ const CHIP = "inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-ca
 const T = {
   local: <span className={`${CHIP} bg-surface-2 text-muted`}><Monitor size={11} />本地桌面应用</span>,
   mixed: <span className={`${CHIP} bg-surface-2 text-muted`}>混合设置</span>,
-  host: (picker: ReactNode) => <span className={`${CHIP} bg-accent/12 pr-0.5 text-accent`}><Server size={11} />cutex 后端 ·{picker}</span>,
+  host: (picker: ReactNode) => <span className={`${CHIP} bg-accent/12 pr-0.5 text-accent`}><Server size={11} />{CORE_NAME} ·{picker}</span>,
   self: <span className={`${CHIP} bg-accent/12 text-accent`}>此设备</span>,
   you: <span className={`${CHIP} bg-accent/12 text-accent`}>你</span>,
   full: <span className={`${CHIP} bg-surface-2 text-muted`}>完全控制</span>,
@@ -66,7 +67,7 @@ const Hint = ({ text, tag }: { text: string; tag: ReactNode }) => (
     <span className="mt-1.5 flex gap-1.5">{tag}</span>
   </>
 );
-const HOST_TAG = <span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />cutex 后端</span>;
+const HOST_TAG = <span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME}</span>;
 
 function HostPicker({ host, setHost }: { host: HostId; setHost(h: HostId): void }) {
   const [open, setOpen] = useState(false);
@@ -100,7 +101,7 @@ function MePage() {
           <Button onClick={() => {}}><span className="inline-flex items-center gap-1"><Copy size={12} />复制公钥</span></Button>
         </SettingRow>
       </Section>
-      <Section title="各主机上的权限" hint={<Hint text="点击主机可打开其设置。" tag={<span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />cutex 后端 · 每台主机</span>} />}>
+      <Section title="各主机上的权限" hint={<Hint text="点击主机可打开其设置。" tag={<span className={`${CHIP} bg-accent/12 text-accent`}><Server size={11} />{CORE_NAME} · 每台主机</span>} />}>
         {HOSTS.map((h) => (
           <div key={h.id} className="-mx-4 flex items-center gap-2 border-b border-border px-4 py-2.5 last:border-b-0">
             <Dot on={h.online} />
@@ -120,7 +121,7 @@ function MePage() {
 
 // ---- 主机 ----
 
-function HostList({ host, setHost, hint = "运行 cutex 的电脑。选择一台，下方显示其设置。" }: { host: HostId; setHost(h: HostId): void; hint?: string }) {
+function HostList({ host, setHost, hint = `运行 ${CORE_NAME} 的电脑。选择一台，下方显示其设置。` }: { host: HostId; setHost(h: HostId): void; hint?: string }) {
   const row = (h: MockHost) => (
     <button
       key={h.id}
@@ -168,7 +169,7 @@ function HostInfoCard({ h }: { h: MockHost }) {
       >
         {h.self || h.via.startsWith("SSH") ? <Button onClick={() => {}}>更换主人…</Button> : <span className="text-xs text-subtle">需通过 SSH 连接才能更换 <button type="button" className="ml-1 text-accent hover:underline">改用 SSH 连接…</button></span>}
       </SettingRow>
-      <SettingRow agents="none" source="local" label="cutex 版本"><span className="font-mono text-xs text-muted">{h.online ? "r245 · 0.1.5" : "r240 · 0.1.4（上次连接时）"}</span></SettingRow>
+      <SettingRow agents="none" source="local" label={`${CORE_NAME} 版本`}><span className="font-mono text-xs text-muted">{h.online ? "r245 · 0.1.5" : "r240 · 0.1.4（上次连接时）"}</span></SettingRow>
       <SettingRow agents="none" source="local" label="系统"><span className="text-xs text-muted">{h.self ? "Windows 11" : "Linux · Ubuntu 24.04"}</span></SettingRow>
       <SettingRow agents="none" source="local" label="监听地址" hint="通过设备令牌连接时只读">
         <span className="font-mono text-xs text-muted">127.0.0.1:24270 · Tailscale 100.64.0.7</span>
@@ -196,7 +197,7 @@ function ConnectionCard({ h }: { h: MockHost }) {
   const how = h.self ? "本机" : h.via === "设备令牌" ? "设备令牌" : h.via.replace("SSH 登录 ", "SSH：");
   return (
     <Section title="本地桌面应用连接" hint={<Hint text="这台电脑连接这台主机的方式。" tag={T.local} />}>
-      <SettingRow agents="none" source="local" label={how} hint={h.self ? "直接连接本机的 cutex" : h.via === "设备令牌" ? "lab-gpu.tail-net:24270 · 使用配对时领取的令牌" : "经 SSH 隧道连接 127.0.0.1:24270"}>
+      <SettingRow agents="none" source="local" label={how} hint={h.self ? `直接连接本机的 ${CORE_NAME}` : h.via === "设备令牌" ? "lab-gpu.tail-net:24270 · 使用配对时领取的令牌" : "经 SSH 隧道连接 127.0.0.1:24270"}>
         <span className="flex gap-1.5">
           <Button onClick={() => {}}>测试</Button>
           {!h.self && <Button onClick={() => {}}>编辑</Button>}
@@ -222,7 +223,7 @@ function ManageCards({ h, noUsers }: { h: MockHost; noUsers?: boolean }) {
       {!noUsers && <UsersCards h={h} />}
       <Section
         title="主机互联"
-        hint={<Hint text="与这台主机互联的其他 cutex 主机，可以互相委托任务。权限取决于绑定的用户，在「用户」中设置。" tag={HOST_TAG} />}
+        hint={<Hint text={`与这台主机互联的其他 ${CORE_NAME} 主机，可以互相委托任务。权限取决于绑定的用户，在「用户」中设置。`} tag={HOST_TAG} />}
         actions={h.self || h.via.startsWith("SSH") ? <Button onClick={() => {}}><span className="inline-flex items-center gap-1"><Plus size={12} />添加互联主机</span></Button> : undefined}
       >
         <SettingRow agents="none" source="local" label={h.id === "host-b" ? "host-a" : "host-b"} hint="绑定用户：Sam · 上次委托：今天 16:40">
@@ -348,7 +349,7 @@ function UserDetail({ h, u, back }: { h: MockHost; u: MockUser; back(): void }) 
         ))}
       </Section>
       {!u.root && (
-        <Section title="互联的主机" hint="以该用户的权限与这台主机互联的 cutex 主机。">
+        <Section title="互联的主机" hint={`以该用户的权限与这台主机互联的 ${CORE_NAME} 主机。`}>
           {(u.peers ?? []).length === 0 && <p className="py-3 text-xs text-subtle">暂无</p>}
           {(u.peers ?? []).map((p) => (
             <SettingRow agents="none" source="local" key={p} label={p} hint="接收委托等设置位于「主机 → 主机互联」">
@@ -441,7 +442,7 @@ function HostListPage({ setHost, go }: { setHost(h: HostId): void; go(): void })
   return (
     <>
       <Header hint="本机连接的所有主机，以及适用于所有主机的桌面设置。" tags={T.local} />
-      <HostList host={"" as HostId} setHost={(h) => (setHost(h), go())} hint="运行 cutex 的电脑。点击一台可打开其「主机」页。" />
+      <HostList host={"" as HostId} setHost={(h) => (setHost(h), go())} hint={`运行 ${CORE_NAME} 的电脑。点击一台可打开其「主机」页。`} />
       <Section title="分组" hint="在标题栏选择分组后，仅显示组内的主机。" actions={<Button onClick={() => {}}>新建分组</Button>}>
         <SettingRow agents="none" source="local" label="工作" hint="host-a · host-b"><Button onClick={() => {}}>编辑</Button></SettingRow>
       </Section>

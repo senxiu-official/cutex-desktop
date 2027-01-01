@@ -10,11 +10,13 @@ export { ProfileSessionSwitch } from "./ProfileSessionSwitch";
 // Writes apply to newly launched runtimes.
 import { ProfileAccountBadge } from "../ProfileAccountBadge";
 import { useEffect, useRef, useState } from "react";
-import { BadgeCheck, Bot, Camera, KeyRound, MoreHorizontal } from "lucide-react";
+import { BadgeCheck, KeyRound } from "lucide-react";
 import type { AgentTurnQuestions, CutexRefusal, ProfileDetail, ProfileItem, ProfileModelsView, ProfilePatch, QuotaConfigView, QuotaGauge } from "../../../../shared/ipc";
+import { retainProfileFingerprints } from "../../../../shared/profileIsolation";
 import { bridge } from "../../bridge";
 import { useApp } from "../../store";
 import { useI18n, type MessageKey } from "../../i18n";
+import { credentialFailureText } from "../../lib/credentialFailure";
 import { ARMED_FORM_BUTTON, ARMED_FRAME, useArmed } from "../../lib/armedConfirm";
 import { useSettingsDraft } from "../../lib/settingsDrafts";
 import { claudeAccountPatch, claudeAccountRowShown, storedClaudeAccount } from "../../lib/claudeAccounts";
@@ -24,7 +26,7 @@ import { PROFILE_FAMILY_FEATURE, refusalText } from "../../lib/profileCreate";
 /** cutex: the per-profile `toolSchemaCompat` switch (off | strict). */
 const PROFILE_TOOL_SCHEMA_COMPAT_FEATURE = "profile-tool-schema-compat";
 import { defaultableState, fieldEditable, fieldOffered, headerPlan, isAcpKind, MAX_PLAN_LABEL_CHARS, planLabelPatch, planLabelReset, planLabelResettable, PROFILE_AGENT_FEATURES, PROFILE_FEATURES, profileKind, sessionsUsingProfile, type ProfileKind } from "../../lib/profileKind";
-import { baseUrlState, urlRegion, validBaseUrl } from "../../lib/profilePresets";
+import { baseUrlState, maskBaseUrlDraft, urlRegion, validBaseUrl } from "../../lib/profilePresets";
 import { privateChatgptProfile } from "../../lib/privateChatgptProfile";
 import { useProfileLooksSynced } from "../../lib/profileLooks";
 import { ProfileProviderSummary } from "./ProfileProviderSummary";
@@ -34,7 +36,7 @@ import { prepareProfilePortraitPatch, profilePortraitThemeProblem, type ProfileP
 import { heldBlockedStyle, holdBlockedStyle, portraitProblemText, releaseBlockedStyle, styleDraftRevision } from "../../lib/portraitThemeDraft";
 import { usePortraitThemes } from "../../lib/portraitThemes";
 import { setProfileAvatar, useHostKey } from "../../lib/profileAvatar";
-import { INTRO_PORTRAIT_TOO_LARGE, introPortraitProblem, prepareIntroPortrait, setIntroAppearance, type IntroDraft } from "../../lib/introAppearance";
+import { setIntroAppearance, type IntroDraft } from "../../lib/introAppearance";
 import { headerExtras, profileKindLabel } from "../../lib/profileCards";
 import { cachedProfile, loadProfileSnapshot, updateCachedProfile } from "../../lib/profileSnapshot";
 import { useProfilePresets } from "../../lib/useProfilePresets";
@@ -45,7 +47,7 @@ import { ProfileAvatar } from "../ProfileAvatar";
 import { AccountRows } from "./AccountSection";
 import { PROFILE_AUTO_PICK_FEATURE, providerTermsUrl } from "../../../../shared/profileAutoPick";
 import { api as appApi } from "../../bridge";
-import { Button, DefaultableToggleRow, HintAction, InfoTip, Loading, NumberField, SettingRow, Section, SettingsGroup, Segmented, TextInput, Toggle, RowGroup } from "./Form";
+import { Button, DefaultableToggleRow, ErrorNote, HintAction, InfoTip, Loading, NumberField, SettingRow, Section, SettingsGroup, Segmented, TextInput, Toggle, RowGroup } from "./Form";
 import { ClaudeAccountRow } from "./ProfileClaudeAccount";
 import { ComponentNotice } from "../ComponentCard";
 import { CLAUDE_RUNTIME_COMPONENT } from "../../lib/componentCard";
@@ -58,12 +60,14 @@ import { ImageHistoryTrimRow } from "./ImageHistoryTrimRow";
 import { IMAGE_HISTORY_TRIM_FEATURE, sameImageHistoryTrim } from "../../../../shared/imageHistoryTrim";
 import { ProfileAppearance } from "./ProfileAppearance";
 import { ProfilePictureCrop } from "./ProfilePictureCrop";
+import { supportsAccountCleanup } from "../../lib/accountCleanup";
 import { ProfileInUse } from "./ProfileInUse";
 import type { DeleteProfileOptions } from "../../lib/profileRefs";
 import { OfficialQuotaSection, QuotaConfigSection } from "./ProfileQuota";
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetLoadQuota, useTargetQuotas, useTargetSelect, useTargetSidebar } from "../../lib/targetHost";
 import { BrowserProfileTools } from "./ProfileBrowserTools";
 import { ProfileProxy, ProfileProxySummary } from "./ProfileProxy";
+import { ProfileIsolation } from "./ProfileIsolation";
 import { ClaudeCodeSourceRows, ClaudeSkillsImportRow } from "./ProfileClaudeCode";
 import { AcpRuntimeCard } from "../DshRuntimeCard";
 import { ACP_RUNTIME_INFO } from "../../lib/acpRuntimes";
@@ -73,14 +77,14 @@ import { ProfileVariantsSection } from "./ProfileVariantsSection";
 import { variantsOn } from "@cutex-desktop/cutex-client/models";
 import { Tag } from "../../components/Tag";
 import { cleanAppearanceChanges, ProfileAppearanceSyncError, useProfileLinkAppearance } from "../../lib/profileLinkAppearance";
-import { Icon } from "@cutex-desktop/ui-icons";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
 export function KindIcon({ kind, size = 13 }: { kind: ProfileKind; size?: number }) {
-  const Icon = kind === "apiKey" ? KeyRound : kind === "claude" || isAcpKind(kind) ? Bot : BadgeCheck;
+  const Icon = kind === "apiKey" ? KeyRound : kind === "claude" || isAcpKind(kind) ? ICONS.accountLogin : BadgeCheck;
   return <Icon size={size} strokeWidth={1.75} className="shrink-0 text-subtle" />;
 }
 
@@ -98,7 +102,7 @@ function HeaderGauge({ gauge: g, view }: { gauge: QuotaGauge; view: QuotaView })
         <span className="text-muted">—</span>
       ) : (
         <>
-          <GaugeBar ratio={fill} view={view} className="h-1.5 w-20" />
+          <GaugeBar ratio={fill} view={view} gauge={g} className="h-1.5 w-20" />
           <span className="shrink-0 text-foreground">{t(quotaTextKey(view), { percent: Math.round(fill * 100) })}</span>
           {reset && <span className="shrink-0 text-subtle">{t("composer.quota.resets", { in: reset })}</span>}
         </>
@@ -173,16 +177,17 @@ function Overview({ detail, livePlan, patch, set, picture, onPicture, isDefault,
       /* the list keeps showing the old default */
     }
   };
-  const canDelete = features.has(PROFILE_FEATURES.delete);
+  const cleanup = supportsAccountCleanup(features);
+  const canDelete = cleanup || features.has(PROFILE_FEATURES.delete);
   const more = (el: HTMLElement) =>
     openMenuFrom(el, [
       { label: t("agent-config.profile.duplicate"), disabled: !features.has(PROFILE_FEATURES.duplicate), hint: features.has(PROFILE_FEATURES.duplicate) ? undefined : needsCutex, onSelect: onDuplicate },
       {
-        label: t("agent-config.profile.delete"),
+        label: t(cleanup ? "accountCleanup.title" : "agent-config.profile.delete"),
         danger: true,
-        disabled: !canDelete || isDefault,
-        hint: canDelete ? (isDefault ? t("agent-config.profile.deleteDefault") : undefined) : needsCutex,
-        onSelect: () => setArmed(true),
+        disabled: !canDelete || (!cleanup && isDefault),
+        hint: canDelete ? (!cleanup && isDefault ? t("agent-config.profile.deleteDefault") : undefined) : needsCutex,
+        onSelect: cleanup ? () => void onDelete() : () => setArmed(true),
       },
     ]);
   const confirmDelete = () => {
@@ -190,14 +195,14 @@ function Overview({ detail, livePlan, patch, set, picture, onPicture, isDefault,
     void onDelete().finally(() => (setDeleting(false), setArmed(false)));
   };
   return (
-    <section className={`mb-6 rounded-xl border ${armed ? ARMED_FRAME : "border-card-border bg-surface"}`}>
+    <section className={`mb-6 rounded-card border ${armed ? ARMED_FRAME : "border-card-border bg-surface"}`}>
       {/* Narrow panel (r265 D6): the actions wrap under the name instead of squeezing it to 「ds-fina」. */}
       <div className="flex flex-wrap items-center gap-4 p-4">
         <SettingsGroup agents="none" source={pictureSynced ? "host" : "local"}>
         <button type="button" onClick={onPicture} title={t("settings.profile.picture.change")} className="group relative shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent">
           <ProfileAvatar profile={look} size={52} badge picture={picture} color={color} />
           <span className="absolute inset-0 flex items-center justify-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100">
-            <Camera size={18} strokeWidth={1.75} />
+            <ICONS.avatar size={20} strokeWidth={1.75} />
           </span>
         </button>
         </SettingsGroup>
@@ -237,7 +242,7 @@ function Overview({ detail, livePlan, patch, set, picture, onPicture, isDefault,
             <>
               {!isDefault && <SettingsGroup agents="newAgents" source="host"><Button onClick={() => void makeDefault()}>{t("agent-config.profile.makeDefault")}</Button></SettingsGroup>}
               <button title={t("agent-config.profile.more")} onClick={(e) => more(e.currentTarget)} className="rounded-md border border-border p-1 hover:bg-surface-2">
-                <MoreHorizontal size={14} />
+                <ICONS.more size={14} />
               </button>
             </>
           )}
@@ -250,6 +255,7 @@ function Overview({ detail, livePlan, patch, set, picture, onPicture, isDefault,
           {/* 同一账号 · X 也在用 (042 profile-link): here and on 用量, not in the composer. */}
           <ProfileAccountBadge hostId={targetHost} profile={detail} />
           {observed !== null && <span className="ml-auto text-subtle">{t("composer.quota.observedAt", { at: observedClock(observed) })}</span>}
+          <button type="button" data-quota-link="all" onClick={() => useApp.getState().openSettings("usage")} className={`text-accent hover:underline ${observed === null ? "ml-auto" : ""}`}>{t("quota.link.all")}</button>
         </div>
         <span className="text-subtle">{t("settings.profile.inUse")}</span>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -302,7 +308,7 @@ function AgentBehaviourRows({ detail, kind, patch, set, timing }: { detail: Prof
   const autoPick = features.has(PROFILE_AUTO_PICK_FEATURE) && detail.autoPick !== undefined;
   const termsUrl = providerTermsUrl(detail.providerFamily);
   const delegation = features.has(PROFILE_AGENT_FEATURES.delegationTools);
-  const waitDefault = detail.detail?.delegationWaitDefault ?? kind !== "claude";
+  const waitDefault = detail.detail?.delegationWaitDefault ?? false;
   const wait = defaultableState(patch.delegationWait, detail.detail?.delegationWaitExplicit, waitDefault);
   const questionsStored = detail.agentTurnQuestions ?? detail.detail?.agentTurnQuestions;
   const claudeTools = kind === "claude" && detail.claudeAllowWrite != null;
@@ -334,7 +340,8 @@ function AgentBehaviourRows({ detail, kind, patch, set, timing }: { detail: Prof
          source="host" agents="now"/>
       )}
       {timing === "now" && approval && (
-        <SettingRow source="host" agents="now" label={t("agent-config.profile.agentApproval")} info={t("agent-config.profile.agentApprovalHint")}>
+        <SettingRow source="host" agents="now" label={t("agent-config.profile.agentApproval")} info={t("agent-config.profile.agentApprovalHint")}
+          hint={t("agent-config.profile.agentApprovalSaved")}>
           <Toggle
             checked={patch.agentUseRequiresApproval ?? detail.agentUseRequiresApproval ?? false}
             disabled={!fieldEditable(detail, "agentUseRequiresApproval")}
@@ -424,7 +431,10 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
   // otherwise waits for detail + models + account together, so the page paints once.
   const targetHost = useTargetHostId();
   const [syncAppearance, setSyncAppearance] = useState(true);
-  const [cached] = useState(() => cachedProfile(profile, targetHost));
+  const [cached] = useState(() => {
+    const snapshot = cachedProfile(profile, targetHost);
+    return snapshot?.detail.id === item.id ? snapshot : null;
+  });
   const [detail, setDetailState] = useState<ProfileDetail | null>(cached?.detail ?? null);
   const [models, setModelsState] = useState<ProfileModelsView | null>(cached?.models ?? null);
   const [ready, setReady] = useState(cached !== null);
@@ -432,6 +442,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
   const [quotaDraft, setQuotaDraft] = useState<QuotaConfigView | null>(cached?.quota ?? null);
   const [account, setAccount] = useState(cached?.account);
   const setDetail = (d: ProfileDetail) => (setDetailState(d), updateCachedProfile(profile, { detail: d }, targetHost));
+  const acceptEdit = (d: ProfileDetail) => setDetail(retainProfileFingerprints(detail, d));
   const setModels = (m: ProfileModelsView | null) => (setModelsState(m), updateCachedProfile(profile, { models: m }, targetHost));
   const [patch, setPatch] = useState<ProfilePatch>({});
   /** Picture draft: undefined = unchanged, null = remove (stays on this device; lib/profileAvatar). */
@@ -440,7 +451,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
   const [cropFile, setCropFile] = useState<File | null>(null);
   /** Opening draft (portrait + greeting, lib/introAppearance): saved with the sticky bar like the picture. */
   const [intro, setIntroState] = useState<IntroDraft>({ portrait: undefined, greeting: undefined });
-  const [introError, setIntroError] = useState<"type" | "tooLarge" | "bad" | "full" | null>(null);
+  const [introError, setIntroError] = useState<"full" | null>(null);
   /** Full avatar style: undefined unchanged, null inherit app; saved locally with the sticky bar. A draft this host could not
    *  store (lib/portraitThemeDraft) comes back after a rename remounted the editor. */
   const [avatarTheme, setAvatarThemeState] = useState<AvatarStyle | null | undefined>(() => heldBlockedStyle(targetHost, item.id)?.style);
@@ -457,7 +468,6 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
     setHostThemeProblem(null);
     setAvatarThemeState(next);
   };
-  const introFile = useRef<HTMLInputElement>(null);
   /** Picture drafts save under the focus host's daemon key (lib/profileAvatar); the opening under the edited host (targetHost). */
   const host = useHostKey();
   const [saving, setSaving] = useState(false);
@@ -487,7 +497,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
   const reloadDetail = () => api.getProfile(profile).then(setDetail, (e: unknown) => setError(errorText(e)));
   /** 服务与凭证 / 运行时变体 changed something at once: show cutex's answer, and let the list follow. */
   const afterVariantChange = (next?: ProfileDetail) => {
-    if (next) setDetail(next);
+    if (next) acceptEdit(next);
     void (next ? Promise.resolve() : reloadDetail()).then(() => onChanged());
   };
   useEffect(() => {
@@ -524,8 +534,8 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
     [profile],
   );
 
-  // Unsaved edits, for a window-bar entry that would close a covering Settings (lib/settingsDrafts); set below once known.
-  const leaveDraft = useSettingsDraft();
+  // Report the draft for navigation both within and out of Settings (lib/settingsDrafts).
+  const leaveDraft = useSettingsDraft(undefined, "profile");
   if (error && !detail) return <p className="text-sm text-danger">{error}</p>;
   if (!detail || !ready)
     return (
@@ -585,7 +595,16 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
   };
   /** `true` when everything is saved (a refusal shows on the page). */
   const save = async (): Promise<boolean> => {
-    if (!contextValid) return false;
+    if (saving || !contextValid) return false;
+    // A newer edit during Save & Go keeps the editor open. Only clear fields
+    // that still match the draft we submitted, including on a partial save.
+    const clearSubmitted = () => setPatch((current) => {
+      const remaining = { ...current };
+      for (const key of Object.keys(patch) as (keyof ProfilePatch)[]) {
+        if (Object.is(current[key], patch[key])) delete remaining[key];
+      }
+      return remaining;
+    });
     let body: ProfilePatch = { ...patch };
     // The style draft's revision when this save starts (lib/portraitThemeDraft): checked again when it ends.
     const styleRevision = styleDraftRevision(targetHost, detail.id);
@@ -639,7 +658,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
           delete changedLooks.avatarStyle;
         }
         if ("avatarStyle" in body) noteProfileAvatarStyleSaved(targetHost, { ...next, portraitProblem });
-        setDetail(next);
+        acceptEdit(next);
         name = next.name;
         stored = !portraitProblem || Object.keys(body).some((k) => k !== "avatarStyle");
       }
@@ -681,7 +700,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
         if (!saved) {
           setIntroError("full");
           setStatus(null);
-          setPatch({});
+          clearSubmitted();
           if (name !== profile) onChanged(name);
           setSaving(false);
           return false;
@@ -689,15 +708,19 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
       }
       if (syncLooks && Object.keys(changedLooks).length) await linkedAppearance.saved(changedLooks, syncAppearance);
       setIntroState({ portrait: undefined, greeting: undefined });
-      setPatch({});
+      clearSubmitted();
       setStatus(stored ? t("agent-config.profile.savedNext") : null);
+      // Following a successful rename selects this same account under its new
+      // name before React commits the cleared patch.
+      if (name !== profile) leaveDraft.current = { ...leaveDraft.current, dirty: false };
       if (name === profile) api.profileModels(profile).then(setModels, () => {});
       onChanged(name !== profile ? name : undefined);
-      return true;
+      return !themeProblem;
     } catch (e) {
-      setError(e instanceof ProfileAppearanceSyncError ? t(`settings.profile.link.appearance.${e.kind}`) : portraitErrorText(errorText(e)) ?? errorText(e));
+      const message = credentialFailureText(e, t) ?? errorText(e);
+      setError(e instanceof ProfileAppearanceSyncError ? t(`settings.profile.link.appearance.${e.kind}`) : portraitErrorText(message) ?? message);
       // PATCH is all-or-nothing: the account was not saved either; say so next to the select.
-      if ("claudeAccount" in body) setAccountError(errorText(e));
+      if ("claudeAccount" in body) setAccountError(message);
       return false;
     } finally {
       finishAppearanceEdit();
@@ -717,7 +740,8 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
   // Base URL: official or custom by the URL's host (lib/profilePresets), never by the provider's name —
   // a provider called "GLM" on a third-party relay is custom. Always editable (cutex: `providerOptions`).
   const draftUrl = patch.providerBaseUrl !== undefined ? (patch.providerBaseUrl ?? "") : (storedUrl ?? "");
-  const url = baseUrlState(draftUrl, presets, { stored: storedUrl, family: detail.providerFamily });
+  const urlInvalid = !!patch.providerBaseUrl?.trim() && !validBaseUrl(draftUrl);
+  const url = baseUrlState(urlInvalid ? storedUrl : draftUrl, presets, { stored: storedUrl, family: detail.providerFamily });
   const urlEditable = fieldEditable(detail, "providerOptions") && fieldEditable(detail, "providerBaseUrl");
   const urlPreset = url.preset ? [url.preset.label, urlRegion(draftUrl) && t(`agent-config.profile.region.${urlRegion(draftUrl)!}`)].filter(Boolean).join(" · ") : "";
   const urlHint = url.official
@@ -764,28 +788,6 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
         }}
       />
       {cropFile && <ProfilePictureCrop file={cropFile} onCancel={() => setCropFile(null)} onConfirm={(p) => { setStatus(null); setPicture(p); setCropFile(null); }} />}
-      {/* The opening portrait: no cropper — the longest edge is scaled to ≤ 1024 px (lib/introAppearance). */}
-      <input
-        ref={introFile}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (!f) return;
-          const problem = introPortraitProblem(f);
-          if (problem) {
-            setIntroError(problem);
-            return;
-          }
-          setIntroError(null);
-          prepareIntroPortrait(f).then(
-            (url) => setIntro({ portrait: url }),
-            (e: unknown) => setIntroError(e instanceof Error && e.message === INTRO_PORTRAIT_TOO_LARGE ? "tooLarge" : "bad"),
-          );
-        }}
-      />
       {kind === "claude" && <ComponentNotice name={CLAUDE_RUNTIME_COMPONENT} hostId={targetHost} className="mb-3" />}
       {isAcpKind(kind) && features.has(ACP_RUNTIME_INFO[kind].capability) && <AcpRuntimeCard runtime={kind} hostId={targetHost} />}
       <Overview
@@ -855,7 +857,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
                 agents="next" label="Base URL"
                 hint={
                   <>
-                    {urlHint}
+                    {urlInvalid ? <ErrorNote>{t("agent-config.profiles.new.error.baseUrlInvalid")}</ErrorNote> : urlHint}
                     {url.restore && urlEditable && (
                       <HintAction title={url.restore} onClick={() => setOrDrop("providerBaseUrl", url.restore, storedUrl)}>
                         {t("agent-config.profile.restoreOfficial")}
@@ -868,6 +870,8 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
                   mono
                   width="w-80"
                   value={draftUrl}
+                  type={maskBaseUrlDraft(draftUrl) ? "password" : "text"}
+                  invalid={urlInvalid}
                   disabled={!urlEditable}
                   placeholder={url.preset?.baseUrl ?? "https://example.com/v1"}
                   onChange={(v) => setOrDrop("providerBaseUrl", v, storedUrl ?? "")}
@@ -950,7 +954,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
                     profile: patch.claudeCompaction !== undefined ? patch.claudeCompaction : (detail.claudeCompaction ?? null),
                     error: detail.detail?.claudeCompactionModelsError,
                     disabled: !fieldEditable(detail, "claudeCompactionModels"),
-                    onDetail: setDetail,
+                    onDetail: acceptEdit,
                   }
                 : undefined
             }
@@ -974,7 +978,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
       )}
 
       {(!isAcpKind(kind) || kind === "antigravity") && <div id="profile-quota">
-        {kind === "apiKey" ? <QuotaConfigSection profile={profile} name={detail.name} draft={quotaDraft} setDraft={setQuotaDraft} /> : <OfficialQuotaSection profile={profile} name={detail.name} claude={kind === "claude"} gemini={kind === "antigravity"} />}
+        {kind === "apiKey" ? <QuotaConfigSection profile={profile} name={detail.name} draft={quotaDraft} setDraft={setQuotaDraft} account={{ id: detail.id, cliKind: detail.cliKind }} /> : <OfficialQuotaSection profile={profile} name={detail.name} claude={kind === "claude"} gemini={kind === "antigravity"} account={{ id: detail.id, cliKind: detail.cliKind }} />}
       </div>}
 
       <Section id="profile-tools"   title={t("settings.profileIa.toolsPermissions" as MessageKey)} hint={t("settings.profileIa.hostProfileDraft" as MessageKey, { name: detail.name })}>
@@ -998,11 +1002,12 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
           <BrowserProfileTools key={profile} profile={profile} name={detail.name} />
 
       </Section>
-      <ProfileProxy key={`proxy:${profile}`} profile={profile} detail={detail} onSaved={setDetail} />
+      <ProfileProxy key={`proxy:${profile}`} profile={profile} detail={detail} onSaved={acceptEdit} />
+      <ProfileIsolation detail={detail} />
 
       {/* Looks last (review UI-04): account and connection come first, a new profile is signed in before it is styled. */}
       <div id="profile-appearance">
-        <ProfileAppearance detail={detail} patch={patch} set={set} host={targetHost} picture={picture} setPicture={(p) => (setStatus(null), setPicture(p))} onPicture={() => pictureFile.current?.click()} intro={intro} setIntro={setIntro} onIntroPortrait={() => introFile.current?.click()} introError={introError} theme={avatarTheme} setTheme={(v) => (setStatus(null), setAvatarTheme(v))} themeProblem={shownThemeProblem} linked={{ state: linkedAppearance, checked: syncAppearance, onChecked: setSyncAppearance }} />
+        <ProfileAppearance detail={detail} patch={patch} set={set} host={targetHost} picture={picture} setPicture={(p) => (setStatus(null), setPicture(p))} onPicture={() => pictureFile.current?.click()} intro={intro} setIntro={setIntro} introError={introError} theme={avatarTheme} setTheme={(v) => (setStatus(null), setAvatarTheme(v))} themeProblem={shownThemeProblem} linked={{ state: linkedAppearance, checked: syncAppearance, onChecked: setSyncAppearance }} />
       </div>
 
       {kind === "apiKey" && (
@@ -1037,7 +1042,7 @@ export function ProfileEditor({ profile, item, isDefault, refusal, onChanged, on
           {error && <span className="truncate text-xs text-danger" title={error}>{error}</span>}
           <span className="ml-auto flex gap-2">
             {dirty && <Button onClick={revert}>{t("agent-config.profile.revert")}</Button>}
-            {dirty && <Button primary disabled={saving || !contextValid} onClick={() => void save()}>{t("settings.save")}</Button>}
+            {dirty && <Button primary disabled={saving || !contextValid || urlInvalid} onClick={() => void save()}>{t("settings.save")}</Button>}
           </span>
         </div>
       )}

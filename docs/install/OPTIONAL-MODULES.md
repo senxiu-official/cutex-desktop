@@ -1,59 +1,33 @@
 # Optional desktop modules
 
 Open **Settings → Modules** (设置 → 模块) and turn on the features you use. The switch applies
-to this desktop. Host requirements refer to the machine running cutex that the desktop connects to.
+to this desktop. Host requirements refer to the machine running TethysUNE Core that the desktop connects to.
 See the [installation guide](AGENT-INSTALL.md) to set up a host.
 
 | Module | Use it when |
 |---|---|
-| [Claude Science](#claude-science) | You want to open one or more Claude Science accounts hosted as Cutex services. |
-| [NCI remote jobs](#nci-remote-jobs) | You submit PBS jobs on the NCI Gadi supercomputer and want Cutex to track them. |
+| [NCI remote jobs](#nci-remote-jobs) | You submit PBS jobs on the NCI Gadi supercomputer and want TethysUNE to track them. |
 | [WhatsApp](#whatsapp) | You want service notifications from your own WhatsApp Web tab. |
-| [Baidu Netdisk](#baidu-netdisk) | You want to browse and download files from a Baidu Netdisk account on a supported Cutex host. |
+| [Baidu Netdisk](#baidu-netdisk) | You want to browse and download files from a Baidu Netdisk account on a supported TethysUNE host. |
 
 Modules marked **Optional** start off on new desktop installations. If the module row offers
 **Download**, select it before turning on the module.
-
-## Claude Science
-
-Runs one or more Claude Science accounts side by side on the host. Each account is a cutex managed
-service with its own directory and its own login, opened inside the desktop's browser.
-
-Turn on, in this order:
-
-1. **Browser**: Claude Science opens in the in-app browser. Without it the module says "Opening
-   needs the Browser module".
-2. **Claude Science**.
-
-The host needs:
-
-- **Linux.** cutex runs the account's service command with `sh`, so a Windows host does not work.
-- A cutex with the `services` and `services-login-link` capabilities. Without them the Claude
-  Science entry stays hidden in the sidebar; update cutex.
-- The `claude-science` program installed on the host, by default at `~/.local/bin/claude-science`
-  (each account can name another path). Install it the way Claude Science's own instructions
-  describe; cutex only starts it (`claude-science serve`).
-
-Then open **Claude Science** in the sidebar → **Add account**: a name, an ID, an account directory
-on the host (at most 41 characters; created if missing) and optionally "Share ~/.ssh". Each account
-signs in once, in its own directory, following the page's "First sign-in" steps. Do **not** sign in
-with the login of a cutex Claude Profile: the two would keep invalidating each other's tokens.
 
 ## NCI remote jobs
 
 > This module requires a Linux host with the Job Service component.
 > 本模块需要安装了 Job Service 组件的 Linux 主机。
 
-Use this module to track jobs submitted to Gadi's PBS scheduler. Cutex polls `qstat` with a
+Use this module to track jobs submitted to Gadi's PBS scheduler. TethysUNE Core polls `qstat` with a
 dedicated SSH key limited to that command. Optional PBS notification emails can trigger an earlier
-check. See the [NCI remote jobs reference](https://github.com/senxiu-official/cutex/blob/release/docs/NCI-REMOTE-JOBS.md).
+check. See the [NCI remote jobs reference](https://github.com/senxiu-official/tethys-une-core/blob/release/docs/NCI-REMOTE-JOBS.md).
 
 ### What you need
 
 - **A Linux host.** The Job Service and the Gadi check exist only on Linux; a Windows or macOS host
   cannot run NCI jobs.
-- **cutex with NCI support**: the desktop page says "this cutex has no support" otherwise; update
-  cutex.
+- **TethysUNE Core with NCI support**: otherwise the desktop page says "This host's TethysUNE Core has no
+  NCI remote jobs support (needs a newer Linux TethysUNE Core)."; update TethysUNE Core.
 - **The Job Service component**: the page (or the Jobs page) offers **Install Job Service**; or run
   `cutex component install job-service` on the host.
 - **Your Gadi username** and a project with SU.
@@ -63,8 +37,8 @@ check. See the [NCI remote jobs reference](https://github.com/senxiu-official/cu
   to check what `ssh-keyscan gadi.nci.org.au` prints.
 - **Optional: a mailbox for PBS mail**: a dedicated mailbox with IMAP over TLS (port 993) and an app
   password (e.g. Gmail with 2-step verification). It must receive mail from `pbs.gadi@nci.org.au`
-  directly, because forwarding breaks the signature cutex checks. Choose a mailbox that supports
-  IMAP app passwords. Without a mailbox, cutex checks every 6 hours by default and can check as often
+  directly, because forwarding breaks the signature TethysUNE Core checks. Choose a mailbox that supports
+  IMAP app passwords. Without a mailbox, TethysUNE Core checks every 6 hours by default and can check as often
   as every 30 minutes.
 
 ### Steps
@@ -72,7 +46,7 @@ check. See the [NCI remote jobs reference](https://github.com/senxiu-official/cu
 1. Desktop: **Settings → Modules** → turn on **NCI remote jobs**. Then **Settings → Tools → NCI
    remote jobs**.
 2. If the page asks for it, click **Install Job Service** and wait until it says it is ready.
-3. **① Generate the key on the host.** Click **Generate key**. The private key stays in cutex on the
+3. **① Generate the key on the host.** Click **Generate key**. The private key stays in TethysUNE Core on the
    host and is never shown.
 4. **② On Gadi** (log in as usual: `ssh <username>@gadi.nci.org.au`):
    1. Run `echo $HOME` and type the result into the page (e.g. `/home/123/ab1234`).
@@ -98,7 +72,7 @@ check. See the [NCI remote jobs reference](https://github.com/senxiu-official/cu
 
 If something is wrong, the page shows the reason under ⑥ (for example "Gadi refused the key": check
 the `authorized_keys` line; "Gadi presented a host key you did not pin": check the fingerprints
-again). The private key and the mail password stay in cutex on the host and are never shown again.
+again). The private key and the mail password stay in TethysUNE Core on the host and are never shown again.
 
 To turn it off: **Delete check configuration** under ⑥ and delete the `cutex-qstat` line from Gadi's
 `~/.ssh/authorized_keys`.
@@ -108,7 +82,7 @@ To turn it off: **Delete check configuration** under ⑥ and delete the `cutex-q
 
 On desktop versions with a **WhatsApp** module, turn on **Browser** and **WhatsApp**. Under
 **Settings → Notifications → WhatsApp**, open WhatsApp Web and sign in to your account. Use the module's settings to enable monitoring and choose
-whether notifications show message previews. A supported local Cutex host supplies service notifications.
+whether notifications show message previews. A supported local TethysUNE host supplies service notifications.
 
 ## Baidu Netdisk
 

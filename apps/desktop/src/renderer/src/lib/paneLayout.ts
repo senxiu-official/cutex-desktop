@@ -143,9 +143,13 @@ export interface PaneShelfPage {
   groups: string[];
   name?: string;
   icon?: string;
+  /** The page icon colour (sideLayout SidePage.color, owner 2026-12-16); anything else is dropped on load. */
+  color?: string;
   kept?: boolean;
   /** 在所有对话中显示 (§24.13): a page every conversation's Shelf shows. */
   shared?: boolean;
+  /** A fixed page's home (sideLayout SidePage.fixedHome, e.g. 「我的浏览器」, ChatGPT): kept across restarts (2026-12-05; it was dropped before). */
+  fixedHome?: string;
   rows: PaneRow[];
 }
 
@@ -1109,9 +1113,11 @@ export function toolPartOf(side: SideLayout): ToolPart {
       groups: [...page.groups],
       ...(page.name ? { name: page.name } : {}),
       ...(page.icon ? { icon: page.icon } : {}),
+      ...(page.color ? { color: page.color } : {}),
       ...(page.kept ? { kept: true } : {}),
       ...(page.emptyKind ? { emptyKind: page.emptyKind } : {}),
       ...(page.shared ? { shared: true } : {}),
+      ...(page.fixedHome ? { fixedHome: page.fixedHome } : {}),
       rows: page.cards.map((c) => ({ pane: toolId(c.id), h: c.size })),
     };
   };
@@ -1165,9 +1171,11 @@ export function toolRawOf(part: ToolPart): unknown {
       shelf: shelf.id,
       ...(c.name ? { name: c.name } : {}),
       ...(c.icon ? { icon: c.icon } : {}),
+      ...(c.color ? { color: c.color } : {}),
       ...(c.kept ? { kept: true } : {}),
       ...(c.emptyKind ? { emptyKind: c.emptyKind } : {}),
       ...(c.shared === true ? { shared: true } : {}),
+      ...(typeof c.fixedHome === "string" ? { fixedHome: c.fixedHome } : {}),
       cards: c.rows.map((r) => {
         const pane = part.panes[r.pane];
         return pane ? { id: engineId(r.pane), kind: pane.kind ?? part.instances[pane.active]?.kind, tabs: pane.tabs.map(engineId), active: engineId(pane.active), size: r.h, collapsed: pane.collapsed === true } : null;

@@ -1,7 +1,7 @@
 // Conversation search: native `thread/searchOccurrences` of the open agent's own thread (cutex
 // `thread-search-occurrences`; Codex natives 0.160+, Claude adapters with `threadSearch`).
-import { Search } from "lucide-react";
 import { setGutterPopover } from "../../lib/gutterStore";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { matchesCommand } from "../../lib/keybindings";
 import { useApp } from "../../store";
 import { defineModule, type ModuleContext } from "../slots";
@@ -35,7 +35,7 @@ export default defineModule({
   requires: { capabilities: [THREAD_SEARCH_CAPABILITY] },
   contributes: {
     "conversation.gutter": [
-      { id: SEARCH_GUTTER_ID, side: "left", anchor: "top", order: 90, titleKey: "thread-search.title", icon: Search, agentFeature: "threadSearch", Trigger: SearchTrigger, Body: SearchGutter },
+      { id: SEARCH_GUTTER_ID, side: "left", anchor: "top", order: 90, titleKey: "thread-search.title", icon: ICONS.search, agentFeature: "threadSearch", Trigger: SearchTrigger, Body: SearchGutter },
     ],
   },
   activate,

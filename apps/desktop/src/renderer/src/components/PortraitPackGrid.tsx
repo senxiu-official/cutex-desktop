@@ -22,7 +22,7 @@ function Cell({ picture, size, selected, onPick }: { picture: PortraitPicture; s
   );
 }
 
-export function PortraitPackGrid({ value, onPick, family, columns = 8, size = 36, className = "" }: { value: SessionAvatar | null; onPick(avatar: SessionAvatar): void; family?: PortraitFamily | null; columns?: number; size?: number; className?: string }) {
+export function PortraitPackGrid({ value, onPick, family, columns = 8, size = 36, className = "", aiNote = true }: { value: SessionAvatar | null; onPick(avatar: SessionAvatar): void; family?: PortraitFamily | null; columns?: number; size?: number; className?: string; /** The 「AI 生成…」 line over the grid (false: the caller says it behind an ⓘ). */ aiNote?: boolean }) {
   const doc = useOwnerDocument();
   const { t, locale } = useI18n();
   const { portraitPacks } = useUiPrefs();
@@ -52,7 +52,7 @@ export function PortraitPackGrid({ value, onPick, family, columns = 8, size = 36
   };
   return (
     <div className={`space-y-1.5 ${className}`} data-portrait-packs>
-      <p className="text-xs text-subtle">{t("avatarStyle.portrait.aiGenerated")}</p>
+      {aiNote && <p className="text-xs text-subtle">{t("avatarStyle.portrait.aiGenerated")}</p>}
       <select aria-label={t("info.avatar.packTheme")} value={current.key} onChange={(e) => setShownKey(e.target.value)}
         className="w-full rounded-md border border-border bg-background px-1.5 py-1 text-xs outline-none focus:border-accent">
         {themes.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}

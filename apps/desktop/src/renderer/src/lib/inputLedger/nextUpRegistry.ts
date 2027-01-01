@@ -3,11 +3,13 @@
 // state, label, tooltip, button, effect or exit policy here needs owner / Director approval and a change-log line in that
 // document with a matching REGISTRY_VERSION (the snapshot test fails otherwise).
 // Pure data + pure projection: no React, no store. Components only render what `projectNextUp` returns.
+import { localInputLimit } from "../transientError";
+import { isOwnerIngressWait } from "../../../../shared/ipcInput";
 import type { InputAction, InputKind, InputRecord, InputState, InputWaitingReason } from "@cutex-desktop/protocol";
 import { INPUT_ACTIONS, INPUT_KINDS, INPUT_REASONS_BY_STATE, INPUT_STAGES } from "@cutex-desktop/protocol";
 
 /** docs/design/next-up-registry.md version this table implements. */
-export const REGISTRY_VERSION = "2.13";
+export const REGISTRY_VERSION = "2.26";
 
 export type Lang = "zh" | "en";
 export interface Text { zh: string; en: string }
@@ -22,7 +24,7 @@ export type NextUpStateId = (typeof NEXT_UP_STATE_IDS)[number];
 /** Button effects. One id = one exact behaviour; the same word with another behaviour is another id. */
 export const NEXT_UP_EFFECT_IDS = [
   "insertNow", "sendNow", "edit", "remove", "hold", "releaseHold", "dismiss", "ignoreNotice", "viewDelegation",
-  "interruptSend", "readNow", "resume", "viewDetails", "start", "viewReason", "approve", "reject",
+  "interruptSend", "skipWait", "readNow", "resume", "viewDetails", "start", "viewReason", "approve", "reject",
   "retry", "retryNotice", "moveToComposer", "refresh", "clearNotice", "hideLocal",
 ] as const;
 export type NextUpEffectId = (typeof NEXT_UP_EFFECT_IDS)[number];
@@ -69,15 +71,15 @@ export const NEXT_UP_STATES = {
   /** A message to an agent that is working. It goes in when the agent finishes this turn; with a server deadline (variant `timed`) it goes in at the agent's next tool call once the countdown runs out (then `awaitingRead`). The owner can dismiss it (their own message: interrupt and send). Ends when it is read in or dismissed. */
   afterWork: {
     n: 3,
-    meaning: { zh: "对方正在干活：干完就送；行末倒计时先到，就在它下一次调用工具的间隙插进去（转为第 4 种）。", en: "The agent is working: it gets this when it is done; if the countdown at the row end runs out first, it is put in at its next tool call (then “Delivered, unread”)." },
-    tone: "neutral", buttons: ["interruptSend", "hold", "dismiss", "ignoreNotice", "viewDelegation"], exit: { kind: "owner", disposals: ["dismiss", "ignoreNotice"] },
+    meaning: { zh: "当前回合结束后发送。如果倒计时先结束，消息会在对方下次调用工具时插入，随后等待读入。", en: "Sent once the current turn ends. If the countdown ends first, the message is inserted at the recipient’s next tool call and then awaits read confirmation." },
+    tone: "neutral", buttons: ["interruptSend", "skipWait", "hold", "dismiss", "ignoreNotice", "viewDelegation"], exit: { kind: "owner", disposals: ["dismiss", "ignoreNotice"] },
     /** Shown only for the `timed` variant (the countdown). */
     info: { zh: "当前回合结束后发送。如果倒计时先结束，消息会在对方下次调用工具时插入，当前回合会继续。", en: "Sent once the current turn ends. If the countdown ends first, the message is inserted at the agent's next tool call and the current turn goes on." },
   },
   /** A message that reached the agent but is not read in yet (inserted into a running turn, or waiting for the next read point). The owner can dismiss it (their own message: interrupt and send). Ends when the agent reads it. */
   awaitingRead: {
     n: 4,
-    meaning: { zh: "已经送达，对方还没读入。", en: "It has arrived; the agent has not read it yet." },
+    meaning: { zh: "正在等待接收方读入。确认读入后，此条目会移出「接下来」。", en: "Waiting for the recipient to read the message into context. It leaves Next Up once that is confirmed." },
     tone: "neutral", buttons: ["interruptSend", "dismiss", "ignoreNotice", "viewDelegation"], exit: { kind: "owner", disposals: ["dismiss", "ignoreNotice"] },
   },
   /** A note (passive message): it never wakes the agent; it is read during the agent's next work. The owner can have it read now (agent idle) or dismiss it. */
@@ -158,7 +160,9 @@ export function stateLabelKey(state: NextUpStateId, variant: AfterWorkVariant = 
 }
 
 /** Every label entry the i18n files must have (zh-CN and en; a test checks). */
-export const STATE_LABEL_KEYS: readonly string[] = NEXT_UP_STATE_IDS.flatMap(id => id === "afterWork" ? [stateLabelKey(id, "timed"), stateLabelKey(id, "untimed")] : [stateLabelKey(id)]);
+export const INGRESS_LABEL = "nextUp.state.sending.received";
+export const INGRESS_NOT_SENT_LABEL = "inputLedger.record.failed";
+export const STATE_LABEL_KEYS: readonly string[] = [...NEXT_UP_STATE_IDS.flatMap(id => id === "afterWork" ? [stateLabelKey(id, "timed"), stateLabelKey(id, "untimed")] : [stateLabelKey(id)]), INGRESS_LABEL, INGRESS_NOT_SENT_LABEL];
 
 export interface NextUpEffectDef {
   label: Text;
@@ -181,6 +185,9 @@ export const NEXT_UP_EFFECTS = {
   ignoreNotice: { label: { zh: "忽略此通知", en: "Ignore this notice" }, disposal: true, action: "dismiss" },
   viewDelegation: { label: { zh: "查看委托", en: "View delegation" }, disposal: false, action: null },
   interruptSend: { label: { zh: "打断并发送", en: "Interrupt and send" }, tip: { zh: "中断当前回合，马上发这条", en: "Interrupt the current turn and send this now" }, disposal: false, action: "interruptSend" },
+  /** 2.15 (owner 2026-12-10): another sender's wake counting down on a busy agent — end the wait now, read at the agent's
+   *  next tool call (input-skip-wait-v1, `cutex/input/skipWait`). Shown only on a host that offers it (ctx.canSkipWait). */
+  skipWait: { label: { zh: "立即插入", en: "Insert now" }, tip: { zh: "不等倒计时结束：对方下次调用工具时读入，当前回合继续", en: "Skip the countdown: the agent reads it at its next tool call and the current turn goes on" }, disposal: false, action: null },
   readNow: { label: { zh: "现在读取", en: "Read now" }, disposal: false, action: null },
   resume: { label: { zh: "继续", en: "Resume" }, disposal: false, action: null },
   viewDetails: { label: { zh: "查看详情", en: "View details" }, disposal: false, action: null },
@@ -204,7 +211,22 @@ export const NEXT_UP_PANEL_CONTROLS = {
   cleanupUnconfirmed: { label: { zh: "清理所有未确认（{n}）", en: "Clear all unconfirmed ({n})" }, armed: { zh: "再点一次清理（{n}）", en: "Click again to clear ({n})" }, tip: { zh: "放弃这个 agent 所有送达未确认的消息，包括时间线里的", en: "Dismisses every unconfirmed message of this agent, including those in the timeline" }, buttons: [] },
   releaseLease: { label: { zh: "释放占用", en: "Release" }, tip: { zh: "要点两次确认", en: "Click twice to confirm" }, buttons: [] },
   /** 1.8: the agent is paused — the button resumes the whole agent (kept from before the registry; 2.0 renamed, W12). */
-  agentPaused: { label: { zh: "智能体已暂停", en: "Agent paused" }, buttons: [{ zh: "继续这个{{agent}}", en: "Resume this {{agent}}" }] },
+  agentPaused: {
+    label: { zh: "智能体已暂停", en: "Agent paused" },
+    buttons: [{ zh: "继续这个{{agent}}", en: "Resume this {{agent}}" }],
+    withSendingPaused: {
+      label: { zh: "{{agent}}已暂停 · 继续后也会恢复消息发送", en: "{{Agent}} paused · resuming also restarts message delivery" },
+      tip: { zh: "先继续这个{{agent}}，再按顺序发送因中断而暂停的消息。", en: "Resume this {{agent}}, then send the messages held by the interruption in queue order." },
+      steps: ["agentResume", "queueResume"],
+    },
+    /** 2.16: an active revert review replaces Resume with this single action. */
+    duringRevertReview: {
+      pausedForRevert: { zh: "因回退已暂停，请在回退页完成或取消回退。", en: "Paused for a revert. Open Revert to finish or cancel it." },
+      awaitResume: { zh: "回退后仍处于暂停状态，请在回退页恢复。", en: "Still paused after the revert. Open Revert to resume." },
+      label: { zh: "打开回退页", en: "Open Revert" },
+      tip: { zh: "请在回退页完成或取消回退。", en: "Finish or cancel the revert on the Revert page." },
+    },
+  },
   /** 2.0 (W12): new delegations are paused — the button lets new delegations start again (was 继续). */
   asksPaused: { label: { zh: "新委托已暂停", en: "New delegations paused" }, buttons: [{ zh: "放行新委托", en: "Release new delegations" }] },
   /** 1.8, old hosts only (no input ledger): the queue a stop paused — 继续 sends it in order; 放回输入框 puts the
@@ -219,20 +241,49 @@ export const isLedgerPanelControl = (id: string | undefined): id is NextUpPanelC
 /**
  * Registry 2.1 (§三之二): the only words a delegation row in 接下来 may show for a yielded wait (cutex r290 P14
  * continuationWait). Each form = the status word's i18n key + the trailing text's key(s) (null: none). Approved by
- * Cutex maintainers on 2026-11-18 because the owner saw a waiting delegation as 运行中; all are sub-forms of the
+ * Cutex maintainers on 2026-11-18 because the owner saw a waiting delegation as 运行中; ordinary waits are sub-forms of the
  * approved 「等待中 · 约{时间}继续」. 自动继续已到期 (limited) is not one: it stays on delegation cards / lists, and a
  * 接下来 row shows such a wait as plain 等待中 (lib/nextUpDelegation).
  */
 export const NEXT_UP_DELEGATION_WAITS = {
+  // Owner 2026-12-20: an actual provider limit, with or without a known reset.
+  quotaAt: { status: "delegation.status.providerLimit", trailing: ["delegation.cont.quotaAt"], text: { zh: "已达到服务商用量上限 · 预计 {time} 恢复", en: "Provider usage limit reached · Expected to resume at {time}" } },
+  quotaUnknown: { status: "delegation.status.providerLimit", trailing: ["delegation.cont.quotaUnknown"], text: { zh: "已达到服务商用量上限 · 恢复时间未知", en: "Provider usage limit reached · Reset time unknown" } },
   timed: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.inMinutes", "delegation.cont.inHours", "delegation.cont.at"], text: { zh: "等待中 · 约 N 分钟/小时后继续 · 预计{时间}继续", en: "Waiting · continues in ~N min / h · expected to continue {time}" } },
   due: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.overdue"], text: { zh: "等待中 · 已到时间，还未继续", en: "Waiting · time reached, not continued yet" } },
   children: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.children"], text: { zh: "等待中 · 等待子委托完成", en: "Waiting · waiting for its delegations to finish" } },
   jobs: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.jobs"], text: { zh: "等待中 · 等待作业完成", en: "Waiting · waiting for its jobs to finish" } },
+  // r357 (owner via Director cutex-Alice-3, 2026-12-28): what a condition wait waits for; views add 「最长到 HH:MM」 for a deadline.
+  command: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.wait.command"], text: { zh: "等待中 · 等待命令结束", en: "Waiting · waiting for a command to finish" } },
+  processExit: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.wait.processExit"], text: { zh: "等待中 · 等待进程退出", en: "Waiting · waiting for a process to exit" } },
+  file: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.wait.file"], text: { zh: "等待中 · 等待文件出现", en: "Waiting · waiting for a file to appear" } },
+  http: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.wait.http"], text: { zh: "等待中 · 等待本机服务响应", en: "Waiting · waiting for a local service to respond" } },
+  // r357 A r3 (Director cutex-Alice-3, 2026-12-28): a wait whose condition was lost (read only: wakes once, interrupted,
+  // at its deadline), and a kind this app does not know — neutral words, never a choice.
+  interrupted: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.wait.interruptedAt", "delegation.cont.wait.interrupted", "delegation.cont.wait.interruptedSoon"], text: { zh: "等待中 · 等待条件已丢失，将在 {time} 中断并唤醒", en: "Waiting · wait condition lost; it will be interrupted and woken at {time}" } },
+  other: { status: "delegation.status.continuationWait", trailing: ["delegation.cont.wait.other"], text: { zh: "等待中 · 等待其他条件", en: "Waiting · waiting for another condition" } },
   plain: { status: "delegation.status.continuationWait", trailing: null, text: { zh: "等待中", en: "Waiting" } },
   ready: { status: "delegation.status.continuationReady", trailing: null, text: { zh: "等待继续", en: "Ready to continue" } },
 } as const satisfies Record<string, { status: string; trailing: readonly string[] | null; text: Text }>;
 /** Who approved the forms above, when and why (registry change log 2.1). */
 export const NEXT_UP_DELEGATION_WAITS_APPROVAL = { by: "owner via Cutex maintainers", date: "2026-11-25", why: "2.1 (2026-11-18): owner saw a waiting delegation as 运行中. 2.9: say when it continues; an overdue wait reads 已到时间，还未继续, never 即将继续" } as const;
+
+/**
+ * r357 (owner via Director cutex-Alice-3, 2026-12-28: 界面说人话): a stalled delegation's row reads how long it made no
+ * progress and who was told (「75 分钟没有进展，已暂停 · 已通知 Alice 决定」; 已通知 only once delivered), with 继续 —
+ * the card's same decision (approval revision / digest / epoch), offered when the host says canResume. r357 hosts only.
+ */
+export const NEXT_UP_DELEGATION_STALL = {
+  text: { zh: "{时长}没有进展，已暂停 · 已通知 X 决定", en: "No progress for {time}; paused · X was notified to decide" },
+  resume: { label: "delegation.cont.resume", action: "POST /v2/delegations/{id}/resume-continuation" },
+  approval: { by: "owner via Director cutex-Alice-3", date: "2026-12-28", why: "r357: say the stall in plain words and continue from the row" },
+} as const;
+
+/** Explicit action on a provider pause, separate from the navigation steps below. */
+export const NEXT_UP_DELEGATION_QUOTA_RETRY = {
+  label: "delegation.cont.retryNow", hint: "delegation.cont.retryHint", action: "cutex/ask/resume",
+  approval: { by: "owner via Director cutex-Alice-3", date: "2026-12-20", why: "Allow early retry after an actual provider usage limit" },
+} as const;
 
 /**
  * Registry 2.10 (§三之五): the only next-step buttons a delegation row in 接下来 may show, from the host's current blocker
@@ -316,7 +367,7 @@ const kindGroup = (kind: InputKind): KindGroup => kind === "owner" ? "owner" : k
 
 const BUTTONS_BY_GROUP = {
   queued: { owner: ["insertNow", "sendNow", "edit", "remove", "dismiss"], request: ["dismiss", "viewDelegation"], other: ["hold", "dismiss", "viewDelegation"] },
-  afterWork: { owner: ["interruptSend", "dismiss"], request: ["dismiss", "viewDelegation"], other: ["hold", "dismiss", "viewDelegation"] },
+  afterWork: { owner: ["interruptSend", "dismiss"], request: ["skipWait", "dismiss", "viewDelegation"], other: ["skipWait", "hold", "dismiss", "viewDelegation"] },
   awaitingRead: { owner: ["interruptSend", "dismiss"], request: ["dismiss", "viewDelegation"], other: ["dismiss", "viewDelegation"] },
   passiveNote: { owner: ["dismiss"], request: ["dismiss"], other: ["readNow", "dismiss"] },
   held: { owner: ["dismiss"], request: ["dismiss"], other: ["releaseHold", "dismiss"] },
@@ -414,7 +465,8 @@ export const shownInNextUp = (record: Parameters<typeof projectNextUp>[0]): bool
 /** A label in the given language. */
 export const textOf = (text: Text, lang: Lang): string => text[lang];
 
-/** zh-* locales read the Chinese words, every other locale the English ones (the registry ships zh-CN and en). */
+/** The registry source language of a locale (zh-* → zh, else en). The UI does not pick words with it: components go through
+ *  ./nextUpText, so Traditional Chinese and the other languages get their catalog entries. */
 export const langOf = (locale: string | undefined): Lang => (locale ?? "").startsWith("zh") ? "zh" : "en";
 
 // ---------- availability: which buttons work now ----------
@@ -454,6 +506,9 @@ export interface NextUpContext {
   canResume?: boolean;
   /** The agent can be started from here. */
   canStart?: boolean;
+  /** 立即插入 offered (2.15): the host has input-skip-wait-v1 and this row is counting down (afterWork `timed`).
+   *  Absent / false = the button is not shown at all. */
+  canSkipWait?: boolean;
   /** Read now (wake) possible: the agent is idle. */
   canReadNow?: boolean;
   /** The original text is on this computer (failed owner message). */
@@ -485,6 +540,8 @@ const HOST_DISPOSALS: ReadonlySet<NextUpEffectId> = new Set(["dismiss", "ignoreN
 const DISPOSE_ONLY: Partial<Record<NextUpStateId, ReadonlySet<NextUpEffectId>>> = { sending: new Set(["dismiss", "ignoreNotice"]), unknown: new Set(["dismiss", "ignoreNotice"]) };
 /** 2.4: buttons a state shows only when the record's host actions offer them (never a grey placeholder there). */
 const OFFERED_ONLY: Partial<Record<NextUpStateId, ReadonlySet<NextUpEffectId>>> = { needsAction: new Set(["retry"]) };
+/** 2.15: buttons that exist only when the row's context offers them (never a grey placeholder on an older host). */
+const CONTEXT_ONLY: Partial<Record<NextUpEffectId, keyof NextUpContext>> = { skipWait: "canSkipWait" };
 /** Effects that never change anything (they stay usable while a dispose is pending). */
 const VIEW_ONLY: ReadonlySet<NextUpEffectId> = new Set(["viewDelegation", "viewDetails", "viewReason", "refresh"]);
 
@@ -510,6 +567,7 @@ function available(effect: NextUpEffectId, record: Pick<InputRecord, "actions" |
     case "approve": case "reject":
       if (!ctx.askKnown) return grey("noDelegation");
       return ctx.canReview ? { effect, enabled: true } : grey("notReviewable");
+    case "skipWait": return { effect, enabled: true };
     case "resume": return ctx.canResume ? { effect, enabled: true } : grey("notOffered");
     case "start": return ctx.canStart ? { effect, enabled: true } : grey("notStartable");
     case "readNow":
@@ -526,6 +584,7 @@ export function rowButtons(projection: Extract<NextUpProjection, { kind: "state"
   const all = projection.buttons
     .filter(effect => ctx.disposal || !DISPOSE_ONLY[projection.state]?.has(effect))
     .filter(effect => !OFFERED_ONLY[projection.state]?.has(effect) || (record.actions ?? []).includes(NEXT_UP_EFFECTS[effect].action as InputAction))
+    .filter(effect => { const gate = CONTEXT_ONLY[effect]; return !gate || !!ctx[gate]; })
     .map(effect => available(effect, record, ctx));
   const out: NextUpButton[] = [];
   for (const button of all) {
@@ -563,14 +622,16 @@ export function fill(text: string, values: Record<string, string | number>): str
   return text.replace(/\{(\w+)\}/g, (all, name: string) => (name in values ? String(values[name]) : all));
 }
 
-/** The Help page 「接下来里的状态」: every state with its meaning and buttons, straight from this table. */
-export function helpRows(lang: Lang): { n: number; id: NextUpStateId; labelKeys: string[]; meaning: string; buttons: string[]; disposals: string[]; deadline: { to: NextUpStateId } | null; info: string | null }[] {
+/** The Help page 「接下来里的状态」: every state with its meaning and buttons, straight from this table. Words in `lang`,
+ *  or through a resolver (the UI language: lib/inputLedger/nextUpText). */
+export function helpRows(lang: Lang | ((text: Text) => string)): { n: number; id: NextUpStateId; labelKeys: string[]; meaning: string; buttons: string[]; disposals: string[]; deadline: { to: NextUpStateId } | null; info: string | null }[] {
+  const say = typeof lang === "function" ? lang : (text: Text) => text[lang];
   return NEXT_UP_STATE_IDS.map(id => {
     const def: NextUpStateDef = NEXT_UP_STATES[id];
     const labelKeys = id === "afterWork" ? [stateLabelKey(id, "timed"), stateLabelKey(id, "untimed")] : [stateLabelKey(id)];
-    const disposals = def.exit.kind === "owner" ? def.exit.disposals.map(e => NEXT_UP_EFFECTS[e].label[lang]) : [];
+    const disposals = def.exit.kind === "owner" ? def.exit.disposals.map(e => say(NEXT_UP_EFFECTS[e].label)) : [];
     const deadline = def.exit.kind === "deadline" ? { to: def.exit.to } : null;
-    return { n: def.n, id, labelKeys, meaning: def.meaning[lang], buttons: def.buttons.map(e => NEXT_UP_EFFECTS[e].label[lang]), disposals, deadline, info: def.info?.[lang] ?? null };
+    return { n: def.n, id, labelKeys, meaning: say(def.meaning), buttons: def.buttons.map(e => say(NEXT_UP_EFFECTS[e].label)), disposals, deadline, info: def.info ? say(def.info) : null };
   });
 }
 
@@ -582,7 +643,7 @@ export function helpRows(lang: Lang): { n: number; id: NextUpStateId; labelKeys:
 export function localSendView(phase: "sending" | "unconfirmed", error?: string): { state: NextUpStateId; buttons: NextUpEffectId[] } {
   // Never a row without a button (Director 2026-11-14): hiding is durable and says it withdraws nothing.
   if (phase === "sending") return { state: "sending", buttons: ["hideLocal"] };
-  return { state: error === "input_not_found" ? "failed" : "unconfirmed", buttons: ["retry", "hideLocal"] };
+  return { state: error === "input_not_found" || isOwnerIngressWait(error) || localInputLimit(error) ? "failed" : "unconfirmed", buttons: ["retry", "hideLocal"] };
 }
 
 /** 「不再显示」 could not be stored: the row stays (registry 1.4: a hide that is not durable is not claimed done). */

@@ -15,6 +15,8 @@ import { LedgerAdmissionRow } from "./AdmissionRows";
 import { deliveryBusy } from "../lib/inputLedger/nextUp";
 import { usesInputLedger } from "../lib/deliveryMode";
 import { agentState, featuresOf } from "../store";
+import { queueKeys } from "../lib/runtimeConnection";
+import { useRuntimeProblem } from "../lib/runtimeConnectionContext";
 import { pendingNoteRecords } from "../lib/inputLedger/selectors";
 import { MessageSettlementControl } from "./MessageSettlementControl";
 import { useState } from "react";
@@ -25,13 +27,19 @@ import { hiddenKey, useHiddenRows, visibleRows } from "../lib/legacyDelivery/hid
 import { EVENT_ICONS } from "../lib/eventIcons";
 import { useI18n } from "../i18n";
 import { peerSenderOf, wakeableNotes, type AgentMessageRecord } from "../lib/legacyDelivery/agentMessages";
-import { useAgentMessages } from "../lib/agentMessageStore";
+import { agentMessagesOn, useAgentMessagesOn } from "../lib/agentMessageStore";
 import { useApp } from "../store";
 import { convNotify, convSidebarOf, useConvScope, useConvViewHost } from "../lib/conversationScope";
 import { rowsOf } from "../lib/viewHost";
 import { MESSAGES_WAKE_METHOD } from "../../../shared/ipc";
-import { senderLabel } from "../lib/systemSenders";
-import { SenderAvatar } from "./SystemAvatar";
+import { senderLabel, systemSender } from "../lib/systemSenders";
+import { SERVICE_CHANGE_SOURCE } from "@cutex-desktop/cutex-client/systemEvents";
+import { useSystemInputDetails, useSystemInputLine } from "../lib/useSystemInputLine";
+import { useKnownSelfAlarm } from "../lib/alarmCache";
+import type { SystemInputTrust } from "../lib/systemInputLine";
+import { SenderAvatar, SystemAvatar } from "./SystemAvatar";
+import { PeerAvatar } from "./PeerAvatar";
+import { inboundKind } from "../lib/inboundRows";
 import { KindTag } from "./AgentMessageParts";
 import { pendingWakeLabel, wakeHintOf, type PendingWakeLabel } from "../lib/wakeBusyWait";
 import { useWakeBusyWait } from "../lib/wakeBusyWaitView";
@@ -59,7 +67,9 @@ function rowLabel(message: AgentMessageRecord, section: PendingWakeLabel): Pendi
 
 function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { message: AgentMessageRecord; busy: boolean; label: PendingWakeLabel; cancel: CancelSend; ranSince: boolean; hostId: string }) {
   const { t } = useI18n();
+  const problem = useRuntimeProblem();
   const wake = wakeTexts(t, rowLabel(message, label));
+  const queueNote = problem && !message.settlement && message.state !== "failed" ? t(queueKeys[problem]) : null;
   const conv = useConvScope();
   const agentName = useApp((s) => rowsOf(s.sidebar, convSidebarOf(conv, s)).find((r) => r.cutexSessionId === message.from)?.displayName ?? message.senderName ?? message.from ?? "?");
   const peer = peerSenderOf(message);
@@ -67,6 +77,21 @@ function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { messag
   const ch = useCrossHost(message, hostId);
   const peerHost = usePeerHost(ch?.peer.instanceId, ch?.peer.label ?? peer?.host ?? "");
   const name = peer ? peer.label : senderLabel(t, message.from, message.sourceKind, agentName);
+  // The same layout as 历史 (lib/inboundRows): kind icon (留言 / 消息 / a system kind), avatar (cutex: the app logo), name.
+  const system = peer ? null : systemSender(message.from, message.sourceKind);
+  const rowKind = inboundKind(system, message.kind);
+  // A cutex service notice (SERVICE_CHANGED) or another cutex body that is JSON with a `type`: one line in the owner's
+  // language, its details in the full-text view, never the JSON (owner 2026-12-28).
+  const alarm = system === "alarm" && message.sourceKind !== "agent";
+  const selfAlarm = useKnownSelfAlarm(hostId, alarm ? message.to : null, message.messageId);
+  const trust: SystemInputTrust = alarm && !selfAlarm ? "alarm"
+    : system !== "cutex" ? null : message.from === SERVICE_CHANGE_SOURCE ? "service" : "system";
+  const systemLine = useSystemInputLine(hostId);
+  const systemDetails = useSystemInputDetails(hostId);
+  const input = trust ? { text: message.body, complete: true, notice: null, trust } : null;
+  const read = input ? systemLine(input) : null;
+  const readFull = input && read !== null ? systemDetails(input) : null;
+  const KindGlyph = EVENT_ICONS[rowKind.icon];
   const failed = message.state === "failed";
   // 取消发送: cutex still holds it (pending / stale_held); one already in the inbox has no button (cutex refuses it).
   const target = !failed ? matchCancelable(cancel.list, { fromId: message.from, from: message.senderName, text: message.body }) : null;
@@ -80,18 +105,19 @@ function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { messag
   const exact = [time.exact, ...delivery].filter(Boolean).join("\n") || null;
   return (
     <div className="min-w-0">
-      <div className={`flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs ${failed ? "bg-danger/5" : ""}`} data-testid="pending-message" data-state={message.state}>
-        <EVENT_ICONS.message size={13} className="shrink-0 text-accent" aria-label={t("agentMsg.kind.note")} data-event-icon="message" />
-        <span className="shrink-0 text-muted">{t("conversation.from")}</span>
-        <SenderAvatar id={message.from} sourceKind={peer ? null : message.sourceKind} name={name} size={16} />
-        <span className="min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap font-semibold" data-tip={name} data-tip-overflow="">{name}</span>
+      <div className={`flex h-6 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2 text-xs ${failed ? "bg-danger/5" : ""}`} data-testid="pending-message" data-state={message.state}>
+        <span role="img" aria-label={t(rowKind.label)} title={t(rowKind.label)} className="flex w-3.5 shrink-0 justify-center text-accent"><KindGlyph size={14} aria-hidden data-event-icon={rowKind.icon} /></span>
+        {system ? <SystemAvatar kind="cutex" size={16} /> : peer
+          ? <PeerAvatar hostId={hostId} peerId={message.remote?.peerId} sessionId={message.remote?.senderId} name={name} />
+          : <SenderAvatar id={message.from} sourceKind={message.sourceKind} name={name} size={16} />}
+        <span className={`min-w-0 max-w-[16em] shrink-0 truncate whitespace-nowrap ${rowKind.quiet ? "font-medium text-muted" : "font-semibold"}`} data-tip={name} data-tip-overflow="" aria-label={t("inbound.from", { name })}>{name}</span>
         {peer && (
           <Tag title={peerHost?.ambiguous ? `${t("agentMsg.remoteHint", { host: peerHost.name })}\n${t("crossHost.instance", { id: peerHost.instanceId })}` : t("agentMsg.remoteHint", { host: peerHost?.name ?? peer.host })} data-testid="pending-message-remote" data-cross-host-peer={peerHost?.instanceId}>
             {t("agentMsg.remote")}
           </Tag>
         )}
-        <KindTag kind={message.kind} wakeHint={wake.hint} />
-        <RowFullText full={message.body} exact={exact} className="flex-1 truncate text-subtle">{message.body.replace(/\s+/g, " ")}</RowFullText>
+        <KindTag kind={message.kind} wakeHint={queueNote ?? wake.hint} />
+        <RowFullText full={readFull ?? message.body} exact={exact} className="flex-1 truncate text-subtle">{(read ?? message.body).replace(/\s+/g, " ")}</RowFullText>
         <RowAge age={time.age} exact={time.exact} />
         {message.settlement?.state === "outcome_unknown" ? <span className="text-warn-text">{t("agent-bus.settlement.unknown")}</span> : failed ? (
           <>
@@ -99,12 +125,13 @@ function MessageRow({ message, busy, label, cancel, ranSince, hostId }: { messag
               <span className="inline-block h-1.5 w-1.5 rounded-full bg-danger" />
               {t("agentMsg.state.failed")}
             </span>
-            <button onClick={() => useAgentMessages.getState().dismiss(message.messageId)} title={t("agentMsg.pending.dismiss")} className="shrink-0 rounded-md px-1.5 py-0.5 text-muted hover:text-danger">
+            <button onClick={() => agentMessagesOn(hostId).getState().dismiss(message.messageId)} title={t("agentMsg.pending.dismiss")} className="shrink-0 rounded-md px-1.5 py-0.5 text-muted hover:text-danger">
               <Icon name="close" size="xs" />
             </button>
           </>
         ) : (
-          message.kind === "wake" && busy && <span className="shrink-0 text-caption/[inherit] text-subtle">{wake.text}</span>
+          queueNote ? <span className="min-w-0 truncate text-caption/[inherit] text-subtle" data-tip={queueNote}>{queueNote}</span>
+            : message.kind === "wake" && busy && <span className="shrink-0 text-caption/[inherit] text-subtle">{wake.text}</span>
         )}
         {!message.settlement && target && <CancelSendButton onCancel={() => cancel.cancel(target)} />}
         {lingering && (
@@ -175,7 +202,7 @@ function LedgerPendingFromStore({ sessionId, hostId }: { sessionId: string; host
 /** Bus records supply only the body; their old state/visibility/receipt fields are never read. */
 export function LedgerPendingMessagesSection({ records, sessionId, hostId }: { records: readonly InputRecord[]; sessionId: string; hostId: string }) {
   const { t } = useI18n();
-  const byId = useAgentMessages(s => s.byId);
+  const byId = useAgentMessagesOn(hostId, s => s.byId);
   const delivery = useApp(s => agentState(s.inputs, hostId, sessionId)?.delivery);
   // 「现在读取」 is each note's registry button (state passiveNote), not a section control.
   void delivery;

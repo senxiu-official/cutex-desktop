@@ -110,6 +110,22 @@ it.each(cases)("renders %s without a boundary fallback and with the correct acco
   }
 });
 
+it.each([
+  [{}, false],
+  [{ delegationWaitExplicit: true, delegationWaitDefault: false }, true],
+  [{ delegationWaitExplicit: null, delegationWaitDefault: true }, true],
+] as const)("shows the delegation wait default or host choice %j", async (waitSettings, checked) => {
+  env.features.add("delegation-tools");
+  const detail = fixture("wait-profile", "codex", "apiKey", "relay", { ...nested(), ...waitSettings });
+  env.snapshot = { detail, models: null, quota: null, account: null };
+  await act(async () => root.render(h(ProfileEditor, {
+    profile: detail.name, item: detail as ProfileItem, isDefault: false, refusal: null,
+    onChanged: vi.fn(), onDuplicate: vi.fn(), onDelete: async () => {}, onCreateProvider: vi.fn(),
+  })));
+  const row = container.querySelector('[title="delegation_wait"]')?.closest("[data-setting-row]");
+  expect(row?.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe(String(checked));
+});
+
 it.each([false, undefined])("keeps the API-key credential separate from providerEnvKey (editable=%s)", async editable => {
   const detail = fixture("api-key-account", "codex", "apiKey", "relay", {
     config: { ...config, providerEnvKey: "R270_VIRTUAL_ENV" },
@@ -200,7 +216,7 @@ describe("a window-bar entry over maximised Settings with an unsaved Profile dra
     env.snapshot = { detail, models: null, quota: null, account: null };
     target.mockReset();
     resetSettingsShelfForTest();
-    openSettingsShelf({ tab: "profiles" });
+    openSettingsShelf({ tab: "profiles", profile: detail.name });
     setSettingsShelfMaximized(true);
     button = document.createElement("button");
     button.dataset.titlebarEntry = "review";
@@ -222,6 +238,62 @@ describe("a window-bar entry over maximised Settings with an unsaved Profile dra
     expect(menu).toBeNull();
     expect(target).toHaveBeenCalledTimes(1);
     expect(useSettingsShelf.getState().open).toBe(false);
+  });
+
+  it("keeps an approval change across cancelled navigation and failed saves, and opens the destination only after saving", async () => {
+    const { useApp } = await import("../src/renderer/src/store");
+    env.features.add("profile-agent-approval");
+    const patchProfile = vi.fn().mockRejectedValueOnce(new Error("profile busy")).mockResolvedValue({ ...detail, agentUseRequiresApproval: true });
+    env.api.patchProfile = patchProfile;
+    await setup();
+    const approval = [...container.querySelectorAll<HTMLElement>("[data-setting-row]")].find(el => el.textContent?.includes("agent-config.profile.agentApproval"))!;
+    expect(approval.textContent).toContain("agent-config.profile.agentApprovalSaved");
+    const toggle = approval.querySelector<HTMLButtonElement>('button[role="switch"]')!;
+    act(() => toggle.click());
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    const open = () => act(() => useApp.getState().openSettings("modules", { anchor: "browser" }));
+    open();
+    expect(useSettingsShelf.getState().params.tab).toBe("profiles");
+    expect(useApp.getState().settingsFocus?.anchor).not.toBe("browser");
+    await act(async () => runAction(row("settings.drafts.cancel")));
+    expect(patchProfile).not.toHaveBeenCalled();
+    open();
+    await act(async () => runAction(row("settings.drafts.saveGo")));
+    expect(useSettingsShelf.getState().params.tab).toBe("profiles");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(container.textContent).toContain("profile busy");
+    open();
+    await act(async () => runAction(row("settings.drafts.saveGo")));
+    expect(patchProfile).toHaveBeenLastCalledWith(detail.name, expect.objectContaining({ agentUseRequiresApproval: true }));
+    expect(useSettingsShelf.getState().params.tab).toBe("modules");
+    expect(useApp.getState().settingsFocus?.anchor).toBe("browser");
+    expect(menu).toBeNull();
+    useApp.setState({ settingsFocus: null });
+  });
+
+  it("does not consume a Back stop or close the editor before confirming discard", async () => {
+    const { useSettingsHistory, goSettingsBack } = await import("../src/renderer/src/lib/shelfHistoryStore");
+    const { closeSettingsShelf } = await import("../src/renderer/src/lib/settingsShelf");
+    await setup();
+    typeKey("draft");
+    const stops = [{ closed: true, params: { tab: "profiles" }, host: null, label: "", at: 1 }] as const;
+    useSettingsHistory.setState({ stops });
+    try {
+      act(() => { goSettingsBack(); });
+      expect(useSettingsHistory.getState().stops).toBe(stops);
+      await act(async () => runAction(row("settings.drafts.cancel")));
+      act(closeSettingsShelf);
+      expect(useSettingsShelf.getState().open).toBe(true);
+      await act(async () => runAction(row("settings.drafts.cancel")));
+      expect(keyInput()?.value).toBe("draft");
+      act(() => { goSettingsBack(); });
+      await act(async () => runAction(row("settings.drafts.discardGo")));
+      expect(useSettingsHistory.getState().stops).toHaveLength(0);
+      expect(useSettingsShelf.getState().open).toBe(false);
+      expect(menu).toBeNull();
+    } finally {
+      useSettingsHistory.setState({ stops: [] });
+    }
   });
 
   it("a draft: Settings stays, the confirm shows next to the clicked button; 取消 keeps the draft", async () => {
@@ -302,6 +374,8 @@ describe("a window-bar entry over maximised Settings with an unsaved Profile dra
         await action;
       });
       expect(env.api.patchProfile).toHaveBeenCalledExactlyOnceWith("review-draft", expect.objectContaining({ apiKey: "review-first-key" }));
+      expect(toggle.getAttribute("aria-checked")).toBe("true");
+      expect(container.textContent).toContain("agent-config.profile.unsaved");
       expect(target).not.toHaveBeenCalled();
       expect(useSettingsShelf.getState().open).toBe(true);
     } finally {

@@ -13,7 +13,7 @@ import { translate } from "../i18n";
 import { paneArea, shelfSideArea } from "./foretellAreas";
 import { enterShelfOnly, leaveShelfOnly, leaveShelfOnlyOf, shelfOnlyPanes, shelfOnlyPlan, useShelfOnly } from "./shelfOnly";
 import { isEditableTarget } from "./escInterrupt";
-import { useJump } from "./jump";
+import { goBack as goJumpBack, useJump } from "./jump";
 import { routedElsewhere, sidebarOf, useApp } from "../store";
 import { useDesks } from "./deskStore";
 import { agentPlaces } from "./windowRoute";
@@ -226,19 +226,20 @@ export function agentEffect(ref: { hostId: string; key: string; title?: string }
 // ── Services, artifacts, pages ──────────────────────────────────────────────────────────────────
 
 /** A service / artifact / page into a Shelf (lib/workspaces openRef: 并排 = the other workspace's Shelf, or a new page). */
-export function refEffect(ref: WorkspaceRef, mode: WorkspaceOpenMode, opts: { pageParams?: Record<string, string>; onFail?(reason: string): void } = {}): Effect {
+export function refEffect(ref: WorkspaceRef, mode: WorkspaceOpenMode, opts: { pageParams?: Record<string, string>; paneId?: string; onFail?(reason: string): void } = {}): Effect {
   const layout = usePanes.getState().layout;
   const screen = screenOf(layout);
   const name = ref.title ?? ref.key;
   // `onFail`: nothing opened, with the refs reason (the tray says why).
   const run = () =>
-    void openRefWhy(ref, mode, opts.pageParams ? { pageParams: opts.pageParams } : {}).then(
+    void openRefWhy(ref, mode, { ...(opts.pageParams ? { pageParams: opts.pageParams } : {}), ...(opts.paneId ? { paneId: opts.paneId } : {}) }).then(
       (failed) => failed && opts.onFail?.(failed),
       (e: unknown) => opts.onFail?.(e instanceof Error ? e.message : String(e)),
     );
   const real = screen.panes.filter((p) => !!p.sessionId);
   if (!real.length) return { foretell: { tone: "open", text: t("foretell.intoShelfNoConv", { name }), marks: [{ selector: DESK }] }, run };
-  let paneId = screen.focused && real.some((p) => p.paneId === screen.focused) ? screen.focused : real[0]!.paneId;
+  // `opts.paneId`: that workspace (an artifact of its host, quick-switch planOpen).
+  let paneId = opts.paneId && real.some((p) => p.paneId === opts.paneId) ? opts.paneId : screen.focused && real.some((p) => p.paneId === screen.focused) ? screen.focused : real[0]!.paneId;
   let newPage = false;
   if (mode === "beside") {
     const target = besideShelfTarget(screen, paneId);
@@ -394,6 +395,15 @@ export function goBackOne(): boolean {
 
 /** Live: whether 「返回上一个」 has something (the tray's button). */
 export const backAvailable = (back: readonly unknown[]): boolean => back.length > 0;
+
+/**
+ * The main area's 返回, in the order Alt+← has there: a timeline jump's 「回到」 while it is offered, else 返回上一个
+ * (nothing to go back to: a short note). The mouse's back button outside a Shelf (lib/shelfBackInput, owner 2026-12-16).
+ */
+export function goMainBack(): void {
+  if (useJump.getState().back) { void goJumpBack(); return; }
+  if (!goBackOne()) useApp.getState().notify(t("tray.nothingBack"), "info");
+}
 
 /**
  * Alt+← (no other modifier, focus not in a text field): 返回上一个. A timeline jump's 「回到」 (components/gutter

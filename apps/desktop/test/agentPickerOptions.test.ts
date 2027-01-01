@@ -36,6 +36,11 @@ describe("agent picker options", () => {
       ["b1", "当前与最近", "Beta 项目"],
       ["solo", "当前与最近", "独立"],
     ]);
+    // B4: the recent agent's project keeps its icon beside the words; an independent one has none.
+    const onHost = agentPickerOptions(sidebarPickerRows(sidebar, { hostId: "local" }), labels, { top: ["b1", null, "solo"] });
+    expect(onHost.slice(0, 2).map((o) => o.detailEntity ?? null)).toEqual([{ kind: "project", id: "beta", hostId: "local" }, null]);
+    // Without a known host (like the group heads): no icon is guessed.
+    expect(options[0]!.detailEntity).toBeUndefined();
     expect(options.filter((o) => o.value === "b1")).toHaveLength(1);
     expect(options.some((o) => o.value === "old")).toBe(false);
   });

@@ -59,7 +59,19 @@ export class CutexApiError extends Error {
     return this.code === IDEMPOTENCY_CAPACITY_EXCEEDED;
   }
 
-  /** `details.retryAfterMs` of a capacity error (cutex's hint; may be long), else null. */
+  /** These routing refusals apply only to this attempt. Earlier deliveries of the same id
+   * may still be unresolved (including C-010 reservations using the old 202 code). */
+  get ownerIngressBlocked(): boolean {
+    const details = this.details as Record<string, unknown> | null;
+    const routingWait = (this.status === 202 && this.code === "user_input_in_progress")
+      || (this.status === 503 && this.code === "owner_input_backlog_pending");
+    return routingWait && this.retryable
+      && details?.reason === "ownerIngress" && details.delivery === undefined
+      && details.nativeError === undefined && details.originalCode === undefined
+      && details.outcomeUnknown !== true && details.resyncRequired !== true;
+  }
+
+  /** `details.retryAfterMs` of a refusal (cutex's hint; may be long), else null. */
   get retryAfterMs(): number | null {
     const ms = (this.details as { retryAfterMs?: unknown } | null | undefined)?.retryAfterMs;
     return typeof ms === "number" && Number.isFinite(ms) && ms >= 0 ? ms : null;

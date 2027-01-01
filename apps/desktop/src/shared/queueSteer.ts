@@ -31,7 +31,11 @@ export type QueueSteerErrorKind =
   /** revision_conflict: edited meanwhile. */
   | "changed"
   /** queue_item_not_found / queue_input_already_submitted: already sent, or no longer queued. */
-  | "gone";
+  | "gone"
+  /** attachment_message_conflict: the message's image record no longer matches it (a merged insert behind an image). */
+  | "attachmentConflict"
+  /** A refusal whose words would say 「稍后重试」 but the host marked it not retryable (detail: its code). */
+  | "notRetryable";
 
 const REASONS = new Set<QueueSteerErrorKind>(["joinChanged", "agentPaused", "delegationTurn", "runtimeNoSteer", "runtimeNotReady", "runtimeRefused", "noActiveTurn", "turnFinishing", "imagePathRequired", "imageUnavailable", "hostBusy", "unrecognized"]);
 const CODES: Record<string, QueueSteerErrorKind> = {
@@ -62,7 +66,19 @@ const CODES: Record<string, QueueSteerErrorKind> = {
   revision_conflict: "changed",
   queue_item_not_found: "gone",
   queue_input_already_submitted: "gone",
+  attachment_message_conflict: "attachmentConflict",
 };
+
+/** Kinds whose words suggest trying again later: a host answer marked `retryable: false` says otherwise. */
+const RETRY_LATER = new Set<QueueSteerErrorKind>(["persistenceUnavailable", "internalError", "nativeRequestFailed"]);
+
+/**
+ * The kind to show for a refusal: `notRetryable` when the host marked it `retryable: false` and the usual words
+ * would say to retry later (owner 2026-12-10: a merged message behind an image was refused the same way on every resend).
+ */
+export function queueSteerShownKind<K extends QueueSteerErrorKind | null>(kind: K, retryable: boolean | undefined): K | "notRetryable" {
+  return retryable === false && kind !== null && RETRY_LATER.has(kind) ? "notRetryable" : kind;
+}
 
 /** The kind of a queue/steer error (CutexApiError code + details); null for anything else. */
 export function queueSteerErrorKind(code: string, details: unknown): QueueSteerErrorKind | null {
@@ -89,6 +105,17 @@ export function queueSteerRawDetail(message: string, details: unknown): string {
   return words.replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
+/**
+ * The host's code in an unrecognized answer's detail (queueSteerRawDetail of a CutexApiError "code: message"),
+ * with the steer_unavailable reason main appends: `steer_unavailable:newReason`; null when the detail names none.
+ */
+export function queueSteerUnrecognizedCode(detail: string): string | null {
+  const code = /^([A-Za-z][\w.-]{0,63}):/.exec(detail)?.[1];
+  if (!code) return null;
+  const reason = / \(reason: ([A-Za-z][\w.-]{0,63})\)/.exec(detail)?.[1];
+  return reason ? `${code}:${reason}` : code;
+}
+
 /** `runtimeRefused`: the native refusal's message (e.g. "cannot steer a review turn"), short. */
 export function queueSteerErrorDetail(details: unknown): string {
   const message = (details as { nativeError?: { message?: unknown } } | null | undefined)?.nativeError?.message;
@@ -103,7 +130,7 @@ export function queueSteerErrorMessage(kind: QueueSteerErrorKind, detail = ""): 
 export function parseQueueSteerError(message: string): { kind: QueueSteerErrorKind; detail: string } | null {
   const m = new RegExp(`${QUEUE_STEER_ERROR_PREFIX}:(\\w+)(?: (.*))?`).exec(message);
   const kind = m?.[1] as QueueSteerErrorKind | undefined;
-  return kind && (REASONS.has(kind) || Object.values(CODES).includes(kind)) ? { kind, detail: m![2] ?? "" } : null;
+  return kind && (REASONS.has(kind) || Object.values(CODES).includes(kind) || kind === "notRetryable") ? { kind, detail: m![2] ?? "" } : null;
 }
 
 /** Main's busy refusal names the host's wait (`hostBusy retryAfterMs=1000`) only when asking again is safe. */

@@ -4,12 +4,12 @@
 // was and who it is now; no Director disables sending. While the card is open and the request waits for the owner it
 // is read again every few seconds; a refusal because something changed reads it again and asks to check.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { useOwnerWindow } from "../../lib/ownerContext";
 import { ArmedButton } from "../../components/ArmedButton";
 import { btn, btnFace, btnShape } from "../../components/Button";
-import { PencilLine, Send } from "lucide-react";
-import { Button } from "../../components/settings/Form";
+import { ReasonButton } from "../../components/ReasonButton";
 import { Tag } from "../../components/Tag";
 import type { PaAssistant, PaRequest, PaRequestDetail, PaSeat } from "../../../../shared/personalAssistants";
 import { hostApi } from "../../lib/hostLists";
@@ -19,9 +19,8 @@ import { cancelRequest, confirmRequest, refreshAssistant } from "../../lib/perso
 import { formatAbsolute } from "../../lib/time";
 import { paErrorText, projectName, sessionName, usePaRequestCaps, type PaHost } from "./paHooks";
 import { ResultFields } from "./RequestResults";
-import { AgentName, ProjectName } from "./PaMentions";
+import { AgentName, PaAgentMention, ProjectName } from "./PaMentions";
 import { tNodes } from "../../lib/textNodes";
-import { EntityMention } from "../../components/EntityIcon";
 
 /** Re-read interval of an open card waiting for the owner. */
 const CARD_POLL_MS = 5_000;
@@ -56,7 +55,7 @@ export function RequestCard({ hostId, assistant, request, host, readOnly, compac
   // The same with the Director's avatar (owner 2026-11-29: agents named with their icon).
   const seatNode = (s: PaSeat | null) => (s?.sessionId ? tNodes(t, "personal-assistants.card.seat", { name: <AgentName host={host} sessionId={s.sessionId} />, epoch: s.epoch }) : t("personal-assistants.card.vacant"));
   const r = detail?.request ?? request;
-  const projectNode = <ProjectName host={host} hostId={hostId} projectId={r.projectId} />;
+  const projectNode = <ProjectName host={host} hostId={r.projectRef ? undefined : hostId} projectId={r.projectId} />;
   const current = detail?.currentDirector ?? null;
   const seatChanged = !!detail && JSON.stringify(current) !== JSON.stringify(r.director);
   const act = async (run: () => Promise<PaRequest>, ok: string | ((done: PaRequest) => string)) => {
@@ -89,6 +88,8 @@ export function RequestCard({ hostId, assistant, request, host, readOnly, compac
     setWithdrawing(false);
     void act(() => cancelRequest(hostId, assistant.id, r.id, { expectedRevision: r.revision }), (done) => (stopPending(done) ? t("personal-assistants.results.stopSent") : t("personal-assistants.state.cancelled")));
   };
+  // Why 发给主管 cannot act now (ReasonButton): still reading the request, or the project has no Director.
+  const sendReason = !detail ? t("personal-assistants.card.loading") : !current?.sessionId ? (detail.projectIssue ? t("personal-assistants.card.projectIssue", { issue: detail.projectIssue }) : t("personal-assistants.card.noDirector")) : null;
   const canWithdraw = caps.stops && withdrawable(r) && !readOnly;
   // On r303 hosts a sent request is withdrawn (撤回); the plain 取消 stays for one still waiting for the owner.
   const canCancel = cancellable(r) && !(caps.stops && r.state !== "awaitingOwner");
@@ -131,8 +132,8 @@ export function RequestCard({ hostId, assistant, request, host, readOnly, compac
         {/* The recipient before the action (research 2026-11-28): project · host, the Director now, and a change since the draft. */}
         <div className="mt-1 text-meta/[inherit] text-muted" data-pa-card-recipient="">
           {director?.sessionId
-            ? tNodes(t, "personal-assistants.shelf.recipient", { name: <AgentName host={host} sessionId={director.sessionId} />, project: projectNode, host: host?.label ?? hostId })
-            : <span className="text-warn">{tNodes(t, "personal-assistants.shelf.noRecipient", { project: projectNode, host: host?.label ?? hostId })}</span>}
+            ? tNodes(t, "personal-assistants.shelf.recipient", { name: <AgentName host={host} sessionId={director.sessionId} />, project: projectNode, host: host?.label ?? r.projectRef?.instanceId ?? hostId })
+            : <span className="text-warn">{tNodes(t, "personal-assistants.shelf.noRecipient", { project: projectNode, host: host?.label ?? r.projectRef?.instanceId ?? hostId })}</span>}
           {r.dueAt && <span className="text-attention"> · {t("personal-assistants.shelf.dueAt", { time: hhmmOf(r.dueAt) })}</span>}
         </div>
         {r.constraints && <div className="mt-1 line-clamp-2 text-meta/[inherit] text-muted">{r.constraints}</div>}
@@ -147,27 +148,28 @@ export function RequestCard({ hostId, assistant, request, host, readOnly, compac
             {field(t("personal-assistants.shelf.updatedLabel"), atText(r.updatedAt))}
           </dl>
         )}
+        {/* Order (docs/ui/item-with-actions.md, audit P1-8): 详情 at the left, the way out, then 改…, 发给 last. */}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {confirmable(r) && !readOnly && (
-            <button type="button" className={btn({ variant: "primary", size: "sm" })} disabled={!canSend} onClick={send} data-tip={t("personal-assistants.shelf.sendKey")} data-pa-card-send="">
-              <Send size={12} aria-hidden />
-              {director?.sessionId ? t("personal-assistants.shelf.sendTo", { name: sessionName(host, director.sessionId) ?? director.sessionId }) : t("personal-assistants.card.send")}
-            </button>
-          )}
-          {onEdit && confirmable(r) && !readOnly && (
-            <button type="button" className={btn({ variant: "secondary", size: "sm" })} onClick={onEdit} disabled={stopPending(r)} data-tip={stopPending(r) ? t("personal-assistants.results.editStopPending") : t("personal-assistants.shelf.editHint")} data-pa-card-edit="">
-              <PencilLine size={12} aria-hidden />
-              {t("personal-assistants.shelf.edit")}
-            </button>
-          )}
-          <span className="flex-1" />
           <button type="button" className={btn({ variant: "ghost", size: "sm" })} aria-expanded={expanded} onClick={() => setExpanded(!expanded)} data-pa-card-more="">
             {expanded ? t("personal-assistants.shelf.less") : t("personal-assistants.shelf.more")}
           </button>
+          <span className="flex-1" />
           {cancellable(r) && !readOnly && (
             <ArmedButton shape={btnShape({ size: "sm" })} idle={btnFace({ variant: "ghost" })} hint={t("personal-assistants.card.cancelHint")} disabled={busy} onConfirm={cancel} testId="pa-cancel-request">
               {t("personal-assistants.shelf.cancelShort")}
             </ArmedButton>
+          )}
+          {onEdit && confirmable(r) && !readOnly && (
+            <ReasonButton className={btn({ variant: "secondary", size: "sm" })} onClick={onEdit} reason={stopPending(r) ? t("personal-assistants.results.editStopPending") : null} title={t("personal-assistants.shelf.editHint")} data-pa-card-edit="">
+              <Icon name="edit" size="xs" />
+              {t("personal-assistants.shelf.edit")}
+            </ReasonButton>
+          )}
+          {confirmable(r) && !readOnly && (
+            <ReasonButton className={btn({ variant: "primary", size: "sm" })} reason={sendReason} disabled={busy} onClick={send} title={t("personal-assistants.shelf.sendKey")} data-pa-card-send="">
+              <Icon name="send" size="xs" />
+              {director?.sessionId ? t("personal-assistants.shelf.sendTo", { name: sessionName(host, director.sessionId) ?? director.sessionId }) : t("personal-assistants.card.send")}
+            </ReasonButton>
           )}
         </div>
       </div>
@@ -178,7 +180,7 @@ export function RequestCard({ hostId, assistant, request, host, readOnly, compac
       {error && <div className="mb-1 text-caption/[inherit] text-danger" role="alert">{error}</div>}
       {!detail && !error && <div className="text-caption/[inherit] text-subtle" role="status">{t("personal-assistants.card.loading")}</div>}
       <dl>
-        {field(t("personal-assistants.card.assistant"), assistant.sessionId ? <EntityMention entity={{ kind: "agent", id: assistant.sessionId, name: assistant.config.name }}>{assistant.config.name}</EntityMention> : assistant.config.name)}
+        {field(t("personal-assistants.card.assistant"), assistant.sessionId ? <PaAgentMention hostId={hostId} sessionId={assistant.sessionId} name={assistant.config.name} /> : assistant.config.name)}
         {field(t("personal-assistants.card.source"), r.sourceRef || "—", "source")}
         {field(t("personal-assistants.card.project"), <>{projectNode}{host ? ` · ${host.label}` : ""}</>, "project")}
         {field(t("personal-assistants.card.director"), detail ? seatNode(current) : seatNode(r.director), "director")}
@@ -196,19 +198,19 @@ export function RequestCard({ hostId, assistant, request, host, readOnly, compac
       )}
       {note && <div className={`mt-1 text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status" data-pa-card-note={note.tone}>{note.text}</div>}
       {(confirmable(r) || canCancel || canWithdraw) && !readOnly && !withdrawing && (
-        <div className="mt-2 flex flex-wrap items-center gap-2">
-          {confirmable(r) && (
-            <Button primary disabled={busy || !detail || !current?.sessionId} onClick={send}>
-              {t("personal-assistants.card.send")}
-            </Button>
-          )}
-          {canWithdraw && (
-            <button type="button" className={btn({ variant: "secondary" })} disabled={busy} onClick={() => setWithdrawing(true)} data-pa-withdraw="">{t("personal-assistants.results.withdraw")}</button>
-          )}
+        <div className="mt-2 flex flex-wrap items-center justify-end gap-1.5">
           {canCancel && (
-            <ArmedButton shape={btnShape()} idle={btnFace({ variant: "secondary" })} hint={t("personal-assistants.card.cancelHint")} disabled={busy} onConfirm={cancel} testId="pa-cancel-request">
+            <ArmedButton shape={btnShape({ size: "sm" })} idle={btnFace({ variant: "secondary" })} hint={t("personal-assistants.card.cancelHint")} disabled={busy} onConfirm={cancel} testId="pa-cancel-request">
               {t("personal-assistants.card.cancel")}
             </ArmedButton>
+          )}
+          {canWithdraw && (
+            <button type="button" className={btn({ variant: "secondary", size: "sm" })} disabled={busy} onClick={() => setWithdrawing(true)} data-pa-withdraw="">{t("personal-assistants.results.withdraw")}</button>
+          )}
+          {confirmable(r) && (
+            <ReasonButton className={btn({ variant: "primary", size: "sm" })} reason={sendReason} disabled={busy} onClick={send} data-pa-card-send="">
+              {t("personal-assistants.card.send")}
+            </ReasonButton>
           )}
         </div>
       )}

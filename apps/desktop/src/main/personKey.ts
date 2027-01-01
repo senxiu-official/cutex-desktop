@@ -7,6 +7,7 @@
 // Identity key string (what the person copies between computers, like an API key):
 // `cutex-id-` + base64url (no padding) of [32-byte Ed25519 seed (JWK `d`) ‖ 4-byte checksum], the
 // checksum being the first 4 bytes of SHA-256 over `"cutex-id-v1" ‖ seed` — 57 characters in all.
+import { APP_NAME } from "../shared/brand";
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from "node:crypto";
 import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -58,7 +59,7 @@ export function generatePersonKey(now = new Date()): PersonKey {
  */
 export function parsePersonKey(raw: unknown): PersonKey {
   const r = raw as Partial<PersonKeyFile> | null;
-  if (!r || typeof r !== "object" || r.type !== IDENTITY_FILE_TYPE) throw new Error("not a cutex identity file");
+  if (!r || typeof r !== "object" || r.type !== IDENTITY_FILE_TYPE) throw new Error(`not a ${APP_NAME} identity file`);
   if (r.version !== IDENTITY_FILE_VERSION) throw new Error(`unsupported identity file version${typeof r.version === "number" && Number.isSafeInteger(r.version) ? ` ${r.version}` : ""}`);
   if (typeof r.publicKey !== "string" || !PERSON_PUBLIC_KEY.test(r.publicKey)) throw new Error("bad public key");
   if (typeof r.privateKey !== "string" || !PERSON_PUBLIC_KEY.test(r.privateKey)) throw new Error("bad private key");
@@ -117,7 +118,7 @@ export function encodePersonKeyString(key: PersonKey): string {
  */
 export function parsePersonKeyString(text: string, now = new Date()): PersonKey {
   const compact = String(text ?? "").replace(/\s+/g, "");
-  if (!compact.startsWith(PERSON_KEY_STRING_PREFIX)) throw new PersonKeyStringError("prefix", "not a cutex identity key (it should start with cutex-id-)");
+  if (!compact.startsWith(PERSON_KEY_STRING_PREFIX)) throw new PersonKeyStringError("prefix", `not a ${APP_NAME} identity key (it should start with cutex-id-)`);
   const body = compact.slice(PERSON_KEY_STRING_PREFIX.length);
   if (body.length !== PERSON_KEY_STRING_BODY || !/^[A-Za-z0-9_-]+$/.test(body)) throw new PersonKeyStringError("length", "the identity key is incomplete or has extra characters");
   const bytes = Buffer.from(body, "base64url");
@@ -142,7 +143,7 @@ export function parsePersonKeyString(text: string, now = new Date()): PersonKey 
 }
 
 /** JSON.parse of a key file with a fixed error message (never quoting the text, which holds the private key). */
-export function parseKeyJson(text: string, error = "not a cutex identity file (not valid JSON)"): unknown {
+export function parseKeyJson(text: string, error = `not a ${APP_NAME} identity file (not valid JSON)`): unknown {
   try {
     return JSON.parse(text);
   } catch {

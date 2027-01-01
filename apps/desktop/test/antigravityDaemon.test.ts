@@ -17,6 +17,7 @@ vi.mock("@cutex-desktop/cutex-client", () => {
       constructor(public endpoint: unknown) { fixture.clients.push(this); }
       host() { return new Promise(() => {}); }
     },
+    readComponentOperation: (op: unknown) => op ?? null,
     CutexApiError,
     CutexUnreachableError: class extends Error {},
     EventFeed: class {},
@@ -37,6 +38,18 @@ describe("Antigravity in main", () => {
   });
   afterEach(() => service.stop());
   const sent = () => fixture.clients.at(-1).request.mock.calls.at(-1);
+
+  it("only forwards path overrides on Gemini detect and distinguishes omitted from reset", async () => {
+    const name = "antigravity-runtime";
+    for (const body of [{ name }, { name, paths: {} }, { name, paths: { agy: "D:\\bin\\agy.exe", node: "D:\\node.exe", npmPackages: "D:\\deps" } }]) {
+      await service.runtimeSetupAction("detect", { ...body, ignored: true } as never);
+      expect(sent()).toEqual(["POST", "/v2/components/runtime-setup/detect", { body }]);
+    }
+    expect(() => service.runtimeSetupAction("detect", { name: "kimi-runtime", paths: {} })).toThrow("invalid_request");
+    expect(() => service.runtimeSetupAction("detect", { name, paths: { node: "relative" } })).toThrow("invalid_request");
+    expect(() => service.runtimeSetupAction("install", { name, version: "v1", paths: {} })).toThrow("invalid_request");
+    expect(() => service.runtimeSetupAction("refresh", { paths: {} })).toThrow("invalid_request");
+  });
 
   it("create: `{name, kind:\"antigravity\"}` only", async () => {
     fixture.reply = { profile: { name: "gemini" } };

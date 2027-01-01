@@ -13,6 +13,7 @@ const recent = new Map<string, number>();
 const MAX_PENDING_DIAGNOSTICS = 128;
 let pendingDiagnostics = 0;
 let diagnosticWrites: Promise<void> = Promise.resolve();
+type LogRecord = { source: string; method?: string; message: string; [key: string]: unknown };
 
 /** Performance reports must not wait for filesystem I/O on the Electron main thread.
  * Bound both the disk log and the in-memory queue; reports are best effort under pressure.
@@ -46,18 +47,32 @@ export function logDir(): string {
  * Append one record; identical (source, method, host, session, message) repeats within a minute are
  * skipped. Host and session are part of the key: the same error for another agent is a new fact.
  */
-export function logError(record: { source: string; method?: string; message: string; [key: string]: unknown }): void {
+export function logError(record: LogRecord): void {
   const key = `${record.source}|${record.method ?? ""}|${String(record.hostId ?? "")}|${String(record.sessionId ?? "")}|${record.message}`;
   const now = Date.now();
   if ((recent.get(key) ?? 0) > now - REPEAT_WINDOW_MS) return;
   recent.set(key, now);
   if (recent.size > 500) recent.clear();
+  // Performance reports (and the main thread's own stall records, written right after a stall) go off the main thread.
+  if (record.source === "send-latency" || record.source === "main-stall" || record.source === "process-priority" || (record.source === "renderer" && record.kind === "reported")) {
+    try {
+      appendDiagnostic(logDir(), formatRecord(record));
+    } catch {
+      // Logging is best effort.
+    }
+    return;
+  }
+  appendErrorSync(record);
+}
+
+function formatRecord(record: LogRecord): string {
+  return JSON.stringify({ time: new Date().toISOString(), version: app.getVersion(), ...record }) + "\n";
+}
+
+/** Exit hooks run synchronously and multiple attempts to quit are useful evidence. */
+export function appendErrorSync(record: LogRecord): void {
   try {
     const dir = logDir();
-    if (record.source === "send-latency" || (record.source === "renderer" && record.kind === "reported")) {
-      appendDiagnostic(dir, JSON.stringify({ time: new Date().toISOString(), version: app.getVersion(), ...record }) + "\n");
-      return;
-    }
     mkdirSync(dir, { recursive: true });
     const file = join(dir, "errors.jsonl");
     try {
@@ -65,7 +80,7 @@ export function logError(record: { source: string; method?: string; message: str
     } catch {
       // no file yet
     }
-    appendFileSync(file, JSON.stringify({ time: new Date().toISOString(), version: app.getVersion(), ...record }) + "\n");
+    appendFileSync(file, formatRecord(record));
   } catch {
     // logging is best effort
   }

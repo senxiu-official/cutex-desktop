@@ -1,7 +1,8 @@
 // Self-update for portable installs (<base>/releases/<release>/cutex[.exe], <base>/current link):
 // periodically `git fetch` the source checkout the running release was built from; on request pull,
 // pnpm install, build, package a new release next to the running one, repoint `current` and relaunch.
-// Any failure leaves the running release and `current` untouched.
+// The installation journal is written before changing current. It keeps both release launchers and
+// the original managed entries until the new release renders or the predecessor is restored.
 // A pull cut short (e.g. disk full mid-merge) is recovered by the next update (healInterruptedPull).
 //
 // A package copied to another machine (no source checkout there, git missing, or an update remote it
@@ -29,7 +30,7 @@
 // unsupported code `channelMissing`. After a switch to a channel whose head is older than the running
 // build, that head is offered behind the update button (never installed by itself).
 //
-// macOS: the release dir holds `Cutex.app`; the layout's launcher is `Cutex.app/Contents/MacOS/Cutex`.
+// macOS: each release has the matching portable application bundle and executable.
 // New macOS release dirs are named `<hash>.noindex` (hidden from Spotlight); the visible app is the
 // launcher clone `~/Applications/Cutex.app` (shared/releases.ts syncMacLauncher), refreshed before each
 // relaunch so the Dock pin and the Apps picker entry keep one path.
@@ -38,20 +39,28 @@
 // the previous release moves to <base>/old-releases; archived ones are deleted 30 days after the move
 // or from Settings → 更新与诊断 (deleteOldReleases).
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, lstatSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { rotateUpdateLog, writeFileAtomic } from "./fileWrites";
+import { randomUUID } from "node:crypto";
+import { windowsBuildTools, type WindowsBuildTools } from "./windowsBuildTools";
+import { appendFileSync, existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { rotateUpdateLog, updateLogPath, writeFileAtomic } from "./fileWrites";
 import { join } from "node:path";
 import { app } from "electron";
-import { cleanBinaryLeftovers, installBinaryRelease, LatestReleaseClient, ReleaseCheckError, type BinarySource } from "./binaryUpdate";
+import { binaryReleaseAllowed, cleanBinaryLeftovers, installBinaryRelease, LatestReleaseClient, ReleaseCheckError, type BinarySource } from "./binaryUpdate";
 import { parsePublicKey, releaseKeyring } from "./minisign";
 import { createUpdateNet, type UpdateNet, type UpdateProxyConfig } from "./updateNet";
 import { envHasProxy, gitProxyArgs, proxyEnv, type Transport } from "./updateTransport";
-import { effectiveUpdateCheckMinutes, GITHUB_API, GITHUB_WEB, githubRepoOf, isNewerVersion, parseVersion, releasePlatform, updateAssets, type LatestRelease } from "../shared/binaryUpdate";
+import { effectiveUpdateCheckMinutes, GITHUB_API, GITHUB_WEB, githubRepoOf, isNewerVersion, launcherSegments, parseVersion, releasePlatform, updateAssets, usesRenamedLauncher, type LatestRelease } from "../shared/binaryUpdate";
 import type { UpdateStatus, UpdateStep } from "../shared/ipc";
 import { ReleaseMaintenance } from "./releaseMaintenance";
+import { captureLauncherEntries, finalizeLauncherEntries, repairLauncherEntries } from "./launcherEntries";
+import { AppArmorPolicyError, requireRenamedLauncherPolicy } from "./updateAppArmor";
+import { startUpdateLaunchGuard, type GuardedLaunch } from "./updateLaunchGuard";
+import { findMacLauncherRelease } from "./updateMacLauncher";
 import { localSourceCommit } from "./updateProvenance";
-import { bundlePackageJson, LAUNCHER_INSTALL_FILE, launcherSidecarRelease, MAC_BUNDLE, OLD_RELEASE_MAX_AGE_DAYS, MAC_RELEASE_SUFFIX } from "../shared/releases";
-import { backoffMinutes, buildSteps, builtChannel, CHANNEL_FILE, channelFileContent, checkoutPlan, corepackEntryIn, displayRemote, fetchArgs, fetchFailure, interruptedPullHeal, isKnownChannel, resolveInstallLayout, isOwnClone, isPathRemote, parsePorcelainZ, parsePullMarker, parseReleaseInfo, pathRemotePath, PULL_MARKER_FILE, pullFailureMessage, releaseName, resolveChannel, resolveSourceDir, sourceDirtyCheck, spawnPlan, tail, updateOffer, updateRef, type InstallLayout, type PullMarker, type ReleaseInfo } from "../shared/update";
+import { cleanPendingTemps, clearPendingUpdate, currentTarget, pointCurrent, readPendingUpdate, releaseLayout, UPDATE_PENDING_FILE, writePendingUpdate, type PendingUpdate } from "./updateSwitch";
+import { desktopEnv } from "../shared/productEnv";
+import { OLD_RELEASE_MAX_AGE_DAYS, OLD_RELEASE_RESOURCES_PENDING, MAC_RELEASE_SUFFIX } from "../shared/releases";
+import { backoffMinutes, buildSteps, builtChannel, CHANNEL_FILE, channelFileContent, checkoutPlan, displayRemote, fetchArgs, fetchFailure, interruptedPullHeal, isKnownChannel, resolveInstallLayout, isOwnClone, isPathRemote, parsePorcelainZ, parsePullMarker, parseReleaseInfo, pathRemotePath, PULL_MARKER_FILE, pullFailureMessage, releaseName, resolveChannel, resolveSourceDir, sourceDirtyCheck, spawnPlan, tail, updateOffer, updateRef, type InstallLayout, type PullMarker, type ReleaseInfo } from "../shared/update";
 
 const WIN = process.platform === "win32";
 const MAC = process.platform === "darwin";
@@ -61,11 +70,15 @@ const MAINTENANCE_DELAY_MS = 15_000;
 /** A freshly switched-to release must render its UI within this long, or it is rolled back. */
 const READY_TIMEOUT_MS = 25_000;
 
-/** Written before the relaunch into a new release; cleared once that release has rendered. */
-interface PendingUpdate {
-  from: string;
-  to: string;
-  at: string;
+interface UpdaterOptions {
+  contained?: () => boolean;
+  transport?: Transport;
+  updateNet?: UpdateNet;
+  downloadNet?: UpdateNet;
+  proxy?: () => UpdateProxyConfig;
+  registryPath?: () => Promise<string>;
+  appArmorPolicy?: (base: string) => void;
+  launchGuard?: (launch: GuardedLaunch) => Promise<void>;
 }
 
 export class Updater {
@@ -75,6 +88,15 @@ export class Updater {
   private timer: NodeJS.Timeout | null = null;
   private busy = false;
   private readyTimer: NodeJS.Timeout | null = null;
+  private watchedUpdate: PendingUpdate | null = null;
+  private launcherPendingId: string | null = null;
+  private recoveryBlocked = false;
+  /** recoverLaunch is running: a recovery that fails now already had its restart (manualRecovery). */
+  private recovering = false;
+  /** 退出并重开 was pressed: the process is exiting. */
+  private restarting = false;
+  private releaseVersion = "";
+  private previousRelease: string | null = null;
   private minutes = 0;
   /** Unreachable-remote checks in a row (backs the background check off). */
   private failures = 0;
@@ -85,6 +107,7 @@ export class Updater {
   /** The housekeeping run in flight (one at a time). */
   private maintaining: Promise<void> | null = null;
   private maintenanceScheduled = false;
+  private quitting = false;
 
   /** Release-package install updating from GitHub releases (null: source updates or none). */
   private binary: { source: BinarySource; client: LatestReleaseClient; version: string; release: LatestRelease | null } | null = null;
@@ -105,11 +128,13 @@ export class Updater {
    */
   /** Runs before every relaunch's `app.exit` (which skips before-quit); must settle quickly (main/index.ts: bounded). */
   beforeExit: (() => Promise<void>) | null = null;
+  /** Synchronous cleanup immediately before the process exits, including after the update notice. */
+  beforeRelaunch: (() => void) | null = null;
 
   constructor(
     private readonly emit: (status: UpdateStatus) => void,
     remote: string | null | ((channel: string) => string | null) = null,
-    private readonly netOpts: { contained?: () => boolean; transport?: Transport; updateNet?: UpdateNet; proxy?: () => UpdateProxyConfig } = {},
+    private readonly options: UpdaterOptions = {},
   ) {
     this.remoteFor = typeof remote === "function" ? remote : () => remote;
     this.status = { state: "unsupported", code: "devRun", current: null, latest: null };
@@ -127,7 +152,16 @@ export class Updater {
     // Launched through the `current` link: Windows keeps the junction in execPath, Linux resolves it.
     // macOS launcher clone: its recorded release stands in for the running one (resolveInstallLayout).
     const execPath = realExecPath();
-    let layout = resolveInstallLayout(execPath, WIN ? "\\" : "/", MAC && !("reason" in info) ? (info.releaseDir ?? (info.releasePage ? launcherSidecarReleaseFor(execPath, raw) : null)) : null);
+    let layout = resolveInstallLayout(execPath, WIN ? "\\" : "/", MAC && !("reason" in info) ? info.releaseDir : null);
+    if (MAC && "reason" in layout && !("reason" in info) && info.releasePage) {
+      const clone = findMacLauncherRelease(execPath, raw);
+      if (clone && "layout" in clone) {
+        layout = clone.layout;
+        this.launcherPendingId = clone.pendingId ?? null;
+      } else if (clone) {
+        layout = clone;
+      }
+    }
     // A stale clone (its release already moved to old-releases) still finds the install by its base.
     if (!("reason" in layout) && layout.launcherBundle && !existsSync(layout.currentLink)) layout = { reason: `the launcher's install ${layout.baseDir} has no current link` };
     if (!("reason" in info) && "reason" in layout && info.releasePage) {
@@ -142,6 +176,7 @@ export class Updater {
       return;
     }
     this.layout = layout;
+    this.releaseVersion = info.version ?? "";
     this.maintenance = new ReleaseMaintenance(layout, (text) => this.log(text));
     this.channel = resolveChannel(readText(join(layout.baseDir, CHANNEL_FILE)), info.channel);
     const channel = this.channel;
@@ -153,11 +188,6 @@ export class Updater {
       const binary = info.releasePage ? binarySource(info, channel) : null;
       if (binary && !("reason" in binary)) {
         this.binary = { source: binary, client: new LatestReleaseClient(binary, this.transport()), version: info.version!, release: null };
-        try {
-          cleanBinaryLeftovers(layout.baseDir, layout.releasesDir);
-        } catch (error) {
-          this.log(`binary update leftovers: ${error instanceof Error ? error.message : String(error)}`);
-        }
         this.status = { state: "idle", channel, binary: true, releasePage: info.releasePage!, source: `github.com/${binary.repo.owner}/${binary.repo.repo}`, current: { ...current, version: info.version! }, latest: null };
         return;
       }
@@ -191,7 +221,7 @@ export class Updater {
     const layout = this.layout;
     if (!this.info || !layout) throw new Error("this install cannot update itself");
     if (!isKnownChannel(channel)) throw new Error(`unknown update channel: ${channel}`);
-    if (this.status.state === "updating" || this.status.state === "ready") return this.state();
+    if (this.recoveryBlocked || this.watchedUpdate || this.status.state === "updating" || this.status.state === "ready") return this.state();
     if (channel !== this.channel) {
       writeFileAtomic(join(layout.baseDir, CHANNEL_FILE), channelFileContent(channel));
       this.log(`channel ${this.channel} -> ${channel}`);
@@ -199,7 +229,7 @@ export class Updater {
     }
     await this.checking?.catch(() => {}); // a check of the old channel finishes first (it then leaves the state alone)
     this.failures = 0;
-    this.set({ state: "idle", channel, latest: null, code: undefined, reason: undefined, retryable: undefined, error: undefined, step: undefined });
+    this.set({ state: "idle", channel, latest: null, code: undefined, reason: undefined, retryable: undefined, error: undefined, step: undefined, appArmorBlocked: undefined });
     await this.refreshSource();
     const status = await this.check();
     this.schedule(this.minutes);
@@ -240,13 +270,14 @@ export class Updater {
 
   /** Unsupported for good (not retryable): background checks stop. */
   private stopped(): boolean {
-    return this.status.state === "unsupported" && !this.status.retryable;
+    return this.recoveryBlocked || !!this.watchedUpdate || (this.status.state === "unsupported" && !this.status.retryable);
   }
 
   /** The check in flight (setChannel waits for it before checking the new channel). */
   private checking: Promise<UpdateStatus> | null = null;
 
   check(opts: { background?: boolean } = {}): Promise<UpdateStatus> {
+    if (opts.background && this.status.appArmorBlocked) return Promise.resolve(this.state());
     if (this.checking) return this.checking;
     const applying = this.busy;
     const run = this.checkOnce(opts);
@@ -300,7 +331,7 @@ export class Updater {
         }
       }
       if (channel !== this.channel) return this.state(); // switched meanwhile: setChannel checks again
-      this.set({ state: latest ? "available" : "idle", latest, error: undefined, code: undefined, reason: undefined, retryable: undefined, checkedAt: new Date().toISOString() });
+      this.set({ state: latest ? "available" : "idle", latest, error: undefined, code: undefined, reason: undefined, retryable: undefined, checkedAt: new Date().toISOString(), appArmorBlocked: undefined });
     } catch (error) {
       // A failed background check is not worth a red button; keep what we knew and log it.
       this.log(`check failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -363,7 +394,7 @@ export class Updater {
       const release = await b.client.latest();
       this.failures = 0;
       let latest: UpdateStatus["latest"] = null;
-      if (isNewerVersion(release.version, b.version)) {
+      if (isNewerVersion(release.version, b.version) && binaryReleaseAllowed(b.source, release.version)) {
         const assets = updateAssets(release, b.source.platform);
         if ("reason" in assets) {
           if (b.release?.tag !== release.tag) this.log(`release ${release.tag} not offered: ${assets.reason}`);
@@ -372,7 +403,7 @@ export class Updater {
         }
       }
       b.release = latest ? release : null;
-      this.set({ state: latest ? "available" : "idle", latest, error: undefined, code: undefined, reason: undefined, retryable: undefined, checkedAt: checkedAt() });
+      this.set({ state: latest ? "available" : "idle", latest, error: undefined, code: undefined, reason: undefined, retryable: undefined, checkedAt: checkedAt(), appArmorBlocked: undefined });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof ReleaseCheckError && error.kind === "noRelease") {
@@ -399,11 +430,16 @@ export class Updater {
     const release = b.release;
     if (!layout || !release || this.busy || this.status.state === "updating" || this.status.state === "ready") return this.state();
     this.busy = true;
-    let step: UpdateStep = "download";
+    let step: UpdateStep = "switch";
     try {
       // Never backwards, even if the offer went stale.
       if (!isNewerVersion(release.version, b.version)) throw new Error(`release ${release.version} is not newer than ${b.version}`);
-      this.set({ state: "updating", step, error: undefined });
+      // Let startup finish cloning the launcher before switching current.
+      await this.maintaining?.catch(() => {});
+      this.assertCanSwitch(layout);
+      this.checkLauncherPolicy(layout, launcherSegments(process.platform, usesRenamedLauncher(release.version)));
+      step = "download";
+      this.set({ state: "updating", step, error: undefined, appArmorBlocked: undefined });
       this.log(`updating ${b.version} -> ${release.version} from github.com/${b.source.repo.owner}/${b.source.repo.repo}`);
       const dest = await installBinaryRelease({
         source: b.source,
@@ -411,10 +447,6 @@ export class Updater {
         release,
         baseDir: layout.baseDir,
         releasesDir: layout.releasesDir,
-        launcher: layout.launcher,
-        packageJson: MAC ? [layout.launcher[0]!, "Contents", "Resources", "app", "package.json"] : ["resources", "app", "package.json"],
-        win: WIN,
-        mac: MAC,
         suffix: MAC ? MAC_RELEASE_SUFFIX : "",
         onStep: (s) => {
           step = s;
@@ -424,11 +456,11 @@ export class Updater {
       });
       step = "switch";
       this.set({ step });
-      this.switchAndRelaunch(layout, dest);
+      this.switchAndRelaunch(layout, dest.dir, dest.launcher, release.version);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.log(`update failed at ${step}: ${message}`);
-      this.set({ state: "error", step, error: tail(message) });
+      this.set({ state: "error", step, error: tail(message), appArmorBlocked: error instanceof AppArmorPolicyError ? true : undefined });
     } finally {
       this.busy = false;
     }
@@ -436,19 +468,16 @@ export class Updater {
   }
 
   private updateNet(): UpdateNet {
-    this.netInstance ??= this.netOpts.updateNet ?? createUpdateNet({ contained: this.netOpts.contained ?? (() => false), testProxy: this.binary?.source.testProxy ?? null, proxy: this.netOpts.proxy });
+    const testProxy = this.binary?.source.testProxy;
+    this.netInstance ??= this.options.updateNet ?? (testProxy ? undefined : this.options.downloadNet)
+      ?? createUpdateNet({ contained: this.options.contained ?? (() => false), testProxy, proxy: this.options.proxy });
     return this.netInstance;
-  }
-
-  /** Settings → 网络代理 changed: the updater session re-applies it (nothing to do before first use). */
-  reconfigureProxy(): void {
-    void this.netInstance?.reconfigure?.().catch((error: unknown) => this.log(`update proxy change failed: ${error instanceof Error ? error.message : String(error)}`));
   }
 
   /** The binary updater's transport: the injected one (tests), else Chromium's (updateNet.ts). Also used
    *  for the known-issues list (knownIssues.ts): the same proxy-aware session. */
   transport(): Transport {
-    if (this.netOpts.transport) return this.netOpts.transport;
+    if (this.options.transport) return this.options.transport;
     return (url, init) => this.updateNet().transport(url, init);
   }
 
@@ -488,14 +517,18 @@ export class Updater {
   }
 
   async apply(): Promise<UpdateStatus> {
+    if (this.recoveryBlocked || this.watchedUpdate) return this.state();
     if (this.binary) return this.applyBinary();
     const info = this.info;
     const layout = this.layout;
     if (!info || !layout || this.busy || this.status.state === "updating" || this.status.state === "ready") return this.state();
     this.busy = true;
-    let step: UpdateStep = "pull";
+    let step: UpdateStep = "switch";
     try {
-      this.set({ state: "updating", step, error: undefined });
+      await this.maintaining?.catch(() => {});
+      if (readPendingUpdate(layout)) throw new Error("finish recovering the previous update before starting another");
+      step = "pull";
+      this.set({ state: "updating", step, error: undefined, appArmorBlocked: undefined });
       // Only the install's own clone <base>/src gets its lockfile restored (or a half-written pull
       // discarded); a developer's tree is left alone.
       const ownClone = isOwnClone(realPath(info.sourceDir), { baseDir: realPath(layout.baseDir) }, WIN);
@@ -538,18 +571,27 @@ export class Updater {
       // pnpm / corepack / Electron's downloader reach the npm registry and GitHub: the system proxy too.
       this.buildProxyEnv = envHasProxy(process.env) ? {} : proxyEnv(await this.updateNet().proxyFor("https://registry.npmjs.org/"));
       if (Object.keys(this.buildProxyEnv).length) this.log(`build steps use the system proxy ${this.buildProxyEnv.HTTPS_PROXY}`);
+      let tools: WindowsBuildTools | undefined;
       for (const s of ["install", "build", "package"] as const) {
         step = s;
         this.set({ step });
-        await this.run(steps[s].command, steps[s].args, join(info.sourceDir, steps[s].cwd));
+        if (WIN && s === "install") tools = await windowsBuildTools(info.nodeDir, process.env.PATH ?? "", this.options.registryPath);
+        await this.run(steps[s].command, steps[s].args, join(info.sourceDir, steps[s].cwd), false, tools);
       }
       step = "switch";
       this.set({ step });
-      this.switchAndRelaunch(layout, dest);
+      const launchers = [false, true].map((renamed) => launcherSegments(process.platform, renamed))
+        .filter((launcher) => existsSync(join(dest, ...launcher)));
+      if (launchers.length !== 1) throw new Error(`expected one desktop launcher in ${dest}`);
+      const launcher = launchers[0]!;
+      const infoPath = MAC ? [launcher[0]!, "Contents", "Resources", "app", "package.json"] : ["resources", "app", "package.json"];
+      const packageInfo = parseReleaseInfo(JSON.parse(readFileSync(join(dest, ...infoPath), "utf8")));
+      if ("reason" in packageInfo) throw new Error(packageInfo.reason);
+      this.switchAndRelaunch(layout, dest, launcher, packageInfo.version ?? "");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.log(`update failed at ${step}: ${message}`);
-      this.set({ state: "error", step, error: tail(message) });
+      this.set({ state: "error", step, error: tail(message), appArmorBlocked: error instanceof AppArmorPolicyError ? true : undefined });
     } finally {
       this.busy = false;
       this.origin = null;
@@ -616,64 +658,278 @@ export class Updater {
     rmSync(path, { force: true });
   }
 
-  /**
-   * Point `current` at the new release `dest`, record the pending update (watchLaunch rolls back when it
-   * does not come up) and relaunch through the link. Throws (nothing switched) when `dest` has no launcher.
-   */
-  private switchAndRelaunch(layout: InstallLayout, dest: string): void {
-    // Never point `current` at a release without its executable (a half-written package).
-    const launcher = join(dest, ...layout.launcher);
-    if (!existsSync(launcher)) throw new Error(`the new release has no ${launcher}; keeping ${layout.releaseDir}`);
-    this.switchCurrent(layout.currentLink, dest);
-    const relaunchPath = this.relaunchPath(layout);
-    this.set({ state: "ready" });
-    writeFileAtomic(this.pendingPath(), JSON.stringify({ from: layout.releaseDir, to: dest, at: new Date().toISOString() } satisfies PendingUpdate));
-    this.log(`switched ${layout.currentLink} -> ${dest}; relaunching ${relaunchPath}`);
-    // Relaunch from the link so the next update finds the same layout; exit skips close-to-tray.
-    // Long enough to read 「更新完成，正在重启…」 (at 600 ms the owner took the relaunch for a crash).
-    const exitReport = this.runBeforeExit();
-    setTimeout(() => {
-      void exitReport.then(() => {
-        app.relaunch({ execPath: relaunchPath, args: process.argv.slice(1) });
-        app.exit(0);
-      });
-    }, 2500);
+  private assertCanSwitch(layout: InstallLayout): void {
+    if (readPendingUpdate(layout)) throw new Error("finish recovering the previous update before starting another");
+    const current = currentTarget(layout);
+    if (!current || !samePath(current, layout.releaseDir)) {
+      throw new Error(`restart this installation from ${layout.currentLink} before updating it`);
+    }
   }
 
-  /**
-   * After a relaunch into a new release: wait for the renderer to report it rendered
-   * (confirmReady). If it does not within READY_TIMEOUT_MS, or the renderer dies, switch `current`
-   * back to the release we came from and relaunch it; that release shows the failure.
-   */
-  watchLaunch(onRendererGone: (listener: () => void) => void): void {
-    const pending = this.readPending();
-    const layout = this.layout;
-    if (!pending || !layout) return;
-    if (!samePath(pending.to, layout.releaseDir)) {
-      // Running something else (e.g. the old release after a rollback): report and forget it.
-      const rolledBack = samePath(pending.from, layout.releaseDir);
-      this.clearPending();
-      if (rolledBack) this.status = { ...this.status, state: "error", step: "switch", error: `the new release did not start (${pending.to}); rolled back` };
-      return;
+  private checkLauncherPolicy(from: InstallLayout, launcher: string[]): void {
+    if (process.platform === "linux" && from.launcher[0] === "cutex" && launcher[0] === "tethys-une") {
+      (this.options.appArmorPolicy ?? requireRenamedLauncherPolicy)(from.baseDir);
     }
-    const rollback = (why: string) => {
-      if (!this.readPending()) return;
-      this.log(`new release ${pending.to} failed to start (${why}); rolling back to ${pending.from}`);
-      try {
-        this.switchCurrent(layout.currentLink, pending.from);
-      } catch (error) {
-        this.log(`rollback failed: ${error instanceof Error ? error.message : String(error)}`);
-        this.clearPending();
-        return;
+  }
+
+  private switchAndRelaunch(layout: InstallLayout, dest: string, launcher: string[], version: string): void {
+    this.assertCanSwitch(layout);
+    const from = { dir: layout.releaseDir, launcher: layout.launcher, version: this.releaseVersion };
+    const to = { dir: dest, launcher, version };
+    const previous = releaseLayout(layout, from, true);
+    const next = releaseLayout(layout, to, true);
+    this.checkLauncherPolicy(previous, launcher);
+    const renamed = !samePath(from.launcher.join("/"), to.launcher.join("/"));
+    const entries = renamed ? captureLauncherEntries(previous, next) : null;
+    const pending = { id: randomUUID(), from, to, entries, phase: "switching" } satisfies PendingUpdate;
+    writePendingUpdate(layout, pending, true);
+    let path: string;
+    try {
+      path = this.finishSwitch(layout, pending);
+    } catch (error) {
+      this.rollbackUpdate(layout, pending, this.errorText(error));
+      throw error;
+    }
+    this.set({ state: "ready" });
+    this.restartUpdate(layout, pending, path, 2500);
+  }
+
+  private finishSwitch(layout: InstallLayout, pending: PendingUpdate): string {
+    const from = releaseLayout(layout, pending.from);
+    const to = releaseLayout(layout, pending.to, true);
+    this.checkLauncherPolicy(from, to.launcher);
+    pointCurrent(layout, pending, false);
+    const path = this.relaunchPath(to, !!pending.entries);
+    if (pending.entries) repairLauncherEntries(from, to, pending.to.version, pending.entries);
+    writePendingUpdate(layout, { ...pending, phase: "launching" });
+    this.log(`switched ${layout.currentLink} -> ${to.releaseDir}; relaunching ${path}`);
+    return path;
+  }
+
+  /** Resume the installation journal before the primary process registers launch entries and starts services. */
+  recoverLaunch(): boolean {
+    this.recovering = true;
+    try {
+      return this.resumeJournal();
+    } finally {
+      this.recovering = false;
+    }
+  }
+
+  private resumeJournal(): boolean {
+    const layout = this.layout;
+    if (!layout) return true;
+    try {
+      const journal = readPendingUpdate(layout);
+      if (this.launcherPendingId && journal?.id !== this.launcherPendingId) {
+        throw new Error("The macOS launcher update changed before recovery. Open the previous working launcher for this installation to recover the update.");
       }
-      const relaunchPath = this.relaunchPath(layout);
-      void this.runBeforeExit().then(() => {
-        app.relaunch({ execPath: relaunchPath, args: process.argv.slice(1) });
-        app.exit(0);
+      const pending = journal ?? this.adoptLegacyPending(layout);
+      if (!pending) {
+        if (this.binary) cleanBinaryLeftovers(layout.baseDir, layout.releasesDir);
+        // Only with no record: a temporary file then belongs to no write in progress.
+        if (!journal) cleanPendingTemps(layout.baseDir);
+        return true;
+      }
+      const from = samePath(pending.from.dir, layout.releaseDir);
+      const to = samePath(pending.to.dir, layout.releaseDir);
+      if (!from && !to) throw new Error("another release is running while this installation has an unfinished update");
+      if (pending.phase === "rollback" || pending.phase === "rolledBack") {
+        return this.rollbackUpdate(layout, pending, pending.error ?? "startup was interrupted", true);
+      }
+      if (pending.phase === "confirmed") {
+        this.assertCurrentRelease(layout, pending.to.dir);
+        if (this.launcherPendingId && to) this.relaunchPath(releaseLayout(layout, pending.to, true), true);
+        if (!to) {
+          this.restartUpdate(layout, pending, this.relaunchPath(releaseLayout(layout, pending.to, true)));
+          return false;
+        }
+        this.finishConfirmed(layout, pending);
+        return true;
+      }
+      if (pending.phase === "starting" || (pending.phase === "launching" && from)) {
+        return this.rollbackUpdate(layout, pending, "startup was interrupted", true);
+      }
+      if (pending.phase === "switching" || (pending.phase === "launching" && !!pending.entries)) {
+        let path: string;
+        try {
+          path = this.finishSwitch(layout, pending);
+        } catch (error) {
+          return this.rollbackUpdate(layout, pending, this.errorText(error), true);
+        }
+        if (!to) {
+          this.restartUpdate(layout, pending, path);
+          return false;
+        }
+      }
+      this.assertCurrentRelease(layout, pending.to.dir);
+      const starting = { ...pending, phase: "starting" } as const;
+      writePendingUpdate(layout, starting);
+      this.watchedUpdate = starting;
+    } catch (error) {
+      this.recoveryError(error);
+    }
+    return true;
+  }
+
+  private assertCurrentRelease(layout: InstallLayout, expected: string): void {
+    const current = currentTarget(layout);
+    if (!current || !samePath(current, expected)) throw new Error(`the install link no longer points to ${expected}`);
+  }
+
+  private restartUpdate(layout: InstallLayout, pending: PendingUpdate, path: string, delay = 0): void {
+    const report = this.runBeforeExit();
+    const restart = () => {
+      void report.then(async () => {
+        try {
+          if (pending.entries && pending.phase !== "confirmed" && pending.phase !== "rolledBack") {
+            const guard = this.options.launchGuard ?? startUpdateLaunchGuard;
+            await guard({
+              journal: join(layout.baseDir, UPDATE_PENDING_FILE),
+              id: pending.id,
+              target: path,
+              previous: join(pending.from.dir, ...pending.from.launcher),
+              args: process.argv.slice(1),
+            });
+            this.cleanupForRelaunch();
+            app.exit(0);
+          } else {
+            this.relaunchAndExit(path);
+          }
+        } catch (error) {
+          if (pending.phase === "confirmed" || pending.phase === "rolledBack") {
+            this.recoveryError(error);
+          } else {
+            this.rollbackUpdate(layout, pending, this.errorText(error));
+          }
+        }
       });
+    };
+    if (delay) setTimeout(restart, delay);
+    else restart();
+  }
+
+  private rollbackUpdate(layout: InstallLayout, pending: PendingUpdate, why: string, startingUp = false): boolean {
+    const rollback = { ...pending, phase: "rollback", error: why } as const;
+    this.log(`restoring ${pending.from.dir} after update ${pending.id}: ${why}`);
+    try {
+      const from = releaseLayout(layout, pending.from, true);
+      const to = releaseLayout(layout, pending.to);
+      writePendingUpdate(layout, rollback);
+      pointCurrent(layout, rollback, true);
+      const path = this.relaunchPath(from, !!pending.entries);
+      if (pending.entries) repairLauncherEntries(from, to, pending.to.version, pending.entries, true);
+      const restored = { ...rollback, phase: "rolledBack" } as const;
+      writePendingUpdate(layout, restored);
+      const previousIsRunning = samePath(from.releaseDir, layout.releaseDir);
+      if (pending.legacy || (previousIsRunning && !startingUp)) this.finishRollback(layout, restored);
+      if (!previousIsRunning) {
+        this.restartUpdate(layout, restored, path);
+        return false;
+      }
+      if (pending.legacy) rmSync(this.legacyPendingPath(), { force: true });
+      else if (startingUp) this.watchedUpdate = restored;
+      this.set({ state: "error", step: "switch", error: `restored ${from.releaseDir}: ${why}` });
+    } catch (error) {
+      this.recoveryError(error);
+    }
+    return true;
+  }
+
+  watchLaunch(onRendererGone: (listener: () => void) => void): void {
+    const layout = this.layout;
+    if (!layout || this.watchedUpdate?.phase !== "starting") return;
+    const rollback = (why: string) => {
+      const pending = this.stopWatchingLaunch();
+      if (pending) this.rollbackUpdate(layout, pending, why);
     };
     this.readyTimer = setTimeout(() => rollback("no UI after 25 s"), READY_TIMEOUT_MS);
     onRendererGone(() => rollback("renderer process gone"));
+  }
+
+  private stopWatchingLaunch(): PendingUpdate | null {
+    if (this.readyTimer) clearTimeout(this.readyTimer);
+    this.readyTimer = null;
+    const pending = this.watchedUpdate;
+    this.watchedUpdate = null;
+    return pending;
+  }
+
+  private recoveryError(error: unknown): void {
+    const message = this.errorText(error);
+    this.recoveryBlocked = true;
+    this.log(`update recovery needs attention: ${message}`);
+    const appArmor = error instanceof AppArmorPolicyError;
+    // A running switch resumes at the next start; a start that could not resume it needs the owner (update log).
+    const manual = !appArmor && this.recovering;
+    this.set({ state: "error", step: "switch", error: message, appArmorBlocked: appArmor ? true : undefined,
+      restartToRecover: appArmor || manual ? undefined : true, manualRecovery: manual ? true : undefined });
+  }
+
+  /**
+   * 退出并重开 (restartToRecover): exit this process completely (tray included: app.exit skips before-quit) and start
+   * the release `current` points to, whose recoverLaunch resumes the journal. Electron starts the new process after
+   * this one has exited, so the single-instance lock cannot hand the start back to it. The path is checked first: when
+   * there is none to start, the failure needs the owner (manualRecovery) and this process keeps running.
+   */
+  async restartToRecover(): Promise<UpdateStatus> {
+    const layout = this.layout;
+    if (!layout || !this.recoveryBlocked || !this.status.restartToRecover || this.restarting) return this.state();
+    let path: string;
+    try {
+      path = this.recoveryRelaunchPath(layout);
+    } catch (error) {
+      const message = this.errorText(error);
+      this.log(`restart to resume the update is not possible: ${message}`);
+      this.set({ restartToRecover: undefined, manualRecovery: true, error: tail(`${this.status.error ?? ""}\n${message}`.trim()) });
+      return this.state();
+    }
+    this.restarting = true;
+    this.log(`restarting through ${path} to resume the update`);
+    this.set({ state: "ready" });
+    await this.runBeforeExit();
+    this.relaunchAndExit(path);
+    return this.state();
+  }
+
+  /** The launcher of the release `current` points to, from the journal (or this release's name without one). */
+  private recoveryRelaunchPath(layout: InstallLayout): string {
+    const current = currentTarget(layout);
+    if (!current) throw new Error(`${layout.currentLink} is missing`);
+    const pending = readPendingUpdate(layout);
+    if (!pending) {
+      const path = join(layout.currentLink, ...layout.launcher);
+      if (!existsSync(path)) throw new Error(`no launcher at ${path}`);
+      return path;
+    }
+    const release = [pending.to, pending.from].find((r) => samePath(r.dir, current));
+    if (!release) throw new Error(`${layout.currentLink} points to neither release of update ${pending.id}`);
+    return this.relaunchPath(releaseLayout(layout, release, true));
+  }
+
+  private finishRollback(layout: InstallLayout, pending: PendingUpdate): void {
+    this.assertCurrentRelease(layout, pending.from.dir);
+    if (pending.entries) finalizeLauncherEntries(releaseLayout(layout, pending.from, true), releaseLayout(layout, pending.to), pending.entries, true);
+    clearPendingUpdate(layout);
+    this.previousRelease = pending.to.dir;
+  }
+
+  private errorText(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  private relaunchAndExit(relaunchPath: string): void {
+    this.cleanupForRelaunch();
+    app.relaunch({ execPath: relaunchPath, args: process.argv.slice(1) });
+    app.exit(0);
+  }
+
+  private cleanupForRelaunch(): void {
+    try {
+      this.beforeRelaunch?.();
+    } catch {
+      // The updater can still restart if a cleanup hook fails.
+    }
   }
 
   /** beforeExit, never rejecting. */
@@ -688,47 +944,93 @@ export class Updater {
   /** A consumer migrating data out of old releases may finish before archive/delete moves them. */
   beforeMaintenance?: () => Promise<void>;
 
+  private async canDeleteOld(): Promise<boolean> {
+    try {
+      await this.beforeMaintenance?.();
+      return true;
+    } catch (error) {
+      this.log(`old releases: keeping originals: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
+    }
+  }
+
   /** The renderer committed its first frame: a pending update is good; old releases are tidied up. */
   confirmReady(): void {
-    if (this.readyTimer) clearTimeout(this.readyTimer);
-    this.readyTimer = null;
-    const pending = this.readPending();
-    if (pending) {
-      this.log(`release ${this.layout?.releaseDir} started fine`);
-      this.clearPending();
+    const pending = this.stopWatchingLaunch();
+    const layout = this.layout;
+    if (pending && layout) {
+      try {
+        if (pending.phase === "rolledBack") {
+          this.finishRollback(layout, pending);
+        } else {
+          this.assertCurrentRelease(layout, pending.to.dir);
+          const confirmed = { ...pending, phase: "confirmed" } as const;
+          writePendingUpdate(layout, confirmed);
+          this.finishConfirmed(layout, confirmed);
+        }
+        this.schedule(this.minutes);
+      } catch (error) {
+        this.recoveryError(error);
+      }
     }
-    if (!this.maintenanceScheduled && this.maintenance) {
+    if (!this.maintenanceScheduled && this.maintenance && !this.recoveryBlocked) {
       this.maintenanceScheduled = true;
       // The release we came from (when this start follows an update) is the one to keep for rollback.
-      setTimeout(() => void this.maintain(pending?.from ?? null), MAINTENANCE_DELAY_MS);
+      setTimeout(() => void this.maintain(this.previousRelease), MAINTENANCE_DELAY_MS).unref();
     }
+  }
+
+  private finishConfirmed(layout: InstallLayout, pending: PendingUpdate): void {
+    const from = releaseLayout(layout, pending.from);
+    const to = releaseLayout(layout, pending.to, true);
+    if (pending.entries) finalizeLauncherEntries(from, to, pending.entries);
+    if (pending.legacy) rmSync(this.legacyPendingPath(), { force: true });
+    clearPendingUpdate(layout);
+    this.previousRelease = from.releaseDir;
+    this.log(`release ${to.releaseDir} started fine (update ${pending.id})`);
   }
 
   /**
    * Housekeeping after a good start: macOS launcher clone on current, old releases moved to
-   * old-releases/, archived ones older than 30 days deleted, then the remaining size reported.
+   * old-releases/, archived ones older than 30 days deleted. Refresh an existing size on change.
    */
   private maintain(previous: string | null): Promise<void> {
     const m = this.maintenance;
     // Not while an update builds / switches (it relaunches; the next start tidies up). A check may run.
-    if (!m || this.status.state === "updating" || this.status.state === "ready") return Promise.resolve();
+    if (this.quitting || !m || this.busy || this.recoveryBlocked || this.watchedUpdate ||
+        this.status.state === "updating" || this.status.state === "ready") return Promise.resolve();
     return this.serialized(async () => {
-      await this.beforeMaintenance?.();
+      if (this.quitting) return;
       if (MAC && this.layout) {
         try {
-          m.syncLauncher();
+          await m.syncLauncherAtStartup();
         } catch (error) {
           this.log(`launcher sync failed: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
+      if (this.quitting) return;
+      const canDelete = await this.canDeleteOld();
+      if (this.quitting) return;
       try {
         m.archive(previous);
       } catch (error) {
         this.log(`old releases: archive failed: ${error instanceof Error ? error.message : String(error)}`);
       }
-      await m.deleteOld(false);
-      await this.measureOld();
+      if (canDelete) await m.deleteOld(false);
+      if (!canDelete || this.status.oldReleases) await this.measureOld();
     });
+  }
+
+  stopLauncherAtQuit(): Promise<void> | null {
+    this.quitting = true;
+    return this.maintenance?.stopLauncherAtQuit() ?? null;
+  }
+
+  /** Defer the recursive walk until Settings opens. Reuse the first result across windows. */
+  requestOldReleases(): Promise<void> {
+    return this.serialized(async () => {
+      if (!this.status.oldReleases) await this.measureOld();
+    }, true);
   }
 
   /** Settings → 更新与诊断 → 删除旧版本: delete everything in old-releases/ now. */
@@ -736,23 +1038,39 @@ export class Updater {
     const m = this.maintenance;
     if (!m) throw new Error("this install has no old releases");
     await this.serialized(async () => {
-      await this.beforeMaintenance?.();
-      await m.deleteOld(true);
-      await this.measureOld();
-    });
+      if (!await this.canDeleteOld()) throw new Error(OLD_RELEASE_RESOURCES_PENDING);
+      let deleted = false;
+      try {
+        const { failed } = await m.deleteOld(true);
+        if (failed.length) throw new Error("some old versions could not be removed");
+        deleted = true;
+      } finally {
+        // A failed refresh has its own status and must neither mask nor manufacture a deletion failure.
+        await this.measureOld(!deleted).catch(() => {});
+      }
+    }, true);
     return this.state();
   }
 
-  private async measureOld(): Promise<void> {
+  private async measureOld(deleteFailed = this.status.oldReleasesIssue?.deleteFailed ?? false): Promise<void> {
     const m = this.maintenance;
     if (!m) return;
-    const { count, bytes } = await m.measure();
-    this.set({ oldReleases: { count, bytes, autoDeleteDays: OLD_RELEASE_MAX_AGE_DAYS, dir: m.oldReleasesDir } });
+    let summary;
+    try {
+      summary = await m.measure();
+    } catch (error) {
+      const raw = (error as NodeJS.ErrnoException | null)?.code;
+      const code = typeof raw === "string" && /^E[A-Z0-9_]{1,39}$/.test(raw) ? raw : undefined;
+      this.set({ oldReleases: undefined, oldReleasesIssue: { code, deleteFailed } });
+      throw error;
+    }
+    this.set({ oldReleases: { ...summary, autoDeleteDays: OLD_RELEASE_MAX_AGE_DAYS, dir: m.oldReleasesDir }, oldReleasesIssue: undefined });
   }
 
-  private serialized(task: () => Promise<void>): Promise<void> {
+  private serialized(task: () => Promise<void>, reportFailure = false): Promise<void> {
     const run = (this.maintaining ?? Promise.resolve()).then(task, task).catch((error: unknown) => {
       this.log(`old releases: ${error instanceof Error ? error.message : String(error)}`);
+      if (reportFailure) throw error;
     });
     this.maintaining = run;
     return run;
@@ -762,46 +1080,46 @@ export class Updater {
    * The executable to relaunch after `current` moved: on macOS the launcher clone (refreshed onto the
    * new current first) when this install has one, so the Dock keeps one icon; else `current`'s.
    */
-  private relaunchPath(layout: InstallLayout): string {
+  private relaunchPath(layout: InstallLayout, migrating = false): string {
     const viaCurrent = join(layout.currentLink, ...layout.launcher);
     if (!MAC || !this.maintenance) return viaCurrent;
     try {
-      const result = this.maintenance.syncLauncher();
+      const result = this.maintenance.syncLauncher(layout);
       if (result && (result.action === "created" || result.action === "refreshed" || result.action === "current")) return join(result.launcher, ...layout.launcher.slice(1));
+      if (migrating && (result || this.maintenance.launcherDir())) {
+        throw new Error(`could not prepare macOS launcher for ${layout.releaseDir}${result ? ` (${result.action})` : ""}`);
+      }
     } catch (error) {
+      if (migrating) throw error;
       this.log(`launcher sync failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     return viaCurrent;
   }
 
-  private pendingPath(): string {
-    return join(app.getPath("userData"), "update-pending.json");
+  private legacyPendingPath(): string {
+    return join(app.getPath("userData"), UPDATE_PENDING_FILE);
   }
 
-  private readPending(): PendingUpdate | null {
+  /** Old desktop builds wrote a userData record after switching. Claim it only from its target. */
+  private adoptLegacyPending(layout: InstallLayout): PendingUpdate | null {
+    const text = readText(this.legacyPendingPath());
+    if (!text) return null;
+    let legacy: { from?: string; to?: string } | null;
     try {
-      const v = JSON.parse(readFileSync(this.pendingPath(), "utf8")) as Partial<PendingUpdate>;
-      return typeof v.from === "string" && typeof v.to === "string" ? { from: v.from, to: v.to, at: String(v.at ?? "") } : null;
+      legacy = JSON.parse(text) as { from?: string; to?: string } | null;
     } catch {
       return null;
     }
-  }
-
-  private clearPending(): void {
-    rmSync(this.pendingPath(), { force: true });
-  }
-
-  private switchCurrent(link: string, target: string): void {
-    if (WIN) {
-      // Junctions: remove the old link itself (rmdir never touches the target), then create anew.
-      if (existsSync(link) || isLink(link)) rmdirSync(link);
-      symlinkSync(target, link, "junction");
-      return;
-    }
-    const tmp = `${link}.new-${process.pid}`;
-    if (isLink(tmp)) unlinkSync(tmp);
-    symlinkSync(target, tmp);
-    renameSync(tmp, link); // atomic replace
+    if (!legacy || typeof legacy.from !== "string" || typeof legacy.to !== "string" || !samePath(layout.releaseDir, legacy.to)) return null;
+    this.assertCurrentRelease(layout, legacy.to);
+    const from = { dir: legacy.from, launcher: layout.launcher, version: "" };
+    const to = { dir: legacy.to, launcher: layout.launcher, version: this.releaseVersion };
+    releaseLayout(layout, from, true);
+    releaseLayout(layout, to, true);
+    if (samePath(from.dir, to.dir)) return null;
+    const pending = { id: randomUUID(), from, to, entries: null, phase: "launching", legacy: true } as const;
+    writePendingUpdate(layout, pending, true);
+    return pending;
   }
 
   private set(patch: Partial<UpdateStatus>): void {
@@ -823,13 +1141,14 @@ export class Updater {
   }
 
   /** Run a command; resolve stdout, reject with the output tail. Never shows a console window. */
-  private run(command: string, args: string[], cwd: string, quiet = false): Promise<string> {
+  private run(command: string, args: string[], cwd: string, quiet = false, tools?: WindowsBuildTools): Promise<string> {
     const info = this.info!;
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const key of Object.keys(env)) if (key.startsWith("ELECTRON_")) delete env[key];
     const pathKey = Object.keys(env).find((k) => k.toLowerCase() === "path") ?? "PATH";
     // The builder's node when it exists here (a release built on this machine), else PATH's.
-    if (info.nodeDir && existsSync(info.nodeDir)) env[pathKey] = `${info.nodeDir}${WIN ? ";" : ":"}${env[pathKey] ?? ""}`;
+    if (tools) env[pathKey] = tools.path;
+    else if (!WIN && info.nodeDir && existsSync(info.nodeDir)) env[pathKey] = `${info.nodeDir}:${env[pathKey] ?? ""}`;
     env.COREPACK_ENABLE_DOWNLOAD_PROMPT = "0";
     // No "Update available 10 → 12" banner: the pinned pnpm (packageManager) is the one to use.
     env.npm_config_update_notifier = "false";
@@ -837,14 +1156,16 @@ export class Updater {
     env.GIT_TERMINAL_PROMPT = "0";
     env.GIT_SSH_COMMAND ??= "ssh -o BatchMode=yes";
     // macOS: sign the next release with the identity this one was signed with (package-portable.mjs).
-    if (info.codesignIdentity) env.CUTEX_DESKTOP_CODESIGN_IDENTITY ??= info.codesignIdentity;
+    if (info.codesignIdentity && desktopEnv(env, "CODESIGN_IDENTITY") === undefined) {
+      env.CUTEX_DESKTOP_CODESIGN_IDENTITY = info.codesignIdentity;
+    }
     if (!quiet) this.log(`$ ${command} ${args.join(" ")}  (in ${cwd})`);
     // No shell: arguments (e.g. a release path under a profile with a space) stay whole. corepack is a
     // .cmd shim on Windows: run its JS entry with node instead (spawnPlan).
-    const plan = spawnPlan(command, args, WIN, WIN && command === "corepack" ? findCorepackEntry(info.nodeDir, env[pathKey] ?? "") : null);
+    const plan = spawnPlan(command, args, WIN, tools?.entry ?? null);
     if ("reason" in plan) return Promise.reject(new Error(plan.reason));
     return new Promise((resolve, reject) => {
-      const child = spawn(plan.command, plan.args, { cwd, env, shell: plan.shell, windowsHide: true });
+      const child = spawn(tools && plan.command === "node" ? tools.node : plan.command, plan.args, { cwd, env, shell: plan.shell, windowsHide: true });
       let out = "";
       let err = "";
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
@@ -861,7 +1182,7 @@ export class Updater {
 
   private log(text: string): void {
     try {
-      const file = join(app.getPath("userData"), "update.log");
+      const file = updateLogPath(app.getPath("userData"));
       rotateUpdateLog(file);
       appendFileSync(file, `[${new Date().toISOString()}] ${text}\n`);
     } catch {
@@ -882,20 +1203,6 @@ export class Updater {
  * CUTEX_DESKTOP_UPDATE_TEST_PROXY (a loopback http proxy replacing the system proxy, loopback not
  * bypassed). Any other package ignores all three.
  */
-/**
- * macOS: a process started from a launcher clone of a release package (its sealed bundle records no
- * releaseDir) finds its release through the sidecar syncMacLauncher wrote next to the clone, provided
- * the release there is the same build (launcherSidecarRelease). Null anywhere else.
- */
-function launcherSidecarReleaseFor(execPath: string, ownPackage: unknown): string | null {
-  const parts = execPath.split("/");
-  const n = parts.length;
-  if (n < 5 || parts[n - 2] !== "MacOS" || parts[n - 3] !== "Contents" || !/\.app$/i.test(parts[n - 4]!)) return null;
-  const launcherDir = parts.slice(0, n - 4).join("/");
-  const style = { sep: "/" as const, win: false };
-  return launcherSidecarRelease(readText(join(launcherDir, LAUNCHER_INSTALL_FILE)), ownPackage ? JSON.stringify(ownPackage) : null, (dir) => readText(bundlePackageJson(style, join(dir, MAC_BUNDLE))));
-}
-
 export function binarySource(info: ReleaseInfo, channel: string, env: NodeJS.ProcessEnv = process.env, platform: string = process.platform, arch: string = process.arch): BinarySource | { reason: string } {
   if (channel !== "release") return { reason: `binary updates follow the release channel only (this install follows ${channel})` };
   const releasePlatformName = releasePlatform(platform, arch);
@@ -905,11 +1212,11 @@ export function binarySource(info: ReleaseInfo, channel: string, env: NodeJS.Pro
   if (!info.version || !parseVersion(info.version)) return { reason: "the package records no version" };
   const source: BinarySource = { repo, platform: releasePlatformName, apiBase: GITHUB_API, downloadBase: GITHUB_WEB, extraOrigins: [], keys: [...releaseKeyring()], testProxy: null };
   if (info.updateTestHooks) {
-    const api = env.CUTEX_DESKTOP_UPDATE_TEST_API;
+    const api = desktopEnv(env, "UPDATE_TEST_API");
     if (api && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(api)) Object.assign(source, { apiBase: api, downloadBase: api, extraOrigins: [api] });
-    const proxy = env.CUTEX_DESKTOP_UPDATE_TEST_PROXY;
+    const proxy = desktopEnv(env, "UPDATE_TEST_PROXY");
     if (proxy && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(proxy)) source.testProxy = proxy;
-    const key = env.CUTEX_DESKTOP_UPDATE_TEST_PUBKEY;
+    const key = desktopEnv(env, "UPDATE_TEST_PUBKEY");
     if (key) {
       try {
         source.keys.push(parsePublicKey(key));
@@ -919,21 +1226,6 @@ export function binarySource(info: ReleaseInfo, channel: string, env: NodeJS.Pro
     }
   }
   return source;
-}
-
-/**
- * Windows: corepack's JS entry (`<node dir>\node_modules\corepack\dist\corepack.js`) of the recorded
- * node dir, else of the first PATH dir holding node.exe or a corepack.cmd shim (npm's global dir).
- */
-function findCorepackEntry(nodeDir: string | null, pathValue: string): string | null {
-  const dirs = [nodeDir, ...pathValue.split(";")].filter((d): d is string => !!d && d.trim() !== "");
-  for (const raw of dirs) {
-    const dir = raw.replace(/^"|"$/g, "");
-    if (dir !== nodeDir && !existsSync(join(dir, "node.exe")) && !existsSync(join(dir, "corepack.cmd"))) continue;
-    const entry = corepackEntryIn(dir, "\\");
-    if (existsSync(entry)) return entry;
-  }
-  return null;
 }
 
 function realPath(path: string): string {
@@ -955,14 +1247,6 @@ export function realExecPath(): string {
 function samePath(a: string, b: string): boolean {
   const norm = (p: string) => p.replace(/[\\/]+$/, "").replace(/\\/g, "/");
   return WIN ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
-}
-
-function isLink(path: string): boolean {
-  try {
-    return lstatSync(path).isSymbolicLink();
-  } catch {
-    return false;
-  }
 }
 
 /** A small text file's content, or null when it cannot be read. */

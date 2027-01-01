@@ -79,7 +79,7 @@ describe("the deck's presenter hints", () => {
 describe("the browser module (source contract)", () => {
   const source = readFileSync(join(__dirname, "../src/main/browser/install.ts"), "utf8");
   it("a page's own full-screen request in main's audience / background window never touches the app window", () => {
-    expect(source).toMatch(/enter-html-full-screen", \(\) => \{ if \(carriers\.get\(record\.guestId\)\?\.guest === guest\) return;/);
+    expect(source).toMatch(/enter-html-full-screen", \(\) => \{\s+if \(carriers\.get\(record\.guestId\)\?\.guest === guest \|\| nativeAudiences\.has\(record\.guestId\)\) return;/);
   });
   it("the audience page's record is never one of the app's tabs: no events, no list entry, no claims", () => {
     expect(source).toContain("if (disposed || owner.isDestroyed() || audienceRecords.has(record.guestId)) return;");

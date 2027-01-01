@@ -198,6 +198,170 @@ describe("owner-admission-held-v1 delivery", () => {
     mock.responses.set("submit", () => held);
     await start(); await store.getState().select("a1"); await settle();
   };
+  const receipt = { clientUserMessageId: "m", inputId: "m", sequence: 8, durable: true, disposition: "received", appServerAccepted: false };
+  const ingress = async () => {
+    await begin();
+    store.setState({ features: new Set([...FEATURES, "owner-ingress-v1"]) });
+    mock.responses.set("submit", () => receipt);
+  };
+  const submit = () => store.getState().submit("keep me", "auto", [], { clientUserMessageId: "m" });
+  it.each([["input_items_too_many", "20"], ["file_attachments_too_many", "8"]])("shows the local %s refusal without an unknown result", async (code, count) => {
+    await begin();
+    mock.responses.set("submit", () => { throw new Error("Error invoking remote method 'daemon:invoke': Error: " + code); });
+    await expect(submit()).rejects.toThrow(code);
+    expect(rows()).toMatchObject([{ id: "m", text: "keep me", state: "failed" }]);
+    expect(rows()[0]!.outcomeUnknown).toBeFalsy();
+    expect(rows()[0]!.errorRaw).toBeFalsy();
+    expect(rows()[0]!.error).toContain(count);
+    expect(rows()[0]!.error).not.toContain(code);
+  });
+  it("owner ingress keeps one received row through refresh and follows later dispatch without resending", async () => {
+    await ingress();
+    await submit();
+    const { outboxStatusCopy } = await import("../src/renderer/src/lib/legacyDelivery/outbox");
+    expect(rows()).toMatchObject([{ id: "m", text: "keep me", ingressSequence: 8, placement: "turn" }]);
+    expect(outboxStatusCopy(rows()[0]!).label).toBe("nextUp.state.sending.received");
+    await store.getState().refreshAdmission("a1", "local");
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(rows()).toHaveLength(1);
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+    event("submitted", { clientUserMessageId: "m", disposition: "started", turnId: "t1" });
+    expect(rows()).toMatchObject([{ id: "m", state: "confirmed", turnId: "t1" }]);
+    expect(outboxStatusCopy(rows()[0]!).label).not.toBe("nextUp.state.sending.received");
+  });
+  it.each([{ durable: false }, { sequence: 0 }, { inputId: "wrong" }])("owner ingress never removes text on an invalid receipt %j", async patch => {
+    await ingress();
+    mock.responses.set("submit", () => ({ ...receipt, ...patch }));
+    await expect(submit()).rejects.toThrow("request_outcome_unknown");
+    expect(rows()).toMatchObject([{ text: "keep me", state: "failed", outcomeUnknown: true }]);
+    event("submitted", { clientUserMessageId: "m", disposition: "started", turnId: "t1" });
+    expect(rows()).toMatchObject([{ id: "m", state: "confirmed", turnId: "t1" }]);
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+  });
+  it.each(["started", "timeout", "queued"])("owner ingress cannot regress an earlier %s event", async outcome => {
+    await ingress();
+    let finish!: (value: unknown) => void;
+    mock.responses.set("submit", () => new Promise(resolve => { finish = resolve; }));
+    const pending = submit();
+    await settle();
+    if (outcome === "timeout") timeout("m");
+    else if (outcome === "started") event("submitted", { clientUserMessageId: "m", disposition: "started", turnId: "t" });
+    else event("queued", { clientUserMessageId: "m", queueId: "q", state: "queued" });
+    finish(receipt);
+    await pending;
+    expect(rows().some(row => row.ingressSequence !== undefined)).toBe(false);
+    if (outcome === "timeout") expect(rows()).toMatchObject([{ state: "failed", admissionFailed: true }]);
+    if (outcome === "started") expect(rows()).toMatchObject([{ state: "confirmed", turnId: "t" }]);
+  });
+  it.each([
+    ["user_input_in_progress", true], ["user_input_in_progress", false], ["owner_input_backlog_pending", true],
+  ] as const)("owner ingress %s retains original text and distinguishes a deferred submit (%s) from unresolved delivery", async (code, deferred) => {
+    await ingress();
+    const { ownerIngressWaitMessage } = await import("../src/shared/ipcInput");
+    mock.responses.set("submit", () => { throw new Error(deferred ? ownerIngressWaitMessage(250, code) : code + ": unresolved"); });
+    await expect(submit()).rejects.toThrow(code);
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect(rows()).toMatchObject([{ id: "m", text: "keep me", state: "failed" }]);
+    expect(!!rows()[0]?.outcomeUnknown).toBe(!deferred);
+    expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
+  });
+  it.each([
+    ["user_input_in_progress:ownerIngress:500", false], ["owner_input_backlog_pending:ownerIngress:500", false],
+    ["owner_input_backlog_pending:ownerIngress:500", true], ["connect ECONNREFUSED", true],
+    ["input_items_too_many", false],
+  ] as const)("owner ingress %s on retry preserves unknown delivery until started (switch host %s)", async (reason, switchHost) => {
+    await ingress();
+    const { legacyOutboxState, legacyFailedEffects } = await import("../src/renderer/src/lib/inputLedger/legacyNextUp");
+    mock.responses.set("submit", () => { throw new Error("connection reset"); });
+    await expect(submit()).rejects.toThrow("connection reset");
+    expect(rows()).toMatchObject([{ id: "m", state: "failed", outcomeUnknown: true }]);
+    const first = rows()[0]!;
+    let rejectRetry!: (e: Error) => void;
+    mock.responses.set("submit", () => new Promise((_, reject) => { rejectRetry = reject; }));
+    store.getState().retrySend("a1", "m", "local");
+    await settle();
+    if (switchHost) { transport.hosts(WORKSTATION); await settle(); }
+    rejectRetry(new Error("Error invoking remote method 'daemon:submit': Error: " + reason));
+    await settle();
+    if (switchHost) { transport.hosts("local"); await settle(); await store.getState().select("a1"); await settle(); }
+    expect(rows()).toMatchObject([{ id: "m", text: "keep me", state: "failed", outcomeUnknown: true, error: first.error }]);
+    expect(legacyFailedEffects(legacyOutboxState(rows()[0]!))).toEqual(["retry", "dismiss"]);
+    store.getState().editSend("a1", "m", "local");
+    expect(rows()).toHaveLength(1);
+    event("submitted", { clientUserMessageId: "m", disposition: "started", turnId: "t1" });
+    expect(rows()).toMatchObject([{ id: "m", state: "confirmed", turnId: "t1" }]);
+    expect(rows()[0]!.outcomeUnknown).toBeUndefined();
+    expect(mock.calls.filter(c => c.method === "submit").map(c => c.args[4]))
+      .toMatchObject([{ clientUserMessageId: "m" }, { clientUserMessageId: "m" }]);
+  });
+  it.each(["connect ECONNREFUSED", "admission_busy: retry later", "idempotency_capacity_exceeded: full"])(
+    "owner ingress preserves the original unknown across %s and another refusal", async reason => {
+      await ingress();
+      mock.responses.set("submit", () => { throw new Error("read ECONNRESET"); });
+      await expect(submit()).rejects.toThrow("ECONNRESET");
+      const { legacyOutboxState, legacyFailedEffects } = await import("../src/renderer/src/lib/inputLedger/legacyNextUp");
+      for (const failure of [reason, "owner_input_backlog_pending:ownerIngress:500"]) {
+        mock.responses.set("submit", () => { throw new Error(failure); });
+        store.getState().retrySend("a1", "m", "local");
+        await settle();
+        expect(rows()).toMatchObject([{ id: "m", state: "failed", outcomeUnknown: true, text: "keep me" }]);
+        expect(legacyFailedEffects(legacyOutboxState(rows()[0]!))).toEqual(["retry", "dismiss"]);
+        store.getState().editSend("a1", "m", "local");
+        expect(rows()).toHaveLength(1);
+      }
+      expect(mock.calls.filter(c => c.method === "submit").map(c => c.args[4])).toMatchObject(
+        Array.from({ length: 3 }, () => ({ clientUserMessageId: "m" })));
+      store.getState().discardSend("a1", "m", "local");
+      transport.hosts(WORKSTATION); await settle(); transport.hosts("local"); await settle();
+      expect(rows()).toHaveLength(0);
+    });
+  it.each(["started", "timeout", "held"])("owner ingress retry refusal cannot replace a prior %s event", async outcome => {
+    await ingress();
+    mock.responses.set("submit", () => { throw new Error("connection reset"); });
+    await expect(submit()).rejects.toThrow();
+    let rejectRetry!: (e: Error) => void;
+    mock.responses.set("submit", () => new Promise((_, reject) => { rejectRetry = reject; }));
+    store.getState().retrySend("a1", "m", "local");
+    await settle();
+    if (outcome === "started") event("submitted", { clientUserMessageId: "m", disposition: "started", turnId: "t1" });
+    else if (outcome === "timeout") timeout("m");
+    else event("held", { ...held, clientUserMessageId: "m" });
+    const decided = rows()[0]!;
+    rejectRetry(new Error("connect ECONNREFUSED"));
+    await settle();
+    expect(rows()).toEqual([decided]);
+    expect(decided.outcomeUnknown).toBeUndefined();
+    expect(decided.state).toBe(outcome === "started" ? "confirmed" : outcome === "held" ? "held" : "failed");
+  });
+  it("owner ingress wait cannot undo started arriving while the same ID retries", async () => {
+    await ingress();
+    mock.responses.set("submit", () => { throw new Error("connection reset"); });
+    await expect(submit()).rejects.toThrow();
+    let rejectRetry!: (e: Error) => void;
+    mock.responses.set("submit", () => new Promise((_, reject) => { rejectRetry = reject; }));
+    store.getState().retrySend("a1", "m", "local");
+    await settle();
+    event("submitted", { clientUserMessageId: "m", disposition: "started", turnId: "t1" });
+    rejectRetry(new Error("owner_input_backlog_pending:ownerIngress:500"));
+    await settle();
+    expect(rows()).toMatchObject([{ id: "m", state: "confirmed", turnId: "t1" }]);
+  });
+  it.each(["request_in_progress", "owner_input_backlog_pending"])("owner ingress cannot infer non-delivery from unqualified %s", async code => {
+    await ingress();
+    mock.responses.set("submit", () => { throw new Error(code + ": pending"); });
+    await expect(submit()).rejects.toThrow(code);
+    expect(rows()).toMatchObject([{ id: "m", state: "failed", outcomeUnknown: true }]);
+  });
+  it("retains the r328 ownerIngress held response without inventing a durable receipt", async () => {
+    await begin();
+    mock.responses.set("submit", () => ({ ...held, heldBy: "ownerIngress", clientUserMessageId: "m" }));
+    await submit();
+    expect(rows()).toMatchObject([{ state: "held", heldBy: "ownerIngress", text: "keep me" }]);
+    expect(rows()[0]?.ingressSequence).toBeUndefined();
+    timeout("m");
+    expect(rows()).toMatchObject([{ state: "failed", admissionFailed: true }]);
+  });
   it("keeps a busy held input in one timeline row; stale admission snapshots and timers never resend", async () => {
     await begin();
     store.getState().sessions[key]!.timeline.activeTurnId = "running";
@@ -396,15 +560,39 @@ describe("owner lifecycle actions wait for admission without claiming success",(
 });
 
 describe("offline send-start uses the same visible host-busy lifecycle", () => {
-  async function openOffline() {
+  async function openOffline(connectionReason?: string) {
     mock.responses.set("capabilities", () => ({ featureList: [...FEATURES, "offline-submit"] }));
     const side = sidebarOf([["a1", "Alpha"], ["b2", "Beta"]])();
     side.active[0]!.runtime.status = "offline";
+    if (connectionReason) Object.assign(side.active[0]!.runtime, { connectionReason, activeTurnId: "old", appServerConnected: false });
     mock.responses.set("local:sidebar", () => side);
     await start(); await store.getState().select("a1"); await settle();
     mock.calls.length = 0;
     return await import("../src/renderer/src/lib/hostBusyActions");
   }
+  it.each(["runtime_closing", "runtime_stopped", "runtime_binding_mismatch", "runtime_disconnected"])("never requests a wake on %s", async reason => {
+    await openOffline(reason);
+    expect(store.getState().sidebar?.active[0]?.runtime.activeTurnId).toBeNull();
+    mock.responses.set("submit", () => ({ disposition: "queued", queueId: "q1" }));
+    await store.getState().submit("owner input", "auto", [], { sessionId: "a1", hostId: "local" });
+    const sends = mock.calls.filter(c => c.method === "submit");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.args[3]).toBe(false);
+    expect(mock.calls.some(c => c.method === "sessionAction")).toBe(false);
+  });
+  it("rechecks shutdown during admission backoff without losing the original input", async () => {
+    await openOffline();
+    let attempt = 0;
+    mock.responses.set("submit", () => ++attempt === 1 ? Promise.reject(new Error('host_action_busy:{"retryAfterMs":1700}')) : { disposition: "queued", queueId: "q1" });
+    const result = store.getState().submit("owner input", "auto", [], { sessionId: "a1", hostId: "local" });
+    await vi.advanceTimersByTimeAsync(1699);
+    store.getState().sidebar!.active[0]!.runtime.connectionReason = "runtime_stopped";
+    await vi.advanceTimersByTimeAsync(1); await result;
+    const sends = mock.calls.filter(c => c.method === "submit");
+    expect(sends.map(c => c.args[3])).toEqual([true, false]);
+    expect(sends[0]?.args[4]).toEqual(sends[1]?.args[4]);
+    expect(mock.calls.some(c => c.method === "sessionAction")).toBe(false);
+  });
   it("honours retryAfterMs and keeps the host, body and client identity through retry", async () => {
     const state = await openOffline();
     let attempt = 0;
@@ -421,6 +609,23 @@ describe("offline send-start uses the same visible host-busy lifecycle", () => {
     expect(calls[0]?.args[3]).toBe(true);
     expect(state.useHostBusyActions.getState().rows).toEqual([]);
     expect(store.getState().sessions[viewKey("local", "a1")]?.startError).toBeFalsy();
+  });
+  it("keeps unknown delivery through offline admission exhaustion and the dedicated manual retry", async () => {
+    const state = await openOffline();
+    const rows = () => store.getState().outbox[viewKey("local", "a1")];
+    mock.responses.set("submit", () => { throw new Error("read ECONNRESET"); });
+    await expect(store.getState().submit("original", "auto", [], { clientUserMessageId: "m" })).rejects.toThrow();
+    mock.responses.set("submit", () => { throw new Error('host_action_busy:{"retryAfterMs":1000}'); });
+    store.getState().retrySend("a1", "m", "local");
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(rows()).toMatchObject([{ id: "m", state: "failed", outcomeUnknown: true }]);
+    mock.responses.set("submit", () => { throw new Error("connect ECONNREFUSED"); });
+    state.useHostBusyActions.getState().rows[0]!.retry(); await settle();
+    expect(rows()).toMatchObject([{ id: "m", state: "failed", outcomeUnknown: true }]);
+    mock.responses.set("submit", () => ({ disposition: "started", turnId: "online" }));
+    store.getState().retrySend("a1", "m", "local"); await settle();
+    expect(rows()).toMatchObject([{ id: "m", state: "confirmed", turnId: "online" }]);
+    expect(rows()?.[0]?.outcomeUnknown).toBeUndefined();
   });
   it("retains input on exhaustion and the dedicated retry completes the original send", async () => {
     const state = await openOffline();
@@ -474,6 +679,24 @@ describe("offline send-start uses the same visible host-busy lifecycle", () => {
     expect(starts).toHaveLength(1);
     expect(starts[0]?.args).toEqual(["a1", "cutex/runtime/online", { expectedRuntimeGeneration: 1, openVisibleTerminal: false }]);
     expect(mock.calls.filter(c=>c.method==="submit")).toHaveLength(0);
+    expect(store.getState().sessions[viewKey("local", "a1")]?.queue).toEqual([queued]);
+  });
+  it("drops an automatic launch if shutdown begins while an accepted message awaits retry", async () => {
+    const state = await openOffline();
+    const queued = queueItem("q-wait", "waiting", "queued before stop");
+    vi.stubGlobal("crypto", { randomUUID: () => "waiting" });
+    mock.responses.set("queueList", () => ({ items: [queued] }));
+    mock.responses.set("submit", () => ({ disposition: "queued", queue: queued }));
+    await store.getState().submit("queued before stop", "auto", [], { sessionId: "a1", hostId: "local" });
+    mock.calls.length = 0;
+    const error = { code: "admission_busy", message: "busy", retryable: true, details: { reason: "hostBusy", retryAfterMs: 1700 } };
+    sessionEvent("a1", cutex("a1", "cutex/userInput/startFailed", { error, queueIds: ["q-wait"] }));
+    await vi.advanceTimersByTimeAsync(1699);
+    expect(state.useHostBusyActions.getState().rows).toMatchObject([{ state: "retrying" }]);
+    store.getState().sidebar!.active[0]!.runtime.connectionReason = "runtime_closing";
+    await vi.advanceTimersByTimeAsync(1); await settle();
+    expect(mock.calls.some(c => c.method === "sessionAction" || c.method === "submit")).toBe(false);
+    expect(state.useHostBusyActions.getState().rows).toMatchObject([{ state: "cancelled" }]);
     expect(store.getState().sessions[viewKey("local", "a1")]?.queue).toEqual([queued]);
   });
   it.each([false, true])("a late start failure keeps the original send fence after an owner stop (viewAdvanced=%s)", async viewAdvanced => {
@@ -629,6 +852,93 @@ describe("放回输入框编辑 (queueTakeForEdit) keeps a queued message's imag
     const drafts = await draftsOf();
     expect(drafts.composerDrafts.read(drafts.composerDraftKey("local", "a1")).text).toBe("");
     expect(mock.calls.filter((c) => c.method === "queueRemove")).toEqual([]);
+  });
+});
+
+describe("incoming-review-v1 history actions", () => {
+  const incomingPage = () => ({ items: [], review: { revertReviewId: "review", phase: "committed" }, pendingCount: 0 });
+  it("deduplicates a double click until the first write and authoritative readback finish", async () => {
+    mock.responses.set("capabilities", () => ({ featureList: [...FEATURES, "incoming-review-v1"] }));
+    mock.responses.set("incomingReview", incomingPage);
+    await start();
+    const { changeIncoming } = await import("../src/renderer/src/lib/incomingReview");
+    let finish!: () => void;
+    const write = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
+    const first = changeIncoming("local", "a1", write);
+    expect(await changeIncoming("local", "a1", write)).toBe(false);
+    expect(write).toHaveBeenCalledTimes(1);
+    finish();
+    expect(await first).toBe(true);
+    expect(mock.calls.filter(c => c.method === "incomingReview")).toHaveLength(1);
+  });
+  it("rereads a watched inbox on its event and after reconnect, retaining the last successful review on failure", async () => {
+    mock.responses.set("capabilities", () => ({ featureList: [...FEATURES, "incoming-review-v1"] }));
+    mock.responses.set("incomingReview", incomingPage);
+    mock.responses.set("bootstrap", () => ({
+      native: { method: "thread/read", result: { thread: { id: "thread-a1", turns: [] } } },
+      checkpoint: { streamId: "s", sequence: 0, cursor: "c0" },
+      cutexState: { runtime: { runtimeGeneration: 1 }, userInputQueue: [], pendingServerRequests: [], agentBusMessages: [], agentBusSentMessages: [], ownerNotifications: [] },
+    }));
+    await start();
+    await store.getState().select("a1");
+    await settle();
+    const { watchIncoming, reviewActive } = await import("../src/renderer/src/lib/incomingReview");
+    const stop = watchIncoming("local", "a1");
+    const reads = () => mock.calls.filter(c => c.method === "incomingReview" && c.host === "local" && c.args[0] === "a1").length;
+    try {
+      await settle();
+      expect(reviewActive("local", "a1")).toBe(true);
+      const first = reads();
+      mock.responses.set("incomingReview", () => { throw new Error("offline"); });
+      sessionEvent("a1", cutex("a1", "cutex/input/incomingReviewChanged", { change: "item" }));
+      await settle();
+      expect(reads()).toBeGreaterThan(first);
+      expect(reviewActive("local", "a1")).toBe(true);
+      const second = reads();
+      mock.responses.set("incomingReview", () => ({ ...incomingPage(), review: null }));
+      fire("sessionResync", { hostId: "local", sessionId: "a1", reason: "reconnect" });
+      await settle();
+      expect(reads()).toBeGreaterThan(second);
+      expect(reviewActive("local", "a1")).toBe(false);
+    } finally { stop(); }
+  });
+  it("does not submit another revert while the first one runs and releases the guard after a failure", async () => {
+    await start();
+    let fail!: (e: Error) => void;
+    mock.responses.set("revertHistory", () => new Promise((_resolve, reject) => { fail = reject; }));
+    const first = store.getState().revertTo("a1", "t59", { hostId: "local" });
+    await store.getState().revertTo("a1", "t58", { hostId: "local" });
+    expect(mock.calls.filter(c => c.method === "revertHistory")).toHaveLength(1);
+    fail(new Error("history_revert_refused"));
+    await expect(first).rejects.toThrow("history_revert_refused");
+    mock.responses.set("revertHistory", () => ({}));
+    await store.getState().revertTo("a1", "t59", { hostId: "local" });
+    expect(mock.calls.filter(c => c.method === "revertHistory")).toHaveLength(2);
+    expect(store.getState().notice?.text).toBe((await import("../src/renderer/src/i18n")).translate("reply.revertDone"));
+  });
+  it("prepares with the session revision and never falls back to a destructive legacy call on failure", async () => {
+    mock.responses.set("capabilities", () => ({ featureList: [...FEATURES, "incoming-review-v1"] }));
+    await start();
+    mock.responses.set("prepareRevert", () => { throw new Error("incoming_review_revision_conflict"); });
+    mock.responses.set("incomingReview", () => ({ items: [], review: null }));
+    await expect(store.getState().revertTo("a1", "t59", { hostId: "local" })).rejects.toThrow("incoming_review_revision_conflict");
+    expect(mock.calls.filter(c => c.method === "prepareRevert").map(c => c.args)).toEqual([
+      ["a1", { beforeTurnId: "t59", actionId: expect.any(String), expectedRevision: 3 }],
+    ]);
+    expect(mock.calls.some(c => c.method === "revertHistory")).toBe(false);
+    expect(mock.calls.some(c => c.method === "incomingReview")).toBe(true);
+  });
+  it("confirms with the opaque review revision then appends chosen messages without sending", async () => {
+    mock.responses.set("capabilities", () => ({ featureList: [...FEATURES, "incoming-review-v1"] }));
+    await start();
+    mock.responses.set("confirmRevert", () => ({}));
+    const request = { revertReviewId: "rid", expectedRevision: "review-rev", actionId: "confirm", retainInputIds: ["D"] };
+    await store.getState().confirmHistoryReview("a1", "local", "t59", request, [{ text: "first" }, { text: "second" }]);
+    await settle();
+    expect(mock.calls.filter(c => c.method === "confirmRevert").map(c => c.args)).toEqual([["a1", request]]);
+    const drafts = await draftsOf();
+    expect(drafts.composerDrafts.read(drafts.composerDraftKey("local", "a1")).text).toMatch(/first\s*second/);
+    expect(mock.calls.some(c => ["revertHistory", "send"].includes(c.method))).toBe(false);
   });
 });
 
@@ -961,6 +1271,141 @@ describe("插入当前回合 (owner 2026-10-21): toast, and pending inserts surv
   });
   const userMessage = (id: string, text: string, clientId?: string) => ({ type: "userMessage", id, content: [{ type: "text", text }], ...(clientId ? { clientId } : {}) });
   const steer = (id: string, text: string, turnId: string) => ({ id, text, turnId, baseline: 0, imageCount: 0, state: "waiting" as const });
+  describe("merged input limits", () => {
+    const key = viewKey("local", "a1");
+    const images = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => ({ type: "localImage" as const, path: `/${prefix}-${i}.png` }));
+    const item = (id: string, n: number) => ({ ...steer(id, id, "t1"), imageCount: n, extra: images(n, id) });
+    const posts = () => mock.calls.filter(c => c.method === "submit");
+    const begin = async (pause: boolean) => {
+      mock.responses.set("capabilities", () => ({ featureList: pause ? [...FEATURES, "queue-pause"] : FEATURES }));
+      mock.responses.set("bootstrap", boot([{ id: "t1", status: "inProgress", items: [] }]));
+      await start();
+      await store.getState().select("a1"); await settle();
+      mock.responses.set("bootstrap", boot([{ id: "t1", status: "interrupted", items: [] }]));
+      mock.responses.set("stopTurn", () => ({ paused: true, alreadyPaused: false, interruptedTurnId: "t1" }));
+      mock.responses.set("submit", (...args: unknown[]) => ({ disposition: "started", turnId: "t2", clientUserMessageId: (args[4] as { clientUserMessageId: string }).clientUserMessageId }));
+      mock.calls.length = 0;
+    };
+    const refused = (phase: "waiting" | "paused" = "waiting") => {
+      expect(mock.calls.filter(c => ["stopTurn", "interrupt", "submit", "queueResume", "queueRemove"].includes(c.method))).toEqual([]);
+      expect(store.getState().outbox[key] ?? []).toEqual([]);
+      const notice = store.getState().notice?.text;
+      expect(notice).toContain("插话合并后超过 20 项");
+      expect(notice).toContain(phase === "waiting" ? "当前回合" : "仍暂停");
+      if (phase === "waiting") expect(notice).not.toContain("放回输入框");
+      else expect(notice).toContain("放回输入框");
+      expect(store.getState().queueHandoff[key]).toBeFalsy();
+    };
+    const complete = () => sessionEvent("a1", envelope("a1", { source: "app_server", native: { kind: "notification", message: {
+      method: "turn/completed", params: { threadId: "thread-a1", turn: { id: "t1", status: "interrupted", items: [] } },
+    } } } as Partial<EventEnvelope>));
+    for (const n of [20, 21]) {
+      it(`interrupt + draft checks ${n} before stopping`, async () => {
+        await begin(true);
+        const waiting = [item("one", 10), item("two", 9)];
+        const tail = images(n - 19, "tail");
+        store.setState({ pendingSteers: { [key]: waiting } });
+        const sent = await store.getState().interruptAndSend("tail", tail, "a1", "local");
+        if (n === 21) {
+          refused();
+          expect(sent).toBe(false);
+          expect(store.getState().pendingSteers[key]).toEqual(waiting);
+          const drafts = await draftsOf();
+          const restored = drafts.composerDrafts.read(drafts.composerDraftKey("local", "a1"));
+          expect(restored.text).toBe("tail");
+          expect(restored.images.map(i => i.name)).toEqual(["tail-0.png", "tail-1.png"]);
+        } else {
+          expect(sent).toBe(true);
+          expect(posts()).toHaveLength(1);
+          expect(posts()[0]!.args[4]).toMatchObject({ extra: [...waiting.flatMap(s => s.extra), ...tail] });
+        }
+      });
+      it(`resuming checks ${n} before removing undelivered steers`, async () => {
+        await begin(true);
+        const steers = [item("one", 10), item("two", n - 10)].map(p => ({ ...p, state: "undelivered" as const }));
+        const queuePause = { reason: "interrupted" as const, turnId: "t1", pausedAt: new Date().toISOString() };
+        store.setState(s => ({ pendingSteers: { [key]: steers }, sessions: { ...s.sessions, [key]: { ...s.sessions[key]!, queuePause } } }));
+        await store.getState().resumePaused("a1", "local");
+        if (n === 21) {
+          refused("paused");
+          expect(store.getState().sessions[key]!.queuePause).toEqual(queuePause);
+          expect(store.getState().pendingSteers[key]).toEqual(steers);
+        } else {
+          expect(posts()).toHaveLength(1);
+          expect(posts()[0]!.args[4]).toMatchObject({ extra: steers.flatMap(s => s.extra) });
+        }
+      });
+      it(`legacy resend checks ${n} before interrupting`, async () => {
+        await begin(false);
+        const steers = [item("one", 10), item("two", n - 10)];
+        store.setState({ pendingSteers: { [key]: steers } });
+        await store.getState().interruptAndSendSteers("a1", "local");
+        if (n === 21) {
+          refused();
+          expect(store.getState().pendingSteers[key]).toEqual(steers);
+        } else {
+          complete(); await settle();
+          expect(posts()).toHaveLength(1);
+          expect(posts()[0]!.args[4]).toMatchObject({ extra: steers.flatMap(s => s.extra) });
+        }
+      });
+    }
+    it("checks merged file handles before Composer transfers the draft", async () => {
+      await begin(true);
+      const { interruptDraftLimit } = await import("../src/renderer/src/store");
+      const file = (id: string) => ({ type: "cutexFileUpload", id, name: id, size: 1 });
+      const extra = Array.from({ length: 7 }, (_, i) => file(String(i)));
+      store.setState({ pendingSteers: { [key]: [{ ...steer("file", "file", "t1"), extra }] } });
+      expect(interruptDraftLimit(store.getState(), "local", "a1", [file("8")])).toBeNull();
+      expect(interruptDraftLimit(store.getState(), "local", "a1", [file("8"), file("9")])).toContain("8");
+      expect(store.getState().pendingSteers[key]![0]!.extra).toEqual(extra);
+    });
+    it.each([0, 13])("avoids suggesting a move to the composer for files plus %i images", async count => {
+      await begin(true);
+      const files = Array.from({ length: 9 }, (_, i) => ({ type: "cutexFileUpload", id: String(i), name: "example", size: 1, mime: "text/plain" }));
+      const steers = [
+        { ...item("one", 0), extra: files.slice(0, 5), state: "undelivered" as const },
+        { ...item("two", count), extra: [...files.slice(5), ...images(count, "two")], state: "undelivered" as const },
+      ];
+      store.setState({ pendingSteers: { [key]: steers } });
+      await store.getState().resumePaused("a1", "local");
+      const notice = store.getState().notice?.text;
+      expect(notice).toContain(count ? "20 项" : "8 个文件");
+      expect(notice).toContain("移除");
+      expect(notice).not.toContain("放回输入框");
+      expect(store.getState().pendingSteers[key]).toEqual(steers);
+      expect(mock.calls.filter(c => ["submit", "queueResume", "queueRemove"].includes(c.method))).toEqual([]);
+    });
+    it("rechecks an extra steer arriving after consent and leaves it undelivered without another attempt", async () => {
+      await begin(false);
+      const steers = [item("one", 10), item("two", 11)];
+      store.setState({ pendingSteers: { [key]: steers.slice(0, 1) } });
+      await store.getState().interruptAndSendSteers("a1", "local");
+      store.setState({ pendingSteers: { [key]: steers } });
+      expect(posts()).toEqual([]);
+      expect(mock.calls.filter(c => c.method === "interrupt")).toHaveLength(1);
+      mock.calls.length = 0;
+      complete(); await settle(); await settle();
+      expect(posts()).toEqual([]);
+      expect(store.getState().pendingSteers[key]).toMatchObject(steers.map(p => ({ ...p, state: "undelivered" })));
+      expect(store.getState().outbox[key] ?? []).toEqual([]);
+      refused("paused");
+    });
+    it("excludes recorded steers and another host's same session when counting and sending", async () => {
+      await begin(true);
+      const timeline = store.getState().sessions[key]!.timeline;
+      sessionEvent("a1", envelope("a1", { source: "app_server", native: { kind: "notification", message: { method: "item/completed", params: {
+        threadId: timeline.threadId, turnId: "t1", item: userMessage("existing", "read", "read"),
+      } } } } as Partial<EventEnvelope>));
+      const other = [item("remote", 20)];
+      const waiting = item("remaining", 19);
+      store.setState({ pendingSteers: { [key]: [item("read", 20), waiting], [viewKey(WORKSTATION, "a1")]: other } });
+      await store.getState().interruptAndSend("tail", images(1, "tail"), "a1", "local");
+      expect(posts()).toHaveLength(1);
+      expect(posts()[0]!.args[4]).toMatchObject({ extra: [...waiting.extra, ...images(1, "tail")] });
+      expect(store.getState().pendingSteers[viewKey(WORKSTATION, "a1")]).toEqual(other);
+    });
+  });
   const KEY = "cutex-desktop.pendingSteers.v1";
   const runtimeRow = (runtime: "claude" | "codex") => ({ ...resource("a1", "Alpha"), native: { threadId: "thread-a1", ...(runtime === "claude" ? { schema: { protocol: "claude-app-server-subset" } } : {}) } });
   for (const runtime of ["claude", "codex"] as const) {
@@ -1211,7 +1656,7 @@ describe("explicit owner join submit", () => {
     const join = { askId: "ask-a", attempt: 2, expectedTurnId: "turn-a", runtimeGeneration: 7 };
     mock.responses.set("submit", () => { throw new Error("owner_required: this route is the host owner's"); });
     await expect(store.getState().submit("shared", "auto", [], { sessionId: "a1", hostId: "local", joinDelegation: join })).rejects.toThrow("owner_required");
-    expect(store.getState().outbox[viewKey("local", "a1")]).toEqual([expect.objectContaining({ text: "shared", state: "failed", error: "只有主机所有者可以加入此委托" })]);
+    expect(store.getState().outbox[viewKey("local", "a1")]).toEqual([expect.objectContaining({ text: "shared", state: "failed", error: "只有主机的主人可以执行此操作。" })]);
     expect(mock.calls.filter(c => c.method === "submit")).toHaveLength(1);
   });
 
@@ -1226,7 +1671,7 @@ describe("explicit owner join submit", () => {
     const join = { askId: "ask-a", attempt: 2, expectedTurnId: "turn-a", runtimeGeneration: 7 };
     await store.getState().queueSendNow(item, "a1", "local", join);
     const state = feedback.insertFeedbackOf("local", "a1")(feedback.useQueueInsertFeedback.getState());
-    expect(state).toEqual([expect.objectContaining({ state: "rejected", reason: "只有主机所有者可以加入此委托" })]);
+    expect(state).toEqual([expect.objectContaining({ state: "rejected", reason: "只有主机的主人可以执行此操作。" })]);
     expect(store.getState().queueHidden[viewKey("local", "a1")] ?? []).not.toContain("permission-denied");
     feedback.useQueueInsertFeedback.setState({ byView: {} });
   });

@@ -206,12 +206,15 @@ export interface BrowserSessionOptions {
   /** Main's one-use native intent receipt; may prepare LAN proxy admission before the request proceeds. */
   ownerNavigation?: (webContentsId: number, requestId: string, url: string) => boolean | Promise<boolean>;
   onRequestEnd?: (webContentsId: number, requestId: string) => void;
+  /** Keep a prospective download bound to the exact admitted request until response headers. */
+  onDownloadRequest?: (webContentsId: number, requestId: string, url: string, phase: "start" | "response") => void;
   /** Observation only: a guest's own XHR / fetch that the gate let through, and its end. */
   onPageRequest?: (webContentsId: number, requestId: string, phase: "start" | "end") => void;
   /** Observation only (r308 send audit): a non-GET request of an accepted guest the gate let through. Method and URL only. */
   onWriteRequest?: (webContentsId: number, method: string, url: string) => void;
   /** Main's attribution of a download (owner / agent), or false to cancel it. Omitted = cancel
-   * every download. An allowed download must still go through a save dialog (no setSavePath). */
+   * every download. Only a negotiated agent input may supply a private task path.
+   * An owner gesture always goes through the save dialog. */
   download?: (webContentsId: number | undefined, item: DownloadItem) => boolean;
   /** Per-origin site permissions the owner granted. Omitted = deny every request and check. */
   permissions?: BrowserSessionPermissions;
@@ -309,6 +312,9 @@ export function installBrowserSessionPolicy(session: Session, options: BrowserSe
               else options.onRefused?.(id!, reason);
             } catch { /* Reporting only. */ }
             if (allow && details.resourceType === "xhr") try { options.onPageRequest?.(id!, String(details.id), "start"); } catch { /* Observation only. */ }
+            if (allow && (details.resourceType === "other" || details.resourceType === "mainFrame")) try {
+              options.onDownloadRequest?.(id!, String(details.id), details.url, "start");
+            } catch { /* Observation only. */ }
             if (allow && details.method && !["GET", "HEAD", "OPTIONS"].includes(details.method.toUpperCase())) try { options.onWriteRequest?.(id!, details.method.toUpperCase(), details.url); } catch { /* Observation only. */ }
           }
         }
@@ -338,6 +344,9 @@ export function installBrowserSessionPolicy(session: Session, options: BrowserSe
     try {
       if (!active || typeof details.webContentsId !== "number") return;
       const mainFrame = details.resourceType === "mainFrame";
+      if ((mainFrame || details.resourceType === "other") && details.statusCode >= 200 && details.statusCode < 300 &&
+        options.onDownloadRequest && options.acceptWebContents(details.webContentsId))
+        options.onDownloadRequest?.(details.webContentsId, String(details.id), details.url, "response");
       if (!mainFrame && details.statusCode !== 401) return;
       if (!options.acceptWebContents(details.webContentsId)) return;
       const headers: Record<string, string[]> = Object.create(null);

@@ -2,7 +2,7 @@
 // Director rows shown, and the timeout choices.
 import { describe, expect, it } from "vitest";
 import { paCommPatchBody, paCommQuery, type PaCommGrant, type PaCommPage } from "../src/shared/paContacts";
-import { directorRows, peerRows, sideOf, ttlChoices, pageKey } from "../src/renderer/src/modules/personal-assistants/contactsModel";
+import { directorRows, peerRows, sideOf, suspendReason, ttlChoices, pageKey } from "../src/renderer/src/modules/personal-assistants/contactsModel";
 import type { PaHost } from "../src/renderer/src/modules/personal-assistants/paHooks";
 import type { PaAssistant } from "../src/shared/personalAssistants";
 import { zhCN } from "../src/renderer/src/modules/personal-assistants/i18n";
@@ -31,6 +31,8 @@ describe("main's checks", () => {
       null,
     ]) expect(() => paCommPatchBody(bad)).toThrow(/invalid_request/);
     expect(paCommQuery({ cursor: "c", limit: 500, other: 1 }, 30)).toEqual({ cursor: "c", limit: 30 });
+    expect(paCommQuery({ mentionWakeCursor: "m2", limit: 50 }, 100)).toEqual({ mentionWakeCursor: "m2", limit: 50 });
+    expect(paCommQuery({ mentionWakeCursor: "" }, 100)).toEqual({});
   });
 });
 
@@ -80,5 +82,37 @@ describe("timeout", () => {
   it("has the words in both languages", () => {
     expect(zhCN["personal-assistants.tab.contacts"]).toBe("联络");
     expect(en["personal-assistants.contacts.ttl.days.one"]).toBe("1 day");
+  });
+});
+
+// 已暂停 (owner 2026-12-16): cutex r336 shows an owner's active grant as suspended while the sender's home cannot find the
+// target in its contact directory (communications.rs `page`); the page says which case this is.
+describe("why a side is 已暂停", () => {
+  const hosts = [host("a", "ia"), host("b", "ib")];
+  const self = { hostId: "a", assistant: pa("x", "Life") };
+  const off = { ...pa("y", "Xiaoai"), enabled: false };
+  const others = [self, { hostId: "a", assistant: off }, { hostId: "b", assistant: pa("z", "Anbao") }];
+  const pages = new Map([
+    [pageKey("a", "x"), page([out(["ia", "x"], ["ia", "y"], "suspended"), out(["ia", "x"], ["ib", "z"], "suspended"), out(["ia", "x"], ["ia", "gone"], "suspended")])],
+    [pageKey("b", "z"), page([out(["ib", "z"], ["ia", "x"], "suspended")])],
+  ]);
+  it("a target turned off; another host's assistant not seen from either home (with where to look)", () => {
+    const rows = peerRows(self, others, hosts, pages);
+    const xiaoai = rows.find((r) => r.assistantId === "y")!;
+    expect(xiaoai.outbound.suspended).toEqual({ kind: "targetOff", name: "Xiaoai" });
+    const anbao = rows.find((r) => r.assistantId === "z")!;
+    // 可以发给它 lives on a (it cannot see b's Anbao); 它可以发来 lives on b (it cannot see a's Life).
+    expect(anbao.outbound.suspended).toEqual({ kind: "unseen", name: "Anbao", homeHostId: "a", home: "A", peer: "B", peerInstanceId: "ib" });
+    expect(anbao.inbound.suspended).toEqual({ kind: "unseen", name: "Life", homeHostId: "b", home: "B", peer: "A", peerInstanceId: "ia" });
+    expect(rows.every((r) => r.outbound.state !== "suspended" || r.outbound.suspended)).toBe(true);
+  });
+  it("same host as the home and not known here: gone", () => {
+    expect(suspendReason("a", { hostId: "a", assistantId: "gone" }, others, hosts, "Old")).toEqual({ kind: "targetGone", name: "Old", home: "A" });
+  });
+  it("has the words in both languages", () => {
+    for (const k of ["suspendedOff", "suspendedGone", "suspendedUnseen", "suspendedUnseenInfo", "openLinks", "openLinksOffline", "openLinksUnsupported"]) {
+      expect(zhCN[`personal-assistants.contacts.${k}` as keyof typeof zhCN]).toBeTruthy();
+      expect(en[`personal-assistants.contacts.${k}` as keyof typeof en]).toBeTruthy();
+    }
   });
 });

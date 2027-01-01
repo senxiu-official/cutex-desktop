@@ -102,14 +102,14 @@ describe("host switcher rows", () => {
     expect(ver("a")?.textContent).toBe(" · r298");
     expect(box.querySelector("[data-version-differs]")).toBeNull();
     // Not as an attention tag when they agree.
-    expect(ver("a")!.querySelector("[data-tip]")!.getAttribute("data-tip")).toMatch(/^cutex r298/);
+    expect(ver("a")!.querySelector("[data-tip]")!.getAttribute("data-tip")).toMatch(/^TethysUNE Core r298/);
   });
   it("a host whose version differs keeps the attention tag (版本不一致 tip) in the same place", async () => {
     fx.hosts = [look("local", true, "r300"), look("a", true, "r300"), look("c", true, "r299")];
     await openMenu();
     expect(ver("c")?.textContent).toContain("r299");
     expect(ver("c")!.hasAttribute("data-version-differs")).toBe(true);
-    expect(ver("c")!.querySelector("[data-tip]")!.getAttribute("data-tip")).toContain("Another cutex version");
+    expect(ver("c")!.querySelector("[data-tip]")!.getAttribute("data-tip")).toContain("Another TethysUNE Core version");
     expect(ver("a")?.textContent).toContain("r300");
     expect(ver("a")!.hasAttribute("data-version-differs")).toBe(false);
   });

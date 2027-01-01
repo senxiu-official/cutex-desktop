@@ -34,7 +34,7 @@ export class BrowserLanTargets {
    * is LAN or public and at least one is LAN (a tailnet DNS name). Loopback / link-local / reserved
    * answers never qualify. Never a renderer decision; no per-domain rule.
    */
-  async classify(raw: string): Promise<BrowserLanTarget | null> {
+  async classify(raw: string, knownGuest?: string | false): Promise<BrowserLanTarget | null> {
     let url: URL;
     try { url = new URL(raw); } catch { return null; }
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
@@ -44,6 +44,9 @@ export class BrowserLanTargets {
     if (isIP(hostname)) return isLanEgressAddress(hostname) ? target : null;
     if (!parseLanBrowserUrl(url.href)) return null;
     if (!parsePublicBrowserUrl(url.href)) return target; // nas.local, router, printer.lan
+    // For a fixed exit, never probe a public-looking name on the desktop just to see if it might be LAN.
+    // An existing grant for this tab still applies.
+    if (knownGuest !== undefined) return knownGuest !== false && this.tabs.get(target.key)?.has(knownGuest) ? target : null;
     return await this.resolvesToLan(hostname) ? target : null;
   }
   private async resolvesToLan(hostname: string): Promise<boolean> {

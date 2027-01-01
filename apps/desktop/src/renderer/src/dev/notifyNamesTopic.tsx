@@ -1,6 +1,7 @@
 // Variants topic 「通知两张表的名字」 (owner 2026-10-19: 通知方式 / 通知等级 are still unclear). The page has
 // two host tables: event → level (long, last) and level → methods (the grid). Each naming set shows the
 // two card heads with a couple of sample rows, and optionally a flow line above them.
+import { CORE_NAME } from "../../../shared/brand";
 import { useState, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { Section, Select, SettingRow } from "../components/settings/Form";
@@ -58,7 +59,7 @@ export function NotifyNamesTopic() {
       <div className="my-4 flex flex-wrap gap-2">{(Object.keys(SETS) as NameSet[]).map((k) => <button key={k} onClick={() => setV(k)} className={btn(k === v)}>{SETS[k].name}</button>)}</div>
       <p className="mb-4 text-sm text-muted">{s.note}</p>
       <Page>
-        <div className="mb-3 border-b border-border/60 pb-2"><span className="text-title/[inherit] font-semibold">主机的通知规则</span><p className="text-ui/[inherit] text-muted">存在所选主机的 cutex 后端里，连这台主机的每台设备都一样。</p></div>
+        <div className="mb-3 border-b border-border/60 pb-2"><span className="text-title/[inherit] font-semibold">主机的通知规则</span><p className="text-ui/[inherit] text-muted">存在所选主机的 {CORE_NAME} 里，连这台主机的每台设备都一样。</p></div>
         {s.flow && <Flow />}
         <Section title={s.methods[0]} hint={s.methods[1]}><Grid /></Section>
         <p className="mb-6 text-center text-xs text-subtle">（中间：新智能体的提醒、主人通知）</p>

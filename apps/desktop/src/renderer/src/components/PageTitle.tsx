@@ -4,7 +4,7 @@
 // items for the page when it is referable (refParams, §19.8). Shell file: no feature names here
 // (test/modules.test.ts scans it).
 import { Fragment, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { services } from "../modules/app";
 import { ItemBoundary } from "../modules/Outlet";
 import { LocalBadge } from "../modules/LocalBadge";
@@ -31,7 +31,7 @@ function Crumb({ children, onClick, last }: { children: ReactNode; onClick?: () 
 
 function Crumbs({ entry, params }: { entry: AppSlotEntry<"main.page">; params: PageParams }) {
   const crumbs = entry.item.useTitle(params);
-  const sep = <ChevronRight size={13} className="shrink-0 text-subtle" />;
+  const sep = <Icon name="collapsed" className="shrink-0 text-subtle" />;
   const referable = useHasRefActions("main.page") && !!entry.item.refParams;
   const menu = () => {
     let safe: PageParams | null = null;

@@ -1,9 +1,11 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { menuRow } from "../lib/menuRow";
 // Host choice of create forms (new agent / project) and of host settings pages (multi-host P1 step 2c;
 // RFC §9.2, §9.3): `⊞ ● name ⌄` with the switcher's row look. Hosts that are not online are listed
 // greyed with their status and cannot be picked. Which mode to show and the defaults: lib/hostPick.
-import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Layers } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { canTargetHost, type HostPickerMode } from "../lib/hostPick";
 import type { HostLook } from "../lib/hostScope";
@@ -14,15 +16,20 @@ import { holdPageBody } from "./Page";
 import { ScriptText } from "./ScriptText";
 import { useOwnerWindow } from "../lib/ownerContext";
 
-function HostFace({ host }: { host: HostLook }) {
+/**
+ * A host as a row names it: platform, status dot, label and 「本机」. Shared by HostPicker and the title bar's host menu
+ * (UI audit P1-15). `grow`: the label takes the row's free width; `tip` and `children` (e.g. the version) ride in it.
+ */
+export function HostFace({ host, grow = false, tip, children }: { host: HostLook; grow?: boolean; tip?: string; children?: ReactNode }) {
   const { t } = useI18n();
   return (
     <>
       <HostPlatformIcon platform={host.platform} className="text-muted" />
       <HostDot color={host.color} status={host.indicator.status} />
-      <span className="min-w-0 truncate">
+      <span className={`min-w-0 truncate ${grow ? "flex-1" : ""}`} data-tip={tip}>
         <ScriptText text={host.label} />
         {host.local && <span className="text-subtle"> · {t("titlebar.local")}</span>}
+        {children}
       </span>
     </>
   );
@@ -44,7 +51,9 @@ function HostFace({ host }: { host: HostLook }) {
  * picked (owner 2026-11-28: every Settings host picker is 「顶部那种：可以随时切换」; SettingsHostFrame
  * SettingsHostSwitcher).
  */
-export function HostPicker({ value, onChange, mode, title, prefix = false, up = false, only, all, chip = false, switcher = false }: { value: string; onChange(hostId: string): void; mode: HostPickerMode; title: string; prefix?: boolean; up?: boolean; only?: readonly string[]; all?: { label: string; hint?: string; selected: boolean; onSelect(): void }; chip?: boolean; switcher?: boolean }) {
+export function HostPicker({ value, onChange, mode, title, prefix = false, up = false, only, all, chip = false, switcher = false, fit = false }: { value: string; onChange(hostId: string): void; mode: HostPickerMode; title: string; prefix?: boolean; up?: boolean; only?: readonly string[]; all?: { label: string; hint?: string; selected: boolean; onSelect(): void }; chip?: boolean; switcher?: boolean;
+  /** Shrinks to its parent's width (a narrow header beside other controls): the host name truncates instead of covering them (review P1-9 P2-2). */
+  fit?: boolean }) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const scope = useHostScope();
@@ -117,7 +126,7 @@ export function HostPicker({ value, onChange, mode, title, prefix = false, up = 
   };
   const status = (h: HostLook) => (h.indicator.status === "online" ? null : t(`host.status.${h.indicator.status}` as MessageKey));
   return (
-    <div ref={ref} className="relative inline-flex" onKeyDown={onKey}>
+    <div ref={ref} className={`relative inline-flex ${fit ? "min-w-0 max-w-full" : ""}`} data-host-picker-fit={fit ? "" : undefined} onKeyDown={onKey}>
       <button
         type="button"
         data-tip={title}
@@ -130,13 +139,13 @@ export function HostPicker({ value, onChange, mode, title, prefix = false, up = 
             ? `press inline-flex h-6 max-w-64 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted hover:bg-surface-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${open ? "bg-surface-2 text-foreground" : ""}`
             : chip
             ? `inline-flex h-[18px] max-w-48 items-center gap-1 rounded-r-chip bg-accent-soft pr-1.5 text-caption/[inherit] text-accent hover:brightness-125 focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:outline-none ${open ? "brightness-125" : ""}`
-            : `inline-flex h-7 max-w-64 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-ui/[inherit] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:outline-none ${open ? "bg-surface-2" : ""}`
+            : `inline-flex h-7 ${fit ? "min-w-0 max-w-full" : "max-w-64"} items-center gap-1.5 rounded-md border border-border bg-background px-2 text-ui/[inherit] hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/30 focus-visible:outline-none ${open ? "bg-surface-2" : ""}`
         }
       >
         {label}
         {all?.selected ? (
           <>
-            <Layers size={13} className="shrink-0 text-muted" />
+            <Icon name="allHosts" className="shrink-0 text-muted" />
             <span className="min-w-0 truncate">{all.label}</span>
           </>
         ) : chip ? (
@@ -167,13 +176,13 @@ export function HostPicker({ value, onChange, mode, title, prefix = false, up = 
               aria-selected={all.selected}
               onMouseEnter={() => setCursor(-1)}
               onClick={pickAll}
-              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${cursor === -1 ? "bg-surface-2" : ""}`}
+              className={menuRow({ active: cursor === -1, press: false })}
             >
-              <Layers size={14} className="shrink-0 text-muted" />
+              <Icon name="allHosts" className="shrink-0 text-muted" />
               <span className="min-w-0 truncate">{all.label}</span>
               <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-xs text-subtle">
                 {all.hint}
-                <span className="w-3.5 text-accent">{all.selected && <Check size={13} />}</span>
+                <span className="w-3.5 text-accent">{all.selected && <Icon name="checked" />}</span>
               </span>
             </button>
           )}
@@ -188,12 +197,12 @@ export function HostPicker({ value, onChange, mode, title, prefix = false, up = 
                 disabled={!enabled}
                 onMouseEnter={() => enabled && setCursor(i)}
                 onClick={() => pick(h)}
-                className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm disabled:opacity-50 ${i === cursor && enabled ? "bg-surface-2" : ""}`}
+                className={menuRow({ active: i === cursor && enabled, press: false })}
               >
                 <HostFace host={h} />
                 <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-xs text-subtle">
                   {status(h) ?? (!h.inScope && t("hostPicker.outOfScope"))}
-                  <span className="w-3.5 text-accent">{h.id === value && !all?.selected && <Check size={13} />}</span>
+                  <span className="w-3.5 text-accent">{h.id === value && !all?.selected && <Icon name="checked" />}</span>
                 </span>
               </button>
             );

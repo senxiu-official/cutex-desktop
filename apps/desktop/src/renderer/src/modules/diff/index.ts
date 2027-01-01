@@ -1,8 +1,8 @@
 // 差异 (docs/desktop-modules.md §18.8): one viewer for a workspace file's git diff and one turn's
 // changes to a file — tabs of the same diff card (key git:<path> / turn:<turnId>:<path>). Not gated:
 // the git source says in the card when the host has no workspace routes.
-import { FileDiff } from "lucide-react";
 import { defineModule } from "../slots";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { DiffBody } from "./DiffView";
 import { diffKey, diffName, initDiff, parseDiffParams, restoreDiff, type DiffState } from "./diffState";
 import { useDiffTab } from "./tabs";
@@ -17,7 +17,7 @@ export default defineModule({
         id: "diff.view",
         tabRow: "always",
         titleKey: "diff.view",
-        icon: FileDiff,
+        icon: ICONS.diff,
         instances: "multi",
         defaultBinding: "agent",
         placement: { home: "workspace", prefer: [{ containing: "workspace.changes" }, { group: "workspace" }], order: 400 },

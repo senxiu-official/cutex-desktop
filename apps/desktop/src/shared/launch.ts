@@ -111,22 +111,44 @@ export interface LaunchForm extends LaunchPermissions {
   reasoningEffort: string;
 }
 
+/** The form fields the owner changed (a mode pick changes the fields that mode sets). */
+export type LaunchEdits = ReadonlySet<keyof LaunchForm>;
+/** The permission fields of a form (the rest are model / effort). */
+export const LAUNCH_PERMISSION_KEYS: readonly (keyof LaunchForm)[] = ["sandbox", "approvalPolicy", "approvalsReviewer", "networkAccess", "writableRoots"];
+
 /**
- * `launch` for a create request: omitted while the Advanced section is untouched (cutex applies the
- * kind defaults); once touched, the full permission set plus model / effort when chosen.
+ * `launch` for a create request: only the fields the owner changed (`edited`); everything else is left to the
+ * host's kind defaults (public-release defaults audit 2026-12-20: changing only the model never sends a whole
+ * permission set, whatever the form showed while the host's defaults were loading or failed to load).
+ * `true` = every field (an older draft that only knew "touched"); `false` / empty = nothing (undefined).
  */
-export function launchFromForm(form: LaunchForm, touched: boolean): LaunchOverrides | undefined {
-  if (!touched) return undefined;
-  const launch: LaunchOverrides = {
-    sandbox: form.sandbox,
-    approvalPolicy: form.approvalPolicy,
-    networkAccess: form.networkAccess,
-    writableRoots: [...form.writableRoots],
-  };
-  if (form.approvalsReviewer) launch.approvalsReviewer = form.approvalsReviewer;
-  if (form.model.trim()) launch.model = form.model.trim();
-  if (form.reasoningEffort) launch.reasoningEffort = form.reasoningEffort;
-  return launch;
+export function launchFromForm(form: LaunchForm, edited: boolean | LaunchEdits): LaunchOverrides | undefined {
+  if (edited === false) return undefined;
+  const has = (k: keyof LaunchForm) => edited === true || edited.has(k);
+  const launch: LaunchOverrides = {};
+  if (has("sandbox")) launch.sandbox = form.sandbox;
+  if (has("approvalPolicy")) launch.approvalPolicy = form.approvalPolicy;
+  if (has("approvalsReviewer") && form.approvalsReviewer) launch.approvalsReviewer = form.approvalsReviewer;
+  if (has("networkAccess")) launch.networkAccess = form.networkAccess;
+  if (has("writableRoots")) launch.writableRoots = [...form.writableRoots];
+  if (has("model") && form.model.trim()) launch.model = form.model.trim();
+  if (has("reasoningEffort") && form.reasoningEffort) launch.reasoningEffort = form.reasoningEffort;
+  return Object.keys(launch).length ? launch : undefined;
+}
+
+/**
+ * Where a form's defaults come from: an older host without newThreadDefaults (`legacy`: its built-ins are known,
+ * BUILTIN_THREAD_DEFAULTS), the host's own being read (`loading`), not readable (`failed`), or read (`loaded`).
+ * Only `legacy` and `loaded` say what an unchanged field will be.
+ */
+export type HostDefaultsStatus = "legacy" | "loading" | "failed" | "loaded";
+export const hostDefaultsKnown = (status: HostDefaultsStatus): boolean => status === "legacy" || status === "loaded";
+
+/** The form for new defaults: the owner's changed fields kept, every other field the new default's. */
+export function formWithDefaults(form: LaunchForm, defaults: LaunchPermissions, edited: LaunchEdits): LaunchForm {
+  const next: LaunchForm = { ...defaults, writableRoots: [...defaults.writableRoots], model: "", reasoningEffort: "" };
+  for (const k of edited) (next as unknown as Record<string, unknown>)[k] = form[k];
+  return next;
 }
 
 /** Append a writable root (absolute, deduplicated); returns the same array when nothing changes. */

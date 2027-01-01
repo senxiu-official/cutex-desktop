@@ -13,7 +13,8 @@ function storage(): Storage | null {
 
 export function persistLedgerOutbox(entry: LedgerOwnerOutbox, target = storage()): boolean {
   if (!target) return false;
-  try { target.setItem(keyOf(entry), JSON.stringify(entry)); return true; }
+  // A reconnect can persist a draft again after a failure. Diagnostics stay in memory only.
+  try { target.setItem(keyOf(entry), JSON.stringify({ ...entry, error: undefined })); return true; }
   catch { reportStorageFull(); return false; }
 }
 
@@ -36,7 +37,7 @@ export function loadLedgerOutbox(target = storage()): LedgerOwnerOutbox[] {
           || !["auto", "queue", "interrupt"].includes(value.strategy ?? "") || typeof value.createdAt !== "string"
           || keyOf(value as LedgerOwnerOutbox) !== key) continue;
         // A crashed request is recovered by input/get, never automatically resent.
-        entries.push({ ...value, predictedSurface: value.predictedSurface === "timeline" || value.predictedSurface === "nextUp" ? value.predictedSurface : undefined, phase: "unconfirmed" } as LedgerOwnerOutbox);
+        entries.push({ ...value, error: undefined, predictedSurface: value.predictedSurface === "timeline" || value.predictedSurface === "nextUp" ? value.predictedSurface : undefined, phase: "unconfirmed" } as LedgerOwnerOutbox);
       } catch { /* one malformed record must not hide the other messages */ }
     }
   } catch { /* unavailable storage */ }

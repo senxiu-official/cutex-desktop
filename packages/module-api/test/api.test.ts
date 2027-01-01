@@ -20,9 +20,13 @@ it("has its generated files up to date (node scripts/generate-host.mjs)", () => 
   expect(read(generatedPaths.table)).toBe(table);
 });
 
-it("lists the stable, the UI and the experimental entries", () => {
+it("lists only the three public entries and their exact aliases", () => {
   const entries = JSON.parse(generated().exportsJson).entries as Record<string, string[]>;
-  expect(Object.keys(entries)).toEqual(["@cutex-desktop/module-api", "@cutex-desktop/module-api/ui", "@cutex-desktop/module-api/experimental"]);
+  const suffixes = ["", "/ui", "/experimental"];
+  expect(Object.keys(entries)).toEqual(["@cutex-desktop/module-api", "@tethysune/module-api"].flatMap((spec) => suffixes.map((suffix) => spec + suffix)));
+  for (const suffix of suffixes) {
+    expect(entries[`@tethysune/module-api${suffix}`]).toEqual(entries[`@cutex-desktop/module-api${suffix}`]);
+  }
   expect(entries["@cutex-desktop/module-api"]).toContain("defineModule");
   expect(entries["@cutex-desktop/module-api/ui"]).toEqual(expect.arrayContaining(["Page", "SettingRow", "Button", "openMenu", "StatusIcon", "HostPicker"]));
   // The daemon stays out of the stable part: a module has to ask for it by importing the entry that says it may break.

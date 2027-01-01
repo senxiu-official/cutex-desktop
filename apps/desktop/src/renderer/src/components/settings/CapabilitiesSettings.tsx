@@ -3,14 +3,13 @@
 // on their next launch / resume (the page header says so: source tag "Codex 设置 · host").
 // Writes are `config/batchWrite` edits built in lib/codexTools.ts (secrets are never written back).
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Pencil, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { ConfigEdit, HookMetadata, HooksListResponse, ListMcpServerStatusResponse, McpServerConnectionStatus, McpServerStatus, SkillMetadata, SkillsListResponse } from "@cutex-desktop/protocol/codex/v2";
 import type { DaemonApi, FsFile } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { settingsAnchorId } from "../../lib/settingsNav";
-import { useSettingsDraft } from "../../lib/settingsDrafts";
+import { deferWithUndo } from "../../lib/undoToast";
 import {
-  emptyMcpDraft,
   groupHooks,
   hookEnabledEdit,
   hookHandlerText,
@@ -18,27 +17,27 @@ import {
   hookRevokeEdits,
   hookTrustEdits,
   HOOK_TRUST_TONE,
-  mcpDraftErrors,
-  mcpDraftFrom,
   mcpServerEdits,
   quoteKey,
-  setToolEnabled,
   skillMdPath,
   stripFrontMatter,
-  toolEnabled,
   type HookGroup,
-  type MapEntry,
-  type McpDraft,
   type McpServerConfig,
 } from "../../lib/codexTools";
 import { HOST_FILE_READ_FEATURE } from "../../lib/workspace";
 import { Markdown } from "../Markdown";
-import { useSettingsRowDecoration, AddButton, ArmedRemove, Button, EmptyState, ErrorNote, IconButton, LinkRow, ListRow, Loading, NumberField, RefreshButton, Section, Segmented, SettingRow, TextArea, TextInput, Toggle, SettingsGroup } from "./Form";
+import { AddButton, RemoveButton, Button, EmptyState, ErrorNote, IconButton, LinkRow, ListRow, Loading, RefreshButton, Section, SettingRow, TextArea, TextInput, Toggle, SettingsGroup } from "./Form";
+import { McpServerForm } from "./McpServerForm";
 import { useTargetApi, useTargetFeatures } from "../../lib/targetHost";
 import { useApp } from "../../store";
 import { SKILLS_ARCHIVE_FEATURE, type SkillArchiveRecord, type SkillArchiveResult } from "../../../../shared/skillsArchive";
 import { ArchivedSkills, ArchiveSkillButton } from "./SkillsArchive";
-import { FollowSharedLink } from "./FollowShared";
+import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { FollowSharedLink, FollowSharedSection } from "./FollowShared";
+import { InPlaceList } from "./InPlaceList";
+
+/** An MCP server's runtime state word (its row; the list's filter matches it too). */
+const mcpStatusWord = (t: ReturnType<typeof useI18n>["t"], runtime: string): string => t(`codex-config.mcp.status.${runtime}` as MessageKey);
 import { SKILL_ORIGINS, pluginShortName, skillArchivable, skillOrigin, type SkillOrigin } from "../../lib/skillOrigin";
 
 type McpConfig = Record<string, McpServerConfig>;
@@ -55,12 +54,13 @@ async function writeCodexConfig(api: DaemonApi, edits: ConfigEdit[]): Promise<vo
 function useCodex<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const reload = useCallback(() => {
+  /** Settles when the read is done, so a RefreshButton shows that it waits. */
+  const reload = useCallback((): Promise<void> => {
     setError(null);
-    load().then(setData, (e: unknown) => setError(errorText(e)));
+    return load().then(setData, (e: unknown) => setError(errorText(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(reload, [reload]);
+  useEffect(() => void reload(), [reload]);
   return { data, error, reload, setError };
 }
 
@@ -74,172 +74,6 @@ const STATUS_COLOR: Record<McpServerConnectionStatus, string> = {
   disabled: "text-subtle",
 };
 
-/** A labelled block whose control is too wide for a SettingRow's right column (lists, maps). */
-export function FieldBlock({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children: ReactNode }) {
-  const decoration = useSettingsRowDecoration();
-  return (
-    <div {...decoration?.attributes} className="border-b border-border py-2.5 last:border-b-0">
-      <div className="text-sm">{label}{decoration?.marker}</div>
-      {hint && <div className="text-xs text-subtle">{hint}</div>}
-      <div className="mt-1.5">{children}</div>
-    </div>
-  );
-}
-
-/** Key / value rows (env, headers). Existing secrets show "已设置 · 修改" and are never prefilled. */
-export function MapEditor({ entries, onChange, secret, keyPlaceholder, valuePlaceholder }: { entries: MapEntry[]; onChange(next: MapEntry[]): void; secret?: boolean; keyPlaceholder: string; valuePlaceholder: string }) {
-  const { t } = useI18n();
-  const patch = (i: number, p: Partial<MapEntry>) => onChange(entries.map((e, j) => (j === i ? { ...e, ...p } : e)));
-  return (
-    <div className="space-y-1.5">
-      {entries.map((e, i) => (
-        <div key={i} className="flex items-center gap-2">
-          {e.existing ? (
-            <span className="w-48 truncate font-mono text-xs" title={e.key}>
-              {e.key}
-            </span>
-          ) : (
-            <TextInput mono width="w-48" label={keyPlaceholder} value={e.key} onChange={(v) => patch(i, { key: v })} placeholder={keyPlaceholder} />
-          )}
-          {e.kept ? (
-            <span className="flex w-56 items-center gap-1.5 text-xs text-subtle">
-              {t("codex-config.mcp.secretSet")} ·
-              <button className="rounded text-accent hover:underline focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none" onClick={() => patch(i, { kept: false, value: "" })}>
-                {t("codex-config.mcp.secretChange")}
-              </button>
-            </span>
-          ) : (
-            <TextInput mono width="w-56" autoFocus={e.existing && secret} type={secret ? "password" : "text"} label={`${e.key || keyPlaceholder} ${valuePlaceholder}`} value={e.value} onChange={(v) => patch(i, { value: v })} placeholder={valuePlaceholder} />
-          )}
-          {e.existing && secret && !e.kept && (
-            <button className="rounded text-xs text-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none" onClick={() => patch(i, { kept: true, value: "" })}>
-              {t("codex-config.mcp.secretKeep")}
-            </button>
-          )}
-          <IconButton label={t("codex-config.mcp.removeEntry", { name: e.key || keyPlaceholder })} danger onClick={() => onChange(entries.filter((_, j) => j !== i))}>
-            <X size={14} />
-          </IconButton>
-        </div>
-      ))}
-      <AddButton onClick={() => onChange([...entries, { key: "", value: "", existing: false, kept: false }])}>{t("codex-config.mcp.addEntry")}</AddButton>
-    </div>
-  );
-}
-
-/** Add / edit form at the top of the "configured" card. `name` null = new server. */
-function McpServerForm({ name: editing, original, tools, taken, onDone }: { name: string | null; original: McpServerConfig | null; tools: string[]; taken: string[]; onDone(saved: boolean): void }) {
-  const api = useTargetApi();
-  const { t } = useI18n();
-  const [name, setName] = useState(editing ?? "");
-  const [draft, setDraft] = useState<McpDraft>(() => (original ? mcpDraftFrom(original) : emptyMcpDraft()));
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const set = (p: Partial<McpDraft>) => setDraft((d) => ({ ...d, ...p }));
-  const problems = mcpDraftErrors(draft);
-  const nameProblem = editing ? null : !/^[A-Za-z0-9_-]+$/.test(name) ? "invalid" : taken.includes(name) ? "taken" : null;
-  const toolNames = [...new Set([...tools, ...(draft.enabledTools ?? []), ...draft.disabledTools])].sort();
-  const save = async (): Promise<boolean> => {
-    setBusy(true);
-    setError(null);
-    try {
-      await writeCodexConfig(api, mcpServerEdits(editing ?? name, original, draft));
-      onDone(true);
-      return true;
-    } catch (e) {
-      setError(errorText(e));
-      setBusy(false);
-      return false;
-    }
-  };
-  // The form once edited is a draft (lib/settingsDrafts): a window-bar entry that would close a covering Settings asks
-  // first. An invalid one is not saved from there (like its 保存, which is disabled then): it stays, showing its problems.
-  const [opened] = useState(() => JSON.stringify(draft));
-  useSettingsDraft({
-    dirty: name !== (editing ?? "") || JSON.stringify(draft) !== opened,
-    save: () => (busy || nameProblem || problems.length > 0 ? Promise.resolve(false) : save()),
-    discard: () => onDone(false),
-  });
-  return (
-    <div className="-mx-4 border-b border-border bg-surface-2/50 px-4 pt-2 pb-3" data-settings-draft="">
-      <div className="flex h-7 items-center gap-2">
-        <h4 className="min-w-0 truncate text-sm font-medium">{editing ? t("codex-config.mcp.editTitle", { name: editing }) : t("codex-config.mcp.add")}</h4>
-        <span className="text-xs text-subtle">{t("codex-config.mcp.restartNote")}</span>
-      </div>
-      {!editing && (
-        <SettingRow agents="next" source="codex" label={t("codex-config.mcp.name")} hint={nameProblem === "taken" ? <span className="text-danger">{t("codex-config.mcp.nameTaken")}</span> : undefined}>
-          <TextInput mono width="w-48" value={name} onChange={setName} placeholder="my-server" />
-        </SettingRow>
-      )}
-      <SettingRow agents="next" source="codex" label={t("codex-config.mcp.transport")}>
-        <Segmented value={draft.transport} options={[{ value: "stdio", label: "stdio" }, { value: "http", label: "HTTP" }]} onChange={(v) => set({ transport: v })} />
-      </SettingRow>
-      {draft.transport === "stdio" ? (
-        <>
-          <SettingRow agents="next" source="codex" label={t("codex-config.mcp.command")}>
-            <TextInput mono value={draft.command} onChange={(v) => set({ command: v })} placeholder="npx" />
-          </SettingRow>
-          <SettingRow agents="next" source="codex" label={t("codex-config.mcp.args")} info={t("codex-config.mcp.argsHint")}>
-            <TextArea mono rows={Math.min(8, Math.max(2, draft.args.split("\n").length + 1))} value={draft.args} onChange={(v) => set({ args: v })} placeholder={"-y\n@scope/server"} />
-          </SettingRow>
-          <SettingRow agents="next" source="codex" label={t("codex-config.mcp.cwd")}>
-            <TextInput mono value={draft.cwd} onChange={(v) => set({ cwd: v })} placeholder={t("codex-config.mcp.optional")} />
-          </SettingRow>
-          <SettingsGroup agents="next" source="codex"><FieldBlock label={t("codex-config.mcp.env")} hint={t("codex-config.mcp.secretHint")}>
-            <MapEditor secret entries={draft.env} onChange={(env) => set({ env })} keyPlaceholder="NAME" valuePlaceholder={t("codex-config.mcp.value")} />
-          </FieldBlock></SettingsGroup>
-        </>
-      ) : (
-        <>
-          <SettingRow agents="next" source="codex" label="URL">
-            <TextInput mono width="w-64" value={draft.url} onChange={(v) => set({ url: v })} placeholder="https://…/mcp" />
-          </SettingRow>
-          <SettingRow agents="next" source="codex" label={t("codex-config.mcp.tokenEnv")} info={t("codex-config.mcp.tokenEnvHint")}>
-            <TextInput mono value={draft.bearerTokenEnvVar} onChange={(v) => set({ bearerTokenEnvVar: v })} placeholder="MY_TOKEN" />
-          </SettingRow>
-          <SettingsGroup agents="next" source="codex"><FieldBlock label={t("codex-config.mcp.headers")} hint={t("codex-config.mcp.secretHint")}>
-            <MapEditor secret entries={draft.httpHeaders} onChange={(httpHeaders) => set({ httpHeaders })} keyPlaceholder="Header" valuePlaceholder={t("codex-config.mcp.value")} />
-          </FieldBlock></SettingsGroup>
-          <SettingsGroup agents="next" source="codex"><FieldBlock label={t("codex-config.mcp.envHeaders")} hint={t("codex-config.mcp.envHeadersHint")}>
-            <MapEditor entries={draft.envHttpHeaders} onChange={(envHttpHeaders) => set({ envHttpHeaders })} keyPlaceholder="Header" valuePlaceholder="ENV_VAR" />
-          </FieldBlock></SettingsGroup>
-        </>
-      )}
-      <SettingRow agents="next" source="codex" label={t("codex-config.mcp.startupTimeout")}>
-        <NumberField value={draft.startupTimeoutSec} range={[1, 3600]} unit={t("codex-config.mcp.seconds")} placeholder="—" onCommit={(v) => set({ startupTimeoutSec: v })} />
-      </SettingRow>
-      <SettingRow agents="next" source="codex" label={t("codex-config.mcp.toolTimeout")}>
-        <NumberField value={draft.toolTimeoutSec} range={[1, 86400]} unit={t("codex-config.mcp.seconds")} placeholder="—" onCommit={(v) => set({ toolTimeoutSec: v })} />
-      </SettingRow>
-      {editing && (
-        <SettingsGroup agents="next" source="codex"><FieldBlock label={t("codex-config.mcp.toolsTitle")} hint={toolNames.length ? t("codex-config.mcp.toolsHint") : t("codex-config.mcp.toolsUnknown")}>
-          {toolNames.length > 0 && (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-x-4 gap-y-1">
-              {toolNames.map((tool) => (
-                <label key={tool} className="flex min-w-0 items-center gap-2 py-0.5">
-                  <Toggle label={tool} checked={toolEnabled(draft, tool)} onChange={(on) => setDraft((d) => setToolEnabled(d, tool, on))} />
-                  <span className="min-w-0 truncate font-mono text-xs" title={tool}>
-                    {tool}
-                  </span>
-                </label>
-              ))}
-            </div>
-          )}
-        </FieldBlock></SettingsGroup>
-      )}
-      {problems.includes("duplicateKey") && <ErrorNote>{t("codex-config.mcp.duplicateKey")}</ErrorNote>}
-      {problems.includes("redacted") && <ErrorNote>{t("codex-config.mcp.redactedValue")}</ErrorNote>}
-      {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="flex justify-end gap-2 pt-2">
-        <Button disabled={busy} onClick={() => onDone(false)}>
-          {t("settings.cancel")}
-        </Button>
-        <SettingsGroup agents="next" source="codex"><Button primary disabled={busy || !!nameProblem || problems.length > 0} onClick={() => void save()}>
-          {t("settings.save")}
-        </Button></SettingsGroup>
-      </div>
-    </div>
-  );
-}
 
 function BuiltinMcp() {
   const api = useTargetApi();
@@ -261,7 +95,7 @@ function BuiltinMcp() {
             s.tools ? (
               <button aria-expanded={open === s.name} onClick={() => setOpen(open === s.name ? null : s.name)} className="flex items-center gap-0.5 rounded text-xs text-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
                 {t("settings.mcp.tools", { n: s.tools.length })}
-                {open === s.name ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                {open === s.name ? <Icon name="expand" /> : <Icon name="collapsed" />}
               </button>
             ) : (
               <span className="text-xs text-subtle">{s.configured === false ? t(s.name === "cutex_job" ? "codex-config.mcp.jobNotInstalled" : "codex-config.mcp.notConfigured") : "—"}</span>
@@ -287,6 +121,7 @@ function BuiltinMcp() {
 const toolNamesOf = (st: McpServerStatus | undefined): string[] => (st ? Object.entries(st.tools).map(([key, tool]) => tool?.name ?? key) : []);
 
 export function McpPage() {
+  useScrollToSettingsAnchor();
   const api = useTargetApi();
   const { t } = useI18n();
   const config = useCodex(async () => {
@@ -300,14 +135,36 @@ export function McpPage() {
     config.reload();
     status.reload();
   };
-  const write = async (edits: ConfigEdit[]) => {
+  /** Whether the write went through (a failure shows in the card). */
+  const write = async (edits: ConfigEdit[]): Promise<boolean> => {
     try {
       await writeCodexConfig(api, edits);
       reloadAll();
+      return true;
     } catch (e) {
       config.setError(errorText(e));
+      return false;
     }
   };
+  /** Rows deleted in the UI whose write waits for the undo toast to go. */
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
+  const unhide = (name: string) => setHidden((h) => { const n = new Set(h); n.delete(name); return n; });
+  /**
+   * Hides the row; the delete is written only when the 撤销 toast goes, and 撤销 just shows the row again. Never an
+   * inverse write: config/read hands back env/headers values as <redacted>, so writing the read config back would
+   * replace the secrets with the placeholder (owner 2026-12-05: undo, not click-twice).
+   */
+  const remove = (name: string) => {
+    setHidden((h) => new Set(h).add(name));
+    // A failed write shows the row again (with the card's error); a done one stays hidden until the reload drops it.
+    deferWithUndo(t("undoToast.deleted", { name }), async () => {
+      if (!(await write([{ keyPath: serverPath(name), value: null, mergeStrategy: "replace" }]))) unhide(name);
+    }, () => unhide(name));
+  };
+  // Forget hidden names the config no longer has, so a server added again under the same name shows.
+  useEffect(() => {
+    if (config.data) setHidden((h) => (h.size && [...h].some((n) => !(n in config.data!)) ? new Set([...h].filter((n) => n in config.data!)) : h));
+  }, [config.data]);
   const login = async (name: string) => {
     try {
       const r = (await api.codexRequest("mcpServer/oauth/login", { name })) as { authorizationUrl: string };
@@ -317,15 +174,24 @@ export function McpPage() {
     }
   };
   const statusOf = (name: string): McpServerStatus | undefined => status.data?.data.find((s) => s.name === name);
-  const names = Object.keys(config.data ?? {}).sort();
+  const names = Object.keys(config.data ?? {}).filter((name) => !hidden.has(name)).sort();
   const serverPath = (name: string) => `mcp_servers.${quoteKey(name)}`;
+  // Long lists batch 2 (owner 2026-12-19): five by name and 「全部（M）›」, which lists every server in place with the filter
+  // (the name, the command or URL, the state word and the tools error) and pages.
+  const serverText = (name: string) => {
+    const cfg = config.data?.[name];
+    const st = statusOf(name);
+    const runtime = st?.runtimeStatus;
+    // The tool listing's error the row shows under it, too (review baad8760d).
+    return [name, cfg?.url, cfg ? [cfg.command, ...(cfg.args ?? [])].filter(Boolean).join(" ") : null, runtime ? mcpStatusWord(t, runtime) : null, st?.toolsError];
+  };
   return (
     <>
-      <FollowSharedLink />
+      <FollowSharedSection />
       <Section
         id={settingsAnchorId("configured")}
         title={t("codex-config.mcp.configured")}
-        hint={t("codex-config.mcp.scopedHint")}
+        hint={t("codex-config.mcp.hostHint")}
         actions={
           <>
             <RefreshButton onClick={() => api.codexRequest("config/mcpServer/reload").then(reloadAll, (e: unknown) => config.setError(errorText(e)))} />
@@ -341,7 +207,10 @@ export function McpPage() {
             name={form || null}
             original={form ? (config.data[form] ?? null) : null}
             tools={form ? toolNamesOf(statusOf(form)) : []}
-            taken={names}
+            taken={Object.keys(config.data)}
+            source="codex"
+            note={t("codex-config.mcp.restartNote")}
+            onSave={(name, draft) => writeCodexConfig(api, mcpServerEdits(name, form ? (config.data![form] ?? null) : null, draft))}
             onDone={(saved) => {
               setForm(null);
               if (saved) reloadAll();
@@ -351,7 +220,8 @@ export function McpPage() {
         {config.error && <ErrorNote>{config.error}</ErrorNote>}
         {!config.data && !config.error && <Loading />}
         {config.data && names.length === 0 && form === null && <EmptyState>{t("codex-config.mcp.none")}</EmptyState>}
-        {names.map((name) => {
+        {config.data && names.length > 0 && <InPlaceList id="codex.mcp" items={names} text={serverText} basis={t("list.basis.name")} none={t("codex-config.mcp.none")}
+          placeholder={t("codex-config.mcp.filter")} summary={t("codex-config.mcp.summary", { n: names.length })} row={(name) => {
           const cfg = config.data![name]!;
           const st = statusOf(name);
           const tools = st ? Object.keys(st.tools).length : null;
@@ -363,19 +233,24 @@ export function McpPage() {
               detail={[cfg.url ?? [cfg.command, ...(cfg.args ?? [])].filter(Boolean).join(" "), tools !== null ? t("settings.mcp.tools", { n: tools }) : null].filter(Boolean).join(" · ")}
               actions={
                 <>
-                  {runtime && <span className={`text-xs ${STATUS_COLOR[runtime] ?? "text-muted"}`}>{t(`codex-config.mcp.status.${runtime}` as MessageKey)}</span>}
+                  {runtime && <span className={`text-xs ${STATUS_COLOR[runtime] ?? "text-muted"}`}>{mcpStatusWord(t, runtime)}</span>}
                   {st && (st.authStatus === "notLoggedIn" || runtime === "authenticationRequired") && <Button onClick={() => void login(name)}>{t("codex-config.mcp.login")}</Button>}
                   <IconButton label={t("codex-config.mcp.edit", { name })} disabled={form !== null} onClick={() => setForm(name)}>
-                    <Pencil size={13} />
+                    <Icon name="edit" />
                   </IconButton>
                   <Toggle label={name} checked={cfg.enabled !== false} onChange={(v) => void write([{ keyPath: `${serverPath(name)}.enabled`, value: v, mergeStrategy: "replace" }])} />
-                  <ArmedRemove title={t("codex-config.mcp.remove", { name })} onRemove={() => void write([{ keyPath: serverPath(name), value: null, mergeStrategy: "replace" }])} />
+                  <RemoveButton title={t("codex-config.mcp.remove", { name })} onRemove={() => remove(name)} />
                 </>
               }
               below={st?.toolsError ? <p className="pb-1 text-xs break-words whitespace-pre-wrap text-danger">{st.toolsError}</p> : undefined}
             /></SettingsGroup>
           );
-        })}
+        }} />}
+      </Section>
+      {/* 项目层 and 本智能体层 (batch 2, 2026-12-26): where they are edited; the order they override in is behind the ⓘ. */}
+      <Section id={settingsAnchorId("layers")} title={t("codex-config.mcp.layers")} info={t("codex-config.mcp.layersInfo")}>
+        <LinkRow agents="next" source="host" label={t("codex-config.mcp.projectLayer")} hint={t("codex-config.mcp.projectLayerHint")} link={t("codex-config.mcp.projectLayerLink")} onClick={() => useApp.getState().openPage("projects.page", {})} />
+        <SettingRow readOnly agents="next" source="host" label={t("codex-config.mcp.agentLayer")} hint={t("codex-config.mcp.agentLayerHint")} />
       </Section>
       <BuiltinMcp />
     </>
@@ -406,8 +281,11 @@ function SkillContent({ path }: { path: string }) {
   );
 }
 
-/** `copyTo`: 运行时配置 → 技能 puts 「复制到…」 into each row (before 默认启用) where the host can list runtime skills. */
-export function SkillsPage({ copyTo }: { copyTo?: (skill: SkillMetadata) => ReactNode } = {}) {
+/**
+ * `copyTo`: 运行时配置 → 技能 puts 「复制到…」 into each row (before 默认启用) where the host can list runtime skills.
+ * `onRescanned`: 刷新 made Codex scan the skill folders again; the list behind 「复制到…」 is read again too.
+ */
+export function SkillsPage({ copyTo, onRescanned }: { copyTo?: (skill: SkillMetadata) => ReactNode; onRescanned?(): void } = {}) {
   const api = useTargetApi();
   const { t } = useI18n();
   const features = useTargetFeatures();
@@ -420,6 +298,20 @@ export function SkillsPage({ copyTo }: { copyTo?: (skill: SkillMetadata) => Reac
   const [archiveError, setArchiveError] = useState<string | null>(null);
   const refusalText = (r: Extract<SkillArchiveResult, { ok: false }>) =>
     r.error.code === "skill_name_taken" ? t("codex-config.skills.error.nameTaken") : r.error.code === "skill_not_archivable" ? t("codex-config.skills.error.notArchivable") : r.error.message;
+  /**
+   * 刷新: scan the skill folders again, then read the list. A plain read answers from the app-server's cache, and the
+   * config app-server watches no skill folder (Native registers them per thread), so a skill just added stayed hidden.
+   */
+  const refresh = async () => {
+    try {
+      await api.codexRequest("skills/list", { forceReload: true });
+    } catch (e) {
+      skills.setError(errorText(e));
+      return;
+    }
+    onRescanned?.();
+    await skills.reload();
+  };
   /** Archive / restore, then re-scan (cutex stops the warm config app-server; forceReload covers an older one). */
   const runArchive = async (key: string, call: () => Promise<SkillArchiveResult>) => {
     setBusy(key);
@@ -462,22 +354,24 @@ export function SkillsPage({ copyTo }: { copyTo?: (skill: SkillMetadata) => Reac
         </Section>
       )}
       {skills.data && all.length === 0 && (
-        <Section actions={<RefreshButton onClick={skills.reload} />}>
+        <Section actions={<RefreshButton onClick={refresh} />}>
           <EmptyState>{t("codex-config.skills.none")}</EmptyState>
         </Section>
       )}
       {origins.map((origin, i) => (
-        <Section key={origin} title={t(`codex-config.skills.scope.${origin}` as MessageKey)} actions={i === 0 ? <RefreshButton onClick={skills.reload} /> : undefined}>
+        <Section key={origin} title={t(`codex-config.skills.scope.${origin}` as MessageKey)} actions={i === 0 ? <RefreshButton onClick={refresh} /> : undefined}>
           {/* Every row: [plugin name] · 查看 · 归档 · [复制到…] · 默认启用, the same actions in the same places; one that does not
               apply to this skill stays, disabled, saying why (owner 2026-11-28). */}
-          {byOrigin.get(origin)!.map((s) => (
+          <InPlaceList id={`codex.skills.${origin}`} items={byOrigin.get(origin)!} basis={t("codex-config.skills.order")} none={t("codex-config.skills.none")}
+            placeholder={t("codex-config.skills.filter")} summary={t("codex-config.skills.summary", { n: byOrigin.get(origin)!.length })}
+            text={(s) => [s.interface?.displayName ?? s.name, s.name, s.pluginId, s.interface?.shortDescription ?? s.shortDescription ?? s.description]} row={(s) => (
             <div key={s.path}>
               <SettingRow agents="next" source="codex" label={s.interface?.displayName ?? s.name} hint={s.interface?.shortDescription ?? s.shortDescription ?? s.description}>
                 {s.pluginId && <span data-skill-origin={s.pluginId} title={s.pluginId} className="max-w-32 truncate text-caption/[inherit] text-subtle">{pluginShortName(s.pluginId)}</span>}
                 {canRead && (
                   <button aria-expanded={open === s.path} onClick={() => setOpen(open === s.path ? null : s.path)} className="flex items-center gap-0.5 rounded text-xs whitespace-nowrap text-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
                     {open === s.path ? t("codex-config.skills.hide") : t("codex-config.skills.view")}
-                    {open === s.path ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                    {open === s.path ? <Icon name="expand" /> : <Icon name="collapsed" />}
                   </button>
                 )}
                 {canArchive && <ArchiveSkillButton name={s.interface?.displayName ?? s.name} blocked={skillArchivable(origin) ? undefined : t(`codex-config.skills.archiveBlocked.${origin}` as MessageKey)} disabled={busy !== null} onArchive={() => void archiveSkill(s)} />}
@@ -488,7 +382,7 @@ export function SkillsPage({ copyTo }: { copyTo?: (skill: SkillMetadata) => Reac
               </SettingRow>
               {open === s.path && <SkillContent path={s.path} />}
             </div>
-          ))}
+          )} />
         </Section>
       ))}
       {canArchive && <ArchivedSkills archives={archives.data ?? []} busy={busy} onRestore={(r) => void restoreSkill(r)} />}
@@ -595,9 +489,9 @@ export function HooksPage() {
               <span className="min-w-0 truncate">{hookGroupLabel(g, t)}</span>
               <span className="text-subtle">{g.hooks.length}</span>
             </div>
-            {g.hooks.map((h) => (
-              <HookRow key={h.key} hook={h} busy={busy} onWrite={(edits) => void write(edits)} />
-            ))}
+            <InPlaceList id={`codex.hooks.${g.id}`} items={g.hooks} basis={t("codex-config.hooks.order")} none={t("codex-config.hooks.none")}
+              placeholder={t("codex-config.hooks.filter")} summary={t("codex-config.hooks.summary", { n: g.hooks.length })}
+              text={(h) => [h.matcher, hookHandlerText(h), h.eventName, h.sourcePath]} row={(h) => <HookRow key={h.key} hook={h} busy={busy} onWrite={(edits) => void write(edits)} />} />
           </div>
         ))}
         {warnings.map((w, i) => (

@@ -1,7 +1,5 @@
-// 运行时配置 (owner 2026-11-28 「按推荐」; .claude/reports/runtime-config-pages-20261128.md): the codex-config module's
-// pages under 主机与运行时. The overview (Codex: 插件, 钩子, 「Codex 跟随主机共享配置」; every runtime: 技能, MCP 服务器) and
-// 技能 by runtime: one list per runtime from cutex runtime-skills (Codex, Claude; DSH / Kimi read-only behind their
-// flags), each skill under its origin's card, 「复制到…」 on every Codex / Claude row (disabled with why where it does not
+// 技能 by runtime. The host lists skills for Codex and Claude, plus read-only DSH and Kimi behind their
+// flags, each skill under its origin's card, 「复制到…」 on every Codex / Claude row (disabled with why where it does not
 // apply). The settings host is the header's picker (one for all of Settings).
 import { useCallback, useEffect, useState } from "react";
 import type { RuntimeSkill, RuntimeSkillList, SkillRuntime, CopyRuntime } from "../../../../shared/runtimeSkills";
@@ -14,28 +12,8 @@ import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targ
 import { useApp } from "../../store";
 import { SkillCopyDialog } from "../SkillCopyDialog";
 import { Tag } from "../Tag";
-import { FollowSharedSection } from "./FollowShared";
-import { Button, EmptyState, ErrorNote, LinkRow, ListRow, Loading, Notice, RefreshButton, Section, Segmented } from "./Form";
+import { Button, EmptyState, ErrorNote, ListRow, Loading, Notice, RefreshButton, Section, Segmented } from "./Form";
 import { SkillsPage as CodexSkillsPage } from "./CapabilitiesSettings";
-
-/** 运行时配置's own page: where each part is, and the Codex switch that covers all of them. */
-export function RuntimeConfigPage() {
-  const { t } = useI18n();
-  const openSettings = useApp((s) => s.openSettings);
-  return (
-    <>
-      <Section id={settingsAnchorId("codex")} title={t("runtimeConfig.codex")} hint={t("runtimeConfig.codexHint")}>
-        <LinkRow agents="next" source="codex" label={t("runtimeConfig.plugins")} hint={t("runtimeConfig.pluginsHint")} link={t("runtimeConfig.open")} onClick={() => openSettings("plugins")} />
-        <LinkRow agents="next" source="codex" label={t("runtimeConfig.hooks")} hint={t("runtimeConfig.hooksHint")} link={t("runtimeConfig.open")} onClick={() => openSettings("hooks")} />
-      </Section>
-      <FollowSharedSection />
-      <Section id={settingsAnchorId("shared")} title={t("runtimeConfig.shared")} hint={t("runtimeConfig.sharedHint")}>
-        <LinkRow agents="next" source="host" label={t("runtimeConfig.skills")} hint={t("runtimeConfig.skillsHint")} link={t("runtimeConfig.open")} onClick={() => openSettings("skills")} />
-        <LinkRow agents="next" source="codex" label={t("runtimeConfig.mcp")} hint={t("runtimeConfig.mcpHint")} link={t("runtimeConfig.open")} onClick={() => openSettings("mcp")} />
-      </Section>
-    </>
-  );
-}
 
 type Loaded = { runtime: SkillRuntime; list: RuntimeSkillList | null; refusal: CutexRefusal | null; error: string | null };
 
@@ -103,6 +81,7 @@ function CodexSkills() {
   return (
     <>
       <CodexSkillsPage
+        onRescanned={() => void reload()}
         copyTo={(native) => {
           const skill = listed.get(pathKey(native.path));
           const why = !state ? "loading" : skill ? copyBlockedReason("codex", skill, features) : "notListed";

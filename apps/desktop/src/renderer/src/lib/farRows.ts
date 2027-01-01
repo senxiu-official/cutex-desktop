@@ -31,8 +31,13 @@ function inUse(el: HTMLElement): boolean {
   return !!sel && !sel.isCollapsed && sel.rangeCount > 0 && sel.getRangeAt(0).intersectsNode(el);
 }
 
+// A jump, selection or scroll may draw a row still outside the observer margin. Such a row
+// need not cross the margin again, so include it in its own list's next idle check.
+const pendingByList = new WeakMap<HTMLElement, Set<HTMLElement>>();
+
 function near(el: HTMLElement): void {
   if (!el.hasAttribute(FAR_ATTR)) return;
+  if (el.parentElement) pendingByList.get(el.parentElement)?.add(el);
   el.removeAttribute(FAR_ATTR);
   el.style.marginTop = "";
   el.style.marginBottom = "";
@@ -193,18 +198,29 @@ export function useFarRows(scroller: RefObject<HTMLElement | null>, content: Ref
     if (!root || !list) return;
     // The scroller's own window (a desk window's, multi-window): its observer, its selection.
     const doc = root.ownerDocument;
+    const pending = new Set<HTMLElement>();
     let scrolling: ReturnType<typeof watchFarRowsScroll> | undefined;
     const io = intersectionObserverFor(
       root,
       (entries) => {
         // All reads first (the layout is clean here), then the writes.
-        const far = entries.filter((e) => !e.isIntersecting && !scrolling?.active() && !e.target.hasAttribute(FAR_ATTR) && !inUse(e.target as HTMLElement)).map((e) => e.target as HTMLElement);
+        const far: HTMLElement[] = [];
+        for (const entry of entries) {
+          const row = entry.target as HTMLElement;
+          if (row.parentElement !== list || entry.isIntersecting || row.hasAttribute(FAR_ATTR)) continue;
+          if (scrolling?.active() || inUse(row)) pending.add(row);
+          else far.push(row);
+        }
         const gaps = farGaps(list, far);
         // Plain visible rows do not have an auto-size cache yet. Keep their real height,
         // rather than the stylesheet's 120px fallback, on the first hide too.
         const heights = far.map((el) => el.getBoundingClientRect().height);
-        for (const e of entries) if (e.isIntersecting) near(e.target as HTMLElement);
+        for (const e of entries) if (e.isIntersecting && e.target.parentElement === list) {
+          near(e.target as HTMLElement);
+          pending.delete(e.target as HTMLElement);
+        }
         far.forEach((el, i) => {
+          pending.delete(el);
           el.style.containIntrinsicBlockSize = `${heights[i]}px`;
           el.style.marginTop = `${gaps[i]![0]}px`;
           el.style.marginBottom = `${gaps[i]![1]}px`;
@@ -214,25 +230,35 @@ export function useFarRows(scroller: RefObject<HTMLElement | null>, content: Ref
       { root, rootMargin: `${FAR_MARGIN * 100}% 0px` },
     );
     if (!io) return;
-    scrolling = watchFarRowsScroll(root, list, () => {
-      for (const child of list.children) {
-        if (!isHTMLElement(child) || !child.hasAttribute(ROW_ATTR)) continue;
+    pendingByList.set(list, pending);
+    const recheck = () => {
+      if (scrolling?.active()) return;
+      for (const child of pending) {
+        if (child.parentElement === list && inUse(child)) continue;
+        pending.delete(child);
+        if (child.parentElement !== list || !child.hasAttribute(ROW_ATTR)) continue;
         io.unobserve(child);
         io.observe(child);
       }
-    });
+    };
+    scrolling = watchFarRowsScroll(root, list, recheck);
     const watch = (node: Node) => isHTMLElement(node) && node.hasAttribute(ROW_ATTR) && io.observe(node);
     for (const child of list.children) watch(child);
     // Rows come and go (streaming, older turns, another agent in this column): only the list's own children.
     const mo = new MutationObserver((records) => {
       for (const r of records) {
         r.addedNodes.forEach(watch);
-        r.removedNodes.forEach((n) => isElement(n) && io.unobserve(n));
+        r.removedNodes.forEach((n) => {
+          if (!isHTMLElement(n)) return;
+          pending.delete(n);
+          io.unobserve(n);
+        });
       }
     });
     mo.observe(list, { childList: true });
     // A selection reaching into far rows (a long drag, Ctrl+A) draws them, so copying gets their text.
     const onSelection = () => {
+      recheck();
       const sel = doc.getSelection();
       if (!sel || sel.isCollapsed || !sel.rangeCount) return;
       const range = sel.getRangeAt(0);
@@ -243,9 +269,12 @@ export function useFarRows(scroller: RefObject<HTMLElement | null>, content: Ref
     // Focus moving into a far row (Tab, a programmatic focus): draw it.
     const onFocus = (e: FocusEvent) => isElement(e.target) && drawRow(e.target);
     list.addEventListener("focusin", onFocus);
+    list.addEventListener("focusout", recheck);
     return () => {
+      pendingByList.delete(list);
       doc.removeEventListener("selectionchange", onSelection);
       list.removeEventListener("focusin", onFocus);
+      list.removeEventListener("focusout", recheck);
       scrolling.stop();
       mo.disconnect();
       io.disconnect();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CommitTarget } from "@cutex-desktop/browser-cdp";
-import { classifySend, SEND_LEXICON } from "../src/main/browser/sendGate";
+import { classifySend, matchesSendTarget, sendTargetFacts, SEND_LEXICON } from "../src/main/browser/sendGate";
 
 const none: CommitTarget = { tag: null, type: null, role: null, name: null, editable: null, formOwner: null, formHasSubmit: null, formTextFields: null };
 const target = (fields: Partial<CommitTarget>): CommitTarget => ({ ...none, ...fields });
@@ -10,6 +10,32 @@ const textInput = (fields: Partial<CommitTarget> = {}) =>
   target({ tag: "input", type: "text", role: "textbox", editable: true, formOwner: true, formHasSubmit: false, formTextFields: 1, ...fields });
 
 describe("send gate classification", () => {
+  const reading = (name: string, child?: string) => sendTargetFacts({
+    url: "https://example.test/", pageGeneration: 4, documentEpoch: 2, navigation: 3,
+    target: child === undefined ? target({ backendNodeId: 56, tag: "button", role: "button", name })
+      : target({ backendNodeId: 56, tag: "span", name: child, ancestors: [target({ tag: "button", role: "button", name })] }),
+  });
+  it.each([
+    ["支付 ¥10", "支付 ¥1000"], ["删除草稿", "删除账户"], ["发送给 Alice", "发送给 Bob"],
+    ["Delete draft", "Delete account"], ["确认付款 ¥99", "确认取消订单"], ["购买 30", "购买 3"],
+    ["支付 ¥10 (59)", "支付 ¥10 (58)"], ["发送 (59)", "发送 58s"], ["发送给 Alice (59)", "发送给 Bob (58)"],
+    ["发送 (59)", "发送  (58)"], ["发送 (59) 完成", "发送 (58) 完成"],
+    ["确认预约 14:30", "确认预约 09:30"], ["删除订单 (100245)", "删除订单 (100201)"], ["支付 (100)", "支付 (10)"],
+    ["发送 (59)", "发送 (58)"], ["Send 59s", "Send 58s"], ["发送 59 秒", "发送 58 秒"],
+    ["发送 1:00", "发送 0:59"], ["购买 (30)", "购买 (3)"],
+  ])("expires a button or ancestor approval for %s → %s", (before, after) => {
+    for (const child of [undefined, "icon"]) {
+      expect(matchesSendTarget(reading(before, child), reading(before, child))).toBe(true);
+      expect(matchesSendTarget(reading(before, child), reading(after, child))).toBe(false);
+      expect(matchesSendTarget(reading(after, child), reading(before, child))).toBe(false);
+    }
+  });
+  it("checks the hit child's label as well as the ancestor button", () => {
+    expect(matchesSendTarget(reading("发送", "(59)"), reading("发送", "(58)"))).toBe(false);
+    expect(matchesSendTarget(reading("发送", "Alice"), reading("发送", "Bob"))).toBe(false);
+    expect(matchesSendTarget(reading("发送", "59"), reading("发送", "58"))).toBe(false);
+    expect(matchesSendTarget(null, null)).toBe(false);
+  });
   it("click on a submit control", () => {
     expect(classifySend(click, target({ tag: "input", type: "submit", role: "button", name: "Go" }))).toEqual({ action: "click", label: "Go" });
     expect(classifySend(click, target({ tag: "input", type: "image", role: "button", formOwner: false }))).toEqual({ action: "click", label: "image" });
@@ -35,15 +61,19 @@ describe("send gate classification", () => {
     expect(classifySend(press("Enter"), textInput({ type: "checkbox", role: "checkbox", editable: false, formHasSubmit: true }))).toBeNull();
     expect(classifySend(press("Enter"), textInput({ formOwner: null, formHasSubmit: null, formTextFields: null }))).toBeNull();
   });
-  it("Enter in a textarea is not a send; Ctrl+Enter / Meta+Enter in any editable element is", () => {
+  it("confirms plain Enter in editors, leaves Shift+Enter for newlines and recognises Ctrl/Meta+Enter", () => {
     const textarea = target({ tag: "textarea", role: "textbox", editable: true, formOwner: true, formHasSubmit: true, name: "Message" });
-    expect(classifySend(press("Enter"), textarea)).toBeNull();
+    expect(classifySend(press("Enter"), textarea)).toMatchObject({ action: "press", key: "Enter" });
     expect(classifySend(press("Shift+Enter"), textarea)).toBeNull();
     expect(classifySend(press("Control+Enter"), textarea)).toEqual({ action: "press", label: "Message", key: "Ctrl+Enter" });
     expect(classifySend(press("Ctrl+Enter"), textarea)).toEqual({ action: "press", label: "Message", key: "Ctrl+Enter" });
     expect(classifySend(press("Meta+Enter"), textarea)).toEqual({ action: "press", label: "Message", key: "Meta+Enter" });
     expect(classifySend(press("Cmd+Return"), textarea)).toEqual({ action: "press", label: "Message", key: "Meta+Enter" });
     const editor = target({ tag: "div", role: "generic", editable: true, name: "" });
+    for (const field of [editor, target({ tag: "div", role: "textbox" })]) {
+      expect(classifySend(press("Enter"), field)).not.toBeNull();
+      expect(classifySend(press("Shift+Enter"), field)).toBeNull();
+    }
     expect(classifySend(press("Ctrl+Enter"), editor)).toEqual({ action: "press", label: "div", key: "Ctrl+Enter" });
     expect(classifySend(press("Meta+Enter"), target({ tag: "div", role: "textbox", editable: null, name: "Reply" }))).not.toBeNull();
     expect(classifySend(press("Meta+Enter"), textInput({ formOwner: false }))).not.toBeNull();
@@ -53,6 +83,7 @@ describe("send gate classification", () => {
   it("buttons and links named by the lexicon, on click and on plain Enter / Space", () => {
     const icon = target({ tag: "button", type: "button", role: "button", name: "Send", formOwner: false });
     expect(classifySend(click, icon)).toEqual({ action: "click", label: "Send" });
+    expect(classifySend(click, target({ role: "link", name: "Open", ancestors: [icon] }))).toEqual({ action: "click", label: "Send" });
     expect(classifySend(press("Enter"), icon)).toEqual({ action: "press", label: "Send", key: "Enter" });
     expect(classifySend(press(" "), icon)).toEqual({ action: "press", label: "Send", key: "Space" });
     expect(classifySend(press("Space"), icon)).toEqual({ action: "press", label: "Send", key: "Space" });

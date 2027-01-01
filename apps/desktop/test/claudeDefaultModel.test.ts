@@ -98,6 +98,17 @@ describe("defaultModelEditable", () => {
 describe("defaultModelMenu", () => {
   const claudeView = view([{ id: "sonnet" }, { id: "opus" }, { id: "claude-opus-5-5", displayName: "Claude Opus 5.5", efforts: ["low", "high", "max"] }], "sonnet");
 
+  it("shows the GPT family in the account menu and sends the raw id", async () => {
+    const { modelName } = await import("../src/renderer/src/lib/modelDisplay");
+    const id = "gpt-6.3-astra";
+    const onPick = vi.fn();
+    const entries = actions(defaultModelMenu({ view: view([{ id, displayName: "GPT-6.3-Astra" }], null),
+      profileId: "g", claude: false, model: null, effort: null, modelName, labels, onPick }));
+    expect(entries[0]).toMatchObject({ label: "Astra 6.3", title: id });
+    void entries[0]!.onSelect();
+    expect(onPick).toHaveBeenCalledWith({ model: id });
+  });
+
   it("lists the models by display name with the current one ticked and disabled", () => {
     const entries = actions(defaultModelMenu({ view: claudeView, profileId: "c", claude: true, model: "sonnet", effort: null, modelName: named, labels, onPick: () => {} }));
     expect(entries.slice(0, 3).map((e) => [e.label, !!e.checked, !!e.disabled])).toEqual([

@@ -186,6 +186,42 @@ describe("009: a Shelf is one card", () => {
     expect(px(dormant())).toBe(COLLAPSED_SHELF_WIDTH);
   });
 
+  // Owner 2026-12-30 (.claude/owner-shots-20261230/project-shelf-rail-gap.png): the project page's head band kept its own
+  // 12 px top corners against the Rail, where the pane is square — a notch between the Rail and the band. The head takes
+  // the card's own top corners (square on the Rail's side, edge to edge; rounded elsewhere).
+  it("a pane's head takes its card's top corners: no rounded band corner against the Rail", () => {
+    const styles = read("styles.css");
+    expect(styles).toMatch(/\.shell-card > \[data-side-card-head\] \{\s*border-top-left-radius: inherit;\s*border-top-right-radius: inherit;\s*\}/);
+    const head = read("components/side/SideCard.tsx").match(/className=\{`group\/head [^`]*`\}/)?.[0] ?? "";
+    expect(head).toContain("group/head");
+    expect(head).not.toMatch(/rounded/);
+  });
+
+  // Owner 2026-12-30 (review of the rail join): a 1 px line of the bare card colour over the accent band, above it and
+  // beside it (an arc at the rounded corner) — the card's background runs under its transparent border, the head is
+  // clipped inside it. Only a card headed by a band paints the band itself, from its outer edge to the head's height
+  // (one variable with the head's own height) plus its top border; its head shows it through. No other card changes.
+  it("a card headed by the accent band paints the band under its border, to the head's height", async () => {
+    const styles = read("styles.css");
+    const rule = styles.match(/:root \.shell-card:has\(> \[data-head-band\]\) \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("background-image: linear-gradient(var(--head-band), var(--head-band));");
+    expect(rule).toContain("background-origin: border-box;");
+    expect(rule).toContain("background-size: 100% calc(var(--card-head-h) + var(--card-border-top, 1px));");
+    expect(rule).toContain("--head-band: color-mix(in oklab, var(--color-accent) 10%, transparent);");
+    expect(styles).toMatch(/:root \.shell-card > \[data-head-band\] \{\s*background-color: transparent;\s*\}/);
+    // After the card materials (their `background` shorthand would reset the image at equal specificity).
+    expect(styles.indexOf(":root .shell-card:has(> [data-head-band])")).toBeGreaterThan(styles.indexOf(":root[data-card-material=\"acrylic\"]:not([data-edge-to-edge]) :where(.shell-card"));
+    const { PAGE_HEAD_BAND } = await import("../src/renderer/src/lib/pageHeads");
+    expect(PAGE_HEAD_BAND).toBe("bg-accent/10");
+    expect(styles).not.toMatch(/\.shell-card[^{]*\{[^}]*background-clip/);
+    for (const file of ["components/side/SideCard.tsx", "components/PageHeader.tsx"]) {
+      expect(read(file)).toContain(`data-head-band={band ? "" : undefined}`);
+      // The head's height is the band's.
+      expect(read(file)).toContain("h-(--card-head-h)");
+    }
+    expect(read("components/side/shelfCard.css")).toMatch(/border-top: 0;\s*--card-border-top: 0px;/);
+  });
+
   it("the stand-alone rails (empty Shelf, the other workspace's) are collapsed Shelf cards too", () => {
     expect(read("components/side/ShelfRail.tsx")).toMatch(/data-shelf-collapsed="" className="shelf-card /);
     expect(read("components/side/WorkspaceRail.tsx")).toMatch(/data-shelf-collapsed=""\n\s*className=\{`shelf-card /);

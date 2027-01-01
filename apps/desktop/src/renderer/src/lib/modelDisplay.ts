@@ -98,6 +98,41 @@ export function setAliasNamer(fn: ((id: string) => string | null) | null): void 
 /** A raw Claude catalog name for an alias ("Opus (alias)") — never shown (owner 2026-11-23: 「Opus」 / 「Opus 5.5」). */
 const rawAliasName = (name: string | null | undefined) => !name || /\(alias\)\s*$/i.test(name);
 
+/** Only plain GPT family identifiers encode a default label. A dated build, deployment
+ * prefix or unknown suffix must keep its own spelling. Context sizes are never inferred. */
+function gptFamily(value: string) {
+  const match = /^gpt-(\d+(?:\.\d+)*)-([a-z][a-z0-9]*)(.*)$/i.exec(value);
+  if (!match) return null;
+  const [, version, family, suffix] = match;
+  let size = "";
+  if (suffix) {
+    const token = /^ *\[(.+)\]$/.exec(suffix)?.[1] ?? /^ *\((.+)\)$/.exec(suffix)?.[1]
+      ?? /^(?:-| *· *| +)(.+)$/.exec(suffix)?.[1];
+    if (!token || !/^\d+(?:\.\d+)?[km]$/i.test(token)) return null;
+    size = token.toUpperCase();
+  }
+  return { version, family: family!.toLowerCase(), size };
+}
+
+export function isGptFamilyId(id: string): boolean {
+  return gptFamily(id) !== null;
+}
+
+export function gptFamilyLabel(id: string, catalog?: string): string | null {
+  const raw = gptFamily(id);
+  if (!raw) return null;
+  const named = catalog && catalog !== id ? gptFamily(catalog) : raw;
+  if (!named || named.family !== raw.family || named.version !== raw.version) return null;
+  const size = named.size || raw.size;
+  const family = raw.family[0]!.toUpperCase() + raw.family.slice(1);
+  return `${family} ${raw.version}${size ? ` · ${size}` : ""}`;
+}
+
+/** An id-derived GPT fallback must not suppress a mention's first lookup of the account's catalog. */
+export function hasModelName(id: string, profile: string): boolean {
+  return !!(entryName(profile, id)?.trim() || catalogNames.has(id) || aliasNamer?.(id));
+}
+
 /** The name to show: the entry name, else the catalog display name, else the id ("" when none). A Claude alias whose
  *  only name is the catalog's 「Opus (alias)」 shows 「Opus」 (callers with the list fold it themselves and
  *  pass that name, with the handshake's version). An id-only alias never takes a name from the remembered names:
@@ -113,7 +148,8 @@ export function modelLabel(id: string | null | undefined, displayName: string | 
     const alias = aliasNamer(id);
     if (alias) return alias;
   }
-  return catalog || (id ? catalogNames.get(id) : undefined) || id || "";
+  const name = catalog || (id ? catalogNames.get(id) : undefined);
+  return (id && gptFamilyLabel(id, name)) || name || id || "";
 }
 
 /** `label(id, catalogDisplayName?, profile?)`: the shown name of a model. */

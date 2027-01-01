@@ -182,6 +182,65 @@ describe("one copy per agent (lib/windowRoute)", () => {
 });
 
 describe("「在看」 across app windows (lib/appFocus appLookWindow)", () => {
+  it.each(["conversation", "approvals", "settings", "lost focus"])("only retracts the desk's final look after routing from %s", async scenario => {
+    const { appLookWindow } = await import("../src/renderer/src/lib/appFocus");
+    const { useDesks } = await import("../src/renderer/src/lib/deskStore");
+    const { startLookRetract } = await import("../src/renderer/src/lib/notifyRetract");
+    const { setRetractHandler } = await import("../src/renderer/src/lib/notifyEvents");
+    const { startWindowRoute } = await import("../src/renderer/src/lib/windowRoute");
+    const { usePanes, setFullWindowPages } = await import("../src/renderer/src/lib/paneStore");
+    const { useApp } = await import("../src/renderer/src/store");
+    const initial = useApp.getState();
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const win = frame.contentWindow!;
+    let focused = false;
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    vi.spyOn(win.document, "hasFocus").mockImplementation(() => focused);
+    vi.useFakeTimers();
+    const seen: unknown[] = [];
+    const off = setRetractHandler(r => seen.push(r));
+    usePanes.of(D).setState({ layout: defaultLayout({ sidebarOpen: true, sidebarWidth: 256, hostId: "local", sessionId: "b" }) });
+    setFullWindowPages(page => page === "settings.page");
+    if (scenario === "settings") keepSelection(D, { selectedId: "b", selectedHost: "local", view: { kind: "page", page: "settings.page" } });
+    useApp.setState({
+      selectedId: "a", selectedHost: "local",
+      view: scenario === "approvals" ? { kind: "page", page: "approvals.page", params: {} } : { kind: "conversation" },
+      // select sets the view and then the id. enterWindow can still restore full-window settings after both.
+      openAgent: async id => {
+        useApp.setState({ view: { kind: "conversation" } });
+        useApp.setState({ selectedId: id });
+      },
+    });
+    const stop = startLookRetract(useApp, appLookWindow());
+    const stopRoute = startWindowRoute();
+    try {
+      useDesks.setState({ desks: [{ deskId: D, handle: { deskId: D, win, root: win.document.body, dispose: () => {} }, content: { kind: "probe" } }] });
+      window.dispatchEvent(new FocusEvent("blur"));
+      focused = true;
+      win.dispatchEvent(new (win as typeof window).FocusEvent("focus"));
+      expect(useActiveWindow.getState().key).toBe(D);
+      expect(useApp.getState().selectedId).toBe("b");
+      expect(seen).toEqual([]);
+      if (scenario === "lost focus") {
+        focused = false;
+        vi.mocked(document.hasFocus).mockReturnValue(true); // another window, not the one for B
+      }
+      vi.advanceTimersByTime(0);
+      expect(seen).toEqual(scenario === "settings" || !focused ? [] : [{ prefixes: ["req:b:", "turn:b:"] }]);
+    } finally {
+      stopRoute();
+      stop();
+      off();
+      setFullWindowPages(() => false);
+      useApp.setState(initial, true);
+      useDesks.setState({ desks: [], focused: null });
+      frame.remove();
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
   it("the look trigger hears focus in a desk window (one opened later too) and stops when removed", async () => {
     const { appLookWindow } = await import("../src/renderer/src/lib/appFocus");
     const { useDesks } = await import("../src/renderer/src/lib/deskStore");

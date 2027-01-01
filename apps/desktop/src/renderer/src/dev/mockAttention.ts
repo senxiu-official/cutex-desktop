@@ -10,11 +10,15 @@
 // turns, so reading them on sight works here). Its 需要你 items are the mock's own pending approvals, delegations in
 // the 需要你 bucket and pending owner messages (read like cutex's summary does), plus a runtime error of scratch.
 // Other mock hosts refuse it as a multi-person host this device is not bound on (they keep the local marks);
-// `?readstate=unbound`: the local host refuses too (the 需要你 list says reads stay on this device).
+// `?readstate=unbound`: workstation (an owner token over SSH — cutex refuses only token connections, never this machine's
+// root credential) refuses until its users know this desktop's key: the 需要你 line's 去记住 → Settings › 你 → 记住;
+// `?readstate=unconfirmed`: the local host has several owner keys and no confirmed owner person (the list offers 「是我」).
 // `?readstate=nofeed`: main's attentionChanged feed never goes live (the renderer re-reads every 60 s instead).
+// `?readstate&origin` (attention-turn-origin-v1): who started each turn. `origin=a,b` = those agents' turns are the owner's;
+// bare `origin` = every other agent by name (a stable split), so the sidebar shows both the bubble and the dot.
 // Snapshots carry each agent's running turn (the mock sessions' runtime) and last turn start (turn/started events).
 import type { DesktopApi } from "../../../shared/ipc";
-import type { AttentionChange, AttentionNeed, AttentionResult, AttentionSnapshot } from "../../../shared/attention";
+import { readAttentionSnapshot, type AttentionChange, type AttentionNeed, type AttentionResult, type AttentionSnapshot } from "../../../shared/attention";
 import type { ApprovalRecord, AskSummary } from "../../../shared/ipc";
 import type { OwnerNotification } from "@cutex-desktop/protocol";
 import { isPending } from "../../../shared/ownerNotify";
@@ -27,6 +31,15 @@ export interface MockNeedSources { approvals: readonly ApprovalRecord[] | null; 
 
 const Q = typeof location === "undefined" ? null : new URLSearchParams(location.search);
 export const READ_STATE_SCENE = !!Q?.has("readstate");
+export const TURN_ORIGIN_SCENE = READ_STATE_SCENE && !!Q?.has("origin");
+const ORIGIN_LIST = (Q?.get("origin") ?? "").split(",").filter(Boolean);
+/** The mock's rule-a answer: does the owner take part in this agent's turns? */
+function ownerTurns(agentId: string): boolean {
+  if (ORIGIN_LIST.length) return ORIGIN_LIST.includes(agentId);
+  let h = 0;
+  for (const c of agentId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h % 2 === 0;
+}
 
 interface Turn { seq: number; turnId: string; status: "completed" | "failed"; endedAt: string; token: string }
 interface SourceTurn { id: string; status?: unknown; completedAt?: unknown }
@@ -55,6 +68,8 @@ let emitChange: (change: AttentionChange) => void = () => {};
 let runtimeOf: (id: string) => { activeTurnId: string | null; activeTurnObservedAt: string | null } | null = () => null;
 const lastStarted = new Map<string, string>();
 const runningTurn = new Map<string, string | null>();
+/** The local host's agents (startMockAttention): a running one is in the snapshot even before its first turn ends. */
+let knownAgents: readonly string[] = [];
 let started = false;
 
 const need = (agentId: string, kind: string, id: string, title: string, at: string | null): AttentionNeed => ({ kind, id, title, at, itemKey: keyOf(JSON.stringify([agentId, kind, id, at])) });
@@ -67,6 +82,28 @@ let readPaNeeds: () => readonly MockPaNeed[] = () => [];
 export function setMockPaNeeds(read: () => readonly MockPaNeed[]): void { readPaNeeds = read; }
 /** The 个人助理 mock confirmed / cancelled a request: the host's attention changed for that agent. */
 export function mockPaNeedsChanged(sessionId: string): void { if (started) changed([sessionId]); }
+
+/** A hidden workflow step's approval as cutex r349 files it (`?readstate&wfsteps`, dev/mockBridge). */
+export interface MockWorkflowNeed { sessionId: string; runId: string; name: string; stepKey: string; callIndex: number; label: string | null; requestId: string | number; title: string; at: string }
+let readWorkflowNeeds: () => readonly MockWorkflowNeed[] = () => [];
+export function setMockWorkflowNeeds(read: () => readonly MockWorkflowNeed[]): void { readWorkflowNeeds = read; }
+/** A step's request was answered: the host's attention changed for that step session. */
+export function mockWorkflowNeedsChanged(sessionId: string): void { if (started) changed([sessionId]); }
+
+/** cutex r349 `unlistedNeeds`: the steps' approvals, raw (with `workflowStep` / `activityLink` as the host sends them). */
+function workflowUnlisted(): { agentId: string; needs: unknown[] }[] {
+  const out = new Map<string, unknown[]>();
+  for (const w of readWorkflowNeeds()) {
+    const itemKey = keyOf(JSON.stringify([w.sessionId, "approval", w.requestId, w.at]));
+    if (dismissed.has(itemKey)) continue;
+    out.set(w.sessionId, [...(out.get(w.sessionId) ?? []), {
+      kind: "approval", id: `native:${w.requestId}`, title: w.title, at: w.at, itemKey,
+      workflowStep: { runId: w.runId, name: w.name, projectId: null, stepKey: w.stepKey, callIndex: w.callIndex, label: w.label, runtimeGeneration: 3 },
+      activityLink: { next: "openNativeRequest", target: { kind: "nativeRequest", sessionId: w.sessionId, requestId: w.requestId } },
+    }]);
+  }
+  return [...out].map(([agentId, needs]) => ({ agentId, needs }));
+}
 
 /** The host's needs from the records (like cutex's needs_by_agent: approvals, delegations, owner messages). */
 async function refreshNeeds(): Promise<void> {
@@ -116,6 +153,7 @@ export function startMockAttention(agents: readonly string[], threadTurns: (id: 
   readSources = sources ?? null;
   if (started || !READ_STATE_SCENE) return;
   started = true;
+  knownAgents = agents;
   for (const id of agents) {
     for (const t of threadTurns(id)) {
       if (t.status !== "completed" && t.status !== "failed") continue;
@@ -162,7 +200,7 @@ function runningOf(agentId: string): { running: { turnId: string; observedAt: st
 }
 
 function snapshot(): AttentionSnapshot {
-  const ids = new Set([...turns.keys(), ...needs.keys()]);
+  const ids = new Set([...turns.keys(), ...needs.keys(), ...knownAgents.filter((id) => runningOf(id).running)]);
   let count = 0;
   const agents = [...ids].map((agentId) => {
     const list = turns.get(agentId) ?? [];
@@ -170,15 +208,22 @@ function snapshot(): AttentionSnapshot {
     const through = readThrough.get(agentId) ?? 0;
     const visible = (needs.get(agentId) ?? []).filter((n) => !dismissed.has(n.itemKey));
     if (visible.length) count++;
+    const unreadTurns = list.filter((t) => t.seq > through).length;
+    const run = runningOf(agentId);
+    const owner = TURN_ORIGIN_SCENE && ownerTurns(agentId);
     return {
       agentId,
-      unreadTurns: list.filter((t) => t.seq > through).length,
-      latest: last ? { turnId: last.turnId, status: last.status, endedAt: last.endedAt, through: `${EPOCH}/${last.token}` } : null,
-      ...runningOf(agentId),
+      unreadTurns,
+      latest: last ? { turnId: last.turnId, status: last.status, endedAt: last.endedAt, through: `${EPOCH}/${last.token}`, ...(TURN_ORIGIN_SCENE ? { ownerInput: owner } : {}) } : null,
+      ...run,
+      ...(TURN_ORIGIN_SCENE ? { unreadOwnerTurns: owner ? unreadTurns : 0, running: run.running ? { ...run.running, ownerInput: owner } : null } : {}),
       needs: visible,
     };
   });
-  return { instanceId: "mock-instance-local", personKey: PERSON, cursor: { streamId: "mock-summary", after: String(streamAfter) }, agents, unlistedNeeds: [], needsYouCount: count };
+  const unlisted = workflowUnlisted();
+  // Through the contract parser, as main reads the host's answer (the raw workflow fields are checked there).
+  const raw = { instanceId: "mock-instance-local", personKey: PERSON, cursor: { streamId: "mock-summary", after: String(streamAfter) }, agents, unlistedNeeds: unlisted, needsYouCount: count + unlisted.length };
+  return unlisted.length ? (readAttentionSnapshot(raw) ?? (raw as unknown as AttentionSnapshot)) : (raw as unknown as AttentionSnapshot);
 }
 
 function read(reads: readonly { agentId: string; through: string }[]): AttentionResult<{ changed: number }> {
@@ -202,7 +247,9 @@ function dismiss(items: readonly { agentId: string; itemKey: string }[]): Attent
   let n = 0;
   const affected = new Set<string>();
   for (const i of items) {
-    if (!(needs.get(i.agentId) ?? []).some((x) => x.itemKey === i.itemKey) || dismissed.has(i.itemKey)) continue;
+    const held = (needs.get(i.agentId) ?? []).some((x) => x.itemKey === i.itemKey)
+      || workflowUnlisted().some((g) => g.agentId === i.agentId && g.needs.some((x) => (x as { itemKey: string }).itemKey === i.itemKey));
+    if (!held || dismissed.has(i.itemKey)) continue;
     dismissed.add(i.itemKey);
     n++;
     affected.add(i.agentId);
@@ -213,11 +260,17 @@ function dismiss(items: readonly { agentId: string; itemKey: string }[]): Attent
 
 const latency = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 120));
 
+/** `?readstate=unconfirmed`: settled once the mock host's owner person is confirmed (「是我」, dev/mockBridge). */
+let unconfirmedSettled = () => false;
+export function settleMockOwnerPerson(confirmed: () => boolean): void {
+  unconfirmedSettled = confirmed;
+}
+
 /** The local host's routes (`?readstate`); without it the host has no such routes. */
 export const mockAttentionApi: Pick<DesktopApi, "attention" | "attentionRead" | "attentionDismiss"> = {
   attention: async () => {
     if (!started) return latency({ ok: false as const, code: "http_404" });
-    if (Q?.get("readstate") === "unbound") return latency({ ok: false as const, code: "attention_person_binding_required" });
+    if (Q?.get("readstate") === "unconfirmed" && !unconfirmedSettled()) return latency({ ok: false as const, code: "attention_owner_identity_unconfirmed" });
     await refreshNeeds();
     return latency({ ok: true as const, value: snapshot() });
   },
@@ -231,6 +284,23 @@ export const mockAttentionUnbound: Pick<DesktopApi, "attention" | "attentionRead
   attentionRead: () => latency({ ok: false as const, code: "attention_person_binding_required" }),
   attentionDismiss: () => latency({ ok: false as const, code: "attention_person_binding_required" }),
 };
+
+/** `?readstate=unbound` on `hostId` (workstation): refused until its users know this desktop's key, then an empty overlay. */
+export function mockAttentionUntilKnown(hostId: string): Pick<DesktopApi, "attention" | "attentionRead" | "attentionDismiss"> {
+  if (Q?.get("readstate") !== "unbound") return mockAttentionUnbound;
+  const knowsSelf = async () => {
+    const { api, apiFor } = await import("../bridge");
+    const self = (await api.identityState()).publicKey;
+    const listing = await apiFor(hostId).users();
+    return !!self && !!listing?.users.some((u) => u.personKeys?.some((k) => k.publicKey === self));
+  };
+  const empty = { instanceId: `mock-instance-${hostId}`, personKey: PERSON, cursor: { streamId: "mock-summary", after: "0" }, agents: [], unlistedNeeds: [], needsYouCount: 0 } as unknown as AttentionSnapshot;
+  return {
+    attention: async () => ((await knowsSelf()) ? latency({ ok: true as const, value: empty }) : latency({ ok: false as const, code: "attention_person_binding_required" })),
+    attentionRead: () => latency({ ok: true as const, value: { changed: 0 } }),
+    attentionDismiss: () => latency({ ok: true as const, value: { changed: 0 } }),
+  };
+}
 
 /** The person's other device (console / `?readstate=other`). */
 const otherDevice = {

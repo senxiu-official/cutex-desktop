@@ -68,6 +68,8 @@ function button(label: string): HTMLButtonElement {
   if (!b) throw new Error(`Missing button ${label}: ${document.body.textContent}`);
   return b;
 }
+/** A blocked button (ReasonButton) says why; a busy one is plainly disabled; null: it can act. */
+const blockedBy = (label: string) => { const b = button(label); return b.disabled ? "disabled" : b.getAttribute("data-disabled-reason"); };
 async function click(label: string) { const target = button(label); await act(async () => target.click()); }
 async function reason(value = "已由主人另行核对，无需继续跟进") {
   await act(async () => {
@@ -76,7 +78,7 @@ async function reason(value = "已由主人另行核对，无需继续跟进") {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-async function confirm() { await click("关闭卡住消息"); await reason(); await click("确认关闭跟进"); }
+async function confirm() { await click("结束消息跟进"); await reason(); await click("确认关闭跟进"); }
 
 describe("message settlement on the actual next-step row", () => {
   it("keeps three refusals as tooltip icons, with the full reason and row-specific reread in details", async () => {
@@ -89,7 +91,7 @@ describe("message settlement on the actual next-step row", () => {
     })))));
     const statuses = [...node.querySelectorAll('[data-testid="next-step-status"]')];
     expect(statuses).toHaveLength(3);
-    expect(statuses.every(s => s.getAttribute("title") === "服务器暂不允许关闭" && s.textContent === "")).toBe(true);
+    expect(statuses.every(s => s.getAttribute("data-tip") === "服务器暂不允许关闭" && s.textContent === "")).toBe(true);
     expect(document.body.textContent).not.toContain("服务器暂不允许关闭");
     expect(document.body.textContent).not.toContain("重新读取状态");
     expect(env.evidence).not.toHaveBeenCalled();
@@ -141,7 +143,7 @@ describe("message settlement on the actual next-step row", () => {
     env.features.add(STALE_ACK_SETTLEMENT_FEATURE);
     useSettlementWrites.setState({ entries: { [settlementWriteKey("host-a", "m-settlement")]: { phase: "error", error: "unavailable" } } });
     await act(async () => root.render(h(NextStepRow, { item: { ...settlementAdmissionFixture(), settlement: undefined }, running: false, sessionId: "recipient" })));
-    expect(node.querySelector('[data-testid="next-step-status"]')?.getAttribute("title")).toBe("状态暂不可用");
+    expect(node.querySelector('[data-testid="next-step-status"]')?.getAttribute("data-tip")).toBe("状态暂不可用");
     expect(document.body.textContent).not.toContain("服务器暂不允许关闭");
     await act(async () => node.querySelector<HTMLButtonElement>('button[aria-label="menu.more"]')!.click());
     expect(document.querySelector('[data-popover]')!.textContent).toContain("服务暂不可用，请重新读取状态。");
@@ -156,10 +158,10 @@ describe("message settlement on the actual next-step row", () => {
     env.close.mockResolvedValueOnce({ ok: false, error });
     await render(); await confirm();
     const request = env.close.mock.calls[0]![0];
-    expect(button("使用原请求重试").disabled).toBe(true);
+    expect(blockedBy("重试结束跟进")).toBe("先重新读取状态，核对上次的结果后再重试。");
     expect(env.close).toHaveBeenCalledTimes(1);
     expect(Object.values(JSON.parse(localStorage.getItem("cutex-desktop.messageSettlementIntents.v1")!))).toEqual([request]);
-    await click("重新读取状态"); await click("使用原请求重试");
+    await click("重新读取状态"); await click("重试结束跟进");
     expect(env.close.mock.calls[1]![0]).toEqual(request);
   });
   it.each([
@@ -170,7 +172,7 @@ describe("message settlement on the actual next-step row", () => {
   ])("denies a close with stale canClose evidence when caller authority is %j", async (user) => {
     noteHostAccess("host-a", { user });
     await render();
-    expect(document.body.textContent).not.toContain("关闭卡住消息");
+    expect(document.body.textContent).not.toContain("结束消息跟进");
     await closeMessageFollowUp("host-a", "m-settlement", current, "reviewed", "recipient");
     expect(env.close).not.toHaveBeenCalled();
   });
@@ -178,11 +180,11 @@ describe("message settlement on the actual next-step row", () => {
     env.close.mockResolvedValueOnce({ ok: true, result: { messageId: "different", changed: true, settlement: closed() } });
     await render(); await confirm();
     const request = env.close.mock.calls[0]![0];
-    expect(document.body.textContent).toContain("关闭操作的结果尚未确认");
-    expect(document.body.textContent).not.toContain("已关闭跟进");
+    expect(document.body.textContent).toContain("结束跟进的结果尚未确认");
+    expect(document.body.textContent).not.toContain("已结束跟进");
     expect(env.close).toHaveBeenCalledTimes(1);
     await click("重新读取状态");
-    await click("使用原请求重试");
+    await click("重试结束跟进");
     expect(env.close.mock.calls[1]![0]).toEqual(request);
   });
   it("never hides uncertainty using a finished-turn heuristic; an explicit delivered confirmation clears it", () => {
@@ -196,35 +198,42 @@ describe("message settlement on the actual next-step row", () => {
   });
   it("gates the action by both host feature and server canClose; never infers uncertainty from age, receipt or text", async () => {
     env.features.clear(); await render();
-    expect(document.body.textContent).toContain("结果不确定"); expect(document.body.textContent).not.toContain("关闭卡住消息");
+    expect(document.body.textContent).toContain("结果不确定"); expect(document.body.textContent).not.toContain("结束消息跟进");
     env.features.add(MESSAGE_SETTLEMENT_FEATURE); await render({ ...current, canClose: false });
-    expect(document.body.textContent).not.toContain("关闭卡住消息");
+    expect(document.body.textContent).not.toContain("结束消息跟进");
     await act(async () => root.render(h(NextStepRow, { item: { ...settlementAdmissionFixture(), settlement: undefined, preview: "Claude turn interrupted, result unknown", enqueuedAt: "2000-01-01T00:00:00Z" }, running: false })));
     expect(node.querySelector('[data-testid="timing-native-receipt"]')).not.toBeNull();
     expect(node.querySelector('[data-testid="timing-outcome-unknown"]')).toBeNull();
-    expect(document.body.textContent).not.toContain("关闭卡住消息");
+    expect(document.body.textContent).not.toContain("结束消息跟进");
     expect(env.close).not.toHaveBeenCalled();
   });
   it("opens the same reason confirmation inside the row menu with exact disclaimer; cancel does not write; blank reasons stay disabled", async () => {
-    await render(); await click("关闭卡住消息");
-    expect(document.body.textContent).toContain("关闭跟进，不代表送达或处理成功");
+    await render(); await click("结束消息跟进");
+    expect(document.body.textContent).toContain("此操作仅结束跟进，消息送达与处理结果仍未确认。");
     expect(node.querySelector('[role="dialog"]')).toBeNull();
-    expect(button("确认关闭跟进").disabled).toBe(true);
-    await reason("   "); expect(button("确认关闭跟进").disabled).toBe(true);
+    // UI audit P1-14: blocked, 确认 says what is missing (data-tip) and a press goes to the reason field without writing.
+    expect(blockedBy("确认关闭跟进")).toBe("先填写关闭原因。");
+    await reason("   "); expect(blockedBy("确认关闭跟进")).toBe("先填写关闭原因。");
+    expect(button("确认关闭跟进").dataset.tip).toBe("先填写关闭原因。");
+    (document.activeElement as HTMLElement | null)?.blur();
+    await click("确认关闭跟进");
+    expect(document.activeElement).toBe(document.querySelector("input"));
+    expect(env.close).not.toHaveBeenCalled();
+    await reason("核".repeat(400)); expect(blockedBy("确认关闭跟进")).toBe("关闭原因太长，请缩短到 1024 字节以内。");
     await reason(); await click("取消");
     expect(env.close).not.toHaveBeenCalled(); expect(document.querySelector("input")).toBeNull();
   });
   it("disables controls while writing and sends one exact request, then refreshes server admission", async () => {
     let resolve!: (value: unknown) => void;
     env.close.mockImplementation(() => new Promise((done) => { resolve = done; }));
-    await render(); await click("关闭卡住消息"); await reason(); await click("确认关闭跟进");
+    await render(); await click("结束消息跟进"); await reason(); await click("确认关闭跟进");
     expect(document.querySelector("input")!.disabled).toBe(true); expect(button("取消").disabled).toBe(true);
-    await click("正在确认…"); expect(env.close).toHaveBeenCalledTimes(1);
+    await click("正在结束跟进…"); expect(env.close).toHaveBeenCalledTimes(1);
     const request = env.close.mock.calls[0]![0];
     expect(Object.keys(request).sort()).toEqual(["expectedEvidenceToken", "messageId", "reason", "requestId"]);
     expect(request).toMatchObject({ messageId: "m-settlement", expectedEvidenceToken: current.evidenceToken, reason: "已由主人另行核对，无需继续跟进" });
     await act(async () => resolve({ ok: true, result: { changed: true, messageId: request.messageId, settlement: closed(request.requestId) } }));
-    expect(document.body.textContent).toContain("已关闭跟进"); expect(env.refresh).toHaveBeenCalledWith("recipient", "host-a");
+    expect(document.body.textContent).toContain("已结束跟进"); expect(env.refresh).toHaveBeenCalledWith("recipient", "host-a");
   });
   it("refreshes on 409 and requires explicit confirmation against refreshed evidence", async () => {
     env.close.mockResolvedValueOnce({ ok: false, error: { status: 409, code: "settlement_evidence_changed", message: "changed" } });
@@ -240,21 +249,21 @@ describe("message settlement on the actual next-step row", () => {
     env.close.mockRejectedValueOnce(new Error("IPC disconnected after write"));
     await render(); await confirm();
     expect(env.close).toHaveBeenCalledTimes(1); expect(env.list).toHaveBeenCalledTimes(1); expect(env.bootstrap).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain("关闭操作的结果尚未确认"); expect(document.querySelector("input")!.disabled).toBe(true);
+    expect(document.body.textContent).toContain("结束跟进的结果尚未确认"); expect(document.querySelector("input")!.disabled).toBe(true);
     const request = env.close.mock.calls[0]![0];
-    expect(button("使用原请求重试").disabled).toBe(true);
+    expect(blockedBy("重试结束跟进")).toBeTruthy();
     await act(async () => useAgentMessages.getState().applySettlement("m-settlement", current));
-    expect(button("使用原请求重试").disabled).toBe(true);
+    expect(blockedBy("重试结束跟进")).toBeTruthy();
     await closeMessageFollowUp("host-a", "m-settlement", current, "different reason", "recipient");
     expect(env.close).toHaveBeenCalledTimes(1);
-    await act(async () => root.render(null)); await render(); await click("关闭卡住消息"); await click("重新读取状态"); await click("使用原请求重试");
-    expect(env.close.mock.calls[1]![0]).toEqual(request); expect(document.body.textContent).toContain("已关闭跟进");
+    await act(async () => root.render(null)); await render(); await click("结束消息跟进"); await click("重新读取状态"); await click("重试结束跟进");
+    expect(env.close.mock.calls[1]![0]).toEqual(request); expect(document.body.textContent).toContain("已结束跟进");
   });
   it("recovers a committed close from a snapshot after a lost response, never retries automatically", async () => {
     env.close.mockImplementationOnce(async () => { current = closed(); throw new Error("lost response"); });
     await render(); await confirm();
-    expect(document.body.textContent).toContain("已关闭跟进"); expect(env.close).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).not.toContain("使用原请求重试");
+    expect(document.body.textContent).toContain("已结束跟进"); expect(env.close).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).not.toContain("重试结束跟进");
     expect(localStorage.getItem("cutex-desktop.messageSettlementIntents.v1")).toBe("{}");
   });
   it("keeps a 503 uncertain until a read, and never resends it automatically", async () => {
@@ -265,7 +274,7 @@ describe("message settlement on the actual next-step row", () => {
     const persisted = JSON.parse(localStorage.getItem("cutex-desktop.messageSettlementIntents.v1")!);
     expect(Object.values(persisted)).toEqual([request]);
     await click("重新读取状态");
-    await click("使用原请求重试"); expect(env.close.mock.calls[1]![0]).toEqual(request);
+    await click("重试结束跟进"); expect(env.close.mock.calls[1]![0]).toEqual(request);
   });
   it.each([[403, "没有关闭此事项的权限"], [404, "未找到此事项"]])("shows a definitive %s refusal and refreshes without retrying", async (status, text) => {
     env.close.mockResolvedValueOnce({ ok: false, error: { status, code: status === 403 ? "owner_required" : "message_not_found", message: "refused" } });
@@ -276,9 +285,9 @@ describe("message settlement on the actual next-step row", () => {
   it("a missing row or failed reads cannot resolve an uncertain write or enable a blind retry", async () => {
     env.close.mockRejectedValueOnce(new Error("timeout")); env.list.mockResolvedValue({ messages: [] }); env.bootstrap.mockRejectedValue(new Error("offline"));
     await render(); await confirm();
-    expect(button("使用原请求重试").disabled).toBe(true); expect(env.close).toHaveBeenCalledTimes(1);
+    expect(blockedBy("重试结束跟进")).toBeTruthy(); expect(env.close).toHaveBeenCalledTimes(1);
     env.bootstrap.mockResolvedValue({ cutexState: { agentBusSentMessages: [{ messageId: "m-settlement", settlement: current }] } });
-    await click("重新读取状态"); expect(button("使用原请求重试").disabled).toBe(false);
+    await click("重新读取状态"); expect(button("重试结束跟进").disabled).toBe(false);
     expect(env.close).toHaveBeenCalledTimes(1);
   });
   it("clears stale eligibility after authoritative absence, keeps recheck UI and eventually retries the same immutable intent", async () => {
@@ -290,19 +299,19 @@ describe("message settlement on the actual next-step row", () => {
     await render(stale); await confirm();
     const request = env.close.mock.calls[0]![0];
     expect(useAgentMessages.getState().byId["m-settlement"]!.settlement).toBeUndefined();
-    expect(button("使用原请求重试").disabled).toBe(true);
-    expect(document.body.textContent).toContain("关闭操作的结果尚未确认");
+    expect(blockedBy("重试结束跟进")).toBeTruthy();
+    expect(document.body.textContent).toContain("结束跟进的结果尚未确认");
     await act(async () => closeMessageFollowUp("host-a", "m-settlement", stale, "a new reason", "recipient"));
     expect(env.close).toHaveBeenCalledTimes(1);
     await act(async () => root.render(null));
     await act(async () => root.render(h(NextStepRow, { item: { ...settlementAdmissionFixture(), settlement: undefined }, running: false, sessionId: "recipient" })));
-    expect(document.body.textContent).not.toContain("关闭卡住消息");
+    expect(document.body.textContent).not.toContain("结束消息跟进");
     await click("重新读取状态");
     env.bootstrap.mockResolvedValue({ cutexState: { agentBusMessages: [{ messageId: "m-settlement", settlement: current }] } });
     await click("重新读取状态");
-    expect(button("使用原请求重试").disabled).toBe(false);
+    expect(button("重试结束跟进").disabled).toBe(false);
     await click("重新读取状态");
-    await click("使用原请求重试");
+    await click("重试结束跟进");
     expect(env.close.mock.calls[1]![0]).toEqual(request);
   });
   it.each(["same", "older"])("honors authoritative canClose:false at a %s evidence timestamp over cached true", async (order) => {
@@ -314,7 +323,7 @@ describe("message settlement on the actual next-step row", () => {
     env.bootstrap.mockResolvedValue({ cutexState: { agentBusMessages: [{ messageId: "m-settlement", settlement: disabled }] } });
     await render(stale); await confirm();
     expect(useAgentMessages.getState().byId["m-settlement"]!.settlement?.canClose).toBe(false);
-    expect(button("使用原请求重试").disabled).toBe(true);
+    expect(blockedBy("重试结束跟进")).toBeTruthy();
     await act(async () => closeMessageFollowUp("host-a", "m-settlement", stale, "new reason", "recipient"));
     expect(env.close).toHaveBeenCalledTimes(1);
   });
@@ -326,7 +335,7 @@ describe("message settlement on the actual next-step row", () => {
       useAgentMessages.getState().reset();
       await recheckSettlement("host-a", "m-settlement", "recipient");
     });
-    expect(document.body.textContent).toContain("已关闭跟进");
+    expect(document.body.textContent).toContain("已结束跟进");
     expect(document.body.textContent).toContain("Owner has finished following up");
     expect(env.close).toHaveBeenCalledTimes(1);
   });
@@ -339,7 +348,7 @@ describe("message settlement on the actual next-step row", () => {
       if (kind === "bootstrap") store.seed("recipient", [{ messageId: "m-settlement" }], []);
       else store.apply({ receivedAt: new Date().toISOString(), cutex: { method: kind === "null" ? MESSAGE_SETTLEMENT_EVENT : "cutex/agentBus/messageDelivered", params: { messageId: "m-settlement", ...(kind === "null" ? { settlement: null, requestId: "clear-key" } : {}) } } } as never);
     });
-    expect(button("使用原请求重试").disabled).toBe(true);
+    expect(blockedBy("重试结束跟进")).toBeTruthy();
     await act(async () => closeMessageFollowUp("host-a", "m-settlement", current, "new reason", "recipient"));
     expect(env.close).toHaveBeenCalledTimes(1);
     expect(Object.values(JSON.parse(localStorage.getItem("cutex-desktop.messageSettlementIntents.v1")!))).toEqual([request]);
@@ -354,7 +363,27 @@ describe("message settlement on the actual next-step row", () => {
     store.seed("sender", [], [{ messageId: "m-settlement", settlement: current, state: "pending" }]);
     await act(async () => root.render(h("div", null, h(SentStatus, { messageId: "m-settlement" }), h(MessageSettlementControl, { hostId: "host-a", messageId: "m-settlement" }))));
     expect(node.querySelector('[data-testid="sent-status"]')!.getAttribute("data-state")).toBe("closed");
-    expect(document.body.textContent).toContain("Owner has finished following up"); expect(document.body.textContent).not.toContain("关闭卡住消息");
+    expect(document.body.textContent).toContain("Owner has finished following up"); expect(document.body.textContent).not.toContain("结束消息跟进");
     expect(useAgentMessages.getState().byId["m-settlement"]!.turnId).toBe("late");
   });
+  // Review P1-14 r1 P2: a failed recovery read says what failed, not 「服务端当前不允许关闭」, and never resends.
+  it.each([
+    { name: "unavailable", fail: async () => { throw new Error("read failed"); }, tip: "服务暂不可用，请重新读取状态。" },
+    { name: "403", fail: async () => ({ ok: false, error: { status: 403, code: "forbidden", message: "no" } }), tip: "没有关闭此事项的权限。" },
+    { name: "404", fail: async () => ({ ok: false, error: { status: 404, code: "not_found", message: "gone" } }), tip: "服务端未找到此事项，请重新读取状态。" },
+  ])("explains a $name recovery read on the retry, without resending", async ({ fail, tip }) => {
+    env.features.add(STALE_ACK_SETTLEMENT_FEATURE);
+    env.close.mockRejectedValueOnce(new Error("lost reply"));
+    env.evidence.mockImplementation(async ({ messageId }) => (env.close.mock.calls.length ? fail() : { ok: true, result: { messageId, settlement: current } }));
+    await render();
+    await confirm();
+    const retry = button("重试结束跟进");
+    expect(retry.getAttribute("data-tip")).toBe(tip);
+    expect(retry.getAttribute("aria-description")).toBe(tip);
+    // Blocked, a press leads to 重新读取状态 (the reason field is locked for a retry) and sends nothing.
+    await click("重试结束跟进");
+    expect(env.close).toHaveBeenCalledTimes(1);
+    expect(document.activeElement?.textContent).toBe("重新读取状态");
+  });
+
 });

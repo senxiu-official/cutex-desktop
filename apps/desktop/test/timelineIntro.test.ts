@@ -31,12 +31,9 @@ const { timelineAtStart, pickTimelineIntroItem } = await import("../src/renderer
 const { TimelineIntro } = await import("../src/renderer/src/modules/TimelineIntroView");
 const { setUiPref } = await import("../src/renderer/src/lib/prefs");
 const {
-  INTRO_PORTRAIT_TOO_LARGE,
   cleanIntroGreeting,
   introAppearanceOf,
-  introPortraitProblem,
   resolveIntroGreeting,
-  resolveIntroPortrait,
   setIntroAppearance,
   validIntroPortrait,
   INTRO_GREETING_MAX,
@@ -207,20 +204,17 @@ describe("the outlet (modules/TimelineIntro), rendered", () => {
   });
 });
 
-describe("portrait fallback (custom → provider artwork → none)", () => {
-  const art = { glm: { portrait: "/art/glm.png", victory: "/art/glm-v.png" } } as const;
-
-  it("a valid custom portrait wins; an invalid one falls through to the provider artwork", () => {
-    expect(resolveIntroPortrait(PNG, "glm", art)).toBe(PNG);
-    expect(resolveIntroPortrait("data:image/gif;base64,AAAA", "glm", art)).toBe("/art/glm.png");
-    expect(resolveIntroPortrait(`data:image/png;base64,${"A".repeat(3_000_000)}`, "glm", art)).toBe("/art/glm.png");
+describe("the opening is text only (owner 2026-12-04: 「开场白也不需要带头像了，文字就行了」)", () => {
+  it("Opening draws the greeting and no portrait (custom or provider artwork); the figure styles are gone", () => {
+    const opening = readFileSync(join(SRC, "modules/intro/Opening.tsx"), "utf8");
+    expect(opening).toContain('<p className="timeline-intro-greeting">{greeting}</p>');
+    expect(opening).not.toMatch(/<img|launchArt|Portrait/);
+    expect(readFileSync(join(SRC, "styles.css"), "utf8")).not.toContain("timeline-intro-figure");
   });
-
-  it("zai maps to the glm artwork; unknown providers and artless checkouts get none", () => {
-    expect(resolveIntroPortrait(null, "zai", art)).toBe("/art/glm.png");
-    expect(resolveIntroPortrait(null, "codex", art)).toBeNull();
-    expect(resolveIntroPortrait(null, "glm", {})).toBeNull();
-    expect(resolveIntroPortrait(null, null, art)).toBeNull();
+  it("Settings → Profile → 外观 has no opening-portrait row and its preview is text", () => {
+    const look = readFileSync(join(SRC, "components/settings/ProfileAppearance.tsx"), "utf8");
+    expect(look).not.toMatch(/introPortrait|launchArt|<img src=\{introPortrait/);
+    expect(readFileSync(join(SRC, "components/settings/ProfileEditor.tsx"), "utf8")).not.toMatch(/introFile|prepareIntroPortrait/);
   });
 });
 
@@ -250,18 +244,12 @@ describe("greeting resolution and placeholders", () => {
 });
 
 describe("local store caps and cleaning (lib/introAppearance)", () => {
-  it("rejects wrong types, oversized sources and malformed data URLs", () => {
-    expect(introPortraitProblem({ type: "image/gif", size: 10 })).toBe("type");
-    // A large source is shrunk now (owner 2026-12-02); only one over the shared 50 MB extreme is refused.
-    expect(introPortraitProblem({ type: "image/png", size: 3 * 1024 * 1024 })).toBeNull();
-    expect(introPortraitProblem({ type: "image/png", size: 51 * 1024 * 1024 })).toBe("tooLarge");
-    expect(introPortraitProblem({ type: "image/webp", size: 1024 })).toBeNull();
+  it("a stored portrait (still synced, no longer drawn) must be a well-formed data URL within the cap", () => {
     expect(validIntroPortrait(PNG)).toBe(true);
     expect(validIntroPortrait("data:image/gif;base64,AAAA")).toBe(false);
     expect(validIntroPortrait("https://example.invalid/a.png")).toBe(false);
-    // The stored cap is ~1 MB encoded; the too-large sentinel is the picker's refusal reason.
+    // The stored cap is ~1 MB encoded.
     expect(validIntroPortrait(`data:image/png;base64,${"A".repeat(1_048_577)}`)).toBe(false);
-    expect(INTRO_PORTRAIT_TOO_LARGE).toBe("intro-portrait-too-large");
   });
 
   it("caps and trims greetings; a blank one clears the field", () => {

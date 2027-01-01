@@ -3,8 +3,8 @@
 // starts right away (LoginPanel); 登录 / 重新登录, 退出登录 (two clicks: running agents stop at their next request),
 // 检查 (cutex re-reads the local state), rename, remove (refused while used). The desktop never sees a token.
 import { isImeComposing } from "../../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useCallback, useEffect, useState } from "react";
-import { Pencil, UserRound } from "lucide-react";
 import { kimiAccountLabel, type KimiAccount, type KimiRegion } from "../../../../shared/kimiAccounts";
 import type { CutexRefusal } from "../../../../shared/ipc";
 import { AddButton, ArmedRemove, Button, ErrorNote, IconButton, ListFilter, Loading, RefreshButton, Section, Segmented, SettingRow, SettingsGroup, SubPageRow, TextInput, type SettingsRowDecoration } from "../../components/settings/Form";
@@ -16,6 +16,7 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { formatWhen, useClock } from "../../lib/time";
 import { useTargetApi, useTargetHostId } from "../../lib/targetHost";
+import { EntityIcon } from "../../components/EntityIcon";
 import { useKimiAccountList } from "../../lib/kimiAccounts";
 import { useSettingsCard } from "../../lib/settingsDrafts";
 import { services } from "../app";
@@ -224,7 +225,7 @@ function AccountRow({ decoration, account: a, loginOpen, onLogin, onChanged, onR
   return (
     <div {...decoration.attributes} className="-mx-4 border-b border-border px-4 py-2.5 last:border-b-0" data-kimi-account={a.id} data-kimi-account-state={state}>
       <div className="flex min-h-7 items-center gap-2.5">
-        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted"><UserRound size={14} /></span>
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted"><Icon name="member" /></span>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5 text-sm">
             {renaming ? (
@@ -255,7 +256,7 @@ function AccountRow({ decoration, account: a, loginOpen, onLogin, onChanged, onR
             <Button disabled={busy !== null} title={t("kimi-accounts.logoutHint")} onClick={() => setLogoutArmed(true)}>{t("kimi-accounts.logout")}</Button>
           ))}
           <IconButton label={t("kimi-accounts.rename")} disabled={busy !== null || renaming} onClick={() => (setDraft(a.label), setRenaming(true), setProblem(null))}>
-            <Pencil size={13} />
+            <Icon name="edit" />
           </IconButton>
           <ArmedRemove title={a.removable ? t("kimi-accounts.remove") : t("kimi-accounts.removeBlocked")} disabled={busy !== null || !a.removable} onRemove={() => void remove()} />
         </div>
@@ -274,8 +275,10 @@ function StateTag({ state }: { state: KimiAccountState }) {
   return <span className={`${TAG} ${TONE_TAG[STATE_TONE[state]]}`}>{t(`kimi-accounts.state.${state}` as MessageKey)}</span>;
 }
 
-function UsedBy({ account: a }: { account: KimiAccount }) {
+export function UsedBy({ account: a }: { account: KimiAccount }) {
   const { t } = useI18n();
+  // A bound Profile with its own avatar on this host (docs/ui/identity.md B3): the account's key icon does not stand for it.
+  const hostId = useTargetHostId();
   return (
     <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted">
       <span className="text-subtle">{t("kimi-accounts.profiles")}</span>
@@ -287,8 +290,11 @@ function UsedBy({ account: a }: { account: KimiAccount }) {
       ) : (
         a.profiles.map((p) => (
           <button key={p.id} title={t("kimi-accounts.openProfile", { name: p.name })} onClick={() => services.ui.openSettings("profiles", { profile: p.name })}
-            className="max-w-40 truncate rounded bg-surface-2 px-1.5 py-px hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none">
-            {p.name}
+            data-account-profile={p.id}
+            className="inline-flex max-w-44 min-w-0 items-center gap-1 rounded bg-surface-2 py-px pr-1.5 pl-0.5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+          >
+            <EntityIcon entity={{ kind: "profile", ref: p.id, hostId }} />
+            <span className="min-w-0 truncate">{p.name}</span>
           </button>
         ))
       )}

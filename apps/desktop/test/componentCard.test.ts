@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { readComponentsList } from "../src/shared/components";
 import { RESTRICTED_FEATURE } from "../src/shared/users";
-import { componentBlocks, componentCardState, componentText, componentUsable, isBanner, refusalKey, sourceInstallCommand, type ComponentCardInput } from "../src/renderer/src/lib/componentCard";
+import { componentBlocks, componentCardState, componentGuideUrl, componentText, componentUsable, isBanner, refusalKey, sourceInstallCommand, type ComponentCardInput } from "../src/renderer/src/lib/componentCard";
 import { COMPONENT_REFUSAL_CODES as RESOLVED_CODES } from "@cutex-desktop/cutex-client";
 import { COMPONENT_REFUSAL_CODES as SOURCE_CODES } from "../../../packages/cutex-client/src/components";
 import { zhCN } from "../src/renderer/src/i18n/zh-CN";
@@ -67,6 +67,7 @@ describe("componentCardState", () => {
     // A runtime set up by hand on that host (claude-runtime: /v2/runtimes names a selected one): usable.
     expect(componentCardState(input({ list: list({ managed: false }), handConfigured: true }))).toEqual({ kind: "body" });
     expect(componentCardState(input({ list: list({ installFrom: "source-only" }) }))).toEqual({ kind: "sourceOnly", command: "cutex component install job-service --from-source <dir>", version: null });
+    expect(componentGuideUrl("test/name")).toBe("https://github.com/senxiu-official/tethys-une-core/blob/release/components/test%2Fname/README.md");
     expect(sourceInstallCommand("claude-runtime")).toBe("cutex component install claude-runtime --from-source <dir>");
   });
 

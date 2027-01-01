@@ -12,7 +12,10 @@ export type SkillArchiveRecord = {
   dirName: string;
   description?: string | null;
   scope: "user";
-  root: "codexHome" | "agentsHome";
+  /** Where the skill lived. `claudeHome` (cutex 2B, r349): the older version of a Claude skill replaced by an
+   * overwrite import. The UI does not branch on it — every archive shows its original path — so a root added later
+   * shows the same way. */
+  root: "codexHome" | "agentsHome" | "claudeHome";
   originalPath: string;
   skillMdPath: string;
   entryKind: "directory" | "link";

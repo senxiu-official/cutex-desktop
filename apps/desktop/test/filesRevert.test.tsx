@@ -5,10 +5,11 @@
 import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CutexApiError } from "@cutex-desktop/cutex-client";
 
 const fx = vi.hoisted(() => ({ filesRevert: vi.fn() }));
 vi.mock("../src/renderer/src/store", () => ({ hostApi: (host: string) => ({ filesRevert: (...args: unknown[]) => fx.filesRevert(host, ...args) }) }));
-vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars && "n" in vars ? `${key}:${vars.n}` : key) }) }));
+vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (key === "unknownCode.with" ? `${vars!.words}（${vars!.code}）` : vars && "n" in vars ? `${key}:${vars.n}` : vars && "message" in vars ? `${key}:${vars.message}` : key) }) }));
 import { filesRevertFailure, filesRevertPlan, SESSION_FILES_REVERT_FEATURE, type FilesRevertPlan } from "../src/shared/filesRevert";
 import { canRevertTurnFiles, filesRevertKey, useFilesRevert } from "../src/renderer/src/lib/filesRevert";
 import { FilesRevertButton, FilesRevertPanel } from "../src/renderer/src/components/TurnFilesRevert";
@@ -28,6 +29,23 @@ const raw = (over: Record<string, unknown> = {}) => ({
 const plan = (over: Record<string, unknown> = {}) => filesRevertPlan(raw(over))!;
 
 describe("cutex files revert results", () => {
+  it("only forwards an explicit false from the busy response, never its private details", () => {
+    const error = CutexApiError.fromBody(409, { error: {
+      code: "revert_busy", retryable: true, message: "Another file revert is in progress. private-message",
+      details: { ...raw(), started: false, journalPath: "/private/journal", other: "private-details" },
+    } });
+    const busy = filesRevertFailure(error.code, error.message, error.details);
+    expect(busy).toEqual({ ok: false, code: "revert_busy", started: false, message: "", plan: null, journalPath: null });
+    for (const details of [undefined, null, {}, { started: true }, { started: 0 }, { started: "false" }, { originalDetails: { started: false } }]) {
+      expect(filesRevertFailure("revert_busy", error.message, details)).toEqual({
+        ok: false, code: "revert_busy", message: "", plan: null, journalPath: null,
+      });
+    }
+    expect(filesRevertFailure("unknown", "unknown: kept", { started: false })).toEqual({
+      ok: false, code: "unknown", message: "kept", plan: null, journalPath: null,
+    });
+  });
+
   it("reads a plan and drops what isn't one", () => {
     const p = plan();
     expect(p).toMatchObject({ turnId: "t1", planDigest: "sha256:one", applicable: true, applied: false, recovered: [] });
@@ -127,6 +145,34 @@ describe("files revert panel", () => {
     expect(fx.filesRevert).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a busy undo as not started and rechecks the plan before any retry", async () => {
+    fx.filesRevert.mockResolvedValueOnce(ok(plan()))
+      .mockResolvedValueOnce(filesRevertFailure("revert_busy", "another revert", { started: false, journalPath: "private" }))
+      .mockResolvedValueOnce(ok(plan({ planDigest: "sha256:two" })));
+    await click(byTest("files-revert-start"));
+    await click(byTest("files-revert-apply"));
+    expect(div.querySelector('[role="alert"]')?.textContent).toBe("conversation.filesRevert.error.revert_busy");
+    expect(div.innerHTML).not.toMatch(/private|another revert/);
+    expect(byTest("files-revert-apply")).toBeNull();
+    expect(fx.filesRevert).toHaveBeenCalledTimes(2);
+    await click(button("conversation.filesRevert.retry"));
+    expect(fx.filesRevert.mock.calls[2]![3]).toEqual({ dryRun: true });
+    expect(byTest("files-revert-panel")!.dataset.phase).toBe("preview");
+    expect(byTest("files-revert-apply")).not.toBeNull();
+  });
+
+  it.each([undefined, true, "false", 0])("avoids claiming an unconfirmed busy request never started (%s)", async started => {
+    fx.filesRevert.mockResolvedValueOnce(ok(plan())).mockResolvedValueOnce({
+      ok: false, code: "revert_busy", message: "This request has not started. private-message",
+      started, journalPath: "/private-journal", plan: plan(),
+    });
+    await click(byTest("files-revert-start"));
+    await click(byTest("files-revert-apply"));
+    expect(div.querySelector('[role="alert"]')?.textContent).toBe("conversation.filesRevert.error.busyUnconfirmed");
+    expect(div.innerHTML).not.toMatch(/private-message|private-journal|a\.txt|filesRevert\.journal/);
+    expect(JSON.stringify(useFilesRevert.getState())).not.toMatch(/private-message|private-journal|a\.txt/);
+  });
+
   it("errors say what happened; a partial revert shows its journal and no retry", async () => {
     fx.filesRevert.mockResolvedValueOnce({ ok: false, code: "session_busy", message: "", plan: null, journalPath: null });
     await click(byTest("files-revert-start"));
@@ -142,6 +188,27 @@ describe("files revert panel", () => {
     fx.filesRevert.mockResolvedValueOnce({ ok: false, code: "weird_code", message: "boom", plan: null, journalPath: null });
     await click(button("conversation.filesRevert.close"));
     await click(byTest("files-revert-start"));
-    expect(div.textContent).toContain("conversation.filesRevert.error.other");
+    // An unknown code from the dry run: nothing changed, and the host's code stays beside its message (bugs §17).
+    expect(div.textContent).toContain("conversation.filesRevert.error.otherPreview:boom（weird_code）");
+  });
+
+  it("an unknown code from the execution says the result is unconfirmed and keeps the code", async () => {
+    fx.filesRevert.mockResolvedValueOnce(ok(plan()));
+    await click(byTest("files-revert-start"));
+    fx.filesRevert.mockResolvedValueOnce({ ok: false, code: "io_eacces", message: "", plan: null, journalPath: null });
+    await click(byTest("files-revert-apply"));
+    expect(div.textContent).toContain("conversation.filesRevert.error.other:io_eacces");
+    expect(div.textContent).not.toContain("otherPreview");
+  });
+});
+
+describe("messageWithCode", () => {
+  it("adds the code once, or stands alone", async () => {
+    const { messageWithCode } = await import("../src/renderer/src/lib/unknownCode");
+    const t = ((key: string, vars?: Record<string, unknown>) => key === "unknownCode.with" ? `${vars!.words}（${vars!.code}）` : key) as never;
+    expect(messageWithCode(t, "boom", "x_code")).toBe("boom（x_code）");
+    expect(messageWithCode(t, "x_code: boom", "x_code")).toBe("x_code: boom");
+    expect(messageWithCode(t, "", "x_code")).toBe("x_code");
+    expect(messageWithCode(t, "boom", null)).toBe("boom");
   });
 });

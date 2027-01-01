@@ -134,6 +134,25 @@ describe("abandoned delegation leaves the project card (owner 2026-10-28)", () =
     expect(next).toMatchObject({ closed: "abandoned", review: "abandoned", revision: 5, answerPreview: "kept", targetName: "Worker" });
   });
 
+  it("updates a peer refusal on detail read, even just after a same-revision event, then clears it on delivery", () => {
+    const peerId = "ci-" + "b".repeat(32);
+    const remote = { peerId, label: "bob", targetName: "Worker", syncState: "queued" };
+    const base = { ...row("ask-a", 4), remote } as AskSummary;
+    const rateLimit = { kind: "maxOpenAsks", scope: "peer", peerId: "ci-" + "a".repeat(32), limit: 20, count: 20 };
+    const crossHost = { direction: "outbound", peer: { instanceId: peerId, label: "bob" }, receipt: { state: "queuedAtSource", reason: null, confirmedAt: null } };
+    const refused = { ...abandoned("ask-a", 5), closed: null, execution: "queued", crossHost,
+      remote: { ...remote, lastError: "peer_rate_limited", rateLimit } } as unknown as AskDetail;
+    for (const revision of [4, 5]) {
+      const next = store.withDetailState({ ...base, revision }, refused);
+      expect(next.remote?.rateLimit).toEqual(rateLimit);
+      expect(next.crossHost).toEqual(crossHost);
+      const delivered = store.withDetailState(next, { ...refused, revision: 6, remote: { ...remote, syncState: "synced" } } as AskDetail);
+      expect(delivered.remote?.rateLimit).toBeUndefined();
+      expect(delivered.remote?.lastError).toBeUndefined();
+      expect(store.withDetailState(delivered, refused)).toBe(delivered);
+    }
+  });
+
   it("r295: a newer record's renewed approval reference replaces the stale one; a record without it keeps the row's", () => {
     const old = { kind: "routing" as const, approvalId: "routing-old", projectId: "p" };
     const base = { ...row("ask-a", 4), reviewRef: old } as AskSummary;

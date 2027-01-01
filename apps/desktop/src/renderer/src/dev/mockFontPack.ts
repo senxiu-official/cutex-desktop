@@ -1,6 +1,6 @@
 // Preview mock of Settings → 外观 → 中文字体包 (shared/fontCatalog.ts). The preview has no main process, so installed
 // families have no files to serve: picking one shows the fallback note, as a real failed load would.
-// `?fontpack=some` starts with 狮尾四季春 installed. 导入字体包… pretends the folder held 狮尾四季春加糖 complete and one
+// `?fontpack=some` starts with 狮尾四季春 installed, `?fontpack=all` with every family. 导入字体包… pretends the folder held 狮尾四季春加糖 complete and one
 // changed file. 下载并安装 runs a 6-second fake download (cancel works); `?fontpack=fail` makes it stop at 40% with a
 // network error, after which 继续下载 finishes it. `?fontpack=downloading` opens with a download at 35% that waits.
 import type { FontPackBridge, FontPackDownload, FontPackState } from "../../../shared/fontCatalog";
@@ -8,7 +8,7 @@ import { FONT_PACK_ARCHIVE, PACK_FONTS } from "../../../shared/fontCatalog";
 
 export function mockFontPack(): FontPackBridge {
   const mode = new URLSearchParams(location.search).get("fontpack");
-  const installed = new Map<string, number>(mode === "some" ? [["swei-spring", 3]] : []);
+  const installed = new Map<string, number>(mode === "some" ? [["swei-spring", 3]] : mode === "all" ? PACK_FONTS.map((e): [string, number] => [e.id, e.faces.length]) : []);
   const total = FONT_PACK_ARCHIVE.bytes;
   let progress: FontPackDownload | undefined = mode === "downloading" ? { phase: "downloading", received: Math.round(total * 0.35), total } : undefined;
   let failOnce = mode === "fail";

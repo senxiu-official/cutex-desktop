@@ -27,6 +27,12 @@ const storage = new Map<string, string>();
 const key = "cutex-desktop.avatarStyle";
 const scope = (host: string, profile: string) => JSON.stringify([host, profile]);
 const load = async () => { vi.resetModules(); return import("../src/renderer/src/lib/avatarStyle"); };
+// Warm-up: each test imports fresh modules (vi.resetModules), and the first one also paid for transforming the whole
+// module graph — past the time limit on a loaded EVA. Importing once here, outside any test or hook limit, leaves each
+// test only the evaluation (test-speed review 2026-12-19).
+vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+await import("../src/renderer/src/lib/avatarStyle");
+vi.unstubAllGlobals();
 beforeEach(() => {
   storage.clear(); legacy.prefs.portraitPacks = []; legacy.prefs.agentAvatarDefault = "emoji";
   legacy.profiles.clear(); legacy.writes.mockClear(); legacy.prefsListeners.clear(); legacy.looksListeners.clear();

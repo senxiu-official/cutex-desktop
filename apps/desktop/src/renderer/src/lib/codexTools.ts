@@ -285,6 +285,42 @@ export function mcpServerEdits(name: string, original: McpServerConfig | null, d
   return edits;
 }
 
+/**
+ * The whole server config `draft` turns `original` (null = new) into, for a cutex scoped-MCP layer (项目层:
+ * `PUT /v2/projects/{id}/mcp` replaces every server). A kept secret goes back as {@link REDACTED}, which cutex
+ * swaps for the stored value at the same path (launch/scoped_mcp.rs restore_redacted); fields the form does not
+ * edit (oauth, tools, required …) are kept as read. Empty fields are left out, never sent as null (cutex refuses nulls).
+ */
+export function mcpServerConfig(original: McpServerConfig | null, draft: McpDraft): McpServerConfig {
+  const out: McpServerConfig = { ...(original ?? {}) };
+  const managed = ["command", "args", "cwd", "env", "env_vars", "url", "bearer_token_env_var", "http_headers", "env_http_headers", "startup_timeout_sec", "tool_timeout_sec", "enabled_tools", "disabled_tools"];
+  for (const field of managed) delete out[field];
+  const text = (field: string, value: string) => { if (value.trim()) out[field] = value.trim(); };
+  const map = (field: string, entries: readonly MapEntry[]) => {
+    const m: Record<string, string> = {};
+    for (const e of entries) if (e.key.trim()) m[e.key.trim()] = e.kept ? REDACTED : e.value;
+    if (Object.keys(m).length) out[field] = m;
+  };
+  if (draft.transport === "stdio") {
+    text("command", draft.command);
+    const args = parseArgLines(draft.args);
+    if (args.length) out.args = args;
+    text("cwd", draft.cwd);
+    map("env", draft.env);
+    if (original?.env_vars !== undefined) out.env_vars = original.env_vars;
+  } else {
+    text("url", draft.url);
+    text("bearer_token_env_var", draft.bearerTokenEnvVar);
+    map("http_headers", draft.httpHeaders);
+    map("env_http_headers", draft.envHttpHeaders);
+  }
+  if (draft.startupTimeoutSec !== null) out.startup_timeout_sec = draft.startupTimeoutSec;
+  if (draft.toolTimeoutSec !== null) out.tool_timeout_sec = draft.toolTimeoutSec;
+  if (draft.enabledTools !== null) out.enabled_tools = draft.enabledTools;
+  if (draft.disabledTools.length) out.disabled_tools = draft.disabledTools;
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // Skills
 // ---------------------------------------------------------------------------

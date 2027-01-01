@@ -17,6 +17,8 @@ import { useHostQuotas } from "../lib/targetHost";
 import { cachedUsage, predictUsage, PREDICTED_GAUGES, rememberUsage, usageGaugeHeight, usageHeight, usageLayout, type UsageLayout } from "../lib/usageFlyout";
 import { useApp } from "../store";
 import { GaugeBar } from "./GaugeBar";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { claudeTokenHintKey, useClaudeTokenHints, type ClaudeTokenHint } from "../lib/claudeTokenHint";
 import { ProfileAvatar } from "./ProfileAvatar";
 
 /** Rows drawn while nothing is known about the host's profiles (not even the list). */
@@ -64,6 +66,9 @@ export function UsageFlyout() {
     useApp.getState().openSettings("profiles", { profile, anchor: "quota" });
   };
   const pending = !known;
+  // A Claude profile without a fresh reading: why, when it is the access token (owner 2026-12-17). An ⓘ beside the
+  // name with the explanation on hover: the rows keep the height they opened with.
+  const tokenHints = useClaudeTokenHints(hostId, (profiles ?? []).filter((p) => p.cliKind === "claude" && (!gauges[p.name]?.length || gauges[p.name]!.some((g) => g.stale))).map((p) => p.name));
   return (
     <div className="w-[26rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-1.5rem)] overflow-y-auto" style={{ height: opening.height }} data-usage-flyout="" aria-busy={pending || undefined}>
       {layout.rows.map((name) => {
@@ -79,7 +84,10 @@ export function UsageFlyout() {
             className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-left outline-none hover:bg-surface-2 focus:bg-surface-2"
           >
             {profile ? <ProfileAvatar profile={profile} size={18} /> : <span className="h-[18px] w-[18px] shrink-0 rounded-full bg-surface-2" aria-hidden />}
-            <span className="w-24 shrink-0 truncate text-sm leading-[18px]">{name.trim() ? name : ""}</span>
+            <span className="flex w-24 shrink-0 items-center gap-1 text-sm leading-[18px]">
+              <span className="min-w-0 truncate">{name.trim() ? name : ""}</span>
+              {tokenHints[name] && <TokenHintMark hint={tokenHints[name]!} />}
+            </span>
             <span className="flex min-w-0 flex-1 flex-col gap-1 overflow-y-auto" style={{ height: usageGaugeHeight(count) }} data-usage-gauges="">
               {shown?.map((g) => <GaugeRow key={g.id} gauge={g} view={view} />)}
               {/* Until the row set is final, a row keeps the height it opened with. */}
@@ -96,6 +104,18 @@ export function UsageFlyout() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** The access-token hint as an ⓘ (explanation and cutex's words on hover). */
+function TokenHintMark({ hint }: { hint: ClaudeTokenHint }) {
+  const { t } = useI18n();
+  const text = t(claudeTokenHintKey(null));
+  const title = hint.raw ? `${text}\n${t("claudeQuota.tokenRaw", { raw: hint.raw })}` : text;
+  return (
+    <span data-claude-token-hint={hint.problem} role="img" aria-label={text} data-tip={title} className="shrink-0 text-subtle">
+      <Icon name="info" size="xs" />
+    </span>
   );
 }
 

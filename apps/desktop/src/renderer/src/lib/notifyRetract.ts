@@ -81,18 +81,36 @@ export function startLookRetract(store: { getState(): LookSlice; subscribe(liste
     const r = retractionOfLook(look);
     if (r) retractNotify(r);
   };
+  // A desk's focus can arrive before windowRoute switches the selection. enterWindow also
+  // publishes intermediate views (conversation, id, then a possible full-window page).
+  // Wait for the whole event, including later listeners, and read the final view and focus.
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  const schedule = () => {
+    pending ??= setTimeout(() => {
+      pending = undefined;
+      check();
+    }, 0);
+  };
   const onBlur = () => {
+    clearTimeout(pending);
+    pending = undefined;
     last = null;
   };
-  const off = store.subscribe(check);
+  let { selectedId, view } = store.getState();
+  const off = store.subscribe(state => {
+    if (selectedId === state.selectedId && view === state.view) return;
+    ({ selectedId, view } = state);
+    schedule();
+  });
   // (unit tests stub a partial window)
   const events = typeof win?.addEventListener === "function" ? win : null;
-  events?.addEventListener("focus", check);
+  events?.addEventListener("focus", schedule);
   events?.addEventListener("blur", onBlur);
   check();
   return () => {
     off();
-    events?.removeEventListener("focus", check);
+    clearTimeout(pending);
+    events?.removeEventListener("focus", schedule);
     events?.removeEventListener("blur", onBlur);
   };
 }

@@ -48,7 +48,7 @@ class DebuggerMock extends EventEmitter {
     return {};
   });
 }
-function fixture(extra: Partial<Pick<InAppProviderOptions, "prepareNavigation" | "keyboardFocused" | "isolated" | "cursorMoveMs" | "coordinateScale" | "needsShow" | "shown">> = {}) {
+function fixture(extra: Partial<Pick<InAppProviderOptions, "prepareNavigation" | "keyboardFocused" | "isolated" | "preserveLayoutRefs" | "cursorMoveMs" | "coordinateScale" | "hostKeyboard" | "drawing" | "legacyVisibilityFallback">> = {}) {
   let generation = 0;
   const debug = new DebuggerMock();
   const guest = { isDestroyed: vi.fn(() => false), debugger: debug, focus: vi.fn() };
@@ -66,7 +66,160 @@ async function target(f: ReturnType<typeof fixture>) {
   return (await f.provider.snapshot(guestId)).nodes.find(node => node.name === "Message")!.ref;
 }
 afterEach(() => vi.useRealTimers());
+describe("file command lifetime", () => {
+  async function files() {
+    vi.useFakeTimers();
+    const f = fixture();
+    await f.provider.grant(guestId, { ...DEFAULT_BROWSER_CONTROL_SETTINGS, idleDetachSeconds: 5 });
+    const ref = await target(f);
+    let selected = 0;
+    const controller = new AbortController();
+    const options = { fileReservation: {}, deadline: Date.now() + 225_000, signal: controller.signal, checkTarget: vi.fn() };
+    const selection = { paths: ["/private/test.txt"], verify: vi.fn(() => true) };
+    f.debug.handler = (method, p) => {
+      if (method === "Runtime.callFunctionOn" && p.functionDeclaration.includes("HTMLInputElement"))
+        return { result: { value: { name: "file", multiple: false, formOwner: true, count: selected } } };
+      if (method === "Runtime.callFunctionOn" && p.functionDeclaration.includes("files?.item"))
+        return { result: { objectId: "selected" } };
+      if (method === "DOM.getFileInfo") return { path: selection.paths[0] };
+      if (method === "DOM.setFileInputFiles") selected++;
+    };
+    const inspect = () => f.provider.fileInput(guestId, ref, undefined, options);
+    const set = () => f.provider.fileInput(guestId, ref, selection, options);
+    return { ...f, controller, options, ref, selection, inspect, set, sent: () => selected };
+  }
+  it("keeps only the selected binding through idle gaps, then releases it after one dispatch", async () => {
+    const f = await files();
+    const original = await f.inspect();
+    await vi.advanceTimersByTimeAsync(70_000);
+    expect(f.debug.attached).toBe(true);
+    expect(f.provider.controlView(guestId)?.operating).toBe(false);
+    expect(f.provider.agentInput(guestId)).toBe(false);
+    await expect(f.provider.act(guestId, f.ref, "click", "", f.options)).rejects.toMatchObject({ code: "stale_ref" });
+    await expect(f.provider.fileInput(guestId, f.ref, undefined, {})).rejects.toMatchObject({ code: "stale_ref" });
+    await expect(f.inspect()).resolves.toEqual(original);
+    await vi.advanceTimersByTimeAsync(154_999);
+    await expect(f.inspect()).resolves.toEqual(original);
+    // Locator reads also recheck access during each CDP round trip. Count
+    // the checks on the write separately from those on the descriptions.
+    f.options.checkTarget.mockClear();
+    await expect(f.set()).resolves.toEqual(original);
+    await expect(f.set()).rejects.toMatchObject({ code: "stale_ref" });
+    expect(f.options.checkTarget).toHaveBeenCalledTimes(2);
+    expect(f.sent()).toBe(1);
+    expect(f.selection.verify).toHaveBeenCalledOnce();
+    expect(f.debug.attach).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(f.debug.attached).toBe(false);
+    f.provider.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("rejects 225001 ms before visibility work can shorten the apparent lifetime", async () => {
+    const f = await files();
+    f.ensureVisible.mockClear();
+    await expect(f.provider.fileInput(guestId, f.ref, undefined, { ...f.options, deadline: f.options.deadline + 1 }))
+      .rejects.toMatchObject({ code: "invalid_request" });
+    expect(f.ensureVisible).not.toHaveBeenCalled();
+    await expect(f.inspect()).rejects.toMatchObject({ code: "stale_ref" });
+    expect(f.sent()).toBe(0);
+    f.provider.dispose();
+  });
+  it("never pins an ordinary inspection or lends a new binding the old ref", async () => {
+    const f = await files();
+    await f.provider.fileInput(guestId, f.ref, undefined, { deadline: f.options.deadline, signal: f.options.signal });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(f.debug.attached).toBe(false);
+    await expect(f.inspect()).rejects.toMatchObject({ code: "stale_ref" });
+    expect(f.sent()).toBe(0);
+    f.provider.dispose();
+  });
+  it("keeps the original file command private when another token tries to claim its expired ref", async () => {
+    const f = await files();
+    await f.inspect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    const other = { ...f.options, fileReservation: {} };
+    await expect(f.provider.fileInput(guestId, f.ref, f.selection, other)).rejects.toMatchObject({ code: "busy" });
+    expect(f.sent()).toBe(0);
+    await f.set();
+    expect(f.sent()).toBe(1);
+    await expect(f.provider.fileInput(guestId, f.ref, undefined, other)).rejects.toMatchObject({ code: "stale_ref" });
+    f.provider.dispose();
+  });
+  it("checks access again after visibility, immediately before applying the selected files", async () => {
+    const f = await files();
+    await f.inspect();
+    await vi.advanceTimersByTimeAsync(60_000);
+    f.options.checkTarget.mockClear();
+    f.options.checkTarget.mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw Error("access lost"); });
+    await expect(f.set()).rejects.toThrow();
+    expect(f.options.checkTarget).toHaveBeenCalledTimes(2);
+    expect(f.selection.verify).not.toHaveBeenCalled();
+    expect(f.sent()).toBe(0);
+    await expect(f.inspect()).rejects.toMatchObject({ code: "stale_ref" });
+    f.provider.dispose();
+  });
+  it.each(["abort", "deadline", "navigation", "snapshot", "resize", "access", "signal", "denied"])("restarts idle detach after %s", async cause => {
+    const f = await files();
+    await f.inspect();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(f.debug.attached).toBe(true);
+    if (cause === "abort") f.controller.abort();
+    if (cause === "deadline") await vi.advanceTimersByTimeAsync(185_000);
+    if (cause === "navigation") f.debug.emit("message", {}, "DOM.documentUpdated", {});
+    if (cause === "snapshot") await target(f);
+    if (cause === "resize") f.ensureVisible.mockResolvedValue({ width: 800, height: 600 });
+    if (cause === "access") f.options.checkTarget.mockImplementationOnce(() => { throw Error("access lost"); });
+    if (cause === "signal") f.options.signal = new AbortController().signal;
+    if (cause === "denied") f.selection.verify.mockReturnValue(false);
+    if (["access", "resize", "signal", "denied"].includes(cause)) await expect(f.set()).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(f.debug.attached).toBe(false);
+    await expect(f.inspect()).rejects.toMatchObject({
+      code: cause === "deadline" ? "deadline_exceeded" : cause === "abort" ? "cancelled" : "stale_ref",
+    });
+    expect(f.sent()).toBe(0);
+    f.provider.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it.each(["pause", "revoke", "disconnect", "policy", "regrant"])("does not delay %s or follow a replacement lease", async cause => {
+    const f = await files();
+    await f.inspect();
+    if (cause === "pause") f.provider.ownerTakeover(guestId, "owner-pause");
+    if (cause === "revoke") f.provider.release(guestId);
+    if (cause === "disconnect") f.debug.detach();
+    if (cause === "policy") f.provider.policyBlocked(guestId);
+    if (cause === "regrant") await f.provider.grant(guestId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.debug.detach).toHaveBeenCalledOnce();
+    if (cause !== "regrant") expect(f.debug.attached).toBe(false);
+    await expect(f.set()).rejects.toThrow();
+    if (cause !== "regrant") await f.provider.grant(guestId);
+    const next = await target(f);
+    await expect(f.provider.fileInput(guestId, next, undefined, f.options)).rejects.toMatchObject({ code: "stale_ref" });
+    expect(f.sent()).toBe(0);
+    await f.provider.fileInput(guestId, next, undefined, { ...f.options, fileReservation: {} });
+    f.provider.dispose();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
 describe("main-only in-app browser provider", () => {
+  it("uses a parked native tab's existing document and retains element refs when the card resizes", async () => {
+    let parked = false;
+    const f = fixture({ preserveLayoutRefs: () => true, isolated: () => parked, keyboardFocused: async () => true });
+    await f.provider.grant(guestId);
+    const ref = await target(f);
+    parked = true;
+    await f.provider.action(guestId, { kind: "fill", ref, text: "draft in background" });
+    expect(f.debug.value).toBe("draft in background");
+    parked = false;
+    f.ensureVisible.mockResolvedValue({ width: 800, height: 470 });
+    await f.provider.action(guestId, { kind: "fill", ref, text: "draft in the resized card" });
+    expect(f.debug.value).toBe("draft in the resized card");
+    expect(f.debug.attach).toHaveBeenCalledOnce();
+    expect(f.debug.sendCommand.mock.calls.map(([method]) => method)).not.toContain("Emulation.setDeviceMetricsOverride");
+    f.provider.dispose();
+  });
   it("runs private navigation preparation only after visibility and serializes it with all actions", async () => {
     const pending = deferred<{ url: string; cancel(): void }>(), cancel = vi.fn(), prepareNavigation = vi.fn(() => pending.promise);
     const f = fixture({ prepareNavigation }); await f.provider.grant(guestId);
@@ -86,13 +239,13 @@ describe("main-only in-app browser provider", () => {
     const cancel = vi.fn(), prepareNavigation = vi.fn(async () => ({ url: "http://localhost/next", cancel }));
     const f = fixture({ prepareNavigation }); await f.provider.grant(guestId);
     f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
-    await expect(f.provider.navigate(guestId, "http://localhost/next")).rejects.toMatchObject({ code: "target_hidden" });
+    await expect(f.provider.navigate(guestId, "http://localhost/next")).rejects.toMatchObject({ code: "unsupported_operation" });
     expect(prepareNavigation).not.toHaveBeenCalled();
     prepareNavigation.mockImplementationOnce(async () => {
       f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
       return { url: "http://localhost/next", cancel };
     });
-    await expect(f.provider.navigate(guestId, "http://localhost/next")).rejects.toMatchObject({ code: "target_hidden" });
+    await expect(f.provider.navigate(guestId, "http://localhost/next")).rejects.toMatchObject({ code: "unsupported_operation" });
     expect(cancel).toHaveBeenCalledOnce(); expect(f.debug.sendCommand.mock.calls.some(([method]) => method === "Page.navigate")).toBe(false);
     f.provider.dispose();
   });
@@ -271,6 +424,36 @@ describe("main-only in-app browser provider", () => {
     await expect(f.provider.screenshot(guestId)).rejects.toMatchObject({ code: "transport_error" });
     f.provider.dispose();
   });
+  it("a screenshot of a window that is not being drawn (Linux: another virtual desktop) reports an unavailable screenshot at once; input still goes", async () => {
+    let drawn = false;
+    const drawing = vi.fn(async () => drawn);
+    const f = fixture({ drawing });
+    await f.provider.grant(guestId);
+    const shots = () => f.debug.sendCommand.mock.calls.filter(([method]) => method === "Page.captureScreenshot").length;
+    const started = Date.now();
+    await expect(f.provider.screenshot(guestId)).rejects.toMatchObject({ code: "unsupported_operation", reason: "window_not_drawn" });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(shots()).toBe(0);
+    // Reads and a click do not need frames and are not asked.
+    const asked = drawing.mock.calls.length;
+    const ref = await target(f);
+    expect((await f.provider.act(guestId, ref, "click")).status).toBe("dispatched");
+    expect(drawing.mock.calls.length).toBe(asked);
+    drawn = true;
+    expect(await f.provider.screenshot(guestId)).toMatchObject({ width: 1280, height: 720 });
+    expect(shots()).toBe(1);
+    f.provider.dispose();
+  });
+  it("the background carrier is never asked whether it is drawn (offscreen rendering)", async () => {
+    const drawing = vi.fn(async () => false);
+    const f = fixture({ drawing, isolated: () => true });
+    // A carrier answers its configured viewport (install.ts backgroundBounds).
+    f.ensureVisible.mockImplementation(async () => ({ ...DEFAULT_BROWSER_CONTROL_SETTINGS.viewport }));
+    await f.provider.grant(guestId);
+    expect(await f.provider.screenshot(guestId)).toMatchObject({ width: 1280, height: 720 });
+    expect(drawing).not.toHaveBeenCalled();
+    f.provider.dispose();
+  });
   it("find and conditional wait use the same granted provider without focusing or dispatching input", async () => {
     const f = fixture(); await f.provider.grant(guestId);
     const snapshot = await f.provider.find(guestId, { role: "textbox", name: "Message", exact: true });
@@ -340,7 +523,7 @@ describe("main-only in-app browser provider", () => {
     const f = fixture(); f.ensureVisible.mockResolvedValue({ width: 2560, height: 1440 });
     await f.provider.grant(guestId); const ref = await target(f);
     f.ensureVisible.mockResolvedValueOnce({ width: 2560, height: 1440 }).mockResolvedValue({ width: 2560, height: 1400 });
-    await expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({ code: "target_hidden" });
+    await expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({ code: "not_actionable", reason: "viewport_changed" });
     expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false);
     f.provider.dispose();
   });
@@ -415,25 +598,96 @@ describe("main-only in-app browser provider", () => {
     expect(f.debug.sendCommand).toHaveBeenCalledWith("Input.insertText", { text: "hello" });
     expect(f.guest.focus).not.toHaveBeenCalled(); f.provider.dispose();
   });
-  // Owner 2026-12-02 「显示这个标签」: a write refused on a page the owner cannot see / focus asks the owner (main's
-  // notice) and says so to the agent (reason owner_asked_to_show), so it waits instead of retrying.
-  it("asks the owner to show the tab when a write is refused for focus or visibility, and clears it after a write", async () => {
-    const keyboardFocused = vi.fn(async () => false), needsShow = vi.fn(() => true), shown = vi.fn();
-    const f = fixture({ keyboardFocused, needsShow, shown }); await f.provider.grant(guestId); const ref = await target(f);
-    await expect(f.provider.act(guestId, ref, "fill", "hello")).rejects.toMatchObject({ code: "unsupported_operation", reason: "owner_asked_to_show" });
-    expect(needsShow).toHaveBeenLastCalledWith(guestId, expect.anything());
+  it("returns a legacy capability refusal without dispatching input", async () => {
+    const f = fixture(); await f.provider.grant(guestId); const ref = await target(f);
     f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
-    await expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({ code: "target_hidden", reason: "owner_asked_to_show" });
-    expect(needsShow).toHaveBeenCalledTimes(2); expect(shown).not.toHaveBeenCalled();
-    // A hidden read still reads (no request); a write that goes through ends the request.
-    f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
-    await f.provider.snapshot(guestId); expect(needsShow).toHaveBeenCalledTimes(2);
-    await f.provider.act(guestId, await target(f), "click"); expect(shown).toHaveBeenCalledWith(guestId);
+    await expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({ code: "unsupported_operation", reason: "legacy_tab_layout_unavailable" });
+    expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false);
+    expect(f.provider.controlView(guestId)?.state).toBe("granted");
     f.provider.dispose();
   });
+  it.each([true, false])("reports a hidden page before input dispatch with legacy fallback %s", async legacyFallback => {
+    const f = fixture({ legacyVisibilityFallback: () => legacyFallback });
+    await f.provider.grant(guestId);
+    const ref = await target(f);
+    f.debug.handler = (method, params) => {
+      if (method === "Emulation.setFocusEmulationEnabled" && params.enabled)
+        f.ensureVisible.mockRejectedValue(Object.assign(new Error("Hidden"), { code: "target_hidden" }));
+    };
+    await expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({
+      code: legacyFallback ? "target_hidden" : "unsupported_operation",
+      reason: legacyFallback ? "target_not_visible" : "legacy_tab_layout_unavailable",
+      stage: "execute_visibility",
+    });
+    expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false);
+    expect(f.provider.controlView(guestId)?.state).toBe("granted");
+    f.provider.dispose();
+  });
+  // Route B (owner 2026-12-08): a page on screen without the app's focus takes fill / press through the guest's own input
+  // path (main's hostKeyboard: Electron sendInputEvent / insertText), never CDP keys (those reach the app's composer).
+  it("types into a visible page without app focus through the host keyboard, never CDP keys, and refuses unsafe hidden input", async () => {
+    const keyboardFocused = vi.fn(async () => false), keys: unknown[] = [], texts: string[] = [];
+    let f!: ReturnType<typeof fixture>;
+    const hostKeyboard = vi.fn(() => ({
+      key: (spec: unknown) => { keys.push(spec); f.debug.seen = true; },
+      insertText: async (text: string) => { texts.push(text); setTimeout(() => { f.debug.seen = true; f.debug.value = text; }, 30); },
+    }));
+    f = fixture({ keyboardFocused, hostKeyboard }); await f.provider.grant(guestId);
+    const before = f.debug.sendCommand.mock.calls.length;
+    await expect(f.provider.act(guestId, await target(f), "fill", "hello")).resolves.toMatchObject({ status: "dispatched", observed: true });
+    expect(texts).toEqual(["hello"]); // queued, read back after a short poll
+    await expect(f.provider.action(guestId, { kind: "press", ref: await target(f), key: "Enter" })).resolves.toMatchObject({ observed: true });
+    expect(keys).toEqual([{ key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }]);
+    const methods = f.debug.sendCommand.mock.calls.slice(before).map(([method]) => method);
+    expect(methods.filter(method => method.startsWith("Input."))).toEqual([]);
+    expect(methods).toContain("DOM.focus"); // the target still gets the page's own focus first
+    expect(f.guest.focus).not.toHaveBeenCalled();
+    expect(f.provider.controlView(guestId)?.state).toBe("granted");
+    // Pointer input is unchanged (CDP mouse).
+    await f.provider.act(guestId, await target(f), "click");
+    expect(f.debug.sendCommand.mock.calls.some(([method]) => method === "Input.dispatchMouseEvent")).toBe(true);
+    // A legacy page that cannot take input: no keys are dispatched.
+    const ref = await target(f); keys.length = 0;
+    f.ensureVisible.mockRejectedValueOnce(Object.assign(Error(), { code: "target_hidden" }));
+    await expect(f.provider.action(guestId, { kind: "press", ref, key: "ArrowUp" })).rejects.toMatchObject({ code: "unsupported_operation", reason: "legacy_tab_layout_unavailable" });
+    expect(keys).toEqual([]);
+    // With the app's focus on the page: CDP keys as before, the host keyboard is not asked for.
+    keyboardFocused.mockResolvedValue(true); hostKeyboard.mockClear();
+    await f.provider.action(guestId, { kind: "press", ref: await target(f), key: "ArrowUp" });
+    expect(hostKeyboard).not.toHaveBeenCalled();
+    expect(f.debug.sendCommand).toHaveBeenCalledWith("Input.dispatchKeyEvent", expect.objectContaining({ key: "ArrowUp", type: "keyDown" }));
+    f.provider.dispose();
+  });
+  it.each(["fill", "press"] as const)("never falls back to CDP if the chosen guest keyboard disappears during legacy %s", async kind => {
+    const keyboard = { key: vi.fn(), insertText: vi.fn() };
+    const hostKeyboard = vi.fn(() => undefined as typeof keyboard | undefined).mockReturnValueOnce(keyboard);
+    const f = fixture({ keyboardFocused: async () => false, hostKeyboard });
+    await f.provider.grant(guestId);
+    const ref = await target(f);
+    const action = kind === "fill" ? { kind, ref, text: "hello" } : { kind, ref, key: "Enter" };
+    await expect(f.provider.action(guestId, action)).rejects.toMatchObject({ code: "unsupported_operation" });
+    expect(hostKeyboard).toHaveBeenCalledTimes(2);
+    expect(keyboard.key).not.toHaveBeenCalled();
+    expect(keyboard.insertText).not.toHaveBeenCalled();
+    expect(f.debug.sendCommand.mock.calls.some(([method]) => method === "DOM.focus" || method.startsWith("Input."))).toBe(false);
+    f.provider.dispose();
+  });
+  it.each(["app-keyboard", "guest-keyboard"] as const)("route B sends the agent's keys without waiting for %s", async kind => {
+    vi.useFakeTimers();
+    const keys: unknown[] = [];
+    let f!: ReturnType<typeof fixture>;
+    const hostKeyboard = vi.fn(() => ({ key: (spec: unknown) => { keys.push(spec); f.debug.seen = true; }, insertText: async () => {} }));
+    f = fixture({ keyboardFocused: async () => false, hostKeyboard }); await f.provider.grant(guestId);
+    const ref = await target(f);
+    f.provider.ownerActivity(guestId, kind);
+    const press = f.provider.action(guestId, { kind: "press", ref, key: "ArrowDown" }, { deadline: Date.now() + 500 });
+    await vi.advanceTimersByTimeAsync(300); await press;
+    expect(keys).toEqual([{ key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 }]);
+    f.provider.dispose(); await vi.advanceTimersByTimeAsync(0);
+  });
   it("keeps the plain refusal when main did not ask the owner (no lease, background carrier)", async () => {
-    const keyboardFocused = vi.fn(async () => false), needsShow = vi.fn(() => false);
-    const f = fixture({ keyboardFocused, needsShow }); await f.provider.grant(guestId); const ref = await target(f);
+    const keyboardFocused = vi.fn(async () => false);
+    const f = fixture({ keyboardFocused }); await f.provider.grant(guestId); const ref = await target(f);
     const error = await f.provider.act(guestId, ref, "fill", "hello").catch(reason => reason);
     expect(error).toMatchObject({ code: "unsupported_operation" }); expect(error.reason).toBeUndefined();
     f.provider.dispose();
@@ -501,13 +755,13 @@ describe("agent action cursor feedback", () => {
     await vi.advanceTimersByTimeAsync(200); await expect(click).resolves.toMatchObject({ status: "dispatched" });
     expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(true); f.provider.dispose();
   });
-  it("finishes the owner-typing quiet wait before rechecking target coordinates", async () => {
+  it("rechecks target coordinates after cursor movement even when the owner is typing", async () => {
     vi.useFakeTimers(); const f = fixture({ cursorMoveMs: 160 }); let moved = false;
     position(f, () => moved ? { ...rectPosition, x: 100 } : rectPosition);
     await f.provider.grant(guestId); const ref = await target(f);
     const rejected = expect(f.provider.act(guestId, ref, "click")).rejects.toMatchObject({ code: "not_actionable" });
     await until(() => f.provider.cursorView(guestId)?.phase === "move"); f.provider.ownerActivity(undefined, "app-keyboard");
-    await vi.advanceTimersByTimeAsync(200); moved = true; await vi.advanceTimersByTimeAsync(1300); await rejected;
+    await vi.advanceTimersByTimeAsync(80); moved = true; await vi.advanceTimersByTimeAsync(100); await rejected;
     expect(f.debug.sendCommand.mock.calls.some(([method]) => method.startsWith("Input."))).toBe(false); f.provider.dispose();
   });
   it("rechecks target geometry after movement and refuses a moved target", async () => {
@@ -528,7 +782,7 @@ describe("send gate description", () => {
     f.debug.handler = (method, params) => method === "Runtime.callFunctionOn" && String(params.functionDeclaration).includes("formTextFields")
       ? { result: { value: { tag: "input", type: "text", domRole: null, editable: true, formOwner: true, formHasSubmit: true, formTextFields: 1 } } }
       : method === "Accessibility.getPartialAXTree" ? { nodes: [{ nodeId: "2", backendDOMNodeId: 2, role: { value: "textbox" }, name: { value: "Message" } }] } : undefined;
-    f.provider.ownerActivity(guestId, "app-keyboard"); // a write would refuse: the typing quiet outlasts its deadline
+    f.provider.ownerActivity(guestId, "app-keyboard");
     const before = f.debug.sendCommand.mock.calls.length, visibility = f.ensureVisible.mock.calls.length;
     await expect(f.provider.describeCommit(guestId, { kind: "press", ref, key: "Enter" }, { deadline: Date.now() + 800 })).resolves.toEqual({
       tag: "input", type: "text", role: "textbox", name: "Message", editable: true, formOwner: true, formHasSubmit: true, formTextFields: 1 });
@@ -543,7 +797,7 @@ describe("send gate description", () => {
   it("a hidden card refuses the description as it would refuse the action", async () => {
     const f = fixture(); await f.provider.grant(guestId); const ref = await target(f);
     f.ensureVisible.mockRejectedValue(Object.assign(Error(), { code: "target_hidden" }));
-    await expect(f.provider.describeCommit(guestId, { kind: "click", ref })).rejects.toMatchObject({ code: "target_hidden" });
+    await expect(f.provider.describeCommit(guestId, { kind: "click", ref })).rejects.toMatchObject({ code: "unsupported_operation" });
     expect(f.debug.sendCommand).not.toHaveBeenCalledWith("Emulation.setDeviceMetricsOverride", expect.anything());
     f.provider.dispose();
   });

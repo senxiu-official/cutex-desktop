@@ -21,6 +21,38 @@ const failedTurn = {
 };
 
 describe("failed turns", () => {
+  it("keeps a terminal classification through a message-less completion, ignores retry notices and clears it on success", () => {
+    const state = timelineFromThreadRead({ thread: { id: "th", turns: [] } });
+    const error = { failureKind: "insufficient_balance", message: "provider response" };
+    applyEvent(state, native("turn/started", { turn: { id: "t1", status: "inProgress" } }));
+    applyEvent(state, native("error", { turnId: "t1", willRetry: true, error }));
+    expect(state.turns[0]?.failureKind).toBeFalsy();
+    applyEvent(state, native("error", { turnId: "t1", willRetry: false, error }));
+    expect(turnErrorPlacement(["t1"], state.turns).get(0)?.[0]?.status).toBe("inProgress");
+    expect(state.activeTurnId).toBe("t1");
+    applyEvent(state, native("turn/completed", { turn: { id: "t1", status: "failed" } }));
+    expect(state.turns[0]?.failureKind).toBe("insufficient_balance");
+    applyEvent(state, native("turn/completed", { turn: { id: "t1", status: "completed" } }));
+    expect(state.turns[0]?.failureKind).toBeNull();
+  });
+
+  it.each(["auth_invalid", "insufficient_balance", "quota", "provider_refused", "region_blocked", "rate_limited",
+    "provider_busy", "network", "model_not_found", "runtime_error", "future_kind"])("matches history and terminal live errors for %s", failureKind => {
+    const turn = { ...failedTurn, error: { failureKind } };
+    const history = timelineFromThreadRead({ thread: { turns: [turn] } });
+    const live = timelineFromThreadRead({ thread: { turns: [] } });
+    applyEvent(live, native("turn/completed", { turn }));
+    expect(history.turns[0]?.failureKind).toBe(failureKind === "future_kind" ? "unknown" : failureKind);
+    expect(live.turns[0]?.failureKind).toBe(history.turns[0]?.failureKind);
+    expect(turnErrorPlacement(["t1"], live.turns).get(0)).toHaveLength(1);
+  });
+  it("understands legacy 401 and respects a new explicit refusal over a legacy unauthorized code", () => {
+    const turns = [{ message: "unexpected status 401 Unauthorized" }, { failureKind: "provider_refused", codexErrorInfo: "unauthorized" },
+      { failureKind: ["auth_invalid"] }, { message: "file 401 not found" }].map((error, id) => ({ ...failedTurn, id: String(id), error }));
+    const history = timelineFromThreadRead({ thread: { turns } });
+    expect(history.turns.map(t => t.failureKind)).toEqual(["auth_invalid", "provider_refused", "unknown", null]);
+    expect(history.turns[0]?.failureStatus).toBe(401);
+  });
   it("keeps turn.error from turn/completed (live) so a failed first message is visible", () => {
     const state = timelineFromThreadRead({ thread: { id: "th", turns: [] } });
     applyEvent(state, native("turn/started", { threadId: "th", turn: { id: "t1", status: "inProgress", startedAt: 100, items: [] } }));

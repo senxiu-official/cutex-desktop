@@ -10,9 +10,10 @@ describe("migrateRunningAgents", () => {
     expect(migrateRunningAgents("bogus", RUNNING_AGENTS_REV)).toBe("compact");
   });
 
-  it("the old default (avatars) saved before the rev switches once", () => {
-    expect(migrateRunningAgents("avatars", undefined)).toBe("compact");
-    expect(migrateRunningAgents("avatars", 0)).toBe("compact");
+  // Public-release defaults audit (2026-12-21): an unmarked value may be a choice; upgrades never change it.
+  it("the old default (avatars) saved before the rev is kept", () => {
+    expect(migrateRunningAgents("avatars", undefined)).toBe("avatars");
+    expect(migrateRunningAgents("avatars", 0)).toBe("avatars");
   });
 
   it("other choices are kept", () => {

@@ -11,6 +11,7 @@ import { asCrossHost, newerCrossHost, type CrossHost } from "../../../../shared/
 import type { MessageSettlement } from "@cutex-desktop/protocol";
 import { noteDiagnostics, type NoteDiagnostics } from "../inputLedger/noteDelivery";
 import { MESSAGE_SETTLEMENT_EVENT, mergeMessageSettlement, readMessageSettlement } from "../../../../shared/messageSettlement";
+import { PEER_ID } from "../../../../shared/peers";
 
 /** The capability that turns all of this on (`agentMessagesV2` in cutex MANAGEMENT_FEATURES). */
 export const AGENT_MESSAGES_V2 = "agent-messages-v2";
@@ -371,6 +372,55 @@ export function wakeableNotes(rows: AgentMessageRecord[]): number {
   return rows.filter((m) => m.state === "pending" && m.kind === "note").length;
 }
 
+// ---------- received cross-host note (native item) ----------
+
+/** cutex `agent_bus::peer_tell` SOURCE_ID / EVENT_TYPE: the frame of every cross-host tell. */
+export const PEER_SOURCE_ID = "cutex-peers";
+export const PEER_EVENT_TYPE = "peer_message";
+const PEER_SENDER = /^(.+) \(an agent on another host, ([^;()]+); its id there: ([^\s()]+)\)$/;
+
+/**
+ * The remote agent of a received cross-host note (owner 2026-12-29: it showed as Cutex 系统 · 只能回复). cutex frames
+ * every peer tell as a service input — `source {kind: service, id: cutex-peers}`, event `peer_message`, no
+ * agent-message view (cutex app_server/bus_bridge_external.rs) — and names the sender only in the header it writes
+ * (agent_bus/peer_tell.rs model_text): `Sender: <name>@<host> (an agent on another host, <host>; its id there: <id>)`.
+ * All three must hold; anything else from cutex-peers (a link change, a reconnect) stays a system notice. Null otherwise.
+ */
+export function peerTellSender(source: { kind?: unknown; id?: unknown } | null | undefined, eventType: string | null | undefined, envelope: AgentEnvelope | null | undefined): { label: string; host: string; id: string } | null {
+  if (!isPeerSource(source) || eventType !== PEER_EVENT_TYPE || !envelope?.sender) return null;
+  const m = PEER_SENDER.exec(envelope.sender);
+  return m ? { label: m[1]!.trim(), host: m[2]!.trim(), id: m[3]! } : null;
+}
+
+/** cutex's own cutex-peers service frame (an agent cannot write a service source). */
+export const isPeerSource = (source: { kind?: unknown; id?: unknown } | null | undefined): boolean =>
+  source?.kind === "service" && source.id === PEER_SOURCE_ID;
+
+/** The Claude runtime's view of a cross-host note (cutex agent_bus/peer_tell.rs `view`, built from validated facts). */
+export const PEER_VIEW_SCHEMA = "cutex.peer-message.v1";
+
+export interface PeerViewFacts { label: string; host: string; id: string; deliveryMode: string | null; kind: DeliveryKind | null; body: string | null; bodyTruncated: boolean; downgraded: boolean }
+
+/** The facts of a `cutex.peer-message.v1` view (the Claude runtime always sends one; review 47c19a56d P1). Null when
+ *  it lacks the sender, id or host. */
+export function peerViewFacts(data: Record<string, unknown>): PeerViewFacts | null {
+  const label = str(data.senderName), host = str(data.host), id = str(data.senderId);
+  if (!label || !host || !id) return null;
+  const deliveryMode = str(data.deliveryMode);
+  return { label, host, id, deliveryMode, kind: deliveryKindOf(data.deliveryKind, deliveryMode), body: typeof data.body === "string" ? data.body : null,
+    bodyTruncated: data.bodyTruncated === true, downgraded: data.wakeDowngraded === true };
+}
+
+/**
+ * How a remote agent's name reads: cutex writes `<name>@<host>`. A name that itself holds an `@` (`editor@west`) would
+ * read `editor@west@remote` and pass for another agent (review 47c19a56d P3-2): then the host stands apart, `editor@west (remote)`.
+ */
+export function peerDisplayName(label: string, host: string): string {
+  const suffix = `@${host}`;
+  const name = label.endsWith(suffix) ? label.slice(0, -suffix.length) : label;
+  return name && !name.includes("@") ? `${name}${suffix}` : `${name || label} (${host})`;
+}
+
 // ---------- received envelope (the model text's structured header) ----------
 
 /** What the structured `Sender:` header (and the v2 view) says about a received agent message. */
@@ -382,6 +432,17 @@ export interface AgentEnvelope {
   kind: DeliveryKind | null;
   bodyTruncated: boolean;
   downgraded: boolean;
+}
+
+/** Read the ID from a verified peer tell's service header. The payload never supplies its origin. */
+export function peerInstanceFromOrigin(text: string, host: string): string | null {
+  const header = splitEnvelopeText(text);
+  const origin = header?.type === "MESSAGE" ? header.fields.Origin : null;
+  const prefix = `${host} (`;
+  const suffix = "). Paths and ids in this note refer to that host, not this machine.";
+  if (!origin?.startsWith(prefix) || !origin.endsWith(suffix)) return null;
+  const id = origin.slice(prefix.length, -suffix.length);
+  return PEER_ID.test(id) ? id : null;
 }
 
 const HEADER = /^Message Type: ([^\n]*)\n((?:[A-Za-z][A-Za-z ]*:[^\n]*\n)*?)Payload:\n/;

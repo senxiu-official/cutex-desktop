@@ -9,7 +9,7 @@
 #
 #   --packs DIR          build.mjs output (<id>-<version>.tar.gz + .pack.json)
 #   --dir WORK           working directory (previous index, new index, verification downloads)
-#   --owner / --repo     the GitHub repository (default senxiu-official / cutex-desktop)
+#   --owner / --repo     the GitHub repository (default senxiu-official / tethys-une)
 #   --key FILE           minisign secret key (default ~/.minisign/minisign.key)
 #   --password-env NAME  non-interactive: the passphrase is in environment variable NAME; it is copied,
 #                        NAME is unset (no child inherits it) and the passphrase reaches `minisign -S` on
@@ -34,7 +34,7 @@ set -euo pipefail
 TAG=modules-release
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 root="$(cd "$here/../.." && pwd -P)"
-packs="" dir="" owner="senxiu-official" repo_name="cutex-desktop" key="$HOME/.minisign/minisign.key" password_env="" pubkey_file="$here/cutex-release.pub" upload=0
+packs="" dir="" owner="senxiu-official" repo_name="tethys-une" key="$HOME/.minisign/minisign.key" password_env="" pubkey_file="$here/cutex-release.pub" upload=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --packs) packs="$2"; shift 2 ;;
@@ -67,11 +67,17 @@ if [ -n "$password_env" ]; then
   have_password=1
   unset "$password_env"
 fi
+# minisign_path FILE: the path to give `minisign -S`. minisign writes that path's base name into the
+# trusted comment (`file:<name>`), which the desktop requires to be the asset name; the Windows
+# minisign.exe splits at backslashes only, so under Git Bash (cygpath present) the path goes in Windows form.
+minisign_path() { if command -v cygpath > /dev/null 2>&1; then cygpath -w "$1"; else printf '%s\n' "$1"; fi; }
 minisign_sign() {
+  local files=() f
+  for f in "$@"; do files+=("$(minisign_path "$f")"); done
   if [ "$have_password" = 1 ]; then
-    ( trap '' PIPE; printf '%s\n' "$password" 2> /dev/null || true ) | minisign -S -s "$key" -m "$@"
+    ( trap '' PIPE; printf '%s\n' "$password" 2> /dev/null || true ) | minisign -S -s "$key" -m "${files[@]}"
   else
-    minisign -S -s "$key" -m "$@"
+    minisign -S -s "$key" -m "${files[@]}"
   fi
 }
 # minisign_verify FILE [SIG]: verifies with the release key and requires the trusted comment to name

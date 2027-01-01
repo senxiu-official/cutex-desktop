@@ -8,6 +8,7 @@ import { ProfileMentionChip } from "./ProfileMentionChip";
 import { ProjectMentionChip } from "./ProjectMentionChip";
 import { agentMentionEditorValue, ARTIFACT_CHIPS, atomicMentionSelection as atomicSelection, readMentionSelection, writeMentionSelection,
   type MentionSelection } from "../lib/agentMentionEditor";
+import { copyMentionText } from "../lib/mentionWire";
 import { ArtifactMentionChip } from "./ArtifactMentionChip";
 import { AgentMentionChip } from "./AgentMentionChip";
 
@@ -254,7 +255,7 @@ export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentio
     const range = selection();
     if (range.start === range.end) return;
     event.preventDefault();
-    event.clipboardData.setData("text/plain", current.current.slice(range.start, range.end));
+    event.clipboardData.setData("text/plain", copyMentionText(current.current, hostId, range, artifacts.current));
     if (cut) replaceSelection("");
   }
   return <div {...attributes} ref={element} role={attributes.role ?? "textbox"} aria-multiline="true"
@@ -295,7 +296,7 @@ export const AgentMentionInput = forwardRef<AgentMentionInputHandle, AgentMentio
     onCut={event => { attributes.onCut?.(event); if (!event.defaultPrevented) copy(event, true); }}
     onDrop={event => { attributes.onDrop?.(event); event.preventDefault(); }}>
     {portals.map(({ host, token }) => createPortal(<>
-      {token.kind === "agent" ? <AgentMentionChip id={token.id} name={token.name} interactive={false} />
+      {token.kind === "agent" ? <AgentMentionChip id={token.id} name={token.name} host={token.host} instanceId={token.instanceId} hostId={hostId} raw={token.raw} interactive={false} />
         : token.kind === "project" ? <ProjectMentionChip token={token} hostId={hostId} />
         : token.kind === "artifact" ? <ArtifactMentionChip token={token} />
         : <ProfileMentionChip token={token} hostId={hostId} />}

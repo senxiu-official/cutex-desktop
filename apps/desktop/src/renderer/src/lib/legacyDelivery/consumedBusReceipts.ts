@@ -17,7 +17,9 @@ export function consumedBusReceiptIds(items: readonly AdmissionNextStep[], timel
   if (!candidates.size) return consumed;
   const completed = new Map(timeline.turns.filter(turn => turn.status === "completed").map(turn => [turn.id, turn]));
   for (const entry of timeline.entries.values()) {
-    if (entry.kind === "received" && candidates.has(entry.id) && completed.get(entry.turnId)?.entryIds.includes(entry.id)) consumed.add(entry.id);
+    if (entry.kind !== "received" || !completed.get(entry.turnId)?.entryIds.includes(entry.id)) continue;
+    // ACP items carry the bus id as messageId (their own id is `<turn>:external:<n>`).
+    for (const id of [entry.id, entry.messageId]) if (id && candidates.has(id)) consumed.add(id);
   }
   return consumed;
 }

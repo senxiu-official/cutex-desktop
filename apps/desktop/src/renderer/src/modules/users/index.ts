@@ -20,6 +20,7 @@ import { startRelayEnrollmentWatch } from "./relayEnrollStore";
 const UsersPeoplePart = lazyPage(() => import("./UsersPage").then((m) => m.UsersPeoplePart));
 const UsersDevicesPart = lazyPage(() => import("./UsersPage").then((m) => m.UsersDevicesPart));
 const UsersAllDevicesPart = lazyPage(() => import("./UsersPage").then((m) => m.UsersAllDevicesPart));
+const UsersAllPart = lazyPage(() => import("./UsersPage").then((m) => m.UsersAllPart));
 const UsersPeersPart = lazyPage(() => import("./UsersPage").then((m) => m.UsersPeersPart));
 
 export default defineModule({
@@ -61,11 +62,20 @@ export default defineModule({
         sections: [{ anchor: "users-all-devices", titleKey: "shell.access.sub.devices" }],
         Section: UsersAllDevicesPart,
       },
+      // 用户 in full (long lists batch 2, owner 2026-12-19): the host page's card shows five.
+      {
+        id: "users.all",
+        page: "access",
+        order: 112,
+        titleKey: "users.list",
+        sections: [{ anchor: "users-all", titleKey: "users.allTitle", keywords: ["users.list", "users.grant", "users.alias"] }],
+        Section: UsersAllPart,
+      },
       {
         id: "users.peers",
-        page: "access",
-        // After 互联's own cards (peers.access, 200): which user each linked host belongs to.
-        order: 250,
+        // On 协作 › 跨主机设置 after the records (peers.access): which user each linked host belongs to.
+        page: "collab",
+        order: 152,
         titleKey: "users.peers",
         requires: { capabilities: [PEERS_FEATURE] },
         sections: [{ anchor: PEERS_ANCHOR, titleKey: "users.peers", keywords: ["users.peers.hint", "users.peers.manage"] }],

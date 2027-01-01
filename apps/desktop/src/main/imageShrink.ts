@@ -1,4 +1,4 @@
-// Main-side image fitting for files main reads itself (the composer's 选择图片 dialog, 启动页立绘 import): the same
+// Main-side image fitting for files main reads itself (the composer's 选择图片 dialog): the same
 // rule as the renderer's lib/imageFit.ts (owner 2026-12-02: shrink instead of refusing) with Electron's nativeImage.
 // Longest edge first, then JPEG quality steps (PNG for a picture with transparency, or when the destination needs PNG),
 // then smaller again. `decode` is nativeImage.createFromBuffer, injected so this stays testable.

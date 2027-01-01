@@ -8,10 +8,11 @@ import { useI18n, type MessageKey } from "../../../i18n";
 import { migrateOlderProjectsAfter, OLDER_PROJECTS_AFTER } from "../../../lib/rosterTiers";
 import { PROJECT_SEPARATIONS } from "../../../lib/projectSeparation";
 import { STATUS_CHIPS } from "../../../lib/statusChips";
-import { SIDEBAR_LAYOUTS, SYSTEM_ROW_STYLES, setUiPref, uiPrefDefault, useUiPrefs, type ProjectIconStyle, type UiPrefs } from "../../../lib/prefs";
+import { SIDEBAR_BOTTOMS, SIDEBAR_LAYOUTS, SYSTEM_ROW_STYLES, setUiPref, uiPrefDefault, useUiPrefs, type UiPrefs } from "../../../lib/prefs";
 import { RUNNING_AGENTS } from "../../../lib/runningAgentsPref";
 import { settingsAnchorId } from "../../../lib/settingsNav";
 import { AppearanceNumberRow } from "../AppearanceRows";
+import { SidebarBottomSketch } from "../SidebarBottomSketch";
 import { Button, ResetButton, Section, Segmented, Select, SettingRow, Toggle, TextLink, SettingsGroup } from "../Form";
 
 /**
@@ -103,6 +104,9 @@ export function SidebarAgentRowsCard() {
           onChange={(v) => setUiPref("statusChips", v)}
         />
       </SettingRow>
+      <SettingRow agents="none" source="local" label={t("appearance.ownerRunRing")} info={t("appearance.ownerRunRingHint")} reset={prefReset(ui, "ownerRunRing")}>
+        <Toggle checked={ui.ownerRunRing} onChange={(v) => setUiPref("ownerRunRing", v)} />
+      </SettingRow>
       <SettingRow agents="none" source="local" label={t("appearance.rowPreview")} reset={prefReset(ui, "rowPreview")}>
         <Segmented
           value={ui.rowPreview}
@@ -119,16 +123,6 @@ export function SidebarStyleCard() {
   const ui = useUiPrefs();
   return (
     <Section id={settingsAnchorId("sidebarStyle")} title={t("appearance.sidebar.style")}>
-      {/* Project icons everywhere (components/ProjectBadge): 淡底色 tile or 线条 glyph only, same box. */}
-      <SettingRow agents="none" source="local" label={t("appearance.projectIconStyle")} hint={t("appearance.projectIconStyleHint")} reset={prefReset(ui, "projectIconStyle")}>
-        <Segmented
-          label={t("appearance.projectIconStyle")}
-          value={ui.projectIconStyle}
-          options={(["tint", "line"] as ProjectIconStyle[]).map((v) => ({ value: v, label: t(`appearance.projectIconStyle.${v}` as MessageKey) }))}
-          onChange={(v) => setUiPref("projectIconStyle", v)}
-        />
-      </SettingRow>
-      {/* 项目颜色 (owner 2026-10-18): one choice, right under the icon style (both are about the project colour). */}
       <SettingRow agents="none" source="local" label={t("appearance.projectSeparation")} info={t("appearance.projectSeparationHint")} reset={prefReset(ui, "projectSeparation")}>
         <Select
           value={ui.projectSeparation}
@@ -143,6 +137,21 @@ export function SidebarStyleCard() {
           value={ui.systemRows}
           options={SYSTEM_ROW_STYLES.map((v) => ({ value: v, label: t(`appearance.systemRows.${v}` as MessageKey) }))}
           onChange={(v) => setUiPref("systemRows", v)}
+        />
+      </SettingRow>
+      {/* 侧栏底部 (owner 2026-12-05): 未分组 / 更早的项目 / 独立智能体 / 快速对话 apart, merged, or one compact row. */}
+      <SettingRow
+        agents="none"
+        source="local"
+        label={t("appearance.sidebarBottom")}
+        info={t("appearance.sidebarBottomInfo").split("\n").map((line) => <span key={line} className="block">{line}</span>)}
+        reset={prefReset(ui, "sidebarBottom")}
+      >
+        <Segmented
+          label={t("appearance.sidebarBottom")}
+          value={ui.sidebarBottom}
+          options={SIDEBAR_BOTTOMS.map((v) => ({ value: v, label: t(`appearance.sidebarBottom.${v}` as MessageKey), title: t(`appearance.sidebarBottom.${v}Tip` as MessageKey), icon: <SidebarBottomSketch mode={v} /> }))}
+          onChange={(v) => setUiPref("sidebarBottom", v)}
         />
       </SettingRow>
       <AppearanceNumberRow field="sidebarWidth" label="appearance.sidebarWidth" hint="appearance.sidebarWidthHint" unit="px" step={4} />

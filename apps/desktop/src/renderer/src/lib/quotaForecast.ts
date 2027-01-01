@@ -10,7 +10,7 @@ import type { QuotaForecastWire, QuotaHistory, QuotaSnapshot } from "../../../sh
 import { USAGE_LEDGER_FEATURE } from "../../../shared/quotaAttribution";
 import { translate } from "../i18n";
 import { featuresOf, hostApi, useApp } from "../store";
-import { observedClock } from "./quota";
+import { fillColor, observedClock, type QuotaView } from "./quota";
 
 const HOUR = 3600;
 /** Short windows: look back one hour; at least 10 minutes between the first and the last point. */
@@ -135,11 +135,35 @@ export function forecastText(f: QuotaForecast, now = Date.now()): string {
   return translate(key, { at, reset: f.resetAt ? forecastClock(f.resetAt, now) : "" });
 }
 
+/**
+ * The forecast as a short conclusion for the quota popover's row (owner 2026-12-18, direction A): 「约 周日 22:26 用完」,
+ * 「够用到重置」, 「本周够用」, 「已用完」; what it is based on (「按过去 3 天的日均…」) is forecastText, in the tooltip.
+ */
+export function forecastShort(f: QuotaForecast, now = Date.now()): string {
+  if (f.kind === "unknown") return translate("quota.forecast.short.unknown");
+  if (f.kind === "empty") return translate("quota.forecast.emptyNoReset");
+  if (f.kind === "lasts") return translate(f.span === "week" ? "quota.forecast.weekOk" : "quota.forecast.short.lasts");
+  return translate("quota.forecast.short.runsOut", { at: forecastClock(f.at, now) });
+}
+
 /** Tone of the forecast line: danger when empty or out within 30 minutes, warn when out before the reset. */
 export function forecastTone(f: QuotaForecast, now = Date.now() / 1000): "danger" | "warn" | "muted" {
   if (f.kind === "empty") return "danger";
   if (f.kind !== "runsOut") return "muted";
   return f.at - now <= 30 * 60 ? "danger" : "warn";
+}
+
+/**
+ * A quota bar's / ring's colour with its forecast (owner 2026-12-21: the bars have colour again, and the bar says what
+ * the forecast line under it says): accent normally, warn when the forecast runs out before the reset, danger when it
+ * runs out within 30 minutes or the window is nearly used up. Without a forecast, by what is left (fillColor).
+ */
+export function quotaBarColor(fill: number, view: QuotaView, forecast: QuotaForecast | null, now = Date.now() / 1000): string {
+  const level = fillColor(fill, view);
+  if (!forecast) return level;
+  const tone = forecastTone(forecast, now);
+  if (tone === "danger" || level === "var(--danger)") return "var(--danger)";
+  return tone === "warn" ? "var(--warn)" : "var(--accent)";
 }
 
 // ---------- the history (one read per host + profile, cached a few minutes) ----------
@@ -174,6 +198,55 @@ export function loadQuotaHistory(hostId: string, profile: string, read: (q: { pr
   return pending;
 }
 
+/** 额度变化 (lib/quotaTrend): one read of the last `days` local days (cutex allows up to 366 per request), cached
+ *  like the forecast's; a fresh answer also stands in for the forecast's 4-day read (no second request). */
+const trendCache = new Map<string, { at: number; snapshots: QuotaSnapshot[] | null; pending?: Promise<QuotaSnapshot[] | null> }>();
+
+export function loadQuotaTrendHistory(hostId: string, profile: string, days: number, read: (q: { profile: string; from: string; to: string }) => Promise<QuotaHistory | null>, now = Date.now()): Promise<QuotaSnapshot[] | null> {
+  const key = `${hostId}
+${profile}
+${days}`;
+  const hit = trendCache.get(key);
+  if (hit?.pending) return hit.pending;
+  if (hit && now - hit.at < HISTORY_TTL_MS) return Promise.resolve(hit.snapshots);
+  const pending = Promise.resolve()
+    .then(() => read({ profile, from: localDay(now - (days - 1) * 24 * HOUR * 1000), to: localDay(now) }))
+    .then((r) => r?.snapshots ?? null)
+    .catch(() => null)
+    .then((snapshots) => {
+      const at = Date.now();
+      trendCache.set(key, { at, snapshots });
+      const forecastKey = `${hostId}
+${profile}`;
+      const since = (now - 4 * 24 * HOUR * 1000) / 1000;
+      if (snapshots && days >= 4 && !cache.get(forecastKey)?.pending) cache.set(forecastKey, { at, snapshots: snapshots.filter((s) => s.ts >= since - 24 * HOUR) });
+      return snapshots;
+    });
+  trendCache.set(key, { at: hit?.at ?? 0, snapshots: hit?.snapshots ?? null, pending });
+  return pending;
+}
+
+export function cachedQuotaTrendHistory(hostId: string, profile: string, days: number): QuotaSnapshot[] | null {
+  return trendCache.get(`${hostId}
+${profile}
+${days}`)?.snapshots ?? null;
+}
+
+/** 额度变化's history (capability `usage-ledger`): read once when shown; undefined while loading, null without the route. */
+export function useQuotaTrendHistory(hostId: string, profile: string, days: number, enabled: boolean): QuotaSnapshot[] | null | undefined {
+  const [snapshots, setSnapshots] = useState<QuotaSnapshot[] | null | undefined>(() => cachedQuotaTrendHistory(hostId, profile, days) ?? undefined);
+  useEffect(() => {
+    if (!enabled) return setSnapshots(null);
+    let live = true;
+    setSnapshots(cachedQuotaTrendHistory(hostId, profile, days) ?? undefined);
+    void loadQuotaTrendHistory(hostId, profile, days, (q) => hostApi(hostId).quotaHistory(q)).then((s) => live && setSnapshots(s));
+    return () => {
+      live = false;
+    };
+  }, [hostId, profile, days, enabled]);
+  return snapshots;
+}
+
 /** The cached snapshots without reading (null = none yet). */
 export function cachedQuotaHistory(hostId: string, profile: string): QuotaSnapshot[] | null {
   return cache.get(`${hostId}\n${profile}`)?.snapshots ?? null;
@@ -182,6 +255,7 @@ export function cachedQuotaHistory(hostId: string, profile: string): QuotaSnapsh
 /** Tests only. */
 export function clearQuotaHistoryCache(): void {
   cache.clear();
+  trendCache.clear();
 }
 
 /**

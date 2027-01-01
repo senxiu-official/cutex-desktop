@@ -25,6 +25,7 @@ vi.mock("../src/renderer/src/modules/TimelineOutlet", async () => {
 
 import { PlainToolRow } from "../src/renderer/src/components/PlainToolRow";
 import { WorkGroup } from "../src/renderer/src/components/WorkGroup";
+import { PaChatContext } from "../src/renderer/src/lib/paChatContext";
 import { diffCounts, summarize, type StepEntry, type ToolEntry } from "../src/renderer/src/lib/workGroups";
 import type { RawItem } from "../src/renderer/src/lib/timeline";
 
@@ -124,6 +125,31 @@ describe("the work group header follows its last tool", () => {
     expect(el.querySelector("button")!.textContent).toContain('work.failed:{"n":1}');
     expect(el.querySelectorAll("[data-tool-row]")).toHaveLength(0);
     expect(el.textContent).not.toContain("exit 2");
+  });
+  it.each([false, true])("counts one failed browser file operation alongside an unknown result (PA=%s)", (pa) => {
+    const denied: ToolEntry = {
+      kind: "tool", id: "denied", turnId: "t1",
+      item: {
+        id: "denied", type: "mcpToolCall", server: "cutex", tool: "browser_files", status: "failed",
+        arguments: { mode: "set" },
+        result: { isError: true, content: [{ type: "text", text: '{"error":{"code":"permission_denied"}}' }] },
+      },
+    };
+    const unknown: ToolEntry = {
+      kind: "tool", id: "unknown", turnId: "t1",
+      item: {
+        id: "unknown", type: "dynamicToolCall", namespace: "claude", tool: "browser", status: "failed",
+        arguments: JSON.stringify({ command: "files", args: { mode: "cancelDownload" } }),
+        contentItems: [{ type: "inputText", text: '{"error":{"code":"outcome_unknown"}}' }],
+      },
+    };
+    const steps = [denied, unknown];
+    const group = createElement(WorkGroup, { steps, open: false, summary: summarize(steps), sessionId: "s1" });
+    const markup = renderToStaticMarkup(createElement(PaChatContext.Provider, { value: pa }, group));
+    const header = dom(markup).querySelector("button")!;
+    expect(header.textContent).toContain('work.failed:{"n":1}');
+    expect(header.textContent).not.toContain('work.failed:{"n":2}');
+    expect(header.querySelector(".lucide-x, .lucide-check")).toBeNull();
   });
   it("a running tail: the spinner and its live step on the header, earlier failed rows folded", () => {
     const el = render([step("failed", "failed", 1), step("running", "inProgress", 0)], true);

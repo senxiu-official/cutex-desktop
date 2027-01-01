@@ -20,7 +20,7 @@ Only the latest public release is supported with fixes.
 Cutex Desktop is a client for the cutex daemon, built for one person (or a few people who trust each
 other) running agents on machines they own.
 
-- **The daemon owns the state.** Agents, sessions, projects, Profiles and their credentials live in
+- **The daemon owns the state.** Agents, sessions, projects, accounts and their credentials live in
   cutex on each host. The desktop keeps no business state of its own and reaches files, diffs and
   terminals only through the daemon's API, locally or on a remote host.
 - **Tokens stay in the Electron main process.** The renderer talks to main through a narrow preload
@@ -54,4 +54,4 @@ other) running agents on machines they own.
 There is no account and no telemetry. The desktop contacts the release source (GitHub by default) to
 check for updates and to read the known-issues list; update checks can be turned off in Settings →
 Desktop updates & diagnostics. Everything else goes to your own hosts, and from there to the model
-providers you configure in your Profiles.
+providers you configure in your accounts.

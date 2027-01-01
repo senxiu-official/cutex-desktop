@@ -3,7 +3,7 @@
 // side. Shapes as GET /v2/asks returned them (src/asks/view.rs summary: `hold` as serialized, `await`, `jobs`).
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AskSummary } from "../src/shared/ipc";
 
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => vars ? `${key}(${Object.values(vars).join(",")})` : key }) }));
@@ -28,6 +28,8 @@ const waiting = (over: Partial<AskSummary> = {}): AskSummary => ({
 });
 
 describe("delegation_await: waiting, never running", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("is 等待事件 with what it waits for, online and offline (the target coming online changes nothing)", () => {
     for (const ctx of [{ targetOffline: true }, { targetOffline: false }, {}]) {
       const status = delegationStatus(waiting(), ctx);
@@ -72,6 +74,9 @@ describe("delegation_await: waiting, never running", () => {
   });
 
   it("the status mark shows the wait instead of the old attempt's run time, the note on hover", () => {
+    // The fixture's day (the timeout is shown without the year in its own year; 2027-01-01 it gained one).
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-05T08:00:00.000Z"));
     const status = delegationStatus(waiting(), {});
     // Callers that still pass a time (the attempt's 86 s) are overridden.
     const html = renderToStaticMarkup(h(DelegationStatusMark, { status, name: "dev-jasmine", trailing: "1m" }));

@@ -84,7 +84,7 @@ describe("main: sessionSearch", () => {
   });
 
   it("is on the main and preload allow lists, nothing broader", () => {
-    for (const file of ["../src/main/index.ts", "../src/preload/index.ts"]) {
+    for (const file of ["../src/main/invokeAllowlist.ts", "../src/preload/index.ts"]) {
       const text = readFileSync(new URL(file, import.meta.url), "utf8");
       expect(text).toMatch(/"sideClose",\n\s+"sessionSearch",/);
     }

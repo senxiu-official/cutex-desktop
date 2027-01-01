@@ -4,7 +4,6 @@
 // and 「在记忆页打开」 when the files are this conversation's project memory (the host's memory `dir`).
 import { useEffect, useMemo, useState } from "react";
 import { EVENT_ICONS } from "../../lib/eventIcons";
-import { ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
 import type { ProjectMemoryView } from "../../../../shared/ipc";
 import type { RawItem } from "../../lib/timeline";
 import { changeAsDiff, countChange } from "../../lib/turnSummary";
@@ -105,10 +104,10 @@ export function MemoryEditRow({ item, items, sessionId }: { item: RawItem; sessi
     <div className="my-0.5 min-w-0 max-w-full text-xs" data-tool-row="memoryEdit" data-memory-verb={row.verb}>
       <div className="flex min-w-0 max-w-full items-center gap-1.5 text-muted">
         <button aria-expanded={open} onClick={() => userToggle(() => setOpen(!open))} className="flex min-w-0 items-center gap-1.5 hover:text-foreground">
-          {running ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : failed ? <X size={13} className="shrink-0 text-danger" /> : <EVENT_ICONS.memory size={13} className="shrink-0 text-accent" data-event-icon="memory" />}
+          {running ? <Icon name="loading" className="shrink-0 animate-spin text-accent" /> : failed ? <Icon name="close" className="shrink-0 text-danger" /> : <EVENT_ICONS.memory size={13} className="shrink-0 text-accent" data-event-icon="memory" />}
           <span className="shrink-0 font-medium">{t(VERB[row.verb])}</span>
           {labels && <span data-memory-names="" className="min-w-0 truncate text-subtle" title={title}>· {labels}</span>}
-          {open ? <ChevronDown size={13} className="shrink-0" /> : <ChevronRight size={13} className="shrink-0" />}
+          {open ? <Icon name="expand" className="shrink-0" /> : <Icon name="collapsed" className="shrink-0" />}
         </button>
         {row.files.length > 1 && <span data-memory-count="" className="shrink-0 text-subtle">· {t("projects.memoryEdit.count", { n: row.files.length })}</span>}
         {row.index && row.files.length > 0 && <span data-memory-index="" className="shrink-0 text-subtle">· {t("projects.memoryEdit.andIndex")}</span>}

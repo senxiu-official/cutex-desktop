@@ -89,6 +89,8 @@ describe("AgentOwnName", () => {
   it("says what renaming does, then renames only on the second click", async () => {
     draw();
     expect(container.textContent).toContain("Mira");
+    // At rest: renaming is its own step, not part of the dialog's 确定 (owner 2026-12-18).
+    expect(container.querySelector("[data-testid=agent-own-name-separate]")!.textContent).toBe("rename.separate");
     click(byText("rename.change"));
     // What a rename does, before applying it (no restart / quiet note; the old name stays reserved).
     expect(container.textContent).toContain("rename.factNow");

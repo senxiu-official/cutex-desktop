@@ -11,6 +11,7 @@ import { hostKey } from "./hostKeys";
 import { chipDismissed, type Dismissals } from "./needsYouDismiss";
 import { rowKey, type AgentRow } from "./sidebar";
 import type { TurnMark } from "./turnUnread";
+import type { WorkflowNeedGroup } from "./workflowStepNeeds";
 
 export interface NeedItem {
   chip: AttentionChip;
@@ -27,6 +28,8 @@ export interface NeedItem {
   /** A 个人助理 whose requests wait for the owner (lib/assistantNeeds): no agent row; opens its 请求 tab. */
   /** A 个人助理's requests (lib/assistantNeeds): the assistant and its agent (its avatar is the agent's). */
   assistant?: { assistantId: string; sessionId?: string | null };
+  /** A workflow run whose hidden steps wait for approvals (cutex r349, lib/workflowStepNeeds): no agent row. */
+  workflow?: WorkflowNeedGroup;
 }
 
 const REASONS = new Set<NeedsYouReason>(["confirm", "question", "approval", "acceptance", "review", "check", "ownerMessage", "ownerReply", "safetyBlock", "continuationPaused"]);
@@ -66,10 +69,13 @@ export interface NeedItemsInput {
   dismissals: Dismissals;
   /** A host's state when it has cross-device read state (default: lib/hostAttention). */
   stateOf?: (hostId: string) => HostAttention | null;
+  /** A host need that is the owner's to handle (default: all); a routing review its Director decides is not (lib/approvalTier). */
+  ownerNeed?: (hostId: string, need: AttentionNeed) => boolean;
 }
 
 /** Every agent that waits on the owner (needs-you, 出错; finished turns are not in it), most urgent first. */
-export function needItems({ rows, signals, needs, markOf, focus, dismissals, stateOf = attentionOn }: NeedItemsInput): NeedItem[] {
+export function needItems({ rows, signals, needs, markOf, focus, dismissals, stateOf = attentionOn, ownerNeed }: NeedItemsInput): NeedItem[] {
+  const ownedBy = (host: string, own: ReturnType<typeof needsOf>) => (ownerNeed ? { ...own, needs: own.needs.filter((n) => ownerNeed(host, n)) } : own);
   const byKey = new Map(rows.map((r) => [hostKey(r.hostId ?? focus, r.id), r]));
   const out: NeedItem[] = [];
   const listed = new Set<string>();
@@ -81,7 +87,7 @@ export function needItems({ rows, signals, needs, markOf, focus, dismissals, sta
     const state = stateOf(host);
     if (state) {
       // Not listed here (none, or all dismissed by the person): the pass below still shows what else the host holds.
-      const own = needsOf(state, chip.id);
+      const own = ownedBy(host, needsOf(state, chip.id));
       if (chip.signal === "needsYou") {
         if (!own.needs.length) continue;
         const need = needsYouOf(own.needs);
@@ -107,7 +113,7 @@ export function needItems({ rows, signals, needs, markOf, focus, dismissals, sta
     const key = hostKey(host, row.id);
     const state = stateOf(host);
     if (!state || listed.has(key)) continue;
-    const own = needsOf(state, row.id);
+    const own = ownedBy(host, needsOf(state, row.id));
     const chip: AttentionChip = { id: row.id, key: rowKey(row), ...(row.hostId !== undefined ? { hostId: row.hostId } : {}), name: row.name, signal: "needsYou", reason: null, count: 1, askId: null, at: 0 };
     if (own.needs.length) {
       const need = needsYouOf(own.needs);

@@ -8,6 +8,7 @@ import { useTargetHostId } from "../../lib/targetHost";
 import { Button, SettingsGroup } from "./Form";
 import { useOverlayRoot } from "../../lib/ownerContext";
 import { blobToDataUrl, fitImage } from "../../lib/imageFit";
+import { dialogNative } from "../../lib/dialogShell";
 
 const CROP_SOURCE_EDGE = 2048;
 const CROP_SOURCE_BYTES = 8 * 1024 * 1024;
@@ -65,7 +66,7 @@ export function ProfilePictureCrop({ file, onCancel, onConfirm }: { file: File; 
     <dialog ref={dialog} aria-labelledby={title} aria-describedby={hint}
       onCancel={(e) => { e.preventDefault(); onCancel(); }}
       onKeyDown={(e) => e.stopPropagation()}
-      className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[25rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-surface p-5 text-foreground shadow-2xl backdrop:bg-black/50">
+      className={dialogNative({ width: null, className: "w-[25rem] p-5" })}>
       <h3 id={title} className="text-sm font-semibold">{t("settings.profile.picture.crop")}</h3>
       <p id={hint} className="mt-1 text-xs text-subtle">{t("settings.profile.picture.cropHint")}</p>
       <div role="group" aria-label={t("settings.profile.picture.position")} aria-describedby={hint} tabIndex={0}

@@ -1,6 +1,7 @@
 // Pure desktop-shell logic (tray labels, close decision, prefs parsing) — used by the main process,
 // kept free of Electron imports so it is unit-testable.
 import { readMemoryHost } from "@cutex-desktop/cutex-client";
+import { APP_NAME } from "./brand";
 import { parseUpdateProxyPref } from "./proxy";
 import { DEFAULT_APP_ICON, isAppIconId } from "./appIcons";
 import type { CloseBehavior, DesktopPrefs, ShellLocale } from "./ipc";
@@ -8,6 +9,8 @@ import type { ShellTermForms, ShellTerms, ShellTermsPref } from "./ipc";
 import { DEVICE_OFF_NONE, parseDeviceOff } from "./notificationLevels";
 import { isAppLocale, isTraditionalLocale, localeFallbacks, matchAppLocale, type AppLocale } from "./locales";
 import { parseUpdateRemote, parseUpdateRemotes } from "./update";
+import { parseAlertDisplay } from "./alertDisplay";
+import { parsePopoutDisplay } from "./popoutDisplay";
 
 export const DEFAULT_PREFS: DesktopPrefs = { closeBehavior: "tray", locale: null, terms: null, updateCheckMinutes: 10, notifyOff: DEVICE_OFF_NONE };
 
@@ -46,10 +49,13 @@ export function parsePrefs(raw: unknown): DesktopPrefs {
     notifyOff: parseDeviceOff(value.notifyOff),
     ...(value.closeBehaviorChosen === true ? { closeBehaviorChosen: true } : {}),
     ...(value.trayNoticeShown === true ? { trayNoticeShown: true } : {}),
+    ...(value.loginStartHiddenMac === true ? { loginStartHiddenMac: true } : {}),
     ...(value.allowRemoteClose === false ? { allowRemoteClose: false } : {}),
     ...(value.debugMode === true ? { debugMode: true } : {}),
     ...(value.multiWindow === true ? { multiWindow: true } : {}),
     ...(value.multiWindowMigrated === true ? { multiWindowMigrated: true } : {}),
+    ...(parseAlertDisplay(value.ownerAlertDisplay) && parseAlertDisplay(value.ownerAlertDisplay)!.mode !== "follow" ? { ownerAlertDisplay: parseAlertDisplay(value.ownerAlertDisplay)! } : {}),
+    ...(parsePopoutDisplay(value.messagePopoutDisplay) && parsePopoutDisplay(value.messagePopoutDisplay)!.mode !== "follow" ? { messagePopoutDisplay: parsePopoutDisplay(value.messagePopoutDisplay)! } : {}),
     ...(parseUpdateRemote(value.updateRemote) ? { updateRemote: parseUpdateRemote(value.updateRemote)! } : {}),
     ...(parseUpdateRemotes(value.updateRemotes) ? { updateRemotes: parseUpdateRemotes(value.updateRemotes)! } : {}),
     ...(parseUpdateProxyPref(value.updateProxy) ? { updateProxy: parseUpdateProxyPref(value.updateProxy)! } : {}),
@@ -156,8 +162,6 @@ export function attentionCount(value: unknown): number {
 interface ShellText {
   show: string;
   newChat: string;
-  /** Tray menu: open the 项目看板 window (main/board.ts). */
-  board: string;
   quit: string;
   waiting: (n: number, w?: ShellTermForms) => string;
   overlay: (n: number, w?: ShellTermForms) => string;
@@ -167,107 +171,94 @@ interface ShellText {
 const TEXT: Partial<Record<ShellLocale, ShellText>> & { en: ShellText } = {
   "zh-CN": {
     show: "显示窗口",
-    board: "项目看板",
     newChat: "快速启动",
     quit: "退出",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} 个${w?.many ?? "智能体"}等待处理`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} 个${w?.many ?? "智能体"}等待处理`,
     overlay: (n: number, w?: ShellTermForms) => `${n} 个${w?.many ?? "智能体"}等待处理`,
   },
   en: {
     show: "Show window",
-    board: "Project board",
     newChat: "Quick launch",
     quit: "Quit",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} waiting`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} waiting`,
     overlay: (n: number, w?: ShellTermForms) => `${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} waiting`,
   },
   "zh-Hant-CN": {
     show: "顯示視窗",
-    board: "項目看板",
     newChat: "快速啟動",
     quit: "退出",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} 個${w?.many ?? "智能體"}等待處理`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} 個${w?.many ?? "智能體"}等待處理`,
     overlay: (n: number, w?: ShellTermForms) => `${n} 個${w?.many ?? "智能體"}等待處理`,
   },
   // Taiwan wording; zh-Hant-HK / zh-Hant-MO inherit it.
   "zh-Hant-TW": {
     show: "顯示視窗",
-    board: "專案看板",
     newChat: "快速啟動",
     quit: "結束",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} 個${w?.many ?? "智能體"}等待處理`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} 個${w?.many ?? "智能體"}等待處理`,
     overlay: (n: number, w?: ShellTermForms) => `${n} 個${w?.many ?? "智能體"}等待處理`,
   },
   "en-AU": {
     show: "Show window",
-    board: "Project board",
     newChat: "Quick launch",
     quit: "Quit",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} waiting`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} waiting`,
     overlay: (n: number, w?: ShellTermForms) => `${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} waiting`,
   },
   "ru-RU": {
     show: "Показать окно",
-    board: "Доска проектов",
     newChat: "Быстрый запуск",
     quit: "Выход",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${w ? (n === 1 ? w.one : w.many) : "агент(ов)"} в ожидании: ${n}`,
+    waiting: (n: number, w?: ShellTermForms) => `${w ? (n === 1 ? w.one : w.many) : "агент(ов)"} в ожидании: ${n}`,
     overlay: (n: number, w?: ShellTermForms) => `${w ? (n === 1 ? w.one : w.many) : "агент(ов)"} в ожидании: ${n}`,
   },
   "fr-FR": {
     show: "Afficher la fenêtre",
-    board: "Tableau des projets",
     newChat: "Lancement rapide",
     quit: "Quitter",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} en attente`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} en attente`,
     overlay: (n: number, w?: ShellTermForms) => `${n} ${n === 1 ? (w?.one ?? "agent") : (w?.many ?? "agents")} en attente`,
   },
   "es-ES": {
     show: "Mostrar ventana",
-    board: "Tablero de proyectos",
     newChat: "Inicio rápido",
     quit: "Salir",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} ${w ? (n === 1 ? w.one : w.many) : "agente(s)"} en espera`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : "agente(s)"} en espera`,
     overlay: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : "agente(s)"} en espera`,
   },
   "pt-BR": {
     show: "Mostrar janela",
-    board: "Painel de projetos",
     newChat: "Início rápido",
     quit: "Sair",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} ${w ? (n === 1 ? w.one : w.many) : "agente(s)"} aguardando`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : "agente(s)"} aguardando`,
     overlay: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : "agente(s)"} aguardando`,
   },
   "it-IT": {
     show: "Mostra finestra",
-    board: "Bacheca dei progetti",
     newChat: "Avvio rapido",
     quit: "Esci",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} ${w ? (n === 1 ? w.one : w.many) : n === 1 ? "agente" : "agenti"} in attesa`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : n === 1 ? "agente" : "agenti"} in attesa`,
     overlay: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : n === 1 ? "agente" : "agenti"} in attesa`,
   },
   "de-DE": {
     show: "Fenster anzeigen",
-    board: "Projektübersicht",
     newChat: "Schnellstart",
     quit: "Beenden",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — ${n} ${w ? (n === 1 ? w.one : w.many) : `Agent${n === 1 ? "" : "en"}`} warten`,
+    waiting: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : `Agent${n === 1 ? "" : "en"}`} warten`,
     overlay: (n: number, w?: ShellTermForms) => `${n} ${w ? (n === 1 ? w.one : w.many) : `Agent${n === 1 ? "" : "en"}`} warten`,
   },
   "ja-JP": {
     show: "ウィンドウを表示",
-    board: "プロジェクトボード",
     newChat: "クイック起動",
     quit: "終了",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — 待機中の${w?.many ?? "エージェント"}: ${n}`,
+    waiting: (n: number, w?: ShellTermForms) => `待機中の${w?.many ?? "エージェント"}: ${n}`,
     overlay: (n: number, w?: ShellTermForms) => `待機中の${w?.many ?? "エージェント"}: ${n}`,
   },
   "ko-KR": {
     show: "창 표시",
-    board: "프로젝트 보드",
     newChat: "빠른 시작",
     quit: "종료",
-    waiting: (n: number, w?: ShellTermForms) => `Cutex — 대기 중 ${w?.many ?? "에이전트"}: ${n}`,
+    waiting: (n: number, w?: ShellTermForms) => `대기 중 ${w?.many ?? "에이전트"}: ${n}`,
     overlay: (n: number, w?: ShellTermForms) => `대기 중 ${w?.many ?? "에이전트"}: ${n}`,
   },
 };
@@ -285,13 +276,13 @@ const text = (locale: ShellLocale): ShellText => shellEntry(TEXT, locale) ?? TEX
 const agentWords = (locale: ShellLocale, terms?: ShellTermsPref | null): ShellTermForms | undefined =>
   (terms?.locale === locale ? terms.terms.agent : undefined) ?? (locale === "zh-Hant-TW" ? { one: "智慧體", many: "智慧體" } : undefined);
 
-export function trayMenuLabels(locale: ShellLocale): { show: string; newChat: string; board: string; quit: string } {
+export function trayMenuLabels(locale: ShellLocale): { show: string; newChat: string; quit: string } {
   const t = text(locale);
-  return { show: t.show, newChat: t.newChat, board: t.board, quit: t.quit };
+  return { show: t.show, newChat: t.newChat, quit: t.quit };
 }
 
 export function trayTooltip(count: number, locale: ShellLocale, terms?: ShellTermsPref | null): string {
-  return count > 0 ? text(locale).waiting(count, agentWords(locale, terms)) : "Cutex";
+  return count > 0 ? `${APP_NAME} — ${text(locale).waiting(count, agentWords(locale, terms))}` : APP_NAME;
 }
 
 /** Accessible description for the Windows taskbar overlay icon. */
@@ -319,35 +310,77 @@ export function editMenuLabels(locale: ShellLocale) {
   return shellEntry(table, locale) ?? table.en!;
 }
 
+/** Image items of the in-app browser's right-click menu (main/browser/guestView), in the UI locale; its edit items
+ *  are editMenuLabels. */
+export function browserImageMenuLabels(locale: ShellLocale): { openImage: string; copyImage: string; saveImage: string } {
+  const table: Partial<Record<ShellLocale, { openImage: string; copyImage: string; saveImage: string }>> = {
+    "zh-CN": { openImage: "在新标签页中打开图片", copyImage: "复制图片", saveImage: "图片另存为…" },
+    en: { openImage: "Open image in new tab", copyImage: "Copy image", saveImage: "Save image as…" },
+    "zh-Hant-CN": { openImage: "在新標籤頁中打開圖片", copyImage: "複製圖片", saveImage: "圖片另存爲…" },
+    "zh-Hant-TW": { openImage: "在新分頁中開啟圖片", copyImage: "複製圖片", saveImage: "另存圖片…" },
+    "en-AU": { openImage: "Open image in new tab", copyImage: "Copy image", saveImage: "Save image as…" },
+    "ru-RU": { openImage: "Открыть изображение в новой вкладке", copyImage: "Копировать изображение", saveImage: "Сохранить изображение как…" },
+    "fr-FR": { openImage: "Ouvrir l’image dans un nouvel onglet", copyImage: "Copier l’image", saveImage: "Enregistrer l’image sous…" },
+    "es-ES": { openImage: "Abrir imagen en una pestaña nueva", copyImage: "Copiar imagen", saveImage: "Guardar imagen como…" },
+    "pt-BR": { openImage: "Abrir imagem em nova guia", copyImage: "Copiar imagem", saveImage: "Salvar imagem como…" },
+    "it-IT": { openImage: "Apri immagine in una nuova scheda", copyImage: "Copia immagine", saveImage: "Salva immagine con nome…" },
+    "de-DE": { openImage: "Bild in neuem Tab öffnen", copyImage: "Bild kopieren", saveImage: "Bild speichern unter…" },
+    "ja-JP": { openImage: "新しいタブで画像を開く", copyImage: "画像をコピー", saveImage: "名前を付けて画像を保存…" },
+    "ko-KR": { openImage: "새 탭에서 이미지 열기", copyImage: "이미지 복사", saveImage: "다른 이름으로 이미지 저장…" },
+  };
+  return shellEntry(table, locale) ?? table.en!;
+}
+
+/** The page menu's history rows (main's right-click menu in a browser page); the tab bar's own words (modules/browser). */
+export function browserNavMenuLabels(locale: ShellLocale): { back: string; forward: string; reload: string } {
+  const table: Partial<Record<ShellLocale, { back: string; forward: string; reload: string }>> = {
+    "zh-CN": { back: "后退", forward: "前进", reload: "重新加载" },
+    en: { back: "Back", forward: "Forward", reload: "Reload" },
+    "zh-Hant-CN": { back: "後退", forward: "前進", reload: "重新加載" },
+    "zh-Hant-TW": { back: "後退", forward: "前進", reload: "重新載入" },
+    "zh-Hant-HK": { back: "後退", forward: "前進", reload: "重新加載" },
+    "en-AU": { back: "Back", forward: "Forward", reload: "Reload" },
+    "ru-RU": { back: "Назад", forward: "Вперёд", reload: "Обновить" },
+    "fr-FR": { back: "Retour", forward: "Avancer", reload: "Recharger" },
+    "es-ES": { back: "Atrás", forward: "Adelante", reload: "Recargar" },
+    "pt-BR": { back: "Voltar", forward: "Avançar", reload: "Recarregar" },
+    "it-IT": { back: "Indietro", forward: "Avanti", reload: "Ricarica" },
+    "de-DE": { back: "Zurück", forward: "Vorwärts", reload: "Neu laden" },
+    "ja-JP": { back: "戻る", forward: "進む", reload: "再読み込み" },
+    "ko-KR": { back: "뒤로", forward: "앞으로", reload: "다시 로드" },
+  };
+  return shellEntry(table, locale) ?? table.en!;
+}
+
 /** The one-time Linux first-close notice (main dialog). Other locales fall back to English. */
 export function trayNoticeText(locale: ShellLocale, terms?: ShellTermsPref | null): { title: string; message: string; detail: string; keep: string; quit: string } {
   const words = agentWords(locale, terms);
   const table: Partial<Record<ShellLocale, { title: string; message: string; detail: string; keep: string; quit: string }>> = {
     "zh-CN": {
-      title: "Cutex",
-      message: "Cutex 仍在系统托盘中运行",
-      detail: `关闭窗口后 Cutex 继续在后台运行，以便${words?.one ?? "智能体"}需要你时提醒你；从系统托盘图标的菜单可以重新打开或退出。\n\n如果在顶栏或系统托盘里看不到 Cutex 图标（例如 GNOME 未安装 AppIndicator 扩展），请选「关闭窗口时退出」。以后可在 设置 → 通用 → 关闭窗口时 修改`,
+      title: APP_NAME,
+      message: `${APP_NAME} 仍在系统托盘中运行`,
+      detail: `关闭窗口后 ${APP_NAME} 继续在后台运行，以便${words?.one ?? "智能体"}需要你时提醒你；从系统托盘图标的菜单可以重新打开或退出。\n\n如果在顶栏或系统托盘里看不到 ${APP_NAME} 图标（例如 GNOME 未安装 AppIndicator 扩展），请选「关闭窗口时退出」。以后可在 设置 → 通用 → 关闭窗口时 修改`,
       keep: "继续在系统托盘中运行",
       quit: "关闭窗口时退出",
     },
     "zh-Hant-CN": {
-      title: "Cutex",
-      message: "Cutex 仍在系統托盤中運行",
-      detail: `關閉窗口後 Cutex 繼續在後臺運行，以便${words?.one ?? "智能體"}需要你時提醒你；從系統托盤圖標的菜單可以重新打開或退出。\n\n如果在頂欄或系統托盤裏看不到 Cutex 圖標（例如 GNOME 未安裝 AppIndicator 擴展），請選「關閉窗口時退出」。以後可在 設置 → 通用 → 關閉窗口時 修改`,
+      title: APP_NAME,
+      message: `${APP_NAME} 仍在系統托盤中運行`,
+      detail: `關閉窗口後 ${APP_NAME} 繼續在後臺運行，以便${words?.one ?? "智能體"}需要你時提醒你；從系統托盤圖標的菜單可以重新打開或退出。\n\n如果在頂欄或系統托盤裏看不到 ${APP_NAME} 圖標（例如 GNOME 未安裝 AppIndicator 擴展），請選「關閉窗口時退出」。以後可在 設置 → 通用 → 關閉窗口時 修改`,
       keep: "繼續在系統托盤中運行",
       quit: "關閉窗口時退出",
     },
     "zh-Hant-TW": {
-      title: "Cutex",
-      message: "Cutex 仍在系統匣中執行",
-      detail: `關閉視窗後 Cutex 會繼續在背景執行，以便${words?.one ?? "智能體"}需要你時提醒你；可從系統匣圖示的選單重新開啟或結束。\n\n如果在頂端列或系統匣裡看不到 Cutex 圖示（例如 GNOME 未安裝 AppIndicator 擴充功能），請選「關閉視窗時結束」。之後可在 設定 → 通用 → 關閉視窗時 修改`,
+      title: APP_NAME,
+      message: `${APP_NAME} 仍在系統匣中執行`,
+      detail: `關閉視窗後 ${APP_NAME} 會繼續在背景執行，以便${words?.one ?? "智能體"}需要你時提醒你；可從系統匣圖示的選單重新開啟或結束。\n\n如果在頂端列或系統匣裡看不到 ${APP_NAME} 圖示（例如 GNOME 未安裝 AppIndicator 擴充功能），請選「關閉視窗時結束」。之後可在 設定 → 通用 → 關閉視窗時 修改`,
       keep: "繼續在系統匣中執行",
       quit: "關閉視窗時結束",
     },
     en: {
-      title: "Cutex",
-      message: "Cutex is still running in the system tray",
-      detail: `After the window closes, Cutex keeps running so ${words?.many ?? "agents"} can alert you; reopen or quit it from the system tray icon's menu.\n\nIf you can't see a Cutex icon in the top bar or system tray (for example GNOME without the AppIndicator extension), choose \u201cQuit when closing\u201d. You can change this later in Settings \u2192 General \u2192 When closing the window.`,
+      title: APP_NAME,
+      message: `${APP_NAME} is still running in the system tray`,
+      detail: `After the window closes, ${APP_NAME} keeps running so ${words?.many ?? "agents"} can alert you; reopen or quit it from the system tray icon's menu.\n\nIf you can't see a ${APP_NAME} icon in the top bar or system tray (for example GNOME without the AppIndicator extension), choose \u201cQuit when closing\u201d. You can change this later in Settings \u2192 General \u2192 When closing the window.`,
       keep: "Keep running in the system tray",
       quit: "Quit when closing",
     },

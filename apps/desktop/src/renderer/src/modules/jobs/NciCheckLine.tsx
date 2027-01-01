@@ -18,7 +18,11 @@ export function nciCheckWords(s: NciVerificationStatus, now: number, locale: Loc
   const out: { key: string; vars?: Record<string, string | number>; tone?: "danger" | "muted"; title?: string }[] = [];
   const last = s.lastVerifiedAt ?? s.lastSuccessAt ?? null;
   out.push(last ? { key: "jobs.nci.lastVerified", vars: { at: formatWhen(last, now, locale) }, title: formatAbsolute(last) } : { key: "jobs.nci.neverVerified" });
-  if (s.nextCheckAt !== undefined) out.push(s.nextCheckAt ? { key: "jobs.nci.nextCheck", vars: { at: formatAt(s.nextCheckAt, now) }, title: formatAbsolute(s.nextCheckAt) } : { key: "jobs.nci.noNextCheck", tone: "muted" });
+  if (s.nextCheckAt === null) out.push({ key: "jobs.nci.noNextCheck", tone: "muted" });
+  else if (s.nextCheckAt !== undefined) {
+    if (s.nextCheckAt * 1000 > now) out.push({ key: "jobs.nci.nextCheck", vars: { at: formatAt(s.nextCheckAt, now) }, title: formatAbsolute(s.nextCheckAt) });
+    else if (!s.errorCode) out.push({ key: "jobs.nci.due", tone: "muted" });
+  }
   if (s.errorCode) out.push({ key: "jobs.nci.checkError", vars: { code: s.errorCode }, tone: "danger" });
   if ((s.pendingDeliveries ?? 0) > 0) out.push({ key: "jobs.nci.pending", vars: { n: s.pendingDeliveries! } });
   if (s.deliveryErrorCode) out.push({ key: "jobs.nci.deliveryError", vars: { code: s.deliveryErrorCode }, tone: "danger" });
@@ -29,17 +33,23 @@ export function NciCheckLine() {
   const { t, locale } = useI18n();
   const win = useOwnerWindow();
   const now = useClock();
-  const [status, setStatus] = useState<NciVerificationStatus | null>(null);
+  const [status, setStatus] = useState<NciVerificationStatus | null | "failed">(null);
   useEffect(() => {
     let live = true;
+    let reading = false;
     const read = () => {
-      if (win.document.hidden) return;
-      void api.nciVerification().then((r) => live && r.ok && setStatus(r.value)).catch(() => {});
+      if (win.document.hidden || reading) return;
+      reading = true;
+      void api.nciVerification()
+        .then((r) => live && setStatus(r.ok ? r.value : "failed"))
+        .catch(() => live && setStatus("failed"))
+        .finally(() => { reading = false; });
     };
     read();
     const timer = setInterval(read, POLL_MS);
     return () => { live = false; clearInterval(timer); };
   }, [win]);
+  if (status === "failed") return <p className="mb-1 px-1 text-xs text-muted">{t("jobs.nci.readFailed")}</p>;
   const words = status ? nciCheckWords(status, now, locale) : [];
   if (!words.length) return null;
   return (

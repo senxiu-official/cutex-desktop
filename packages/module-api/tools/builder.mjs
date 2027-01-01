@@ -29,7 +29,7 @@ export function hostModule(spec) {
   return {
     code: [
       `const host = globalThis[${JSON.stringify(HOST_GLOBAL)}];`,
-      `if (!host) throw new Error("this module pack runs only inside the Cutex app (no module host)");`,
+      `if (!host) throw new Error("This module pack needs the TethysUNE module host.");`,
       `export const ${NS_EXPORT} = host.get(${JSON.stringify(spec)});`,
       // Pure: read only when something imports the default (a namespace without one may be a strict proxy).
       `export default /* @__PURE__ */ (() => ${NS_EXPORT}.default)();`,
@@ -183,7 +183,7 @@ function publicPlugin({ project, messages }) {
       if (source.startsWith(HOST_PREFIX)) return source;
       if (shared.has(source) || entries.has(source)) return HOST_PREFIX + source;
       if (!importer) return null;
-      if (source.startsWith("@cutex-desktop/")) this.error(`${where(importer)} imports ${source}: a module may import only ${allowed}, and libraries it bundles`);
+      if (source.startsWith("@cutex-desktop/") || source.startsWith("@tethysune/")) this.error(`${where(importer)} imports ${source}: a module may import only ${allowed}, and libraries it bundles`);
       if (/^(?:react|react-dom|scheduler)(?:\/|$)/.test(source)) this.error(`${where(importer)} imports ${source}: only ${[...shared].join(", ")} are shared with the app, and a second React would break hooks`);
       const r = await this.resolve(source, importer, { ...options, skipSelf: true });
       if (!r || r.external || r.id.startsWith("\0")) return r;

@@ -1,11 +1,15 @@
 // Release-package (binary) self-update: the pure parts (shared/binaryUpdate.ts) and which installs
 // update from GitHub at all (main/updater.ts binarySource).
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { assetUrl, BINARY_MIN_CHECK_MINUTES, BINARY_UPDATE_CHECK_CHOICES, compareVersions, effectiveUpdateCheckMinutes, updateCheckChoices, downloadUrlAllowed, githubRepoOf, isNewerVersion, latestReleaseUrl, packageNames, parseLatestRelease, parseSha256Sums, parseVersion, releasePlatform, unsafeArchiveMembers, updateAssets, versionOfTag, versionReleaseName, type LatestRelease } from "../src/shared/binaryUpdate";
 import type { ReleaseInfo } from "../src/shared/update";
 
 vi.mock("electron", () => ({ app: { isPackaged: false, getAppPath: () => "", getPath: () => "", relaunch: () => {}, exit: () => {} } }));
 const { binarySource } = await import("../src/main/updater");
+const { verifyLauncherArchitecture } = await import("../src/main/binaryUpdate");
 
 describe("githubRepoOf", () => {
   it("takes github.com/<owner>/<repo>[/releases…] over https", () => {
@@ -61,6 +65,38 @@ describe("versions", () => {
     expect(versionOfTag("v0.1.1")).toBe("0.1.1");
     for (const bad of ["0.1.1", "v0.1", "v0.1.1/../x", "cutex-v0.1.1", null]) expect(versionOfTag(bad)).toBeNull();
   });
+});
+
+it("distinguishes the Windows x64 and macOS arm64/x64 launcher headers", () => {
+  const dir = mkdtempSync(join(tmpdir(), "desktop-updater-headers-"));
+  try {
+    const path = join(dir, "launcher");
+    const pe = Buffer.alloc(80);
+    pe.writeUInt16BE(0x4d5a);
+    pe.writeUInt32LE(64, 60);
+    pe.writeUInt32BE(0x50450000, 64);
+    pe.writeUInt16LE(0x8664, 68);
+    writeFileSync(path, pe);
+    expect(() => verifyLauncherArchitecture(path, "windows-x64")).not.toThrow();
+    pe.writeUInt16LE(0xaa64, 68);
+    writeFileSync(path, pe);
+    expect(() => verifyLauncherArchitecture(path, "windows-x64")).toThrow(/windows-x64/);
+    const mach = Buffer.alloc(64);
+    mach.writeUInt32BE(0xcffaedfe);
+    mach.writeUInt32LE(0x0100000c, 4);
+    writeFileSync(path, mach);
+    expect(() => verifyLauncherArchitecture(path, "macos-arm64")).not.toThrow();
+    expect(() => verifyLauncherArchitecture(path, "macos-x64")).toThrow(/macos-x64/);
+    mach.writeUInt32BE(0xcafebabe);
+    mach.writeUInt32BE(2, 4);
+    mach.writeUInt32BE(0x01000007, 8);
+    mach.writeUInt32BE(0x0100000c, 28);
+    writeFileSync(path, mach);
+    expect(() => verifyLauncherArchitecture(path, "macos-x64")).not.toThrow();
+    expect(() => verifyLauncherArchitecture(path, "macos-arm64")).not.toThrow();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("platforms and names", () => {
@@ -124,6 +160,26 @@ describe("parseLatestRelease / updateAssets", () => {
     expect(updateAssets(r, "windows-x64")).toEqual({ reason: "release v0.1.1 has no cutex-desktop-0.1.1-windows-x64.zip" });
     const huge = { ...r, assets: r.assets.map((a) => (a.name === "SHA256SUMS" ? { ...a, size: 10_000_000 } : a)) };
     expect(updateAssets(huge, "linux-x64")).toEqual({ reason: "SHA256SUMS is larger than 65536 bytes" });
+  });
+
+  it.each([
+    ["linux-x64", "tar.gz"],
+    ["windows-x64", "zip"],
+    ["macos-arm64", "zip"],
+    ["macos-x64", "zip"],
+  ] as const)("selects exactly the versioned package for %s", (platform, suffix) => {
+    expect(packageNames("0.3.1", platform)).toEqual({
+      archive: `cutex-desktop-0.3.1-${platform}.${suffix}`, topDir: `cutex-desktop-0.3.1-${platform}`,
+    });
+    const next = packageNames("0.3.2", platform);
+    expect(next).toEqual({
+      archive: `tethys-une-0.3.2-${platform}.${suffix}`, topDir: `tethys-une-0.3.2-${platform}`,
+    });
+    const release = { ...(parseLatestRelease(API_ANSWER) as LatestRelease), tag: "v0.3.2", version: "0.3.2" };
+    release.assets = [next.archive, next.archive + ".minisig", "SHA256SUMS", "SHA256SUMS.minisig"].map((name) => ({ name, size: 42 }));
+    expect(updateAssets(release, platform)).toMatchObject({ archive: { name: next.archive }, topDir: next.topDir });
+    expect(updateAssets({ ...release, assets: [...release.assets, release.assets[0]!] }, platform)).toMatchObject({ reason: expect.stringContaining("more than once") });
+    expect(updateAssets({ ...release, assets: [...release.assets, { name: next.archive.replace("tethys-une", "cutex-desktop"), size: 42 }] }, platform)).toMatchObject({ reason: expect.stringContaining("unexpected package") });
   });
 });
 
@@ -216,6 +272,15 @@ describe("renderer wording of a binary update", () => {
     const t = (key: string, vars?: Record<string, string | number>) => `${key}:${JSON.stringify(vars ?? {})}`;
     expect(updateSummary(t, { commit: "", committedAt: "", subject: "Cutex 0.1.1", count: 0, version: "0.1.1" }, "release")).toBe('update.availableVersion:{"version":"0.1.1"}');
     expect(unsupportedHintKey("noRelease")).toBe("updater.unsupported.noRelease");
+  });
+  it("names each unsupported reason; one without words keeps its code on the line (bugs §19)", async () => {
+    vi.doMock("../src/renderer/src/bridge", () => ({ bridge: {} }));
+    const { unsupportedHint } = await import("../src/renderer/src/lib/update");
+    const t = (key: string, vars?: Record<string, string | number>) => `${key}:${JSON.stringify(vars ?? {})}`;
+    expect(unsupportedHint(t, "notPortable")).toBe("updater.unsupported.notPortable:{}");
+    expect(unsupportedHint(t, "noReleaseInfo")).toBe("updater.unsupported.noReleaseInfo:{}");
+    expect(unsupportedHint(t, "frozenByPolicy")).toBe('updater.unsupported.otherCode:{"code":"frozenByPolicy"}');
+    expect(unsupportedHint(t, undefined)).toBe("updater.unsupported.other:{}");
   });
 });
 

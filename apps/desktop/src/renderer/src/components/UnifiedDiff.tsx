@@ -4,7 +4,8 @@
 // between hunks counted, large files collapsed by default; horizontal scroll inside each file, wrap
 // toggle, copy. Parsing and folding rules: lib/unifiedDiff.ts.
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, CircleSlash, Copy, UnfoldVertical, WrapText } from "lucide-react";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
+import { CircleSlash, WrapText } from "lucide-react";
 import { useI18n } from "../i18n";
 import { copyQuietly } from "../lib/copyFeedback";
 import { diffFilePath, diffLineCount, hiddenBefore, hunkRows, parseUnifiedDiff, type DiffFile, type DiffHunk, type DiffLine } from "../lib/unifiedDiff";
@@ -140,7 +141,7 @@ function FileBody({ file, wrap }: { file: DiffFile; wrap: boolean }) {
                   <Row key={r.index} line={r.line} width={width} wrap={wrap} />
                 ) : (
                   <Separator key={`f${r.from}`} onClick={() => setOpen((s) => new Set(s).add(`${hi}:${r.from}`))}>
-                    <UnfoldVertical size={11} />
+                    <Icon name="unfoldLines" size="xs" />
                     {t("diffView.expandLines", { n: r.to - r.from })}
                   </Separator>
                 ),
@@ -166,7 +167,7 @@ function FileBlock({ file, wrap }: { file: DiffFile; wrap: boolean }) {
   const large = lines > LARGE_FILE;
   const [collapsed, setCollapsed] = useState(large);
   const path = diffFilePath(file);
-  const Chevron = collapsed ? ChevronRight : ChevronDown;
+  const Chevron = collapsed ? ICONS.collapsed : ICONS.expand;
   return (
     <section className="overflow-clip rounded-md border border-border/70 bg-background">
       <button
@@ -186,7 +187,7 @@ function FileBlock({ file, wrap }: { file: DiffFile; wrap: boolean }) {
       {collapsed ? (
         large && (
           <Separator onClick={() => setCollapsed(false)}>
-            <UnfoldVertical size={11} />
+            <Icon name="unfoldLines" size="xs" />
             {t("diffView.largeFile", { n: lines })}
           </Separator>
         )
@@ -213,10 +214,10 @@ export function UnifiedDiff({ text, className = "" }: { text: string; className?
         {files.length > 1 && <Counts add={totals.add} del={totals.del} />}
         <span className="flex-1" />
         <button type="button" onClick={() => setWrap((w) => !w)} title={t("diffView.wrap")} aria-label={t("diffView.wrap")} aria-pressed={wrap} className={`${tool} ${wrap ? "bg-surface-2 text-foreground" : ""}`}>
-          <WrapText size={13} />
+          <WrapText size={14} />
         </button>
         <button type="button" onClick={() => copy(text)} title={copied ? t("reply.copied") : t("diffView.copy")} aria-label={t("diffView.copy")} className={tool}>
-          {copied ? <Check size={13} className="text-accent" /> : <Copy size={13} />}
+          {copied ? <Icon name="checked" className="text-accent" /> : <Icon name="copy" />}
         </button>
       </div>
       {files.length === 0 ? (

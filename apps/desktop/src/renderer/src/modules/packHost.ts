@@ -45,6 +45,7 @@ import * as libSettingsDrafts from "../lib/settingsDrafts";
 import * as libSettingsNav from "../lib/settingsNav";
 import * as libTextNodes from "../lib/textNodes";
 import * as libTime from "../lib/time";
+import * as libUiFailure from "../lib/uiFailure";
 import * as libViewHost from "../lib/viewHost";
 import * as libComponentCard from "../lib/componentCard";
 import * as componentsArmedButton from "../components/ArmedButton";
@@ -52,6 +53,7 @@ import * as componentsButton from "../components/Button";
 import * as componentsComponentCard from "../components/ComponentCard";
 import * as componentsEntityIcon from "../components/EntityIcon";
 import * as componentsMaskedText from "../components/MaskedText";
+import * as componentsTag from "../components/Tag";
 import { MODULE_API_HOST } from "../moduleApi/hostTable.generated";
 
 type Namespace = Readonly<Record<string, unknown>>;
@@ -93,6 +95,7 @@ export const PACK_HOST_MODULES: Readonly<Record<string, Namespace>> = Object.fre
   "@cutex-desktop/app/lib/settingsNav": libSettingsNav,
   "@cutex-desktop/app/lib/textNodes": libTextNodes,
   "@cutex-desktop/app/lib/time": libTime,
+  "@cutex-desktop/app/lib/uiFailure": libUiFailure,
   "@cutex-desktop/app/lib/viewHost": libViewHost,
   "@cutex-desktop/app/lib/componentCard": libComponentCard,
   "@cutex-desktop/app/components/ArmedButton": componentsArmedButton,
@@ -100,6 +103,7 @@ export const PACK_HOST_MODULES: Readonly<Record<string, Namespace>> = Object.fre
   "@cutex-desktop/app/components/ComponentCard": componentsComponentCard,
   "@cutex-desktop/app/components/EntityIcon": componentsEntityIcon,
   "@cutex-desktop/app/components/MaskedText": componentsMaskedText,
+  "@cutex-desktop/app/components/Tag": componentsTag,
   ...MODULE_API_HOST,
 }) as Readonly<Record<string, Namespace>>;
 
@@ -127,14 +131,16 @@ export function checkPublicHostImports(imports: Readonly<Record<string, readonly
 
 /** The module reads the experimental entry: Settings says it may stop working after an app update. */
 export function usesExperimentalApi(imports: Readonly<Record<string, readonly string[]>>): boolean {
-  return Object.prototype.hasOwnProperty.call(imports, "@cutex-desktop/module-api/experimental");
+  return Object.hasOwn(imports, "@cutex-desktop/module-api/experimental")
+    || Object.hasOwn(imports, "@tethysune/module-api/experimental");
 }
 
-/** Installs the host object once (globalThis.__CUTEX_MODULE_HOST__); returns it. */
+const HOST_GLOBAL_ALIAS = "__TETHYSUNE_MODULE_HOST__";
+
+/** Both globals refer to the same host object in the renderer. */
 export function installPackHost(target: Record<string, unknown> = globalThis as unknown as Record<string, unknown>): ModulePackHost {
-  const existing = target[MODULE_PACK_HOST_GLOBAL] as ModulePackHost | undefined;
-  if (existing) return existing;
-  const host: ModulePackHost = Object.freeze({
+  const existing = Object.getOwnPropertyDescriptor(target, MODULE_PACK_HOST_GLOBAL)?.value as ModulePackHost | undefined;
+  const host: ModulePackHost = existing ?? Object.freeze({
     apiVersion: MODULE_API_VERSION,
     get(specifier: string): Namespace {
       const ns = Object.prototype.hasOwnProperty.call(PACK_HOST_MODULES, specifier) ? PACK_HOST_MODULES[specifier] : undefined;
@@ -142,6 +148,10 @@ export function installPackHost(target: Record<string, unknown> = globalThis as 
       return ns;
     },
   });
-  Object.defineProperty(target, MODULE_PACK_HOST_GLOBAL, { value: host, writable: false, configurable: false, enumerable: false });
+  const alias = Object.getOwnPropertyDescriptor(target, HOST_GLOBAL_ALIAS);
+  if (alias && alias.value !== host) throw new Error("module pack host: conflicting TethysUNE global");
+  const descriptor = { value: host, writable: false, configurable: false, enumerable: false };
+  if (!existing) Object.defineProperty(target, MODULE_PACK_HOST_GLOBAL, descriptor);
+  Object.defineProperty(target, HOST_GLOBAL_ALIAS, descriptor);
   return host;
 }

@@ -5,12 +5,12 @@
 // `session-files-revert`: 撤销这些改动 in the expanded card only (components/TurnFilesRevert; DESIGN §4.6).
 import { openModifiers } from "../lib/openModifiers";
 import { useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, File, FileDiff, FileImage, FilePen, FileText, Globe } from "lucide-react";
+import { Icon, TOOL_ICONS, type IconSize } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { contextMenu, openMenuFrom } from "../lib/contextMenu";
 import { useUiPrefs } from "../lib/prefs";
 import { linkName, linkTypeOf, pickTurnLinks, startsExpanded, turnFileDiff, type TurnChanges, type TurnFileChange, type TurnLink } from "../lib/turnSummary";
-import { linkActions, useExistingLinks, useFileActions } from "../lib/turnSummaryView";
+import { linkActions, useFileActions } from "../lib/turnSummaryView";
 import { HOST_FILE_READ_FEATURE } from "../lib/workspace";
 import { useApp } from "../store";
 import { convFeaturesOf, useConvScope, useConvViewHost, useConvWorkspace } from "../lib/conversationScope";
@@ -32,10 +32,11 @@ function Counts({ added, deleted }: { added: number; deleted: number }) {
   );
 }
 
-function LinkIcon({ link, size }: { link: TurnLink; size: number }) {
+function LinkIcon({ link, size }: { link: TurnLink; size: IconSize }) {
   const group = linkTypeOf(link).group;
-  const Icon = group === "web" ? Globe : group === "image" ? FileImage : group === "doc" ? FileText : File;
-  return <Icon size={size} className="shrink-0 text-subtle" />;
+  // A web link: the tool rows' web icon; a file: its kind.
+  if (group === "web") return <Icon icon={TOOL_ICONS.web} size={size} className="shrink-0 text-subtle" />;
+  return <Icon name={group === "image" ? "fileKindImage" : group === "doc" ? "fileKindDoc" : "file"} size={size} className="shrink-0 text-subtle" />;
 }
 
 function HoverButton({ title, onClick, children }: { title: string; onClick(e: ReactMouseEvent<HTMLButtonElement>): void; children: React.ReactNode }) {
@@ -57,8 +58,7 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
   const hostId = useConvViewHost(sessionId);
   const agent = useAgentFeatures(sessionId);
   const revertable = useApp((s) => canRevertTurnFiles(agent, convFeaturesOf(conv, s)));
-  const picked = useMemo(() => (mode === "off" ? [] : pickTurnLinks(text, files, { root, hostRead })), [mode, text, files, root, hostRead]);
-  const links = useExistingLinks(picked);
+  const links = useMemo(() => (mode === "off" ? [] : pickTurnLinks(text, files, { root, hostRead })), [mode, text, files, root, hostRead]);
   const fileActions = useFileActions(sessionId);
   const [expanded, setExpanded] = useState(() => startsExpanded(mode, latest, files.length));
   if (mode === "off" || (!files.length && !links.length)) return null;
@@ -75,7 +75,7 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
       <div className="flex h-5 min-w-0 items-center gap-1.5">
         {files.length > 0 && (
           <button onClick={toggle} className="flex shrink-0 items-center gap-1.5 hover:text-foreground" aria-expanded={expanded}>
-            <FilePen size={13} className="text-subtle" />
+            <Icon icon={TOOL_ICONS.fileChange} className="text-subtle" />
             <span>{t("conversation.turnSummary.files", { n: files.length })}</span>
             <Counts added={changes!.added} deleted={changes!.deleted} />
           </button>
@@ -92,7 +92,7 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
                 title={link.target}
                 className="flex h-[18px] max-w-56 min-w-0 items-center gap-1 rounded-md border border-border bg-surface px-1.5 text-caption/[inherit] text-muted hover:bg-surface-2 hover:text-foreground"
               >
-                <LinkIcon link={link} size={11} />
+                <LinkIcon link={link} size="xs" />
                 <span className="truncate">{linkName(link)}</span>
               </button>
             </span>
@@ -104,7 +104,7 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
           </button>
         )}
         <button onClick={toggle} title={t(expanded ? "conversation.turnSummary.collapse" : "conversation.turnSummary.expand")} aria-label={t(expanded ? "conversation.turnSummary.collapse" : "conversation.turnSummary.expand")} className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-foreground">
-          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          <Icon name={expanded ? "expand" : "collapsed"} />
         </button>
       </div>
       {expanded && (
@@ -115,9 +115,10 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
             const dir = f.display.slice(0, Math.max(0, f.display.length - name.length)).replace(/[\\/]$/, "");
             const from = file.from ? fileActions(file.from).display : null;
             const gone = file.status === "deleted";
+            const diff = () => void openTurnDiff({ sessionId, turnId, path: f.display, diff: turnFileDiff(file, (path) => fileActions(path).display) });
             return (
-              <div key={file.path} onContextMenu={contextMenu(f.menu)} className="group flex h-6 min-w-0 items-center gap-2 px-2 hover:bg-surface-2">
-                <FilePen size={13} className="shrink-0 text-subtle" />
+              <div key={file.path} onContextMenu={contextMenu(() => f.menu({ diff, gone }))} className="group flex h-6 min-w-0 items-center gap-2 px-2 hover:bg-surface-2">
+                <Icon icon={TOOL_ICONS.fileChange} className="shrink-0 text-subtle" />
                 <span className={`min-w-0 shrink truncate text-foreground ${gone ? "line-through opacity-60" : ""}`} title={f.abs ?? f.display}>
                   {name}
                 </span>
@@ -128,12 +129,12 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
                 {from && <span className="max-w-40 shrink-0 truncate text-caption/[inherit] text-subtle" title={from}>{t("conversation.turnSummary.movedFrom", { from: from.split(/[\\/]/).pop() ?? from })}</span>}
                 <Counts added={file.added} deleted={file.deleted} />
                 <span className="flex w-10 shrink-0 justify-end gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-                  <HoverButton title={t("conversation.turnSummary.viewDiff")} onClick={() => void openTurnDiff({ sessionId, turnId, path: f.display, diff: turnFileDiff(file, (p) => fileActions(p).display) })}>
-                    <FileDiff size={13} />
+                  <HoverButton title={t("conversation.turnSummary.viewDiff")} onClick={diff}>
+                    <Icon name="diff" />
                   </HoverButton>
                   {!gone && (
                     <HoverButton title={t("conversation.turnSummary.open")} onClick={(e) => f.open(e.currentTarget, openModifiers(e))}>
-                      <ExternalLink size={13} />
+                      <Icon name="openExternal" />
                     </HoverButton>
                   )}
                 </span>
@@ -145,7 +146,7 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
             const actions = linkActions(link, fileActions, t);
             return (
               <div key={link.target} onContextMenu={contextMenu(actions.menu)} className="group flex h-6 min-w-0 items-center gap-2 px-2 hover:bg-surface-2">
-                <LinkIcon link={link} size={13} />
+                <LinkIcon link={link} size="sm" />
                 <button onClick={(e) => actions.open(e.currentTarget, openModifiers(e))}
                 onAuxClick={(e) => e.button === 1 && actions.open(e.currentTarget, openModifiers(e))} title={link.target} className="min-w-0 truncate text-left text-foreground hover:text-accent hover:underline">
                   {linkName(link)}
@@ -153,7 +154,7 @@ export function TurnSummary({ sessionId, turnId, text, changes, latest }: { sess
                 <span className="min-w-0 flex-1 truncate text-subtle">{typeLabel(link)}</span>
                 <button onClick={(e) => openMenuFrom(e.currentTarget, actions.menu())} className="flex shrink-0 items-center gap-0.5 rounded px-1 text-subtle hover:bg-surface hover:text-foreground">
                   {t("conversation.turnSummary.openWith")}
-                  <ChevronDown size={12} />
+                  <Icon name="expand" size="xs" />
                 </button>
               </div>
             );

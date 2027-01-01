@@ -210,6 +210,7 @@ export function SidePageView({ page, cards, registry, ctx, edge, currentWidth, t
             <SideCardView
               page={page}
               card={card}
+              lead={k === 0}
               entry={entry}
               tabs={tabs}
               shown={shown}

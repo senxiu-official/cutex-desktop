@@ -42,6 +42,7 @@ export function useKeptNewAgentDraft(): NewAgentReturn | null {
 
 /** A kept draft fits a new-agent page opened with `params` unless that page presets another project / host. */
 export function draftFits(kept: NewAgentReturn, params: PageParams): boolean {
+  if (params.folderChoice && params.folderChoice !== kept.params.folderChoice) return false;
   if (params.project && params.project !== kept.params.project) return false;
   if (params.host && params.host !== kept.hostId) return false;
   return true;

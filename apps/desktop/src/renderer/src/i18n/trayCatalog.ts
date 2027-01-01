@@ -12,9 +12,9 @@ export const trayZhCN = {
   "operations.progress": "完成 {done}/{total}",
   "operations.empty": "暂时没有操作",
   "operations.retry": "重试",
-  "operations.retryFailed": "重试失败的",
-  "operations.state.queued": "等待中",
-  "operations.state.running": "进行中",
+  "operations.retryFailed": "重试失败项",
+  "operations.state.queued": "已排队",
+  "operations.state.running": "运行中",
   "operations.state.done": "完成",
   "operations.state.skipped": "已跳过",
   "operations.state.failed": "失败",
@@ -34,10 +34,13 @@ export const trayZhCN = {
   "operations.failedCount": "{n} 个失败",
   "operations.allDone": "全部完成",
   "operations.clear": "清除已结束的",
-  "operations.scopeNote": "只列出这个桌面发起的操作；别处发起的，要等 cutex 提供操作列表接口后才能显示。",
-  "operations.failedTitle": "后台操作有失败",
+  "operations.scopeNote": "仅显示从此桌面应用发起的后台操作。",
+  "operations.failedTitle": "有后台操作失败",
   "operations.more": "展开每个{{agent}}",
   "operations.less": "收起",
+  "operations.open": "打开",
+  "operations.openTip": "打开这个{{agent}}",
+  "operations.independent": "独立",
 
   // ── 008 动作预告 ──
   "foretell.replace": "左键点击会替换「{name}」（它会留在托盘里）",
@@ -59,7 +62,7 @@ export const trayZhCN = {
   "tray.note.save": "保存",
   "tray.note.clear": "清除",
   "tray.note.failed": "备注没有保存：{reason}",
-  "tray.note.notSaved": "主页没有写进去",
+  "tray.note.notSaved": "未能保存主页更改",
   "tray.drop.move": "移动",
   "tray.drop.refuse": "最近按时间排，放不进去",
   "tray.drop.refuseApps": "应用另成一组，放不进去",
@@ -67,6 +70,10 @@ export const trayZhCN = {
   // 托盘两排（主人 2026-10-24）
   "tray.twoRows": "托盘两排",
   "tray.twoRowsHint": "一排放不下时排成两排；还放不下，先少显示「最近」，再把钉住的收进「… N」",
+  // 左下角圆钮（主人 2026-12-14）
+  "tray.orb.label": "打开托盘",
+  "tray.orb.count": "需要你 {n} · 打开托盘",
+  "tray.orb.failed": "后台操作失败",
   // 分隔线旁的图钉 + 拖过分隔线钉住 / 取消固定（主人 2026-10-24）
   "tray.pin.tip": "左边是钉住的 · 把头像拖过来钉住，拖过去取消固定",
   "tray.drop.pin": "钉在这里",

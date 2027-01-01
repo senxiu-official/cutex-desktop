@@ -8,6 +8,7 @@
 import { useState, type ReactNode } from "react";
 import { isImeComposing } from "../../lib/ime";
 import { useI18n, type MessageKey } from "../../i18n";
+import { btn } from "../../components/Button";
 import { agentFeaturesOf } from "../../lib/agentFeatures";
 import { planApprovalPatch, planKeepMode } from "@cutex-desktop/cutex-client/permissions";
 import { useApp } from "../../store";
@@ -59,24 +60,26 @@ export function ClaudePlanChoices({ sessionId, current, onDecided }: { sessionId
     if (text) await useApp.getState().submit(text, "auto", [], { sessionId, hostId }).catch(() => {});
   };
 
-  const button = "rounded-md px-2.5 py-1 text-left text-xs disabled:opacity-50";
+  // Claude Code's own numbered choices, in its order (the numbers are Claude Code's): one face for all of them — a
+  // choice list, not a decision group with a recommended last step (UI audit P1-7: the first one was solid accent).
+  const button = `${btn({ size: "sm" })} w-full justify-start text-left`;
   return (
     <div className="mt-3 border-t border-border pt-2.5" data-testid="claude-plan-choices">
       <div className="mb-1.5 text-xs text-subtle">{t("plan.question")}</div>
       <div className="flex flex-col gap-1">
-        <button disabled={busy} onClick={() => void implement("acceptEdits")} title={t("plan.claude.acceptEditsHint")} className={`${button} bg-accent text-on-accent`}>
+        <button disabled={busy} onClick={() => void implement("acceptEdits")} data-tip={t("plan.claude.acceptEditsHint")} className={button}>
           <span className="mr-1.5 opacity-70">1</span>{t("plan.claude.acceptEdits")}
         </button>
-        <button disabled={busy} onClick={() => void implement("default")} title={t("plan.claude.manualHint")} className={`${button} bg-surface-2 text-foreground hover:bg-surface-2/70`}>
+        <button disabled={busy} onClick={() => void implement("default")} data-tip={t("plan.claude.manualHint")} className={button}>
           <span className="mr-1.5 opacity-70">2</span>{t("plan.claude.manual")}
         </button>
         {keep && (
-          <button disabled={busy} onClick={() => void implement("keep")} title={t("plan.claude.keepHint")} className={`${button} bg-surface-2 text-foreground hover:bg-surface-2/70`}>
+          <button disabled={busy} onClick={() => void implement("keep")} data-tip={t("plan.claude.keepHint")} className={button}>
             <span className="mr-1.5 opacity-70">3</span>{t("plan.claude.keep", { mode: t(`composer.claudeMode.${keep}` as MessageKey) })}
           </button>
         )}
         {feedback === null ? (
-          <button disabled={busy} onClick={() => setFeedback("")} title={t("plan.stayHint")} className={`${button} text-muted hover:bg-surface-2 hover:text-foreground`}>
+          <button disabled={busy} onClick={() => setFeedback("")} data-tip={t("plan.stayHint")} className={button}>
             <span className="mr-1.5 opacity-70">{keep ? 4 : 3}</span>{t("plan.claude.keepPlanning")}
           </button>
         ) : (
@@ -97,8 +100,8 @@ export function ClaudePlanChoices({ sessionId, current, onDecided }: { sessionId
               className="w-full resize-none rounded border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent"
             />
             <div className="flex justify-end gap-1.5">
-              <button onClick={() => setFeedback(null)} className="rounded-md px-2 py-0.5 text-xs text-muted hover:text-foreground">{t("plan.claude.feedbackCancel")}</button>
-              <button onClick={() => void keepPlanning()} className="rounded-md bg-accent px-2 py-0.5 text-xs text-on-accent">
+              <button type="button" onClick={() => setFeedback(null)} className={btn({ variant: "ghost", size: "sm" })}>{t("plan.claude.feedbackCancel")}</button>
+              <button type="button" onClick={() => void keepPlanning()} className={btn({ variant: "primary", size: "sm" })}>
                 {feedback.trim() ? t("plan.claude.feedbackSend") : t("plan.stay")}
               </button>
             </div>

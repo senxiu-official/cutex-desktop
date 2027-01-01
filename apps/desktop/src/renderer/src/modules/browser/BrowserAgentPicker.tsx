@@ -3,9 +3,9 @@
 // shows its reason with 重试. `look: "grant"` is the Maid 行's 「交给 Maid ▾」: picking hands the tab over (the caller
 // asks for the grant confirmation first); the plain look only selects.
 import { isImeComposing } from "../../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, Hand, Search } from "lucide-react";
 import type { BrowserAgentView } from "../../../../shared/browser";
 import { useI18n } from "../../i18n";
 import { useTrackOverlay } from "../../lib/openOverlays";
@@ -25,6 +25,8 @@ interface Props {
   /** Opening the list (re)reads the agents, like focusing the old <select>. */
   onOpen(): void;
   disabled: boolean;
+  /** A handover is awaiting confirmation or completion. No error tip during this transition. */
+  pending?: boolean;
   loading: boolean;
   placeholder: string;
   error?: string;
@@ -38,7 +40,7 @@ interface Props {
 
 const WIDTH = 288;
 
-export function BrowserAgentPicker({ hostId, agents, selected, onSelect, onOpen, disabled, loading, placeholder, error, look = "select", label, title, note }: Props) {
+export function BrowserAgentPicker({ hostId, agents, selected, onSelect, onOpen, disabled, pending, loading, placeholder, error, look = "select", label, title, note }: Props) {
   const win = useOwnerWindow();
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -114,22 +116,22 @@ export function BrowserAgentPicker({ hostId, agents, selected, onSelect, onOpen,
   const groupLabel = (kind: string, label: string | null) => kind === "top" ? t("browser.owner.pickerSuggested") : kind === "independent" ? t("browser.owner.pickerIndependent") : kind === "chats" ? t("agentPicker.chats") : label;
   let index = 0;
   return <>
-    <button ref={trigger} type="button" data-browser-agent-select={look} aria-label={look === "grant" ? label : t("browser.owner.select")} data-tip={title ?? chosen?.name ?? t("browser.owner.select")}
-      aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => (open ? setOpen(false) : show())}
+    <button ref={trigger} type="button" data-browser-agent-select={look} aria-label={look === "grant" ? label : t("browser.owner.select")} data-tip={pending ? undefined : title ?? chosen?.name ?? t("browser.owner.select")}
+      aria-busy={pending || undefined} aria-description={!pending && disabled && look === "grant" ? title : undefined} aria-haspopup="listbox" aria-expanded={open} disabled={disabled} onClick={() => (open ? setOpen(false) : show())}
       onKeyDown={event => { if (!isImeComposing(event) && (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") && !open) { event.preventDefault(); show(); } }}
       className={look === "grant"
         ? `press-solid flex h-6 min-w-0 shrink items-center gap-1 rounded-ctl px-2 text-meta font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40 ${open ? "bg-accent text-on-accent" : "bg-accent-soft text-accent enabled:hover:bg-accent enabled:hover:text-on-accent"}`
         : "press flex max-w-36 min-w-0 items-center gap-1 rounded border border-border bg-background px-1.5 py-1 text-xs text-foreground enabled:hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40"}>
-      {look === "grant" && <Hand size={12} aria-hidden className="shrink-0" />}
+      {look === "grant" && <Icon name="browserGrant" size="xs" className="shrink-0" />}
       {look !== "grant" && chosen && <EntityIcon entity={{ kind: "agent", id: chosen.sessionId, name: chosen.name }} />}
       <span className={`truncate ${chosen || look === "grant" ? "" : "text-subtle"}`}>{look === "grant" ? label : (chosen?.name ?? placeholder)}</span>
-      <ChevronDown size={11} className={`shrink-0 ${look === "grant" ? "" : "text-subtle"}`} />
+      <Icon name="expand" size="xs" className={`shrink-0 ${look === "grant" ? "" : "text-subtle"}`} />
     </button>
     {open && place && createPortal(
       <div ref={panel} data-browser-agent-picker className="float fixed z-[160] flex flex-col overflow-hidden"
         style={{ top: place.top, left: place.left, width: WIDTH, maxHeight: place.maxHeight }}>
         <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-2.5 py-1.5">
-          <Search size={12} className="shrink-0 text-subtle" />
+          <Icon name="search" size="xs" className="shrink-0 text-subtle" />
           <input autoFocus value={query} onChange={event => setQuery(event.target.value)} onKeyDown={onKey} spellCheck={false} autoComplete="off"
             role="combobox" aria-expanded aria-controls="browser-agent-picker-list" aria-activedescendant={flat[cursor] ? `browser-agent-option-${cursor}` : undefined}
             placeholder={t("browser.owner.pickerSearch")} aria-label={t("browser.owner.pickerSearch")}
@@ -151,8 +153,12 @@ export function BrowserAgentPicker({ hostId, agents, selected, onSelect, onOpen,
                 {i < icons ? <EntityIcon entity={{ kind: "agent", id: agent.sessionId, name: agent.name }} /> : <span className="h-4 w-4 shrink-0" aria-hidden />}
                 <span className="min-w-0 flex-1 truncate text-foreground" title={agent.name}>{agent.name}</span>
                 {agent.sessionId === current && <span className="shrink-0 text-caption/[inherit] text-subtle">{t("browser.owner.pickerCurrent")}</span>}
-                {group.kind === "top" && agent.projectName && <span className="max-w-24 shrink-0 truncate text-caption/[inherit] text-subtle">{agent.projectName}</span>}
-                <span className="w-3 shrink-0 text-accent">{agent.sessionId === selected && <Check size={12} />}</span>
+                {group.kind === "top" && agent.projectName && <span className="flex max-w-28 min-w-0 shrink-0 items-center gap-1 text-caption/[inherit] text-subtle" data-browser-agent-project={agent.projectId ?? ""}>
+                  {/* The project beside a recent agent keeps its own icon (docs/ui/identity.md B4). */}
+                  {agent.projectId && i < icons && <EntityIcon entity={{ kind: "project", id: agent.projectId, hostId }} />}
+                  <span className="min-w-0 truncate">{agent.projectName}</span>
+                </span>}
+                <span className="w-3 shrink-0 text-accent">{agent.sessionId === selected && <Icon name="checked" size="xs" />}</span>
               </div>;
             })}
           </div>)}

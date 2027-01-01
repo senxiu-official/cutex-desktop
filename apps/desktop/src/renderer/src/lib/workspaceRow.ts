@@ -20,7 +20,7 @@
 // A workspace folded to its strip (收起一个会话, docs/design/002, lib/convStrips): exactly STRIP_W wide, no Shelves (not
 // even a rail), out of the share — filling, the other column takes the rest; by content it keeps its width and the
 // desktop shows. Pure; tested (test/workspaceRow.test.ts).
-import { CARD_GAP, COLLAPSED_SHELF_WIDTH, RAIL_WIDTH, type ShelfSide } from "./sideLayout";
+import { CARD_GAP, COLLAPSED_SHELF_WIDTH, NARROW_RAIL_BOX, RAIL_WIDTH, type ShelfSide } from "./sideLayout";
 import { CARD_CHROME, type SingleWidthMode } from "./workSurface";
 import { foldHeld } from "./foldHysteresis";
 
@@ -156,7 +156,7 @@ export function workspaceRow(input: RowInput): RowOut {
   const sideOf = (i: number, own: ShelfSide) => shelfSideAt(i, n, input.placement, own);
   const railAt = (i: number) => shelfSideAt(i, n, input.placement, "right");
   const boxes = (forceRails: boolean) =>
-    input.workspaces.map((w) => w.shelves.reduce((sum, x) => sum + (x.collapsed || forceRails ? COLLAPSED_SHELF_WIDTH : expandedBox(x.width)), 0) + (w.rail ? COLLAPSED_SHELF_WIDTH : 0));
+    input.workspaces.map((w) => w.shelves.reduce((sum, x) => sum + (x.collapsed || forceRails ? COLLAPSED_SHELF_WIDTH : expandedBox(x.width)), 0) + (w.rail ? NARROW_RAIL_BOX : 0));
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const mode = rowWidthMode(input.mode, n);
   const out = (widths: (number | null)[], forced: boolean, centred: boolean, fits: boolean): RowOut => ({
@@ -239,7 +239,7 @@ function withStrips(input: RowInput): RowOut {
     const out = sub!.workspaces[j]!;
     const shelves = out.shelves.map((x, k) => ({ ...x, at: shelfSideAt(i, n, input.placement, w.shelves[k]!.side) }));
     // Filling: the rest of the row is this column's (an explicit width, so a Shelf's handle knows its limit).
-    const others = shelves.reduce((m, x) => m + x.box, 0) + (w.rail ? COLLAPSED_SHELF_WIDTH : 0) + (rest.length - 1) * CARD_GAP;
+    const others = shelves.reduce((m, x) => m + x.box, 0) + (w.rail ? NARROW_RAIL_BOX : 0) + (rest.length - 1) * CARD_GAP;
     const width = out.width ?? (mode === "fill" && area > 0 ? Math.max(0, Math.floor((area - others) / rest.length)) : null);
     return { width, shelves, railAt: railAt(i) };
   });

@@ -2,8 +2,8 @@
 // right side, on the ref's host (a delegation is a host record; the selected agent's host is never
 // substituted), bound to the open agent (detail.ts detailOpenArgs). Core lists open it through
 // lib/delegationOpen (refs.open).
-import { ArrowLeftRight } from "lucide-react";
 import { askIdOfRef, delegationRef } from "../../lib/delegationRefs";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { useDelegation } from "../../lib/delegationStore";
 import { sideShowsHost } from "../../lib/sideServices";
 import { taskTag } from "../../lib/tasks";
@@ -37,5 +37,5 @@ export function useDelegationLink(ref: CutexRef): RefLinkView | null {
   const askId = askIdOfRef(ref);
   const d = useDelegation(ref.hostId, askId);
   if (!askId) return { tone: "muted", tooltip: ref.key };
-  return { icon: ArrowLeftRight, tooltip: d ? `${taskTag(askId).label} ${d.title}` : askId };
+  return { icon: ICONS.delegation, tooltip: d ? `${taskTag(askId).label} ${d.title}` : askId };
 }

@@ -3,6 +3,7 @@ import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskSummary } from "../src/shared/ipc";
+import type { AlarmView } from "../src/shared/alarms";
 import type { InputRecord, QueueItem } from "@cutex-desktop/protocol";
 import { record, delivery, T0, iso } from "../src/renderer/src/lib/inputLedger/testkit";
 import { emptyInputLedgerSession } from "../src/renderer/src/lib/inputLedger/alignment";
@@ -11,7 +12,7 @@ vi.mock("../src/renderer/src/bridge", () => ({ api: {}, apiFor: () => ({}), brid
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "en", t: (key: string, vars?: Record<string, unknown>) => vars?.n === undefined ? key : key + "(" + vars.n + ")" }) }));
 vi.mock("../src/renderer/src/lib/delegationOpen", () => ({ openDelegationDetail: calls.open }));
 vi.mock("../src/renderer/src/lib/contextMenu", () => ({ contextMenu: () => () => {}, openMenuFrom: vi.fn(), openMenuAt: vi.fn() }));
-vi.mock("../src/renderer/src/components/Avatar", () => ({ Avatar: ({ name, seed, size, agent }: { name: string; seed: string; size: number; agent: unknown }) => h("span", { "data-agent-avatar": seed, "data-size": size, "data-agent": !!agent }, name) }));
+vi.mock("../src/renderer/src/components/Avatar", () => ({ Avatar: ({ name, seed, size, agent }: { name: string; seed?: string | null; size: number; agent: unknown }) => h("span", { "data-agent-avatar": seed ?? "", "data-size": size, "data-agent": !!agent }, name) }));
 const LEDGER_ON = new Set(["input-ledger-v1"]); const LEDGER_OFF = new Set<string>();
 vi.mock("../src/renderer/src/store", async () => {
   const { create } = await import("zustand");
@@ -24,6 +25,8 @@ vi.mock("../src/renderer/src/store", async () => {
 });
 vi.mock("../src/renderer/src/components/ImageThumbs", async (importOriginal) => ({ ...(await importOriginal<object>()), ImageThumb: ({ title }: { title?: string }) => h("button", { type: "button", "data-thumb-button": title ?? "", onClick: calls.zoom }, "img") }));
 vi.mock("../src/renderer/src/lib/legacyDelivery/consumedBusReceipts", () => ({ useUnsettledBusReceipts: () => { throw Error("legacy receipt inference"); } }));
+import { queueRuntimeState } from "../src/renderer/src/lib/runtimeConnection";
+import { RuntimeConnectionContext } from "../src/renderer/src/lib/runtimeConnectionContext";
 import { QueuePanel } from "../src/renderer/src/components/QueuePanel";
 import { InputStatus } from "../src/renderer/src/components/InputStatus";
 import { DeliveryStatus } from "../src/renderer/src/components/DeliveryStatus";
@@ -34,10 +37,12 @@ import { ledgerOrderRef } from "../src/renderer/src/lib/admissionOrder";
 import { ledgerQueue, deliveryBusy } from "../src/renderer/src/lib/inputLedger/nextUp";
 import { hostKey } from "../src/renderer/src/lib/hostKeys";
 import { useDelegations } from "../src/renderer/src/lib/delegationStore";
-import { useAgentMessages } from "../src/renderer/src/lib/agentMessageStore";
+import { agentMessagesOn } from "../src/renderer/src/lib/agentMessageStore";
 import { installTips, TIP_DELAY } from "../src/renderer/src/lib/tips";
 import { createShortPaneStore, ShortPaneContext } from "../src/renderer/src/lib/shortPane";
 import { ROW_TIP_MAX } from "../src/renderer/src/lib/queueRowTime";
+import { SETTLE_MS } from "../src/renderer/src/lib/steadyTray";
+import { alarmCacheKey, useAlarmCache } from "../src/renderer/src/lib/alarmCache";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 let el: HTMLDivElement;
@@ -53,13 +58,30 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(T0 + 20*86400000);
   for (const fn of Object.values(calls)) fn.mockReset();
   useDelegations.setState({ byKey: {} });
-  resetQueueViewCache(); localStorage.clear(); useApp.setState({ inputs: {}, ledgerOutbox: {} }); useAgentMessages.getState().reset();
+  useAlarmCache.setState({ byKey: {} });
+  resetQueueViewCache(); localStorage.clear(); useApp.setState({ inputs: {}, ledgerOutbox: {} }); agentMessagesOn("new-host").getState().reset();
   el = document.createElement("div"); document.body.append(el); root = createRoot(el);
 });
 afterEach(() => { act(() => root.unmount()); el.remove(); vi.useRealTimers(); });
 describe("D4 ledger surfaces", () => {
   const queued = (id: string): QueueItem => ({ queueId: `q-${id}`, clientUserMessageId: id, input: [{ type: "text", text: id }], origin: { kind: "other", clientId: "desktop" }, position: 0, revision: 7, state: "queued", createdAt: iso(T0), updatedAt: iso(T0) });
   const mergeable = (id: string, position: number, patch: Partial<InputRecord> = {}) => record(id, { kind: "owner", surface: "nextUp", state: "waiting", reason: "explicitQueue", actions: ["cancel", "sendNow", "edit"], order: { admissionKey: id, position }, ...patch });
+  it("owner ingress labels one verified queue row until an authoritative explicitQueue record arrives", () => {
+    const draft = { inputId: "q", sessionId: "cutex.s1", hostId: "new-host", text: "original", extra: [],
+      strategy: "queue" as const, phase: "sending" as const, createdAt: iso(T0), ingressSequence: 11 };
+    useApp.setState({ ledgerOwnerDrafts: { [key]: { q: draft } } });
+    seed([record("q", { surface: "nextUp", preview: "original" })]);
+    panel();
+    expect(ids()).toEqual(["q"]);
+    expect(el.textContent).toContain("nextUp.state.sending.received");
+    expect(el.querySelector('[data-effect="retry"]')).toBeNull();
+    seed([mergeable("q", 0)]);
+    panel({ items: [queued("q")] });
+    expect(ids()).toEqual(["q"]);
+    expect(el.textContent).not.toContain("nextUp.state.sending.received");
+    expect(el.textContent).toContain("nextUp.state.queued");
+    act(() => useApp.setState({ ledgerOwnerDrafts: {} }));
+  });
   it("merges matching eligible owner items in ledger order through Composer callback, prevents double-submit", async () => {
     seed([mergeable("b", 2), mergeable("a", 1), mergeable("bus", 0, { kind: "agentMessage" }), mergeable("sending", 3, { state: "sending" }), mergeable("unmatched", 4), mergeable("no-action", 5, { actions: [] })]);
     let finish!: () => void;
@@ -135,8 +157,26 @@ describe("D4 ledger surfaces", () => {
     expect(el.textContent).toContain("nextUp.state.passiveNote");
     expect(el.textContent).toContain("Ignore this notice");
   });
+  it.each([true, false])("describes offline note delivery with offline-submit=%s", async autoStart => {
+    seed([statusNotice()]);
+    const value = queueRuntimeState("session_offline", autoStart);
+    act(() => root.render(h(RuntimeConnectionContext.Provider, { value }, h(QueuePanel, panelProps()))));
+    const row = el.querySelector<HTMLElement>('[data-input-id="delivery-held"]')!;
+    expect(row.textContent).toContain(autoStart ? "runtime.queue.offlineAutoStart" : "runtime.queue.session_offline");
+    expect(row.textContent).not.toContain("nextUp.state.passiveNote");
+    await click("Ignore this notice");
+  });
+  it("shows disconnection on a pending note and preserves its dismiss action without offering to send", async () => {
+    seed([statusNotice()]);
+    act(() => root.render(h(RuntimeConnectionContext.Provider, { value: "runtime_disconnected" }, h(QueuePanel, panelProps()))));
+    const row = el.querySelector<HTMLElement>('[data-input-id="delivery-held"]')!;
+    expect(row.textContent).toContain("runtime.queue.runtime_disconnected");
+    expect(row.textContent).not.toContain("nextUp.state.passiveNote");
+    expect(row.querySelector('[data-effect="readNow"], [data-effect="interruptSend"], [data-effect="sendNow"]')).toBeNull();
+    await click("Ignore this notice");
+  });
   it("a missing summary keeps the status row, tag, safe fallback and only its ledger dismiss action", async () => {
-    useAgentMessages.setState({ byId: { "delivery-held": { body: "held@2: internal bus body" } as never } });
+    agentMessagesOn("new-host").setState({ byId: { "delivery-held": { body: "held@2: internal bus body" } as never } });
     useDelegations.setState({ byKey: { [hostKey("old-focus", "ask-b0")]: summary("Wrong host title") } });
     seed([statusNotice(), record("other-input", { kind: "agentMessage", surface: "pendingNotes", reason: "passive", actions: [] })]); panel();
     const row = el.querySelector<HTMLElement>('[data-input-id="delivery-held"]')!;
@@ -177,7 +217,7 @@ describe("D4 ledger surfaces", () => {
   });
   it("reads bus body without using its delivered/dismissed state", () => {
     seed([record("note", { surface: "pendingNotes", kind: "agentMessage", state: "waiting", reason: "passive" })]);
-    useAgentMessages.setState({ byId: { note: { messageId: "note", body: "full bus body", state: "delivered", to: "cutex.s1" } as never }, dismissed: new Set(["note"]) });
+    agentMessagesOn("new-host").setState({ byId: { note: { messageId: "note", body: "full bus body", state: "delivered", to: "cutex.s1" } as never }, dismissed: new Set(["note"]) });
     panel(); expect(ids()).toEqual(["note"]); expect(el.textContent).toContain("full bus body");
   });
   // Owner report 2026-11-19: a 待读留言 row's full text showed in a native title, and the row did not say how old it is.
@@ -187,7 +227,7 @@ describe("D4 ledger surfaces", () => {
     const now = T0 + 20*86400000;
     const body = "feat/mobile-approvals 52af1b280 merged to main — a long note the row cuts off";
     seed([record("note", { surface: "pendingNotes", kind: "agentMessage", state: "uncertain", reason: "receiptTimeout", actions: ["retry", "dismiss"], createdAt: iso(now - 5_000) })]);
-    useAgentMessages.setState({ byId: { note: { messageId: "note", body, state: "pending", to: "cutex.s1", sentAt: (now - 3*3600_000 - 60_000) / 1000 } as never } });
+    agentMessagesOn("new-host").setState({ byId: { note: { messageId: "note", body, state: "pending", to: "cutex.s1", sentAt: (now - 3*3600_000 - 60_000) / 1000 } as never } });
     panel();
     const row = el.querySelector('[data-testid="ledger-queue-row"][data-input-id="note"]')!;
     expect(row.querySelector('[data-testid="row-age"]')?.textContent).toBe("queue.row.hoursAgo(3)");
@@ -214,7 +254,7 @@ describe("D4 ledger surfaces", () => {
   it("keyboard focus on the row text shows the app tip; the age is focusable too", () => {
     const now = T0 + 20*86400000;
     seed([record("note", { surface: "pendingNotes", kind: "agentMessage", state: "waiting", reason: "passive", createdAt: iso(now) })]);
-    useAgentMessages.setState({ byId: { note: { messageId: "note", body: "a note cut off in its row", state: "pending", to: "cutex.s1", sentAt: (now - 120_000) / 1000 } as never } });
+    agentMessagesOn("new-host").setState({ byId: { note: { messageId: "note", body: "a note cut off in its row", state: "pending", to: "cutex.s1", sentAt: (now - 120_000) / 1000 } as never } });
     panel();
     const detach = installTips(window);
     try {
@@ -238,7 +278,7 @@ describe("D4 ledger surfaces", () => {
     const now = T0 + 20*86400000;
     const body = "start " + "x".repeat(1400) + " END";
     seed([record("long", { surface: "pendingNotes", kind: "agentMessage", state: "waiting", reason: "passive", createdAt: iso(now) })]);
-    useAgentMessages.setState({ byId: { long: { messageId: "long", body, state: "pending", to: "cutex.s1", sentAt: (now - 60_000) / 1000 } as never } });
+    agentMessagesOn("new-host").setState({ byId: { long: { messageId: "long", body, state: "pending", to: "cutex.s1", sentAt: (now - 60_000) / 1000 } as never } });
     panel();
     const text = el.querySelector<HTMLElement>('[data-input-id="long"] [data-testid="row-text"]')!;
     expect(text.getAttribute("data-tip")).not.toContain("END");
@@ -305,7 +345,7 @@ describe("D4 ledger surfaces", () => {
   it("short window: the expanded overlay stays open while a row's full-text panel opens and is used", async () => {
     const now = T0 + 20*86400000;
     seed([record("note", { surface: "pendingNotes", kind: "agentMessage", state: "waiting", reason: "passive", createdAt: iso(now) })]);
-    useAgentMessages.setState({ byId: { note: { messageId: "note", body: "the whole note", state: "pending", to: "cutex.s1", sentAt: (now - 60_000) / 1000 } as never } });
+    agentMessagesOn("new-host").setState({ byId: { note: { messageId: "note", body: "the whole note", state: "pending", to: "cutex.s1", sentAt: (now - 60_000) / 1000 } as never } });
     const store = createShortPaneStore(); store.set(true);
     act(() => root.render(h(ShortPaneContext.Provider, { value: store }, h(QueuePanel, panelProps()))));
     const overlay = () => el.querySelector<HTMLElement>('[data-testid="queue-overlay"]')!;
@@ -334,7 +374,7 @@ describe("D4 ledger surfaces", () => {
     expect(calls.retry).toHaveBeenCalledWith("cutex.s1","a","new-host"); expect(calls.dismiss).toHaveBeenCalledWith("cutex.s1","a","new-host");
     expect(ids()).toEqual(["a"]);
   });
-  it("restores shared agent avatars for pending local and peer notes while system senders keep their kind icon", () => {
+  it("uses a local sender face and a neutral face for a peer note without directory identity", () => {
     const sender = { kind: "agent" as const, id: "worker", cutexSessionId: "worker", name: "Worker", host: null };
     seed([record("local-note", { kind: "agentMessage", surface: "pendingNotes", state: "accepted", sender }),
       record("peer-note", { kind: "peerMessage", surface: "pendingNotes", state: "accepted", sender: { ...sender, kind: "peer", id: "remote-worker", cutexSessionId: "remote-worker", host: "Remote" } }),
@@ -343,7 +383,8 @@ describe("D4 ledger surfaces", () => {
     expect(calls.sidebar).toHaveBeenCalledWith(expect.anything(), "new-host");
     for (const id of ["local-note", "peer-note"]) {
       const row = el.querySelector(`[data-testid="ledger-queue-row"][data-input-id="${id}"]`)!;
-      expect(row.querySelector('[data-agent-avatar][data-size="16"][data-agent="true"]')).not.toBeNull();
+      const face = id === "local-note" ? "worker" : "";
+      expect(row.querySelector(`[data-agent-avatar="${face}"][data-size="16"][data-agent="true"]`)).not.toBeNull();
       expect(row.querySelector("svg:not(.lucide-info)")).toBeNull(); // no kind icon (the ⓘ of 待读留言 is not one)
     }
     const system = el.querySelector('[data-testid="ledger-queue-row"][data-input-id="system-note"]')!;
@@ -351,6 +392,133 @@ describe("D4 ledger surfaces", () => {
     expect(system.querySelector("svg")).not.toBeNull();
   });
 
+  it("12-15: cutex's approvals read as their kind, never cutex's raw text; an alarm an agent set and an agent stay as written", async () => {
+    // cutex's real preview: whitespace collapsed, 80 characters, no mark (management/v2/input_ledger.rs).
+    const cut = (text: string) => [...text.replace(/\s+/g, " ")].slice(0, 80).join("");
+    const ROUTING = '[Project routing approval requested]\n{"projectId":"desktop","approvalId":"routing-approval-f7332c7c35d1","revision":1,"requestDigest":"d"}';
+    const APR = "apr-" + "9".repeat(32);
+    const DENIED = `[cutex approvals] The owner denied ${APR} (Check preview service). Owner's note: Pause. See cutex:artifact/art-12 first. Do not retry the same call; choose another way or ask the owner.`;
+    const AMBIGUOUS = `[cutex approvals] The owner denied ${APR} (run x). Owner's note: please resubmit (seen)). Do not retry the same call; choose another way or ask the owner.`;
+    const APPROVED = `[cutex approvals] The owner approved ${APR} (Push cutex:artifact/art-12 to main). Retry the same tool call now with the same arguments; it proceeds once. The approval lapses after 24 h.`;
+    const approval = { kind: "approval" as const, id: "Cutex Alarm", name: "Cutex Alarm", cutexSessionId: null, host: null };
+    const alarm = { kind: "alarm" as const, id: "Cutex Alarm", name: "Cutex Alarm", cutexSessionId: null, host: null };
+    const agent = { kind: "agent" as const, id: "mika", cutexSessionId: "mika", name: "Mika", host: null };
+    seed([record("alarm-approval-1", { kind: "systemNotice", surface: "nextUp", state: "waiting", reason: "afterTurn", sender: approval, preview: cut(ROUTING) }),
+      record("alarm-approval-2", { kind: "systemNotice", surface: "pendingNotes", state: "accepted", sender: approval, preview: cut(DENIED) }),
+      record("alarm-approval-3", { kind: "systemNotice", surface: "nextUp", state: "waiting", reason: "afterTurn", sender: approval, preview: cut(APPROVED) }),
+      // P1: an ordinary alarm (an agent may set one) worded as an owner decision.
+      record("alarm-agent-set", { kind: "alarm", surface: "nextUp", state: "waiting", reason: "afterTurn", sender: alarm, preview: cut(APPROVED) }),
+      record("quoted", { kind: "agentMessage", surface: "nextUp", state: "waiting", reason: "afterTurn", sender: agent, preview: cut(ROUTING) }),
+      // Review of 3334a28d: an old denial whose note split is not certain (a summary holding the marker, no note).
+      record("alarm-approval-4", { kind: "systemNotice", surface: "pendingNotes", state: "accepted", sender: approval, preview: cut(AMBIGUOUS) })], delivery("turn", 1));
+    // The pending note's whole text from the Agent Bus (待读入 passes it as the row's body); an empty cached body is no body.
+    agentMessagesOn("new-host").setState({ byId: { "alarm-approval-4": { messageId: "alarm-approval-4", body: AMBIGUOUS, state: "pending", to: "cutex.s1" } as never,
+      "alarm-approval-2": { messageId: "alarm-approval-2", body: DENIED, state: "pending", to: "cutex.s1" } as never,
+      "alarm-approval-3": { messageId: "alarm-approval-3", body: "", state: "pending", to: "cutex.s1" } as never } });
+    panel();
+    const row = (id: string) => el.querySelector<HTMLElement>(`[data-input-id="${id}"]`)!;
+    expect(row("alarm-approval-1").textContent).toContain("delegation.routing.title");
+    expect(row("alarm-approval-1").textContent).not.toContain("approvalId");
+    // Whole body: the real note kept whole.
+    expect(row("alarm-approval-2").textContent).toContain("approvalNotice.kind · approvalNotice.denied · Check preview service · approvalNotice.note");
+    expect(row("alarm-approval-2").textContent).not.toContain("[cutex approvals]");
+    // Preview only: the decision, not a summary cut to `Check`.
+    expect(row("alarm-approval-3").querySelector('[data-testid="row-text"]')!.textContent).toBe("approvalNotice.kind · approvalNotice.denied".replace("denied", "approved"));
+    expect(row("alarm-agent-set").textContent).toContain("[cutex approvals] The owner approved");
+    expect(row("alarm-agent-set").textContent).not.toContain("approvalNotice");
+    expect(row("alarm-approval-4").querySelector('[data-testid="row-text"]')!.textContent).toBe("approvalNotice.kind · approvalNotice.denied");
+    expect(row("quoted").textContent).toContain('[Project routing approval requested] {"projectId"');
+    // P2: 原文 is the text as written (refs kept, copied as is); with only the preview, it says so (not copied).
+    await act(async () => row("alarm-approval-3").querySelector<HTMLButtonElement>('[data-testid="row-text"]')!.click());
+    expect(document.querySelector('[data-testid="row-full-text"]')!.textContent).toBe(cut(APPROVED).trim());
+    expect(document.querySelector('[data-testid="row-full-note"]')!.textContent).toBe("queue.row.previewOnly");
+    await act(async () => row("alarm-approval-3").querySelector<HTMLButtonElement>('[data-testid="row-text"]')!.click());
+    await act(async () => row("alarm-approval-2").querySelector<HTMLButtonElement>('[data-testid="row-text"]')!.click());
+    expect(document.querySelector('[data-testid="row-full-text"]')!.textContent).toBe(DENIED);
+    expect(document.querySelector('[data-testid="row-full-note"]')).toBeNull();
+  });
+  it("a remote service notice keeps the verified summary in the row, hover and full-text view", async () => {
+    const id = "alarm-remote-service";
+    seed([record(id, {
+      kind: "systemNotice", surface: "nextUp", state: "waiting", reason: "afterTurn", preview: "private carrier",
+      sender: { kind: "cutex", id: "cutex-personal-assistants", name: "Cutex", cutexSessionId: null, host: null },
+      details: { notice: { kind: "remoteRevisionResult", code: "personal_assistant_cross_host_notice", body: "Revision delivered",
+        overlength: { documentId: "doc-0123456789abcdef0123456789abcdef" },
+        source: { role: "service", instanceId: "ci-" + "c".repeat(32), hostLabel: "East" } } },
+    })], delivery("turn", 1));
+    panel();
+    const row = el.querySelector<HTMLElement>(`[data-input-id="${id}"]`)!;
+    expect(row.textContent).toContain("systemNotice.peerSystem");
+    expect(row.querySelector('[data-tip="doc-0123456789abcdef0123456789abcdef"]')?.textContent).toBe("systemNotice.overlengthSaved");
+    expect(row.querySelector("[role=link]")).toBeNull();
+    expect(row.innerHTML).not.toContain("private carrier");
+    const text = row.querySelector<HTMLElement>('[data-testid="row-text"]')!;
+    expect(text.textContent).toContain("Revision delivered");
+    await act(async () => text.click());
+    const full = document.querySelector('[data-testid="row-full-text"]')!;
+    expect(full.textContent).toContain("Revision delivered");
+    expect(full.textContent).not.toContain("private carrier");
+  });
+
+  it("keeps a PA-shaped reminder as ordinary text only for the exact self-set alarm", async () => {
+    const sessionId = "cutex.s1";
+    const id = "alarm-example";
+    const preview = 'Personal Assistant request update v1 {"requestId":"example"';
+    const alarm: AlarmView = {
+      id, alarmId: "example", ownerKind: "agent", ownerCutexSessionId: sessionId, ownerName: "Agent",
+      targetCutexSessionId: sessionId, targetName: "Agent", at: iso(T0), delaySeconds: null, state: "queued",
+      attempts: 1, lastAttemptAt: null, lastError: null, messagePreview: preview, messageChars: preview.length, messageTruncated: false,
+    };
+    const cached = (value: AlarmView) => ({ alarms: [value], loaded: true, error: null });
+    const sameHost = alarmCacheKey("new-host", sessionId);
+    seed([record(id, {
+      kind: "alarm", surface: "nextUp", state: "waiting", reason: "afterTurn", preview,
+      sender: { kind: "alarm", id: "Cutex Alarm", name: "Cutex Alarm", cutexSessionId: null, host: null },
+    })], delivery("turn", 1));
+    useAlarmCache.setState({ byKey: {
+      [alarmCacheKey("old-focus", sessionId)]: cached(alarm),
+      [sameHost]: cached({ ...alarm, targetCutexSessionId: "cutex.other" }),
+    } });
+    panel();
+    const text = el.querySelector<HTMLElement>(`[data-input-id="${id}"] [data-testid="row-text"]`)!;
+    expect(text.textContent).toBe("systemNotice.paRequestUpdate");
+    expect(text.getAttribute("data-tip")).not.toContain("requestId");
+    await act(async () => text.click());
+    expect(document.querySelector('[data-testid="row-full-text"]')?.textContent).toBe("systemNotice.paRequestUpdate");
+    await act(async () => text.click());
+
+    act(() => useAlarmCache.setState({ byKey: { [sameHost]: cached(alarm) } }));
+    expect(text.textContent).toBe(preview);
+    expect(text.querySelector('a,[role="link"]')).toBeNull();
+  });
+
+  it("12-15: the record's details.notice (r336) whatever the sender: cutex's quota notice, queued as a passive agent note", () => {
+    const quota = { kind: "agent" as const, id: "cutex-profile-quota", name: "cutex-profile-quota", cutexSessionId: null, host: null };
+    const TEXT = "[profile_quota_notice] Sol / 5h: At the recent rate, quota will run out around 14:30; quota resets tomorrow at 05:00 Members with queued or ongoing work: Mika.";
+    seed([record("quota-new", { kind: "agentMessage", surface: "pendingNotes", state: "accepted", reason: "passive", sender: quota, preview: TEXT.slice(0, 80),
+        details: { notice: { kind: "profileQuota", code: "profile_quota_notice", profile: "Sol", windows: [{ id: "weekly", label: "7d", state: "remaining", remainingPercentTenths: 80 }], members: [] } } }),
+      // The same text without fields (an older host, or anyone else): as written.
+      record("quota-old", { kind: "agentMessage", surface: "pendingNotes", state: "accepted", reason: "passive", sender: quota, preview: TEXT.slice(0, 80) })]);
+    panel();
+    const row = (id: string) => el.querySelector<HTMLElement>(`[data-input-id="${id}"]`)!;
+    expect(row("quota-new").textContent).toContain("quotaNotice.kind");
+    expect(row("quota-new").textContent).not.toContain("[profile_quota_notice]");
+    expect(row("quota-old").textContent).toContain("[profile_quota_notice] Sol");
+    // With its fields the row is cutex's (its mark, not an agent avatar); without them it stays the note it was queued as.
+    expect(row("quota-new").querySelector("[data-agent-avatar]")).toBeNull();
+    expect(row("quota-new").textContent).toContain("system.cutex");
+    expect(row("quota-old").textContent).not.toContain("system.cutex");
+  });
+  it("r336: cutex's identity event reads as its kind (cutex sender, cutex's identity id); another id stays as written", () => {
+    const cutex = { kind: "cutex" as const, id: "cutex", name: "cutex", cutexSessionId: null, host: null };
+    const PREVIEW = 'Current Cutex agent identity {"sessionId":"cutex.lead","name":"Lead","project":{"id"';
+    seed([record("agent-identity-1", { kind: "systemNotice", surface: "nextUp", state: "waiting", reason: "afterTurn", sender: cutex, preview: PREVIEW }),
+      record("other-cutex", { kind: "systemNotice", surface: "nextUp", state: "waiting", reason: "afterTurn", sender: cutex, preview: PREVIEW })], delivery("turn", 1));
+    panel();
+    const row = (id: string) => el.querySelector<HTMLElement>(`[data-input-id="${id}"]`)!;
+    expect(row("agent-identity-1").querySelector('[data-testid="row-text"]')!.textContent).toBe("agentIdentity.kind");
+    expect(row("other-cutex").textContent).toContain("Current Cutex agent identity {");
+  });
   it("removes a pending note on the authoritative inContext/timeline update while its turn is still running", () => {
     const note = record("note", { kind: "agentMessage", state: "accepted", surface: "pendingNotes" });
     seed([note], delivery("turn", 3)); panel();
@@ -436,10 +604,35 @@ describe("shared ledger statuses", () => {
     seed([], delivery("held", 1, { reason, lease: lease("ask") })); panel();
     await click("paused.resume"); expect(calls.resume).toHaveBeenCalledWith("cutex.s1", "new-host");
   });
+  // Owner 12-31 (waveline, df2c4763-…): an agent_tell carried with the owner's queued message read 「暂停中，未发送」
+  // with a grey 继续 while the agent was working; it was delivered 25 s later. The record exactly as the host sent it.
+  it("a wake carried with the owner's queued message reads 等待读入, never paused, and offers no 继续", () => {
+    const tell = record("df2c4763", { kind: "agentMessage", state: "waiting", reason: "afterTurn", surface: "nextUp", preview: "tell", actions: ["dismiss", "hold"],
+      wakeSchedule: { capability: "soon", timing: "nextStep", nextStepAt: null, waitSecs: 0, held: "carriedByOwner" } });
+    seed([tell], delivery("turn", 1, { turn: { kind: "owner", askId: null, turnId: "t", inputIds: [], startedAt: iso(T0) } }));
+    panel();
+    const row = el.querySelector<HTMLElement>('[data-testid="ledger-queue-row"][data-input-id="df2c4763"]')!;
+    expect(row.querySelector('[data-next-up-state]')?.getAttribute("data-next-up-state")).toBe("awaitingRead");
+    expect(row.textContent).toContain("nextUp.state.awaitingRead · nextUp.note.carriedByOwner");
+    expect(row.textContent).not.toContain("nextUp.state.paused");
+    expect(row.querySelector('[data-effect="resume"]')).toBeNull();
+  });
+  it("继续 shows only while the agent is paused, not on a paused row while the agent works", () => {
+    const held = record("p", { kind: "agentMessage", state: "waiting", reason: "paused", surface: "nextUp", preview: "p", actions: ["dismiss"] });
+    seed([held], delivery("turn", 1));
+    act(() => root.render(h(InputStatus, { record: held, sessionId: "cutex.s1", hostId: "new-host" })));
+    expect(el.querySelector('[data-next-up-state="paused"]')).not.toBeNull();
+    expect(el.querySelector('[data-effect="resume"]')).toBeNull();
+    expect(el.querySelector('[data-effect="dismiss"]')).not.toBeNull();
+    seed([held], delivery("held", 2, { reason: "paused" }));
+    act(() => root.render(h(InputStatus, { record: held, sessionId: "cutex.s1", hostId: "new-host" })));
+    expect(el.querySelector('[data-effect="resume"]')?.hasAttribute("data-enabled")).toBe(true);
+  });
   it("displays and reports unknown reason codes", () => {
     act(()=>root.render(h(InputStatus,{record:record("u",{state:"waiting",reason:"futureReason"}),sessionId:"cutex.s1"})));
     // State unknown: plain words as the main text, the raw code only in the details and the diagnostic log.
-    expect(el.textContent).toContain("nextUp.state.unknown"); expect(el.textContent).not.toContain("futureReason");
+    // The code is on the row too (owner 2026-12-06: unknown codes stay visible), next to the generic words.
+    expect(el.textContent).toContain("unknownCode.with");
     expect(calls.log).toHaveBeenCalledOnce(); expect(String(calls.log.mock.calls[0]![0].message)).toContain("futureReason");
     expect([...el.querySelectorAll("button")].map(b => b.dataset.effect)).toEqual(["refresh", "viewDetails", "clearNotice"]);
   });
@@ -459,6 +652,25 @@ describe("shared ledger statuses", () => {
     act(()=>root.render(h(DeliveryStatus,{delivery:delivery("held",1,{reason:"eventLease",lease:{holder:"event",turnId:null,since:iso(Date.now()-180000),runtimeGeneration:1,inputIds:[],reconcile:{state:"stale"}}}),sessionId:"cutex.s1",hostId:"new-host"})));
     expect(el.textContent).toContain("inputLedger.leaseElapsed(3)"); await click("inputLedger.release"); expect(calls.release).not.toHaveBeenCalled();
     await click("inputLedger.releaseAgain"); expect(calls.release).toHaveBeenCalledWith("cutex.s1","new-host");
+  });
+  it.each(["paused", "stopHold"] as const)("combines %s with agent resume without dropping other row actions or lease recovery", async reason => {
+    const held = record("paused-owner", { kind: "owner", state: "waiting", reason, surface: "nextUp", preview: "waiting", actions: ["dismiss"] });
+    const resumeBoth = vi.fn();
+    const sections = [{ control: "agentPaused" as const, node: h("button", { onClick: resumeBoth }, "agentPause.resumeButton") }];
+    seed([held], delivery("held", 1, { reason }));
+    panel({ resumeWithAgent: true, sections });
+    expect(el.querySelector('[data-testid="delivery-status"]')).toBeNull();
+    expect(el.querySelector('[data-effect="resume"]')).toBeNull();
+    expect(el.querySelector('[data-effect="dismiss"]')).not.toBeNull();
+    await click("agentPause.resumeButton");
+    expect(resumeBoth).toHaveBeenCalledOnce();
+    expect(calls.resume).not.toHaveBeenCalled();
+    seed([held], delivery("held", 2, { reason, lease: { holder: "event", turnId: null, since: iso(T0), runtimeGeneration: 1, inputIds: [], reconcile: { state: "stale" } } }));
+    expect(el.textContent).toContain("inputLedger.release");
+    expect(el.textContent).not.toContain("paused.resume");
+    panel({ sections: [] });
+    await click("paused.resume");
+    expect(calls.resume).toHaveBeenCalledExactlyOnceWith("cutex.s1", "new-host");
   });
   it.each(["paused","stopHold"] as const)("continues server-held %s through queueResume's store action", async reason => {
     act(()=>root.render(h(DeliveryStatus,{delivery:delivery("held",1,{reason}),sessionId:"cutex.s1",hostId:"new-host"})));
@@ -491,5 +703,81 @@ describe("ledger reorder addressing", () => {
     expect(ledgerOrderRef(record("missing"), queue, admission)).toBeUndefined();
     const rows = ledgerQueue(session([record("a", { surface: "nextUp", state: "waiting", reason: "explicitQueue" })]), T0);
     expect(rows.nextUp.map(r => r.inputId)).toEqual(["a"]);
+  });
+});
+
+describe("host-busy hold as a 接下来 row (owner 2026-12-09: the tray shook the conversation)", () => {
+  const turn = { turnId: "t1", kind: "owner" as const, askId: null, startedAt: iso(T0), inputIds: [] };
+  const held = (rev: number) => delivery("held", rev, { reason: "hostBusy", heldCount: 1, heldUntil: new Date(Date.now() + 54_000).toISOString(), turn });
+  const running = (rev: number) => delivery("turn", rev, { turn });
+  const tray = () => el.querySelector<HTMLElement>('[data-testid="queue-tray"]');
+
+  it("is one counted row with the outcome and a tabular countdown, not a free-text line", () => {
+    seed([], held(2));
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS + 20));
+    const row = el.querySelector<HTMLElement>('[data-testid="next-up-host-busy"]')!;
+    expect(row).toBeTruthy();
+    expect(row.className).toContain("h-6");
+    expect(row.textContent).toContain("inputLedger.delivery.held.hostBusy");
+    expect(row.querySelector('[data-testid="delivery-countdown"]')!.className).toContain("tabular-nums");
+    expect(row.querySelector('[data-testid="delivery-countdown"]')!.textContent).toBe("inputLedger.delivery.held.deadline(53)");
+    expect(row.dataset.tip).toBe("inputLedger.delivery.held.deadlineHint");
+    expect(el.querySelector('[data-testid="queue-count"]')?.textContent).toBe("1");
+    expect(el.querySelector('[data-testid="delivery-status"]')).toBeNull();
+  });
+
+  it("a hold flipping on and off never shows: the tray never comes and goes (owner 2026-12-10)", () => {
+    for (let rev = 2; rev < 12; rev += 2) {
+      seed([], held(rev));
+      panel();
+      expect(tray(), "a hold shorter than SETTLE_MS shows nothing").toBeNull();
+      act(() => void vi.advanceTimersByTime(800));
+      seed([], running(rev + 1));
+      panel();
+      expect(tray()).toBeNull();
+      act(() => void vi.advanceTimersByTime(800));
+    }
+  });
+
+  it("a hold that stays shows after SETTLE_MS, and the tray goes the moment the hold ends", () => {
+    seed([], held(2));
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS - 100));
+    expect(tray()).toBeNull();
+    act(() => void vi.advanceTimersByTime(200));
+    expect(el.querySelector('[data-testid="next-up-host-busy"]')).toBeTruthy();
+    seed([], running(3));
+    panel();
+    expect(tray()).toBeNull();
+  });
+});
+
+describe("待读留言 read in quickly never moves the conversation (owner 2026-12-10)", () => {
+  const tray = () => el.querySelector<HTMLElement>('[data-testid="queue-tray"]');
+  const note = (id: string, createdAt: number) => record(id, { kind: "agentMessage", state: "accepted", surface: "pendingNotes", createdAt: iso(createdAt) });
+  it("a fresh note shows only after SETTLE_MS; read in before that, the tray never appears", () => {
+    seed([note("n1", Date.now())]);
+    panel();
+    expect(tray()).toBeNull();
+    act(() => void vi.advanceTimersByTime(800));
+    seed([{ ...note("n1", Date.now() - 800), state: "inContext", surface: "timeline" }]);
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS));
+    expect(tray()).toBeNull();
+  });
+  it("a note that waits shows after SETTLE_MS and goes the moment it is read in", () => {
+    seed([note("n2", Date.now())]);
+    panel();
+    act(() => void vi.advanceTimersByTime(SETTLE_MS + 20));
+    expect(el.querySelector('[data-testid="pending-messages"]')).toBeTruthy();
+    seed([{ ...note("n2", Date.now()), state: "inContext", surface: "timeline" }]);
+    panel();
+    expect(tray()).toBeNull();
+  });
+  it("a note that already waited (opening the conversation) shows at once", () => {
+    seed([note("n3", Date.now() - 60_000)]);
+    panel();
+    expect(el.querySelector('[data-testid="pending-messages"]')).toBeTruthy();
   });
 });

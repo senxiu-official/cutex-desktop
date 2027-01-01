@@ -15,16 +15,17 @@ import { useAgentNames } from "../lib/delegationsView";
 import { useApp } from "../store";
 import { peerHostIn } from "../lib/crossHost";
 import { lazy, Suspense } from "react";
+import { EntityMention } from "./EntityIcon";
 
 const ImageThumb = lazy(() => import("./ImageThumbs").then((m) => ({ default: m.ImageThumb })));
 
 /** A received message's forwarded images, with origin and forwarder. */
-export function ForwardedImages({ images, hostId, forwarderId, forwarderName, recipientSessionId }: { images: readonly ForwardedImage[]; hostId: string; forwarderId: string; forwarderName?: string;
+export function ForwardedImages({ images, hostId, forwarderId, forwarderName, peerForwarder = false, recipientSessionId }: { images: readonly ForwardedImage[]; hostId: string; forwarderId: string; forwarderName?: string; peerForwarder?: boolean;
   /** The agent whose conversation shows it: with owner-attachment-history-read-v1 the image is read for it. */
   recipientSessionId?: string | null }) {
   const { t } = useI18n();
   const names = useAgentNames();
-  const name = forwarderName && forwarderName !== forwarderId ? forwarderName : names(forwarderId);
+  const name = peerForwarder ? forwarderName ?? forwarderId : forwarderName && forwarderName !== forwarderId ? forwarderName : names(forwarderId);
   const remote = images.find((img) => img.origin?.hostId)?.origin ?? null;
   const on = useAttachmentForward(hostId);
   // v2: an image from another host names it (the peer directory label, else the connected host, else its id).
@@ -44,10 +45,10 @@ export function ForwardedImages({ images, hostId, forwarderId, forwarderName, re
         <span>{remoteLabel ? t("forwarded.fromOwnerOnHost", { host: remoteLabel }) : t("forwarded.fromOwner")}</span>
         <span aria-hidden>·</span>
         <span>{t("forwarded.by")}</span>
-        <span className="font-semibold text-foreground" title={forwarderId}>{name}</span>
+        <span className="text-foreground">{peerForwarder ? name : <EntityMention entity={{ kind: "agent", id: forwarderId, name }} hostId={hostId}>{name}</EntityMention>}</span>
       </div>
       <div className="flex flex-wrap gap-1.5">
-        {images.map((img) => <ForwardedTile key={img.ref} ref_={img.ref} mime={img.mime} size={img.size} unsupported={img.unsupported} hostId={hostId} sourceSessionId={img.origin?.sessionId ?? forwarderId} recipientSessionId={recipientSessionId ?? null} />)}
+        {images.map((img) => <ForwardedTile key={img.ref} ref_={img.ref} mime={img.mime} size={img.size} unsupported={img.unsupported} hostId={hostId} sourceSessionId={peerForwarder ? null : img.origin?.sessionId ?? forwarderId} recipientSessionId={recipientSessionId ?? null} />)}
       </div>
     </div>
   );

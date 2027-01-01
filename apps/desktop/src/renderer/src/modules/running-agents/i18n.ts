@@ -15,7 +15,3 @@ declare module "../i18nCatalog" {
   interface ModuleMessages extends Messages {}
 }
 type Messages = typeof zhCN;
-
-declare module "../i18nCatalog" {
-  interface ModuleZhHantMessages extends Record<keyof typeof zhCN, string> {}
-}

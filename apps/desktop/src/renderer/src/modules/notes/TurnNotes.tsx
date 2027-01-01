@@ -1,5 +1,5 @@
-import { StickyNote } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useModulePref } from "../react";
 import type { TurnAttachmentProps } from "../slots";
 import { openTurnNotes } from "./floating";
@@ -24,7 +24,7 @@ export function TurnNotes({ hostId, sessionId, turnId }: TurnAttachmentProps) {
   return (
     <div className="mt-1.5 flex h-5 min-w-0 items-center gap-1.5 text-xs text-muted" data-turn-notes={turnId}>
       <button onClick={(e) => open(e.currentTarget)} data-tip={label} aria-label={label} aria-haspopup="dialog" className="flex shrink-0 items-center gap-1.5 hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent">
-        <StickyNote size={13} className="text-accent" />
+        <Icon name="note" className="text-accent" />
         <span>{t("notes.title")}</span>
       </button>
       {notes.slice(0, CHIPS).map((note) => (

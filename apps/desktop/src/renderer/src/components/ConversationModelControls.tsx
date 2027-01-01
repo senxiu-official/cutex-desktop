@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { Zap } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { SpeedTier } from "../../../shared/fastMode";
 import { SpeedMark } from "./SpeedMark";
 import { InfoTip } from "./settings/Form";
@@ -116,7 +116,7 @@ export function EffortPicker({ effort, efforts, onChange, fast, speed, offline, 
       onOpen={onOpen}
       trigger={
         <span className="trim-cap inline-flex items-center gap-0.5" title={[speed?.current ? t("speed.markTip", { name: speedName(t, speed.current.kind) }) : fast?.on ? t("composer.fast.on") : null, tip, nextTurn].filter(Boolean).join("\n") || undefined} data-effort-none={level ? undefined : (offline ? "offline" : (none ?? "unreported"))}>
-          {speed ? <SpeedMark speed={speed.current ? { kind: speed.current.kind, tier: speed.current } : null} size={12} /> : fast?.on && <Zap size={12} className="shrink-0 fill-current text-warn" aria-label={t("composer.fast.on")} />}
+          {speed ? <SpeedMark speed={speed.current ? { kind: speed.current.kind, tier: speed.current } : null} size={12} /> : fast?.on && <Icon name="fast" size="xs" className="shrink-0 fill-current text-warn" label={t("composer.fast.on")} />}
           {level ? label(level) : "—"}
         </span>
       }
@@ -157,7 +157,7 @@ export function EffortPicker({ effort, efforts, onChange, fast, speed, offline, 
           {speed && <SpeedMenu speed={speed} />}
           {!speed && fast && (
             <label className="flex cursor-pointer items-center gap-2 border-t border-border pt-3 text-sm">
-              <Zap size={14} className={`shrink-0 ${fast.on ? "fill-current text-warn" : "text-subtle"}`} />
+              <Icon name="fast" className={`shrink-0 ${fast.on ? "fill-current text-warn" : "text-subtle"}`} />
               <span className="min-w-0 flex-1">
                 <span className="block font-medium">{t("composer.fast.title")}</span>
                 <span className="block text-xs text-subtle">{t("composer.fast.hint")}</span>

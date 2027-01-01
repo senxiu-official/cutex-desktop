@@ -10,7 +10,8 @@ import type { UpdateStatus } from "../src/shared/ipc";
 
 const env = vi.hoisted(() => ({ appPath: "", userData: "" }));
 vi.mock("electron", () => ({
-  app: { isPackaged: true, getAppPath: () => env.appPath, getPath: () => env.userData, relaunch: () => {}, exit: () => {} },
+  session: { fromPartition: () => ({ setProxy: async () => {}, resolveProxy: async () => "DIRECT" }) },
+  app: { whenReady: async () => {}, isPackaged: true, getAppPath: () => env.appPath, getPath: () => env.userData, relaunch: () => {}, exit: () => {} },
 }));
 
 const { Updater } = await import("../src/main/updater");

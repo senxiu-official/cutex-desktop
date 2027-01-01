@@ -20,10 +20,15 @@ export function composerPlaceholder(t: Translate, s: ComposerPlaceholderState): 
 }
 
 /** Placeholder colour, the same in every composer state and in both inputs. Only `@theme` colours make utilities
- *  (`text-muted-foreground` makes none, so the mention editor's placeholder once took the text colour: white in dark). */
-export const TEXTAREA_PLACEHOLDER_CLASS = "placeholder:text-subtle";
+ *  (`text-muted-foreground` makes none, so the mention editor's placeholder once took the text colour: white in dark).
+ *  One line, cut with an ellipsis (review 2026-12-24): the browser sizes the empty textarea to its placeholder, so a
+ *  wrapping placeholder (a narrow column, a long name, the busy text) made the empty box 2–3 lines that dropped to one
+ *  at the first key and grew back when emptied or when a turn started or ended. */
+export const TEXTAREA_PLACEHOLDER_CLASS = "placeholder:text-subtle placeholder:truncate";
 /** The mention editor (contenteditable) draws its placeholder as `::before` while `data-empty="true"`. Out of flow, so
  *  the caret stays at the start of the empty line as in a textarea; AgentMentionInput clears `data-empty` from
- *  compositionstart, so IME text never sits behind the placeholder. */
+ *  compositionstart, so IME text never sits behind the placeholder. Spans the editor's width and is cut to one line
+ *  like the textarea's, so a long placeholder never runs over the button row. */
 export const EDITOR_PLACEHOLDER_CLASS = "relative data-[empty=true]:before:absolute data-[empty=true]:before:content-[attr(data-placeholder)] " +
+  "data-[empty=true]:before:inset-x-0 data-[empty=true]:before:truncate " +
   "data-[empty=true]:before:text-subtle data-[empty=true]:before:pointer-events-none data-[empty=true]:before:select-none";

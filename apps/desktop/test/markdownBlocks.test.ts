@@ -28,6 +28,35 @@ function stream(text: string, size: number, mutate: (s: string) => string = (s) 
 }
 
 describe("markdown block split per streaming message", () => {
+  it.each(["```", "~~~"])("does not re-lex a growing %s tail, even with leading prose", fence => {
+    const split = vi.fn(parseMarkdownIntoBlocks);
+    const parse = createBlockParser(split);
+    let text = "Intro\n\n" + fence + "ts\n" + "const value = 1;\n".repeat(300);
+    expect(parse(text)).toEqual(parseMarkdownIntoBlocks(text));
+    for (let i = 0; i < 100; i++) {
+      text += "const another = " + i + ";\n";
+      expect(parse(text)).toEqual(parseMarkdownIntoBlocks(text));
+    }
+    expect(split).toHaveBeenCalledTimes(1);
+    for (const part of ["  ", ...fence, "\n\nAfter the block.", "\n\n- more"]) {
+      text += part;
+      expect(parse(text)).toEqual(parseMarkdownIntoBlocks(text));
+    }
+    expect(split.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("revalidates the tail on edits, closed fences, CR and footnotes", () => {
+    const start = "before\n\n```ts\n" + "a();\n".repeat(1000);
+    for (const tail of [start.replace("before", "new"), start + "\r\nnext", start + "[^1]", start + "```\n\nnew\n\n"]) {
+      const split = vi.fn(parseMarkdownIntoBlocks);
+      const parse = createBlockParser(split);
+      parse(start);
+      expect(parse(tail)).toEqual(parseMarkdownIntoBlocks(tail));
+      expect(split).toHaveBeenCalledTimes(2);
+      expect(parse(tail + "more")).toEqual(parseMarkdownIntoBlocks(tail + "more"));
+    }
+  });
+
   it("matches the whole-text split at every step", () => {
     for (const size of [1, 3, 7, 40]) stream(SAMPLE, size);
   });

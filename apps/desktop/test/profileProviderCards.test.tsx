@@ -38,9 +38,12 @@ it.each(["zh-CN", "en"])("shows bundled brand marks and renamed labels in %s wit
   expect(host.textContent).not.toMatch(/Moonshot|OpenAI|Anthropic/);
   for (const id of ["more", "custom"]) expect(host.querySelector(`[data-provider-mark="${id}"] > svg`)).not.toBeNull();
   const kimi = host.querySelector('[data-provider-card="kimi"]')!;
+  // Its K takes the text colour; on the fixed dark tile that is white in both themes.
+  expect(kimi.querySelector("[data-provider-mark]")!.className).toContain("bg-[#16191e] [&>span]:text-white");
+  expect(kimi.querySelector("[data-provider-mark] svg")!.innerHTML).toContain('fill="currentColor"');
   expect(kimi.querySelector('[data-experimental-runtime="kimi"]')).not.toBeNull();
   expect(kimi.textContent).toContain("Codex · Kimi");
-  expect(kimi.textContent).toContain("API key");
+  expect(kimi.textContent).toContain(locale === "zh-CN" ? "API 密钥" : "API key");
 });
 
 it("uses the same mark and label in the chosen header and preserves disabled actions", () => {

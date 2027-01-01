@@ -226,6 +226,15 @@ describe("HostManager scope rules (main)", () => {
     return { manager, saved, published };
   }
 
+  it("opens and publishes the focus host while stale tunnel checks are pending", async () => {
+    const { manager, published } = harness({ kind: "host", id: "local" });
+    const reapStale = vi.fn(() => new Promise<void>(() => {}));
+    Object.assign(manager, { pids: { reapStale } });
+    await manager.start();
+    expect(reapStale).toHaveBeenCalledOnce();
+    expect(published.at(-1)?.hosts.find((host) => host.id === "local")?.conn?.epoch).toBeTruthy();
+  });
+
   it("setScope(all) is saved to hosts.json and published", async () => {
     const { manager, saved, published } = harness({ kind: "host", id: "local" });
     await manager.setScope({ kind: "all" });

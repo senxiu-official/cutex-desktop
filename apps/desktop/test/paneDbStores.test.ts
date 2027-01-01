@@ -20,6 +20,19 @@ function open(l: SideLayout, kind: string, binding: SideBinding, home: string): 
 }
 const follow: SideBinding = { kind: "follow", hostId: "local" };
 
+// Warm-up: each test imports fresh modules (vi.resetModules), and the first one also paid for transforming the whole
+// module graph — past the time limit on a loaded EVA. Importing once here, outside any test or hook limit, leaves each
+// test only the evaluation (test-speed review 2026-12-19).
+{
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {}, removeItem: () => {}, length: 0, key: () => null });
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  await import("../src/renderer/src/lib/paneDb");
+  await import("../src/renderer/src/store");
+  await import("../src/renderer/src/lib/sideLayoutStore");
+  await import("../src/renderer/src/lib/paneFile");
+  vi.unstubAllGlobals();
+}
+
 describe("the stores on IndexedDB", { timeout: 20_000 }, () => {
   let storage: Map<string, string>;
   let factory: IDBFactory;

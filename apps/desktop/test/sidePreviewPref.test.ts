@@ -9,9 +9,10 @@ describe("migrateSidePreview", () => {
     expect(migrateSidePreview("bogus", SIDE_PREVIEW_REV)).toBe("replace");
   });
 
-  it("the old default saved before the rev is migrated", () => {
-    expect(migrateSidePreview("links-new-tab", undefined)).toBe("replace");
-    expect(migrateSidePreview("links-new-tab", 0)).toBe("replace");
+  // Public-release defaults audit (2026-12-21): an unmarked value may be a choice; upgrades never change it.
+  it("the old default saved before the rev is kept (a choice or the default: not known)", () => {
+    expect(migrateSidePreview("links-new-tab", undefined)).toBe("links-new-tab");
+    expect(migrateSidePreview("links-new-tab", 0)).toBe("links-new-tab");
   });
 
   it("other choices are kept", () => {

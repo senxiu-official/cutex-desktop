@@ -5,7 +5,6 @@
 // is given and the host has it; otherwise the caller's fallback (a file chip) shows.
 import { useContext, useEffect, useReducer, useState, type ReactNode, type MouseEventHandler } from "react";
 import { createPortal } from "react-dom";
-import { Copy, Download, Image as ImageIcon, SquarePen, X } from "lucide-react";
 import { Icon } from "@cutex-desktop/ui-icons";
 import { useAttachmentForward } from "../lib/useAttachmentRefs";
 import { copyText } from "../lib/menus";
@@ -108,21 +107,21 @@ export function ImageZoom({ src, onClose, onContextMenu, dimensions, onCopy, onS
         )}
         {onCopy && !failed && (
           <button type="button" data-image-zoom-copy="" title={copyTip} aria-label={t("image.copy")} onClick={runCopy} className={ZOOM_BTN}>
-            <Copy size={16} aria-hidden />
+            <Icon name="copy" size="md" />
           </button>
         )}
         {onEditAttach && !failed && (
           <button type="button" data-image-zoom-edit="" title={t("imageEdit.editAttach")} aria-label={t("imageEdit.editAttach")} onClick={onEditAttach} className={ZOOM_BTN}>
-            <SquarePen size={16} aria-hidden />
+            <Icon name="edit" size="md" />
           </button>
         )}
         {onSave && !failed && (
           <button type="button" data-image-zoom-save="" title={t("image.save")} aria-label={t("image.save")} onClick={onSave} className={ZOOM_BTN}>
-            <Download size={16} aria-hidden />
+            <Icon name="download" size="md" />
           </button>
         )}
         <button type="button" data-image-zoom-close="" title={`${t("image.close")} (Esc)`} aria-label={t("image.close")} onClick={onClose} className={ZOOM_BTN}>
-          <X size={16} aria-hidden />
+          <Icon name="close" size="md" />
         </button>
       </div>
       {copied !== null && (
@@ -284,9 +283,9 @@ export function ImageThumb({ image, hostId, title, className, imgClassName, fall
     return [{ label: t("image.copy"), onSelect: async () => void (await copy(src && broken !== src ? src : null, current)) }, ...(save ? [{ label: t("image.save"), onSelect: () => save(current) }] : [])];
   };
   const metadata = imageMetadata(image);
-  if (loading && !src) return <span ref={ref} style={box} data-image-box={dimensions ? "reserved" : undefined} onContextMenu={menu} role="status" title={`${t("image.loading")} ${metadata}`} aria-label={`${t("image.loading")} ${metadata}`} className={`flex items-center gap-1 overflow-hidden bg-surface-2 p-1 text-xs text-subtle ${className}`}><ImageIcon size={12} className="shrink-0" /><span className="min-w-0 truncate">{t("image.loading")}{metadata && ` · ${metadata}`}</span></span>;
+  if (loading && !src) return <span ref={ref} style={box} data-image-box={dimensions ? "reserved" : undefined} onContextMenu={menu} role="status" title={`${t("image.loading")} ${metadata}`} aria-label={`${t("image.loading")} ${metadata}`} className={`flex items-center gap-1 overflow-hidden bg-surface-2 p-1 text-xs text-subtle ${className}`}><Icon name="image" size="xs" className="shrink-0" /><span className="min-w-0 truncate">{t("image.loading")}{metadata && ` · ${metadata}`}</span></span>;
   if (!src || broken === src) return <span ref={ref} onContextMenu={menu} className="inline-flex flex-col gap-1" data-image-failed="">
-    {image.kind === "path" && !broken ? fallback : <span style={box} data-image-box={dimensions ? "reserved" : undefined} role="status" title={metadata} className={`flex items-center gap-1 overflow-hidden bg-surface-2 p-1 text-xs text-muted ${className}`}><ImageIcon size={12} className="shrink-0" /><span className="min-w-0 truncate">{t(pathText ? "image.pathTextUnavailable" : image.kind === "unavailable" || (image.kind === "blob" && !key) ? "image.unavailable" : "image.failed")}{metadata && ` · ${metadata}`}</span></span>}
+    {image.kind === "path" && !broken ? fallback : <span style={box} data-image-box={dimensions ? "reserved" : undefined} role="status" title={metadata} className={`flex items-center gap-1 overflow-hidden bg-surface-2 p-1 text-xs text-muted ${className}`}><Icon name="image" size="xs" className="shrink-0" /><span className="min-w-0 truncate">{t(pathText ? "image.pathTextUnavailable" : image.kind === "unavailable" || (image.kind === "blob" && !key) ? "image.unavailable" : "image.failed")}{metadata && ` · ${metadata}`}</span></span>}
     {key && <button type="button" onClick={() => { setBroken(null); setRetry((v) => v + 1); }} className="text-xs text-accent">{t("image.retry")}</button>}
     {actionNotice && <span role="status" className="text-xs text-muted">{actionNotice}</span>}
   </span>;
@@ -373,7 +372,7 @@ export function MessageImages({ images, hostId, messageId, pending = false, sent
           fallback={
             img.kind === "path" && (
               <span className="flex items-center gap-1 rounded-lg border border-border bg-surface-2 px-2 py-1 text-xs text-muted" title={img.path} data-testid={pathText ? "path-text-image-unavailable" : "message-image-chip"}>
-                <ImageIcon size={12} aria-hidden />
+                <Icon name="image" size="xs" />
                 {pathText ? t("image.pathTextUnavailable") : img.path.split(/[\\/]/).pop()}
               </span>
             )
@@ -416,7 +415,7 @@ export function QueuedImages({ images, hostId, max = 3, total = images.length }:
           bounds={{ maxWidth: 20, maxHeight: 20 }}
           fallback={
             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-border bg-surface-2 text-subtle" title={name(img)}>
-              <ImageIcon size={11} aria-hidden />
+              <Icon name="image" size="xs" />
             </span>
           }
         />

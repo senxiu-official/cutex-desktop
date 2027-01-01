@@ -18,9 +18,9 @@ export default defineModule({
   titleKey: "proxy.title",
   descriptionKey: "proxy.description",
   contributes: {
-    "settings.page": [{ id: "proxy.page", page: "proxy", group: "connection", order: 270, icon: Network, titleKey: "proxy.page", source: null, hostPart: true, hintKey: "proxy.settingsPageHint", Page: ProxyPage }],
+    "settings.page": [{ id: "proxy.page", page: "proxy", group: "connection", order: 270, icon: Network, titleKey: "proxy.page", source: null, hostPart: true, hintKey: "proxy.settingsPageHint", sections: [{ anchor: "proxy-routes", titleKey: "proxy.routes.title", keywords: ["proxy.routes.browser", "proxy.profile.title", "proxy.routes.hostInfo"] }], Page: ProxyPage }],
     "settings.section": [
-      { id: "proxy.update", page: "proxy", order: 100, titleKey: "proxy.update.title", keywords: ["proxy.mode.system", "proxy.mode.manual", "proxy.url"], Section: UpdateProxySection },
+      { id: "proxy.update", page: "proxy", order: 100, titleKey: "proxy.update.title", keywords: ["proxy.update.oldName", "proxy.mode.system", "proxy.mode.manual", "proxy.url"], Section: UpdateProxySection },
       { id: "proxy.host", page: "proxy", order: 200, requires: { capabilities: [PROXY_MODES_FEATURE] }, unavailable: "notice", titleKey: "proxy.host.title", keywords: ["proxy.noProxy", "proxy.mode.none"], Section: HostProxySection },
     ],
   },

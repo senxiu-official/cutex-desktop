@@ -12,6 +12,7 @@ import { compile } from "tailwindcss";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMentionInput, type AgentMentionInputHandle } from "../src/renderer/src/components/AgentMentionInput";
 import { composerPlaceholder, TEXTAREA_PLACEHOLDER_CLASS, type ComposerPlaceholderState } from "../src/renderer/src/lib/composerPlaceholder";
+import { COMPOSER_EDITOR } from "../src/renderer/src/lib/composerInput";
 
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/lib/profileSnapshot", () => ({ cachedProfileList: () => null, loadProfileList: async () => null }));
@@ -49,8 +50,6 @@ const STATES: [string, Partial<ComposerPlaceholderState>, string][] = [
   ["delegation turn (own overlay line)", { busy: true, delegation: true }, ""],
   ["awaiting a delegation (own line)", { awaiting: true }, ""],
 ];
-// Composer's own classes on the mention editor (components/Composer.tsx).
-const COMPOSER_EDITOR = "max-h-[min(15rem,var(--composer-input-max,15rem))] min-h-[calc(2lh+0.5rem)] min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap break-words bg-transparent py-1 pr-2.5 outline-none";
 
 let container: HTMLDivElement, root: Root;
 const ref = createRef<AgentMentionInputHandle>();
@@ -100,6 +99,17 @@ describe("composer placeholder colour (both inputs, every state)", () => {
   it("the textarea's placeholder is the same --color-subtle", () => {
     expect(textareaCss).toMatch(/::placeholder\s*\{\s*color: var\(--color-subtle\)/);
   });
+
+  // Review 2026-12-24: the browser sizes the empty textarea (field-sizing: content) to its placeholder, so a wrapping
+  // placeholder made the empty box 2–3 lines that dropped to one at the first key. One line, cut, in both inputs.
+  it("the placeholder is one line in both inputs, so the empty box is as high as with one character", async () => {
+    expect(textareaCss).toMatch(/::placeholder\s*\{[^}]*white-space: nowrap/);
+    expect(textareaCss).toMatch(/::placeholder\s*\{[^}]*text-overflow: ellipsis/);
+    const element = render("", composerPlaceholder(t, base));
+    editorCss ||= await cssOf(element.className.split(/\s+/).filter(Boolean));
+    expect(editorCss).toMatch(/\[data-empty="true"\]::before\s*\{[^}]*white-space: nowrap/);
+    expect(editorCss).toMatch(/\[data-empty="true"\]::before\s*\{[^}]*inset-inline: 0/);
+  }, 30_000);
 
   it("--color-subtle is a theme colour of its own, not the text colour", () => {
     const theme = readFileSync(STYLES, "utf8").match(/@theme \{[\s\S]*?\n\}/)![0];

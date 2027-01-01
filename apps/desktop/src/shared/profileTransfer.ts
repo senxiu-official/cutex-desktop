@@ -84,13 +84,6 @@ export function parseTransferWarnings(raw: unknown): ProfileTransferWarning[] {
   return out;
 }
 
-/** Each occurrence of a secret replaced (an error text must never carry the key, whoever wrote it). */
-export function redactSecrets(value: string, secrets: readonly string[]): string {
-  let out = value;
-  for (const secret of secrets) if (secret.length >= 4) out = out.split(secret).join("[redacted]");
-  return out;
-}
-
 /** Suggested name on the target: the source name, else `name (source host)`, else numbered. */
 export function transferName(name: string, sourceLabel: string, taken: readonly string[]): string {
   const used = new Set(taken.map((n) => n.toLowerCase()));

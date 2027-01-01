@@ -34,6 +34,7 @@ import { FullscreenHint } from "./PanelFullscreen";
 import { ColumnPickLayer } from "./ColumnPickLayer";
 import { ShelfToast } from "./side/ShelfToast";
 import { DeskPerformanceNotice } from "./DeskPerformanceNotice";
+import { AltOverlay } from "./AltOverlay";
 
 export function DeskWindows() {
   const desks = useDesks((s) => s.desks);
@@ -116,6 +117,7 @@ function DeskShell({ desk, n }: { desk: DeskRecord; n: number }) {
             layers, foretell and the width tip follow the drag's / control's document instead (App mounts them once). */}
         <ColumnPickLayer />
         <ShelfToast />
+        <AltOverlay />
       </div>
     </WorkspaceContext.Provider>
   );

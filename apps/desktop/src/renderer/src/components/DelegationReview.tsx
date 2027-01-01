@@ -5,7 +5,7 @@
 // show to a connection that may decide (owner, owner-approvals, full device scope). Otherwise the card
 // keeps the old hint line (到「审批」页处理).
 import { lazy, Suspense, useState } from "react";
-import { ArrowUpRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { ApprovalDecision, AskSummary } from "../../../shared/ipc";
 import { useI18n } from "../i18n";
 import { decideApprovalOn, useAskReview } from "../lib/approvalDecision";
@@ -102,7 +102,7 @@ function CapabilityReviewActions({ d, host, variant }: { d: AskSummary; host: st
       {review.approvalsPage && (
         <button type="button" onClick={openPage} className="flex items-center gap-0.5 rounded px-1 text-accent hover:underline">
           {t("delegation.review.openPage")}
-          <ArrowUpRight size={11} />
+          <Icon name="go" size="xs" />
         </button>
       )}
       {error && <span className="min-w-0 truncate text-danger" title={error}>{error}</span>}

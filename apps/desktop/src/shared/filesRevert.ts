@@ -51,7 +51,7 @@ export type FilesRevertRequest = { dryRun: true } | { dryRun: false; expectedPla
  */
 export type FilesRevertResult =
   | { ok: true; plan: FilesRevertPlan }
-  | { ok: false; code: string; message: string; plan: FilesRevertPlan | null; journalPath: string | null };
+  | { ok: false; code: string; message: string; plan: FilesRevertPlan | null; journalPath: string | null; started?: false };
 
 const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
@@ -87,6 +87,11 @@ export function filesRevertPlan(raw: unknown): FilesRevertPlan | null {
 /** Error details: the plan itself (plan_changed, revert_conflict, …) or a journal path (revert_partial). */
 export function filesRevertFailure(code: string, message: string, details: unknown): Extract<FilesRevertResult, { ok: false }> {
   const d = details && typeof details === "object" ? (details as Record<string, unknown>) : {};
+  // Only the busy response's own explicit flag confirms that execution never began.
+  // Do not forward the host message, private details or a plan for this error over IPC.
+  if (code === "revert_busy") {
+    return { ok: false, code, message: "", plan: null, journalPath: null, ...(d.started === false ? { started: false as const } : {}) };
+  }
   const inner = d.originalDetails && typeof d.originalDetails === "object" ? (d.originalDetails as Record<string, unknown>) : d;
   const text = message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message;
   return { ok: false, code, message: text, plan: filesRevertPlan(inner), journalPath: str(inner.journalPath) };

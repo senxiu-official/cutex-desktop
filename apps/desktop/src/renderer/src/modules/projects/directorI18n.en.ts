@@ -31,7 +31,7 @@ export const directorEn: Record<keyof typeof directorZh, string> = {
   "projects.director.changed":
     "{{Director}} changed from {from} to {to}.",
   "projects.director.responsibility":
-    "Requested by {from}; proposed controller: {to}",
+    "Originally requested by {from}; now managed by {to}",
   "projects.director.source": "Originally requested by {name}",
   "projects.director.known": "Project provenance confirmed",
   "projects.director.unverified": "Provenance needs review",

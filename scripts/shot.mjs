@@ -22,10 +22,9 @@
 // The introduction dialog is skipped by seeding its localStorage record before the page loads (a fresh
 // Chrome profile per run, so nothing else carries over). Only loopback preview URLs are accepted, never a
 // daemon or acceptance port.
-import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { startTestBrowser } from "./lib/test-browser.mjs";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 const args = process.argv.slice(2);
 const opt = { theme: "light", locale: "zh-CN", size: "1600x940", settle: "800", timeout: "20000", steps: [] };
@@ -54,21 +53,11 @@ if (!(w > 0 && h > 0)) fail("--size WxH");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const port = 9400 + Math.floor(Math.random() * 400);
-const profile = mkdtempSync(join(tmpdir(), "cutex-shot-"));
-const chrome = spawn("google-chrome", ["--headless=new", `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--lang=${opt.locale}`, `--window-size=${w},${h}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
-const done = (code) => {
-  chrome.kill();
-  try {
-    rmSync(profile, { recursive: true, force: true });
-  } catch {}
-  process.exit(code);
-};
-chrome.on("error", (e) => {
-  console.error(`shot: cannot start google-chrome (${e.message})`);
-  done(1);
-});
-
+await using cleanup = new AsyncDisposableStack();
+const chrome = await startTestBrowser("cutex-shot-", "google-chrome", ["--headless=new", `--remote-debugging-port=${port}`, `--lang=${opt.locale}`, `--window-size=${w},${h}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "about:blank"]);
+cleanup.defer(() => chrome.close());
 let ws;
+cleanup.defer(() => ws?.close());
 for (let i = 0; i < 75 && !ws; i++) {
   await sleep(200);
   try {
@@ -76,10 +65,7 @@ for (let i = 0; i < 75 && !ws; i++) {
     if (page) ws = new WebSocket(page.webSocketDebuggerUrl);
   } catch {}
 }
-if (!ws) {
-  console.error("shot: Chrome's DevTools endpoint did not come up");
-  done(1);
-}
+if (!ws) throw new Error("shot: Chrome's DevTools endpoint did not come up");
 await new Promise((r) => ws.addEventListener("open", r));
 let seq = 0;
 const pending = new Map();
@@ -108,8 +94,7 @@ if (opt["wait-for"]) {
   const sel = JSON.stringify(opt["wait-for"]);
   while (!(await evaluate(`!!document.querySelector(${sel})`))?.result?.value) {
     if (Date.now() > deadline) {
-      console.error(`shot: ${opt["wait-for"]} did not appear in ${opt.timeout} ms`);
-      done(1);
+      throw new Error(`shot: ${opt["wait-for"]} did not appear in ${opt.timeout} ms`);
     }
     await sleep(250);
   }
@@ -120,8 +105,7 @@ for (const step of opt.steps) {
   const expression = step.click ? `(() => { const el = document.querySelector(${JSON.stringify(step.click)}); if (!el) throw new Error("no element " + ${JSON.stringify(step.click)}); el.click(); return true; })()` : step.eval;
   const r = await evaluate(expression);
   if (r?.exceptionDetails) {
-    console.error(`shot: ${step.click ? `--click ${step.click}` : "--eval"} failed: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
-    done(1);
+    throw new Error(`shot: ${step.click ? `--click ${step.click}` : "--eval"} failed: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
   }
   if (step.eval && r?.result?.value !== undefined) console.log("eval:", JSON.stringify(r.result.value).slice(0, 600));
   await sleep(Number(opt.settle));
@@ -132,4 +116,3 @@ const out = resolve(opt.out);
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, Buffer.from(shot.result.data, "base64"));
 console.log("shot:", out);
-done(0);

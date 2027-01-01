@@ -1,5 +1,5 @@
-import { Link2 } from "lucide-react";
 import type { ProfileItem } from "../../../shared/ipc";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { useProfileAccountLinks } from "../lib/profileAccountLinks";
 import { useProfileLinkAppearance } from "../lib/profileLinkAppearance";
@@ -33,7 +33,7 @@ function Badge({ self, peers, scope, sync }: BadgeProps & { sync: string | null 
   const hosts = [...new Set(peers.map((ref) => ref.hostName))].join(", ");
   const details = [self, ...peers].filter((ref) => !!ref).map((ref) => `${ref.hostName} · ${ref.profile.name}`).join(" / ");
   return <span data-profile-account-link className="inline-flex min-w-0 max-w-full items-center gap-1 text-xs text-subtle" title={[`${details} · ${t(self?.profile.link?.source === "manual" ? "settings.profile.link.manual" : "settings.profile.link.auto")}`, sync].filter(Boolean).join("\n")}>
-    <Link2 size={12} className="shrink-0" />
+    <Icon name="linked" size="xs" className="shrink-0" />
     <span aria-hidden className="flex shrink-0 gap-0.5">{[...new Set(peers.map((ref) => ref.hostId))].slice(0, 4).map((id) => <span key={id} className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: scope.host(id)?.color ?? "currentColor" }} />)}</span>
     <span className="truncate">{t("settings.profile.link.alsoUsed", { hosts })}</span>
   </span>;

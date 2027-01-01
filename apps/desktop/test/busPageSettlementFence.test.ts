@@ -3,7 +3,7 @@
 // message (settlement read, settlement event, bootstrap row — also one that found no evidence) cannot bring
 // evidence back; a read begun after it can; a closure always applies.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useAgentMessages } from "../src/renderer/src/lib/agentMessageStore";
+import { agentMessagesOn, resetAgentMessages, useAgentMessages } from "../src/renderer/src/lib/agentMessageStore";
 import { MESSAGE_SETTLEMENT_EVENT } from "../src/shared/messageSettlement";
 import { settlementFixture } from "../src/renderer/src/modules/agent-bus/settlementFixture";
 
@@ -13,7 +13,18 @@ const evidence = (hostMillis: number, token: string) => ({ ...settlementFixture(
 const row = (settlement?: unknown, id = "m") => ({ messageId: id, state: "inbox_accepted", ...(settlement ? { settlement } : {}) });
 // The client clock is frozen: nothing below may depend on it.
 beforeEach(() => { state().reset(); vi.spyOn(Date, "now").mockReturnValue(clientNow); });
-afterEach(() => { vi.restoreAllMocks(); state().reset(); });
+afterEach(() => { vi.restoreAllMocks(); resetAgentMessages(); });
+
+it("a bootstrap on another host neither fences a page nor replaces the same message id", () => {
+  const remote = agentMessagesOn("remote");
+  const read = remote.getState().beginPageRead();
+  state().seed("a1", [{ ...row(), body: "local" }], []);
+  remote.getState().mergePage("a1", [{ ...row(evidence(clientNow, "remote-token")), body: "remote" }], [], read);
+  expect(state().byId.m?.body).toBe("local");
+  expect(state().byId.m?.settlement).toBeUndefined();
+  expect(remote.getState().byId.m?.body).toBe("remote");
+  expect(remote.getState().byId.m?.settlement?.evidenceToken).toBe("remote-token");
+});
 
 // Review repro 1 (peer-review, 03bc35135): host clock ahead of the client.
 it("does not restore a cleared old token when the host clock is ahead of the client", () => {

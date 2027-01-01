@@ -1,4 +1,9 @@
+// Before anything stores a setting: an upgraded device or a fresh install (lib/accountRenameNotice).
+import "./lib/accountRenamePrime";
+// React commit counts need their hook before react-dom loads (lib/commitCounter; the app's preload installs it earlier).
+import "./lib/commitCounter";
 import "./lib/debugReact";
+import { noteAppLaunch } from "./lib/startState";
 import { DebugMode } from "./components/DebugMode";
 // First: the pane layout starts loading (IndexedDB) while the rest of the app loads.
 import { panesLoaded } from "./lib/paneDbBoot";
@@ -7,11 +12,13 @@ import { coverDbLoaded } from "./modules/home/coverDb";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { renderAfterLayout } from "./components/BootWindow";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { I18nProvider, registerModuleMessages, startLocaleReady, translate } from "./i18n";
 import { setAliasNamer } from "./lib/modelDisplay";
 import { claudeAliasName } from "@cutex-desktop/cutex-client/models";
 // Claude alias ids known only by id show 「Opus」 in every model name (lib/modelDisplay).
+noteAppLaunch();
 setAliasNamer((id) => claudeAliasName(id, translate));
 import "./styles.css";
 import "./motion.css";
@@ -19,6 +26,7 @@ import { startMotion } from "./lib/motion";
 import { applyContrast, applyDarkPalette, applyLightPalette, applyTheme, loadContrast, loadDarkPalette, loadLightPalette, loadTheme } from "./lib/theme";
 import { loadAccent, setAccentVars } from "./lib/accent";
 import { initAppIcon } from "./lib/appIcon";
+import { rememberBootIcon } from "./lib/bootSplash";
 import { bridge } from "./bridge";
 import { startProfileAccountLinks } from "./lib/profileAccountLinks";
 import { startProfileLinkAppearanceSync } from "./lib/profileLinkAppearance";
@@ -28,7 +36,10 @@ import { installOverlayScrollbars } from "./lib/overlayScrollbarManager";
 import { installAnimationPhase } from "./lib/animationPhase";
 import { installLoopPause } from "./lib/loopPause";
 import { installPerfMode } from "./lib/perfMode";
+import { startFreezeReport } from "./lib/freezeReportBoot";
 import { startAppModules } from "./modules/app";
+import { provideDelegationContext } from "./lib/delegationContext";
+import { DelegationContextSlot } from "./components/DelegationContextSlot";
 import { MODULES } from "./modules/registry";
 import { startDevModules } from "./modules/devModules";
 import { startModulePacks } from "./modules/packs";
@@ -60,6 +71,9 @@ installAnimationPhase();
 installLoopPause();
 // 性能 (Settings → 通用): 流畅优先 keeps the loops running and preloads the rarely used pages (lib/perfMode).
 installPerfMode();
+// A main thread blocked for 2 s or more (owner 2026-12-28: freezes coming back from full screen): what ran and what the
+// window went through, in errors.jsonl (lib/freezeReport).
+startFreezeReport();
 // Motion tokens (docs/design/021): nothing animates into the first paint.
 startMotion();
 // The rest starts once the UI language is loaded (i18n: only zh-CN is bundled; another start-up language — en
@@ -70,6 +84,8 @@ followMemberSettings();
 void startLocaleReady.then(() => {
   // Built-in modules (docs/desktop-modules.md): gated on the active host, before the first render.
   const moduleHost = startAppModules(MODULES);
+  // The delegation card's module lines (delegation.context, §34): the card itself does not import the module host.
+  provideDelegationContext(DelegationContextSlot);
   // Signed first-party module packs (§23): a verified newer pack replaces its bundled copy once loaded.
   startModulePacks(moduleHost, moduleHost.modules, BUNDLED_PACK_VERSIONS, bridge.modulePacks);
   // Developer mode (§30.5): modules loaded from a folder, replaced as they are rebuilt.
@@ -104,8 +120,9 @@ window.addEventListener("unhandledrejection", (e) => {
   void bridge.shell?.logError({ kind: "unhandledrejection", message: reason instanceof Error ? reason.message : String(reason), stack: reason instanceof Error ? reason.stack : undefined }).catch(() => {});
 });
 
+const appRoot = document.getElementById("root")!;
 const render = () =>
-  createRoot(document.getElementById("root")!).render(
+  createRoot(appRoot).render(
     <StrictMode>
       <I18nProvider>
         <DebugMode />
@@ -115,7 +132,7 @@ const render = () =>
       </I18nProvider>
     </StrictMode>,
   );
-// The first render waits for the pane layout (lib/paneDbBoot; not loaded — no IndexedDB, or it failed: it stays in
-// localStorage as before) and the UI language (after the modules started, above).
-const panesSettled = panesLoaded.then(() => undefined, () => undefined);
-void Promise.all([panesSettled, coverDbLoaded, startLocaleReady]).then(render);
+// Window controls can be used during slow storage reads. Only the full app confirms a successful start.
+void renderAfterLayout(appRoot, panesLoaded, coverDbLoaded, startLocaleReady, render);
+// The start-up icon of the next start (index.html): follows a style change at once; its first check waits for idle.
+rememberBootIcon();

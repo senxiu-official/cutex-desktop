@@ -78,7 +78,8 @@ describe("新建 Profile offers what Profile → 外观 offers", () => {
   it("自动, the shared range and a custom colour", () => {
     const color = vi.fn();
     act(() => root.render(<NameStep name="" onName={() => {}} color={null} onColor={color} placeholder="" />));
-    const box = host.querySelector("[data-new-profile-colors]")!;
+    act(() => host.querySelector<HTMLButtonElement>("[data-color-popover-trigger]")!.click());
+    const box = document.querySelector("[data-color-popover]")!;
     expect(box.querySelectorAll("[data-color-swatch]")).toHaveLength(SHARED_COLORS.length);
     expect(box.querySelector("[data-color-well]")).not.toBeNull();
     const hex = box.querySelector<HTMLInputElement>("[data-color-hex]")!;
@@ -133,11 +134,13 @@ describe("强调色, host colours and the desk accent use the shared picker", ()
     const { HOST_PALETTE } = await import("../src/shared/hosts");
     const change = vi.fn();
     act(() => root.render(<SwatchPicker value={null} label="color" customLabel="custom" onChange={change} />));
-    const swatches = [...host.querySelectorAll<HTMLElement>("[data-color-swatch]")].map((b) => b.dataset.colorSwatch!);
+    act(() => host.querySelector<HTMLButtonElement>("[data-color-popover-trigger]")!.click());
+    const panel = document.querySelector("[data-color-popover]")!;
+    const swatches = [...panel.querySelectorAll<HTMLElement>("[data-color-swatch]")].map((b) => b.dataset.colorSwatch!);
     for (const c of HOST_CYAN_BLUE) expect(swatches).not.toContain(c);
     expect(swatches.length).toBe(SHARED_COLORS.length - HOST_CYAN_BLUE.length - SHARED_COLOR_HEXES.filter((c) => (HOST_PALETTE as readonly string[]).includes(c) && !HOST_CYAN_BLUE.includes(c)).length);
-    expect(host.querySelectorAll("[data-host-default-color]")).toHaveLength(HOST_PALETTE.length);
-    const hex = host.querySelector<HTMLInputElement>("[data-color-hex]")!;
+    expect(panel.querySelectorAll("[data-host-default-color]")).toHaveLength(HOST_PALETTE.length);
+    const hex = panel.querySelector<HTMLInputElement>("[data-color-hex]")!;
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(hex, "#2563eb");
       hex.dispatchEvent(new Event("input", { bubbles: true }));

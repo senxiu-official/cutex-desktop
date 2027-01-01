@@ -7,12 +7,19 @@
 // with a selection inside a registered block. Shell file: no module names.
 import { createElement, type MouseEvent as ReactMouseEvent } from "react";
 import { Copy } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons/table";
 import { translate } from "../i18n";
+import { services } from "../modules/app";
 import type { CutexRef } from "../modules/slots";
+import { agentHost, useApp } from "../store";
 import { openMenuAt, type MenuEntry } from "./contextMenu";
+import { cutexLinkRef, parseCutexLink } from "./cutexLinks";
 import { ownerDocumentOf, selectionOf } from "./ownerWindow";
+import { quickFind } from "./quickFind";
 import { refActionEntries } from "./refActions";
 import { REF_MAX_TITLE } from "./refs";
+import { knownOr } from "./unknownCode";
+import { refAtPoint, selectionRefs, textRefLabel, type TextRef } from "./textRefs";
 
 export const SELECTION_REF_KIND = "selection";
 /** A ref param holds ≤ 8000 characters (lib/refs parseRef); longer selections are cut with an ellipsis. */
@@ -65,16 +72,61 @@ function selectionEntries(from: SelectionAttribution, text: string, doc: Documen
   return actions.length ? [...actions, "separator", ...editEntries(doc)] : null;
 }
 
+/** The text node and offset under the pointer (null: not over text). */
+function pointText(doc: Document, x: number, y: number): { text: string; offset: number } | null {
+  const d = doc as Document & { caretPositionFromPoint?(x: number, y: number): { offsetNode: Node; offset: number } | null };
+  const pos = d.caretPositionFromPoint?.(x, y) ?? null;
+  const range = pos ? null : (doc.caretRangeFromPoint?.(x, y) ?? null);
+  const node = pos?.offsetNode ?? range?.startContainer ?? null;
+  const offset = pos?.offset ?? range?.startOffset ?? 0;
+  return node && node.nodeType === 3 && node.textContent ? { text: node.textContent, offset } : null;
+}
+
+/** Opens one reference: an artifact through the window search (its lookup and open), another link as a link chip does. */
+function openTextRef(ref: TextRef, from: SelectionAttribution, doc: Document): void {
+  if (ref.kind === "artifact") {
+    if (!quickFind(ref.query, { openWhenFound: true, ...(doc.defaultView ? { view: doc.defaultView } : {}) })) useApp.getState().notify(translate("gutter.unavailable", { reason: translate("gutter.reason.module-off") }), "error");
+    return;
+  }
+  const target = parseCutexLink(ref.href);
+  if (!target) return;
+  const hostId = from && from !== "copy" ? from.hostId : agentHost(useApp.getState());
+  void services.refs.open(cutexLinkRef(hostId, target, "")).then((r) => {
+    if (r.status === "opened") return;
+    const reason = r.status === "stale" ? translate("gutter.reason.stale") : knownOr(translate, "gutter.reason", r.reason, "gutter.reason.unknown");
+    useApp.getState().notify(translate("gutter.unavailable", { reason }), "error");
+  });
+}
+
+/** 「打开成果 …」 / 「打开 cutex:…」 rows for the references found (lib/textRefs). */
+function textRefEntries(refs: readonly TextRef[], from: SelectionAttribution, doc: Document): MenuEntry[] {
+  return refs.map((ref) => ({
+    label: ref.kind === "artifact" ? translate("menu.openArtifactRef", { ref: textRefLabel(ref) }) : translate("menu.openCutexLink", { link: textRefLabel(ref) }),
+    icon: createElement(ref.kind === "artifact" ? ICONS.artifact : ICONS.linked, { size: 14 }),
+    onSelect: () => openTextRef(ref, from, doc),
+  }));
+}
+
 /**
  * `onContextMenu` for a Markdown body. `source()` names the agent the text belongs to (null = none: native menu).
+ * A reference written as text (an artifact link or `af-` ID, another cutex link) in the selection, or under the
+ * pointer when nothing is selected, adds 「打开成果 …」 / 「打开 …」 first (owner 2026-12-14). `paths`: the path rows for this
+ * right-click (lib/pathMenu), above everything; on their own (nothing selected, no reference) they open no menu here.
  * Returns whether it opened a menu.
  */
-export function selectionContextMenu(e: ReactMouseEvent<HTMLElement>, source: () => SelectionAttribution): boolean {
+export function selectionContextMenu(e: ReactMouseEvent<HTMLElement>, source: () => SelectionAttribution, paths: MenuEntry[] = []): boolean {
   const text = selectedText(e);
-  if (!text) return false;
   const doc = ownerDocumentOf(e.currentTarget);
-  const entries = selectionEntries(source(), text, doc);
-  if (!entries) return false;
+  const point = text ? null : pointText(doc, e.clientX, e.clientY);
+  const under = point ? refAtPoint(point.text, point.offset) : null;
+  const refs = text ? selectionRefs(text) : under ? [under] : [];
+  if (!text && !refs.length) return false;
+  const from = source();
+  const opens = textRefEntries(refs, from, doc);
+  const rest = text ? (selectionEntries(from, text, doc) ?? (opens.length || paths.length ? editEntries(doc) : null)) : [{ label: translate("menu.copyRef"), icon: createElement(Copy, { size: 14 }), onSelect: () => void doc.defaultView?.navigator.clipboard.writeText(point!.text.slice(under!.start, under!.end)) }];
+  if (!rest) return false;
+  // A path written as text (lib/pathMenu): its 打开 / 在文件夹中显示 / 复制路径 first.
+  const entries: MenuEntry[] = [paths, opens, rest].filter((part) => part.length).flatMap((part, i) => (i ? ["separator" as const, ...part] : part));
   e.preventDefault();
   e.stopPropagation();
   openMenuAt(e.clientX, e.clientY, entries, { doc });
@@ -129,8 +181,11 @@ export function openSelectionMenuFromKeyboard(doc: Document = document): boolean
   const text = sel.toString();
   if (!text.trim()) return false;
   const anchor = sel.anchorNode!.nodeType === 1 ? (sel.anchorNode as HTMLElement) : sel.anchorNode!.parentElement!;
-  const entries = selectionEntries(roots.get(root)!(anchor), text, doc);
-  if (!entries) return false;
+  const from = roots.get(root)!(anchor);
+  const opens = textRefEntries(selectionRefs(text), from, doc);
+  const base = selectionEntries(from, text, doc) ?? (opens.length ? editEntries(doc) : null);
+  if (!base) return false;
+  const entries: MenuEntry[] = opens.length ? [...opens, "separator", ...base] : base;
   // Under the selection (its last range); the block itself when the range has no box.
   const range = sel.getRangeAt(sel.rangeCount - 1);
   const box = typeof range.getBoundingClientRect === "function" ? range.getBoundingClientRect() : null;

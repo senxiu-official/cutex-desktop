@@ -11,8 +11,10 @@ export const zhCN = {
   "runtime.stopUnconfirmedHint": "发一个下线请求，只作用于现在这一代运行时；{time} 开始的那次启动不会被撤回。",
   "agentLifecycle.archivedRestorable": "已归档（可恢复）",
   "agentLifecycle.archivedRestorableHint": "这个{{agent}}已归档，可以恢复。",
-  "agentLifecycle.permanentlyRetired": "已永久退休",
-  "agentLifecycle.permanentlyRetiredHint": "这个{{agent}}已永久退休，不能恢复。",
+  "agentLifecycle.permanentlyRetired": "已永久退役",
+  "agentLifecycle.permanentlyRetiredHint": "此{{agent}}已永久退役，无法恢复。",
+  "agentLifecycle.archiveConflict": "归档状态已变化，请刷新列表后重试。",
+  "agentLifecycle.notDurable": "此{{agent}}未持久保存，无法恢复。",
 };
 
 export const en: Record<keyof typeof zhCN, string> = {
@@ -27,21 +29,7 @@ export const en: Record<keyof typeof zhCN, string> = {
   "agentLifecycle.archivedRestorable": "Archived (restorable)",
   "agentLifecycle.archivedRestorableHint": "This {{agent}} is archived and can be restored.",
   "agentLifecycle.permanentlyRetired": "Permanently retired",
-  "agentLifecycle.permanentlyRetiredHint": "This {{agent}} is permanently retired and can't be restored.",
-};
-
-// zh-Hant-CN: OpenCC s2t of zhCN (mainland terms kept).
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "ownerNotify.state.awaitingReply": "已讀，等你回覆",
-  "ownerNotify.state.awaitingReplyHint": "你已經看過這條通知，它還在等你回覆。",
-  "runtime.startingHint": "已請求啓動，等運行時上線。{time} 前還沒確認，會變成「啓動未確認」。",
-  "runtime.startUnconfirmed": "啓動未確認",
-  "runtime.startUnconfirmedHint": "{time} 開始啓動，到現在還沒確認運行時已上線。可以重新讀取，或停止它。",
-  "runtime.reread": "重新讀取",
-  "runtime.rereadHint": "重新讀取這臺主機上{{agent}}的狀態。",
-  "runtime.stopUnconfirmedHint": "發一個下線請求，只作用於現在這一代運行時；{time} 開始的那次啓動不會被撤回。",
-  "agentLifecycle.archivedRestorable": "已歸檔（可恢復）",
-  "agentLifecycle.archivedRestorableHint": "這個{{agent}}已歸檔，可以恢復。",
-  "agentLifecycle.permanentlyRetired": "已永久退休",
-  "agentLifecycle.permanentlyRetiredHint": "這個{{agent}}已永久退休，不能恢復。",
+  "agentLifecycle.permanentlyRetiredHint": "This {{agent}} is permanently retired and cannot be restored.",
+  "agentLifecycle.archiveConflict": "The archive state has changed. Refresh the list and try again.",
+  "agentLifecycle.notDurable": "This {{agent}} was not saved as a persistent session and cannot be restored.",
 };

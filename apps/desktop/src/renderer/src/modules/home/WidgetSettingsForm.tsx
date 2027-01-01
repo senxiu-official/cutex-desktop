@@ -2,7 +2,7 @@
 // text, number, toggle, select, time zone (a searchable list of the runtime's IANA zones), and lists of records.
 // Every change is saved at once (the widget re-renders from the stored settings); invalid input is not saved.
 import { useId, useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { Toggle } from "../../components/settings/Form";
 import type { Json } from "../types";
@@ -115,12 +115,12 @@ export function WidgetSettingsForm({ fields, settings, onChange }: { fields: rea
                   <FlatField key={f.key} field={f} compact value={row[f.key]} onChange={(v) => set(field.key, rows.map((r, k) => (k === i ? { ...r, [f.key]: v } : r)))} />
                 ))}
                 <button type="button" disabled={rows.length <= (field.min ?? 0)} title={t("home.desk.listRemove")} aria-label={t("home.desk.listRemove")} onClick={() => set(field.key, rows.filter((_, k) => k !== i))} className="rounded p-1 text-subtle hover:bg-hover disabled:opacity-30">
-                  <Trash2 size={13} />
+                  <Icon name="delete" />
                 </button>
               </div>
             ))}
             <button type="button" disabled={rows.length >= field.max} onClick={() => set(field.key, [...rows, field.itemDefaults])} className="mt-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-accent hover:bg-hover disabled:opacity-40" data-widget-list-add="">
-              <Plus size={12} />
+              <Icon name="add" size="xs" />
               {t(field.addLabelKey)}
             </button>
           </div>

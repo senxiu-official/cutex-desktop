@@ -7,16 +7,18 @@
 //   picker (the same choice as the host pages), the owner check, a 「需要升级 cutex」 notice when the
 //   target lacks the part's capability, then the frame. SettingsDevicePart: the other half's heading.
 import type { ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { HeldHostDataContext, type HeldHostData } from "../lib/heldHostData";
 import { useHostAccess } from "../lib/hostAccess";
 import { hostPickerMode } from "../lib/hostPick";
 import { setSettingsHost, useSettingsTarget, type SettingsTarget } from "../lib/settingsHost";
+import { beforeProfileExit } from "../lib/settingsShelf";
 import { TargetHostContext, useTargetFeatures } from "../lib/targetHost";
 import { useHostData, useHostScope } from "../lib/useHostScope";
 import { HostPicker } from "./HostPicker";
-import { Banner, EmptyState, Notice, Section } from "./settings/Form";
-import { WifiOff } from "lucide-react";
+import { Banner, EmptyState, NeedsHostCapability, Notice, Section } from "./settings/Form";
+
 
 // The last data each host reported while its capabilities were known (kept across page visits:
 // opening a page of a host that is offline now still shows what it had).
@@ -42,7 +44,7 @@ export function SettingsHostFrame({ target, children }: { target: SettingsTarget
     <TargetHostContext.Provider value={target.hostId}>
       <HeldHostDataContext.Provider value={target.available ? null : held}>
         {!target.available && (
-          <Banner className="mb-4" attrs={{ role: "status", "data-settings-host-offline": target.hostId }} icon={<WifiOff size={16} />}>
+          <Banner className="mb-4" attrs={{ role: "status", "data-settings-host-offline": target.hostId }} icon={<Icon name="offline" size="md" />}>
             {t("settings.hostOffline", { host: label })}
           </Banner>
         )}
@@ -73,7 +75,7 @@ function RequiresGate({ requires, children }: { requires: readonly string[]; chi
   if (!features.size) return null;
   return (
     <Section>
-      <Notice tone="info">{t("modules.needsUpgrade", { feature: missing.join(", ") })}</Notice>
+      <Notice tone="info"><NeedsHostCapability text={t("modules.needsUpgrade")} capability={missing.join(", ")} /></Notice>
     </Section>
   );
 }
@@ -121,10 +123,10 @@ export function SettingsHostSwitcher({ all, onPick }: { all?: { label: string; h
     <HostPicker
       switcher
       value={target.hostId}
-      onChange={(id) => {
+      onChange={(id) => beforeProfileExit(() => {
         onPick?.(id);
         setSettingsHost(id);
-      }}
+      })}
       mode={mode}
       title={t("hostPicker.settingsTitle")}
       all={all}

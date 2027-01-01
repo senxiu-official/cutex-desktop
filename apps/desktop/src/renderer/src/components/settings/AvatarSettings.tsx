@@ -2,13 +2,12 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { AVATAR_TINTS, setUiPref, uiPrefDefault, useUiPrefs } from "../../lib/prefs";
 import { settingsAnchorId } from "../../lib/settingsNav";
 import { useApp } from "../../store";
-import { usePortraitThemes } from "../../lib/portraitThemes";
 import { collectionStatus, hasPortraitCollections, usePortraitCollections } from "../../lib/portraitCollections";
 import { getAppAvatarStyle, useAvatarStyleVersion } from "../../lib/avatarStyle";
 import { AVATAR_SUB, HEADWEAR_SUB } from "../../lib/portraitSettingsNav";
 import { ONBOARDING_FACES } from "../../lib/onboardingFaces";
 import { headwearSources, type DirectorHeadwear } from "../../lib/directorHeadwear";
-import { DEFAULT_PORTRAIT_PACK } from "../../../../shared/portraitDefaults";
+import { DEFAULT_PORTRAIT_THEME_IDS } from "../../../../shared/portraitDefaults";
 import { AvatarStyleLabel } from "./AvatarStylePicker";
 import { ResetButton, Section, Segmented, SettingRow, SubPageRow, Toggle } from "./Form";
 
@@ -16,10 +15,9 @@ import { ResetButton, Section, Segmented, SettingRow, SubPageRow, Toggle } from 
 function useLibrarySummary(): string | null {
   const { t } = useI18n();
   const view = usePortraitCollections();
-  const { themes } = usePortraitThemes();
   if (!hasPortraitCollections()) return null;
   if (!view) return t("common.loading");
-  const states = themes.filter((th) => th.bundled && th.pack === DEFAULT_PORTRAIT_PACK).map((th) => collectionStatus(view, th.theme).kind);
+  const states = DEFAULT_PORTRAIT_THEME_IDS.map(theme => collectionStatus(view, theme).kind);
   const installed = states.filter((k) => k === "installed" || k === "update").length;
   const updates = states.filter((k) => k === "update").length;
   const base = t("portraitLib.summary", { installed, total: states.length });

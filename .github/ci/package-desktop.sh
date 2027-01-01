@@ -23,7 +23,19 @@ case "$platform" in
 esac
 # A semver (the in-app updater compares it with the tag of the latest release: v<version>).
 [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]] || { echo "invalid version (x.y.z[-pre]): $version" >&2; exit 2; }
-release_page="${RELEASE_PAGE:-https://github.com/senxiu-official/cutex-desktop/releases}"
+# The old repository mirrors the same 0.3.1 (bridge) bytes. It must never become their update source.
+case "$version" in
+  0.1.*|0.2.*) default_page=https://github.com/senxiu-official/cutex-desktop/releases ;;
+  *) default_page=https://github.com/senxiu-official/tethys-une/releases ;;
+esac
+release_page="${RELEASE_PAGE:-$default_page}"
+case "${GITHUB_REPOSITORY:-}" in
+  senxiu-official/cutex-desktop|senxiu-official/tethys-une)
+    if [[ "$release_page" != "$default_page" ]]; then
+      echo "unexpected release page for official desktop package $version" >&2
+      exit 2
+    fi ;;
+esac
 
 # Git Bash on Windows: directories given as C:\... become /c/... (GitHub passes RUNNER_TEMP that way).
 unixpath() { if command -v cygpath > /dev/null 2>&1; then cygpath -u "$1"; else printf '%s' "$1"; fi; }
@@ -66,11 +78,12 @@ app_manifest="$work/$name/resources/app/package.json"
 if [[ "$platform" == macos-* ]]; then
   app_manifest="$work/$name/Cutex.app/Contents/Resources/app/package.json"
 fi
-node - "$(native "$app_manifest")" "$version" "$commit" <<'NODE'
-const [path, version, commit] = process.argv.slice(2);
+node - "$(native "$app_manifest")" "$version" "$commit" "$release_page" <<'NODE'
+const [path, version, commit, releasePage] = process.argv.slice(2);
 const manifest = JSON.parse(require("node:fs").readFileSync(path, "utf8"));
-if (manifest.version !== version || manifest.commit !== commit || manifest.channel !== "release") {
-  throw new Error("packaged desktop does not match the planned version, commit and channel");
+if (manifest.version !== version || manifest.commit !== commit || manifest.channel !== "release" ||
+    manifest.releasePage !== new URL(releasePage).href) {
+  throw new Error("packaged desktop does not match the planned version, commit, channel and release page");
 }
 NODE
 

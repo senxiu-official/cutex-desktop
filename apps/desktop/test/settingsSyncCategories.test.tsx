@@ -21,6 +21,7 @@ const { registerSyncCategory, syncCategories } = await import("../src/renderer/s
 const { useSettingsSync, pageSynced } = await import("../src/renderer/src/lib/settingsSync/view");
 const { I18nProvider } = await import("../src/renderer/src/i18n");
 const { SettingsSyncSection } = await import("../src/renderer/src/components/settings/SettingsSync");
+const layoutSync = await import("../src/renderer/src/lib/userLayoutSync");
 const run = await import("../src/renderer/src/lib/settingsSync/run");
 
 const A = `ci-${"a".repeat(32)}`;
@@ -129,6 +130,27 @@ describe("Settings → 你 → 设置同步", () => {
     expect(fake.useSynced).toHaveBeenCalledWith("appearance");
     expect(fake.pushLocal).toHaveBeenCalledWith("appearance");
     expect(host.querySelector("[data-sync-status]")!.textContent).toMatch(/上次同步|Last synced/);
+  });
+
+  it("leaves the sync host unselected until the only eligible host is explicitly saved", async () => {
+    const before = layoutSync.useLayoutView.getState();
+    const choose = vi.spyOn(layoutSync, "chooseMemoryHost").mockResolvedValue(undefined);
+    state({ status: "noHost", memoryHost: null });
+    try {
+      layoutSync.useLayoutView.setState({ memoryHost: null, hosts: [
+        { id: "unpaired", label: "Missing", online: false, supported: false, eligible: false },
+        { id: "local", label: "HOST-A", instanceId: A, online: true, supported: true, eligible: true },
+      ] });
+      await act(async () => root.render(h(I18nProvider, null, h(SettingsSyncSection))));
+      const select = host.querySelector("select")!;
+      expect(select.value).toBe("");
+      expect(choose).not.toHaveBeenCalled();
+      await act(async () => { select.value = "local"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(choose).toHaveBeenCalledWith({ instanceId: A, label: "HOST-A" });
+    } finally {
+      choose.mockRestore();
+      act(() => layoutSync.useLayoutView.setState(before));
+    }
   });
 
   it("without a memory host: says so, switches disabled", async () => {

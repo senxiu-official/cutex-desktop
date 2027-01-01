@@ -188,6 +188,9 @@ export function bypassUpdateCard(hostId: string, name: string): void {
   if (!cur.includes(name)) patch(hostId, { bypass: [...cur, name] });
 }
 
+// A closed card can still have a cached refusal or an in-flight install.
+onHostReset(resetHostComponents);
+
 let listeners = 0;
 let offEvents: (() => void) | null = null;
 
@@ -199,11 +202,7 @@ export function retainEvents(): () => void {
       if (event) noteResult(hostId, event.operation);
       if (event || componentIndexEventOf(envelope)) scheduleComponentsReload(hostId);
     });
-    const offReset = onHostReset(resetHostComponents);
-    offEvents = () => {
-      off?.();
-      offReset();
-    };
+    offEvents = () => off?.();
   }
   return () => {
     if (--listeners === 0) {

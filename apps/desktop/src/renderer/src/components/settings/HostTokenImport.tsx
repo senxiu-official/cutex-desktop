@@ -4,6 +4,7 @@
 // runs over SSH. Also 重新导入令牌 on such a host's page, and the owner's hint on 用户 (the command + the
 // user's id). The token is input-only: a password field, cleared after every submit, never shown back.
 import { useEffect, useState, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { DEFAULT_REMOTE_PORT, type HostResult, type HostView, type SshErrorView } from "../../../../shared/hosts";
 import { deviceScopeOf, type HostUserAccess } from "../../../../shared/users";
 import { api } from "../../bridge";
@@ -12,7 +13,6 @@ import { cleanToken, importedWho, issueTokenCommand, tokenProblemKey } from "../
 import { useHostsData } from "../../lib/useHostScope";
 import { grantChoices, grantSummary } from "../../lib/userGrants";
 import { useApp } from "../../store";
-import { Check, Copy } from "lucide-react";
 import { copyText } from "../../lib/menus";
 import { Button, RadioList, RowGroup, SettingRow, SettingsGroup, TextInput } from "./Form";
 import { scopeLabel } from "./OwnerDevices";
@@ -206,7 +206,7 @@ function CopyButton({ text }: { text: string }) {
   }, [done]);
   return (
     <button type="button" data-copy={text} onClick={() => (copyText(text), setDone(true))} aria-label={t("menu.copy")} title={done ? t("mask.copied") : t("menu.copy")} className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-subtle hover:bg-surface-2 hover:text-foreground">
-      {done ? <Check size={13} className="text-ok" /> : <Copy size={13} />}
+      {done ? <Icon name="checked" className="text-ok" /> : <Icon name="copy" />}
     </button>
   );
 }

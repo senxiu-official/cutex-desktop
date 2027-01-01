@@ -5,16 +5,22 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 
 const ssh = vi.hoisted(() => ({
   commands: [] as string[],
+  tunnelAttempts: 0,
   tunnelFails: false,
   issueFails: null as null | { code: number; stderr: string },
 }));
-vi.mock("electron", () => ({ app: { getPath: () => "/tmp/cutex-test-userdata" }, safeStorage: { isEncryptionAvailable: () => true } }));
+const storage = vi.hoisted(() => ({ backend: "gnome_libsecret" }));
+vi.mock("electron", () => ({
+  app: { getPath: () => "/tmp/cutex-test-userdata" },
+  safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => storage.backend },
+}));
 vi.mock("@cutex-desktop/cutex-client/node", () => ({ discoverLocalDaemon: () => new Promise(() => {}) }));
 vi.mock("../src/main/ssh", () => ({
   SshFailure: class extends Error {},
   SshTunnel: class {},
   TunnelPidFile: class {},
   openTemporaryTunnel: vi.fn(async () => {
+    ssh.tunnelAttempts++;
     if (ssh.tunnelFails) throw new Error("tunnel refused");
     return { port: 40001, close: vi.fn() };
   }),
@@ -134,7 +140,7 @@ describe("hosts.json connectAs", () => {
 
 describe("HostManager connect-as flows (ssh mocked)", () => {
   const STORED = "ssh-dddd4444";
-  function harness(opts: { probe?: OwnerProbe | Error; myFingerprint?: string | null; stored?: "owner" | "member" | null } = {}) {
+  function harness(opts: { probe?: OwnerProbe | Error; myFingerprint?: string | null; stored?: "owner" | "member" | null; storageWriteFails?: boolean } = {}) {
     const file: HostsFile = emptyHostsFile();
     if (opts.stored !== undefined) file.hosts.push({ id: STORED, label: "secondary", target: "ema@secondary", remotePort: 24270, cutexPath: "cutex", tokenId: "ct_old", createdAt: "", lastConnectedAt: null, autoConnect: false, color: "#f97316", platform: "linux", ...(opts.stored ? { connectAs: opts.stored } : {}) });
     const tokens = new Map<string, string>();
@@ -145,7 +151,16 @@ describe("HostManager connect-as flows (ssh mocked)", () => {
       conns: new Map(),
       scope: { kind: "host", id: "local" },
       local: { identity: { view: () => ({ publicKey: "k", fingerprint: opts.myFingerprint === undefined ? ME : opts.myFingerprint, claims: {} }) } },
-      tokens: { get: (id: string) => tokens.get(id) ?? null, has: (id: string) => tokens.has(id), set: (id: string, t: string) => void tokens.set(id, t), delete: (id: string) => void tokens.delete(id) },
+      tokens: {
+        get: (id: string) => tokens.get(id) ?? null,
+        has: (id: string) => tokens.has(id),
+        set: (id: string, token: string) => {
+          if (opts.storageWriteFails) return false;
+          tokens.set(id, token);
+          return true;
+        },
+        delete: (id: string) => void tokens.delete(id),
+      },
       pids: {},
       emit: () => {},
       save() {},
@@ -167,9 +182,40 @@ describe("HostManager connect-as flows (ssh mocked)", () => {
   };
 
   beforeEach(() => {
+    storage.backend = "gnome_libsecret";
     ssh.commands = [];
+    ssh.tunnelAttempts = 0;
     ssh.tunnelFails = false;
     ssh.issueFails = null;
+  });
+
+  it.runIf(process.platform === "linux").each(["basic_text", "unknown"])(
+    "refuses host token requests before using SSH with the %s storage backend",
+    async backend => {
+      storage.backend = backend;
+      const h = harness({ stored: "owner" });
+      h.tokens.set(STORED, "old-token-fixture");
+      const request = { target: "ema@fixture", token: "import-token-fixture" };
+      const result = { ok: false, error: { code: "noKeyring", detail: "" } };
+      expect(await h.manager.addSshHost({ target: request.target })).toEqual(result);
+      expect(await h.manager.importSshHostToken(request)).toEqual(result);
+      expect(await h.manager.pairSshHost(STORED)).toEqual(result);
+      expect(await h.manager.setSshConnectAs(STORED, "member")).toEqual(result);
+      expect(await h.manager.testHost(STORED)).toEqual(result);
+      expect((await h.manager.hosts()).weakSecretStorage).toBe(true);
+      expect(h.tokens.get(STORED)).toBe("old-token-fixture");
+      expect(ssh.commands).toEqual([]);
+      expect(ssh.tunnelAttempts).toBe(0);
+    },
+  );
+
+  it("revokes a newly issued token if keyring storage fails and retains the previous pairing", async () => {
+    const h = harness({ stored: "owner", storageWriteFails: true });
+    h.tokens.set(STORED, "old-token-fixture");
+    expect(await h.manager.pairSshHost(STORED)).toEqual({ ok: false, error: { code: "noKeyring", detail: "" } });
+    expect(ssh.commands).toContain("cutex management client-token revoke ct_owner");
+    expect(h.tokens.get(STORED)).toBe("old-token-fixture");
+    expect(h.host(STORED)?.tokenId).toBe("ct_old");
   });
 
   it("member: one issue with --pending, stored as member", async () => {

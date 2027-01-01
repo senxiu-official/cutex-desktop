@@ -46,11 +46,16 @@ export function wakeScheduleOf(item: Pick<AdmissionNextStep, "timing" | "nextSte
   return { kind: "countdown", secs: Math.ceil(rest / 1000), left: Math.max(0, Math.min(1, rest / total)) };
 }
 
-/** What the countdown reads, normalised from either source. `held`: an owner stop / 暂停委托 holds it. */
+/**
+ * What the countdown reads, normalised from either source. `held`: an owner stop / 暂停委托 holds it (only those two).
+ * `waitReason`: any other word cutex put in `wakeSchedule.held`, which also carries the ride-along's wait reason
+ * (carriedByOwner, autoRetry, resultCoalescing, nativeReceipt, …). A wait reason is not a pause.
+ */
 export interface WakeSource {
   item: Pick<AdmissionNextStep, "timing" | "nextStepAt" | "enqueuedAt">;
   early: boolean;
-  held?: AdmissionHeld | (string & {});
+  held?: AdmissionHeld;
+  waitReason?: string;
   /** cutex waits only for the native receipt (it was read). */
   read: boolean;
 }
@@ -63,7 +68,8 @@ export function wakeSourceOf(record: { wakeSchedule?: InputWakeSchedule; created
     // The ring's full length is the wait itself when cutex gives it; else from the record's creation.
     const start = Number.isFinite(deadline) && typeof ws.waitSecs === "number" && ws.waitSecs > 0 ? new Date(deadline - ws.waitSecs * 1000).toISOString() : record.createdAt;
     const timing = ws.timing === "nextStep" ? "nextStep" : "afterTurn";
-    return { item: { timing, nextStepAt: ws.nextStepAt, enqueuedAt: start }, early: ws.capability === "soon", held: ws.held || undefined, read: false };
+    const held = ws.held === "ownerStop" || ws.held === "ownerPause" ? ws.held : undefined;
+    return { item: { timing, nextStepAt: ws.nextStepAt, enqueuedAt: start }, early: ws.capability === "soon", held, waitReason: held ? undefined : ws.held || undefined, read: false };
   }
   if (!ride) return null;
   // stop-answer-admission-v1: an item with `eligible` carries its own hold (lib/stopHold rideAlongHeld).

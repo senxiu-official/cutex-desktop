@@ -414,6 +414,18 @@ describe("transcript", () => {
     expect(inferDelegations([done("delegation_read", {}, { delegation: "ask-1", kind: "state", execution: "failed", closed: "failed" }, "r8", "t8")]).get("ask-1")).toMatchObject({ execution: "failed", closed: "failed" });
   });
 
+  it("promotes short transcript ids, merges full aliases and keeps ambiguous references separate", () => {
+    const a = "abc123" + "0".repeat(20) + "def456";
+    const b = "abc123" + "1".repeat(26);
+    const read = (id: string, resume: boolean) => done("delegation_read", {}, { delegation: id, waiting: { can_resume: resume } }, id, "t");
+    const rows = inferDelegations([
+      read("…def456", false), read("ask-" + a, false), read("delegation-" + a, true),
+      read("ask-" + b, false), read("ask-abc123", false),
+    ]);
+    expect([...rows.keys()]).toEqual(["ask-" + a, "ask-" + b, "ask-abc123"]);
+    expect(rows.get("ask-" + a)?.canResume).toBe(true);
+  });
+
   it("infers A8 wait results under `delegation`", () => {
     const wait = done("delegation_wait", {}, { results: [{ kind: "answer", delegation: "delegation-e0eee0", status: "answered", answer: "done" }], delegations: [] }, "w2", "t2");
     expect(inferDelegations([reviewed, wait]).get("delegation-e0eee0")).toMatchObject({ execution: "answered", answerPreview: "done" });
@@ -452,6 +464,25 @@ describe("transcript", () => {
       { kind: "answer", askId: "ask-1", targetId: "cutex.helper", targetName: "Helper", preview: "LGTM" },
       { kind: "question", askId: "ask-2", questionId: "q1" },
     ]);
+  });
+
+  it("keeps a peer requester and an outbound result target scoped to their own instance", () => {
+    const east = `ci-${"a".repeat(32)}`;
+    const west = `ci-${"b".repeat(32)}`;
+    const session = "cutex.shared";
+    const ask = message("cutex.delegation-ask.v1", {
+      askId: "incoming", requester: { kind: "peer", peerId: east, cutexSessionId: session, name: "Shared", label: "east" },
+    });
+    expect(delegationAskRow(ask)).toMatchObject({ requesterId: null, peerId: east, peerSessionId: session });
+
+    const row = { kind: "answer", askId: "outgoing", target: { id: session, name: "Shared" } };
+    const results = message("cutex.delegation-results.v1", { items: [
+      { ...row, crossHost: { direction: "outbound", peer: { instanceId: west, label: "west" }, receipt: { state: "accepted" } } },
+      { ...row, crossHost: { direction: "inbound", peer: { instanceId: east, label: "east" }, receipt: { state: "accepted" } } },
+    ] });
+    const [outbound, inbound] = delegationResultItems(results);
+    expect(outbound).toMatchObject({ targetId: session, peerTarget: { peerId: west, label: "west" } });
+    expect(inbound?.peerTarget).toBeUndefined();
   });
 
   it("badges the final reply of finished turns an ASK started", () => {

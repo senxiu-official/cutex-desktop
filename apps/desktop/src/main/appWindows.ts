@@ -35,3 +35,8 @@ export function ownerWindow(fallback: BrowserWindow | null): BrowserWindow | nul
   if (lastFocused && !lastFocused.isDestroyed() && lastFocused.isVisible() && !lastFocused.isMinimized()) return lastFocused;
   return fallback && !fallback.isDestroyed() ? fallback : null;
 }
+
+/** Some owner window (the main window or a desk) is on screen: shown and not minimized (后台页面保留's 离开, keepAliveSignals). */
+export function ownerWindowShown(): boolean {
+  return appWindows().some((window) => ownerWindows.has(window) && !window.isDestroyed() && window.isVisible() && !window.isMinimized());
+}

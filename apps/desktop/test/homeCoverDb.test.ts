@@ -55,9 +55,9 @@ describe("remembered cover in IndexedDB", () => {
   it("another background forgets the image; a pointer whose image is missing shows no image (never a wrong one)", async () => {
     const { backdrop } = await start();
     await backdrop.rememberBackdrop({ kind: "cover", hostId: "local", etag: "e1", dataUrl: big(10), exact: true });
-    await backdrop.rememberBackdrop({ kind: "art", provider: "kimi" });
+    await backdrop.rememberBackdrop({ kind: "scene" });
     await committed();
-    expect((await start()).backdrop.cachedBackdrop()).toEqual({ kind: "art", provider: "kimi" });
+    expect((await start()).backdrop.cachedBackdrop()).toEqual({ kind: "scene" });
     localStorage.setItem(META_KEY, JSON.stringify({ kind: "cover", hostId: "local", etag: "e7" }));
     expect((await start()).backdrop.cachedBackdrop()).toEqual({ kind: "cover", hostId: "local", etag: "e7", dataUrl: null });
   });

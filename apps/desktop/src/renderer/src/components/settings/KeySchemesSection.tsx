@@ -20,7 +20,7 @@ export function KeySchemesSection() {
   const labels = schemeLabels(lib.schemes, t("keySchemes.mine"));
   const active = lib.schemes.find((s) => s.id === lib.active) ?? null;
   const [editing, setEditing] = useState<Editing>(null);
-  const full = lib.schemes.length >= MAX_SCHEMES;
+  const limitReason = lib.schemes.length >= MAX_SCHEMES ? t("keySchemes.full", { n: MAX_SCHEMES }) : null;
   const source = syncOn ? "person" : "local";
   const nameOf = (s: KeyScheme | null) => (s ? labels.get(s.id)! : t("keySchemes.builtin"));
 
@@ -32,14 +32,14 @@ export function KeySchemesSection() {
   const commitName = () => {
     if (!editing || editing.kind === "import") return;
     const name = editing.name.trim();
-    if (!name) return;
+    if (!name || (limitReason && editing.kind !== "rename")) return;
     if (editing.kind === "rename" && active) renameScheme(active.id, name);
     else createScheme(name, editing.kind === "copy" ? lib.active : BUILTIN_SCHEME_ID);
     setEditing(null);
   };
 
   const doImport = () => {
-    if (editing?.kind !== "import") return;
+    if (editing?.kind !== "import" || limitReason) return;
     if (importScheme(editing.text, t("keySchemes.newName"))) setEditing(null);
     else setEditing({ ...editing, bad: true });
   };
@@ -67,12 +67,16 @@ export function KeySchemesSection() {
         </SettingRow>
         <SettingsGroup agents="none" source={source}>
           <div className="flex flex-wrap items-center justify-end gap-2 pb-2" data-key-scheme-actions="">
-            <Button disabled={full} title={full ? t("keySchemes.full", { n: MAX_SCHEMES }) : undefined} onClick={() => setEditing({ kind: "new", name: t("keySchemes.newName") })}>{t("keySchemes.new")}</Button>
-            <Button disabled={full} title={full ? t("keySchemes.full", { n: MAX_SCHEMES }) : undefined} onClick={() => setEditing({ kind: "copy", name: t("keySchemes.copyName", { name: nameOf(active) }) })}>{t("keySchemes.copy")}</Button>
+            {limitReason && <span role="status" className="mr-auto text-xs text-muted">{limitReason}</span>}
+            <Button reason={limitReason} onClick={() => setEditing({ kind: "new", name: t("keySchemes.newName") })}>{t("keySchemes.new")}</Button>
+            <Button reason={limitReason} onClick={() => setEditing({ kind: "copy", name: t("keySchemes.copyName", { name: nameOf(active) }) })}>{t("keySchemes.copy")}</Button>
             <Button disabled={!active} onClick={() => active && setEditing({ kind: "rename", name: nameOf(active) })}>{t("keySchemes.rename")}</Button>
             <Button disabled={!active} title={t("keySchemes.exportTitle")} onClick={exportActive}>{t("keySchemes.export")}</Button>
-            <Button disabled={full} onClick={() => setEditing({ kind: "import", text: "", bad: false })}>{t("keySchemes.import")}</Button>
-            {active && <ArmedRemove title={t("keySchemes.deleteTitle")} label={t("keySchemes.delete")} armedLabel={t("keySchemes.deleteArmed")} onRemove={() => (setEditing(null), deleteScheme(active.id))} />}
+            <Button reason={limitReason} onClick={() => setEditing({ kind: "import", text: "", bad: false })}>{t("keySchemes.import")}</Button>
+            {/* Kept click-twice (owner 2026-12-05 review): only the active scheme can be deleted, and it is the one in
+                force, so hiding it for the 撤销 toast would leave every shortcut on a scheme the page no longer shows;
+                the delete also syncs to the owner's other devices. */}
+            {active && <ArmedRemove key={active.id} title={t("keySchemes.deleteTitle")} label={t("keySchemes.delete")} armedLabel={t("keySchemes.deleteArmed")} onRemove={() => (setEditing(null), deleteScheme(active.id))} />}
           </div>
         </SettingsGroup>
         {editing && editing.kind !== "import" && (
@@ -81,7 +85,7 @@ export function KeySchemesSection() {
             <SettingsGroup agents="none" source={source}><TextInput autoFocus value={editing.name} maxLength={SCHEME_NAME_MAX} label={t("keySchemes.namePlaceholder")} placeholder={t("keySchemes.namePlaceholder")}
               onChange={(name) => setEditing({ ...editing, name })}
               onKeyDown={(e) => { if (e.key === "Enter") commitName(); else if (e.key === "Escape") setEditing(null); }} /></SettingsGroup>
-            <Button primary disabled={!editing.name.trim()} onClick={commitName}>{t("keySchemes.save")}</Button>
+            <Button primary reason={editing.kind === "rename" ? null : limitReason} disabled={!editing.name.trim()} onClick={commitName}>{t("keySchemes.save")}</Button>
             <Button onClick={() => setEditing(null)}>{t("keySchemes.cancel")}</Button>
           </div>
         )}
@@ -91,7 +95,7 @@ export function KeySchemesSection() {
             <SettingsGroup agents="none" source={source}><TextArea mono width="w-full" rows={5} value={editing.text} label={t("keySchemes.import")} onChange={(text) => setEditing({ kind: "import", text, bad: false })} /></SettingsGroup>
             {editing.bad && <span role="alert" className="text-xs text-danger">{t("keySchemes.importBad")}</span>}
             <span className="flex justify-end gap-2">
-              <Button primary disabled={!editing.text.trim()} onClick={doImport}>{t("keySchemes.importDo")}</Button>
+              <Button primary reason={limitReason} disabled={!editing.text.trim()} onClick={doImport}>{t("keySchemes.importDo")}</Button>
               <Button onClick={() => setEditing(null)}>{t("keySchemes.cancel")}</Button>
             </span>
           </div>

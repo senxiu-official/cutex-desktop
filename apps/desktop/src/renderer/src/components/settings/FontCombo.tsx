@@ -1,12 +1,14 @@
 import { isImeComposing } from "../../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 // A font picker you can type into (owner 2026-10-18, option A in /settings-variants.html): one line, no
 // separate 「自定义…」. Focus or ▾ opens the list (default first, then the known fonts, not-installed ones
 // tagged); typing filters it, and a name that is not listed can be used as typed. While nothing is typed
 // the list ends with a muted, non-selectable line saying so (owner: 「加一个不可选的输入以自定义」).
 import { useId, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { FIELD_W } from "../../lib/fieldWidths";
+import { OPTIONAL_FONT_FAMILY, OPTIONAL_FONT_ID } from "../../../../shared/appearanceAssets";
+import { useAppearanceSelection } from "../../lib/useAppearanceSelection";
 
 type Item = { value: string; label: string; note?: string; preview?: FontChoicePreview };
 /** A choice drawn in its own font (owner 2026-11-10): its name, then a short sample. */
@@ -19,6 +21,7 @@ const WIDE_LIST = { left: "auto", width: "max-content", minWidth: "100%", maxWid
 
 export function FontCombo({ value, fonts, defaultLabel, installed, describe, onChange, label }: { value: string; fonts: readonly string[]; defaultLabel: string; installed?: (font: string) => boolean; describe?: (font: string) => FontChoice; onChange(v: string): void; label?: string }) {
   const { t } = useI18n();
+  const { choose, status } = useAppearanceSelection();
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState<string | null>(null); // null = not typing: show the current value
@@ -37,7 +40,7 @@ export function FontCombo({ value, fonts, defaultLabel, installed, describe, onC
     return hits;
   }, [query, fonts, defaultLabel, installed, describe, t]);
   const pick = (i: Item | undefined) => {
-    if (i) onChange(i.value);
+    if (i) choose(i.value.toLowerCase() === OPTIONAL_FONT_FAMILY.toLowerCase() ? OPTIONAL_FONT_ID : null, () => onChange(i.value));
     setQuery(null);
     setOpen(false);
     input.current?.blur();
@@ -88,7 +91,7 @@ export function FontCombo({ value, fonts, defaultLabel, installed, describe, onC
         }}
         className="w-full truncate rounded-md border border-border bg-background py-1 pr-7 pl-2 text-sm outline-none focus:border-accent"
       />
-      <ChevronDown size={14} aria-hidden className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-subtle" />
+      <Icon name="expand" className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-subtle" />
       {open && (
         <ul id={listId} role="listbox" data-popover="" className="float absolute top-full right-0 left-0 z-[160] mt-1 max-h-64 overflow-auto p-1 text-sm float-scroll" style={describe ? WIDE_LIST : undefined}>
           {items.map((i, n) => (
@@ -121,6 +124,7 @@ export function FontCombo({ value, fonts, defaultLabel, installed, describe, onC
           )}
         </ul>
       )}
+      {status && <span role="status" className="block text-caption text-subtle">{status}</span>}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { FillWorkArea } from "./FillWorkArea";
+import { Icon } from "@cutex-desktop/ui-icons";
 // The Shelves at App level (docs/desktop-modules.md §24.12; §24 / §18 for what they keep; RFC §3.8–§3.9):
 // the work area holds the conversation panes and the Shelves beside them — at most one LEFT of the
 // conversations and one RIGHT of them. A Shelf shows one page at a time (its Shelf Rail switches pages),
@@ -22,9 +23,10 @@ import { convKey } from "../../lib/convShelves";
 import { publishSideFrame } from "../../lib/gutterStore";
 import { useUiPrefs } from "../../lib/prefs";
 import { closeColumn } from "../../lib/sideActions";
+import { useRailLabels } from "../../lib/railLabels";
 import { useSideRegistry, useSideView, type SideRegistry } from "../../lib/sideComponents";
 import { drawerHeld, sideFrame, type SideFrame } from "../../lib/sideFrame";
-import { CARD_GAP, collapseShelf, type SideLayout, setNewShelfRailPlacement, columnsOnScreen, COLLAPSED_SHELF_WIDTH, frameMins, MIN_CONVERSATION, RAIL_WIDTH, railsOnScreen, shelfRow, setOpen, setShelfWidth, shelfLanePages, shelvesOf, shownCards, toolAreaShown, type ShelfOnScreen, type ShelfSide, type SideViewContext } from "../../lib/sideLayout";
+import { CARD_GAP, collapseShelf, type SideLayout, setNewShelfRailPlacement, columnsOnScreen, COLLAPSED_SHELF_WIDTH, NARROW_RAIL_BOX, frameMins, MIN_CONVERSATION, RAIL_WIDTH, railsOnScreen, shelfRow, setOpen, setShelfWidth, shelfLanePages, shelvesOf, shownCards, toolAreaShown, type ShelfOnScreen, type ShelfSide, type SideViewContext } from "../../lib/sideLayout";
 import { useColumnFollow, useShelfBoxMotion } from "../../lib/shelfMotion";
 import { conversationPanes, CONVERSATION_MIN_W, DEFAULT_MIN_SIZE, paneBinding, type PaneLayout } from "../../lib/paneLayout";
 import { usePanes } from "../../lib/paneStore";
@@ -60,7 +62,6 @@ import "./shelfCard.css";
 import "../../lib/shelfCorners";
 import { isElement } from "../../lib/ownerWindow";
 import { useOwnerWindow } from "../../lib/ownerContext";
-import { ArrowDownUp } from "lucide-react";
 import { BAND_SHELF_MIN, bandShelves, bandWeights, clampBand, clampSplit, RoomFoldedContext, stackColumns, stackRows, useSettingsShelfMaximized, DEFAULT_PORTRAIT, RailEdgeContext, setPortraitPrefs, SPLIT_STEP, SPLIT_STEP_BIG, STACK_CONVERSATION_MIN, STACK_GAP, STACK_RAIL_H, STACK_SHELF_MIN, swapPortrait, usePortrait, usePortraitOn, useRailEdge } from "../../lib/portrait";
 import { glideStack, noteStackLater, quietNextStackGlide, stopStackGlides } from "../../lib/portraitMotion";
 import "./portrait.css";
@@ -117,15 +118,15 @@ function ShelfPage({ entry, registry, ctx, edge, currentWidth, target }: { entry
 
 /**
  * The avatar at the top of a Shelf's rail (owner 2026-10-21; design 009, owner 2026-10-22: the Shelf's toggle and
- * menu): the focused conversation's, the other workspace's for its Shelf (§24.13); a shared page in view or no
- * agent: the neutral icon.
+ * menu): the focused conversation's, the other workspace's for its Shelf (§24.13); no agent: the neutral icon. A
+ * 公共区 page in view keeps the current agent's (owner 2026-12-05): what follows the agent there is that agent's.
  */
-function LiveOwner({ shelfId, collapsed, shared, side }: { shelfId: string; collapsed: boolean; shared: boolean; side: ShelfSide }) {
+function LiveOwner({ shelfId, collapsed, side }: { shelfId: string; collapsed: boolean; shared?: boolean; side: ShelfSide }) {
   const peer = useShelfPeer();
   const selectedHost = useApp(agentHost);
   const selectedId = useApp((s) => s.selectedId);
-  const owner = shared ? null : peer ? { hostId: peer.hostId, sessionId: peer.sessionId } : selectedId ? { hostId: selectedHost, sessionId: selectedId } : null;
-  return <ShelfAvatar shelfId={shelfId} owner={owner} collapsed={collapsed} side={side} pinned={shared} peerKey={peer?.key ?? null} />;
+  const owner = peer ? { hostId: peer.hostId, sessionId: peer.sessionId } : selectedId ? { hostId: selectedHost, sessionId: selectedId } : null;
+  return <ShelfAvatar shelfId={shelfId} owner={owner} collapsed={collapsed} side={side} peerKey={peer?.key ?? null} />;
 }
 
 /**
@@ -293,6 +294,8 @@ function OuterEdge({ shelfId, side, currentWidth, between = false }: { shelfId: 
 
 /** A collapsed right Shelf: its rail in the row after the conversations (the seam on its left). */
 function RightRail({ entry, hidden, order, folded = false, still = false }: { entry: ShelfOnScreen; hidden: boolean; order?: number; folded?: boolean; still?: boolean }) {
+  // 「Rail 显示文字」 changes RAIL_WIDTH / COLLAPSED_SHELF_WIDTH (lib/railLabels): draw again with it.
+  useRailLabels((s) => s.on);
   const { t } = useI18n();
   const registry = useSideRegistry();
   const ctx = useSideView();
@@ -336,6 +339,8 @@ function SideColumns({ frame, registry, ctx }: { frame: SideFrame; registry: Sid
  * Collapsed: its rail only (no handle).
  */
 function LeftShelf({ entry, width, hidden, collapsed, order, folded = false, still = false, outer = false }: { entry: ShelfOnScreen; width: number; hidden: boolean; collapsed: boolean; order?: number; folded?: boolean; still?: boolean; outer?: boolean }) {
+  // 「Rail 显示文字」 changes RAIL_WIDTH / COLLAPSED_SHELF_WIDTH (lib/railLabels): draw again with it.
+  useRailLabels((s) => s.on);
   const { t } = useI18n();
   const registry = useSideRegistry();
   const ctx = useSideView();
@@ -593,6 +598,8 @@ function PortraitBandHandle({ band, share }: { band: RefObject<HTMLDivElement | 
  * click on its avatar, a page or the rail shows it in the band instead (its page in focus; the other one folds).
  */
 function PortraitBandRail({ entry, swapped, roomFolded, paneId }: { entry: ShelfOnScreen; swapped: boolean; roomFolded: boolean; paneId: string | null }) {
+  // 「Rail 显示文字」 changes RAIL_WIDTH / COLLAPSED_SHELF_WIDTH (lib/railLabels): draw again with it.
+  useRailLabels((s) => s.on);
   const { t } = useI18n();
   const registry = useSideRegistry();
   const ctx = useSideView();
@@ -746,7 +753,7 @@ function PortraitDivider({ row, split, swapped, place = null }: { row: RefObject
       }}
     >
       <button type="button" data-portrait-swap="" className="portrait-swap" title={t("orientation.swapHint")} onClick={() => swapPortrait(key)}>
-        <ArrowDownUp size={12} />
+        <Icon name="swap" size="xs" />
         {t(swapped ? "orientation.convOnTop" : "orientation.shelfOnTop")}
       </button>
     </div>
@@ -1087,6 +1094,8 @@ function useOtherWorkspace(focused: number): { paneId: string; hostId: string; s
  * workspaces nothing is a drawer, so Esc never closes the tool area there (the owner's 2026-10-21 report (a)).
  */
 function LegacySideWorkArea({ side, covered = false, split = null, desk = false, single = null, children }: { side: boolean; covered?: boolean; split?: { focused: number } | null; desk?: boolean; single?: string | null; children: ReactNode }) {
+  // 「Rail 显示文字」 changes RAIL_WIDTH / COLLAPSED_SHELF_WIDTH (lib/railLabels): draw again with it.
+  useRailLabels((s) => s.on);
   const ref = useRef<HTMLDivElement>(null);
   // The row's element: one workspace and two render different roots (the split row is a provider + its own
   // div), so the measuring follows the element that is mounted now. Bound once to the first one, the
@@ -1404,7 +1413,7 @@ function LegacySideWorkArea({ side, covered = false, split = null, desk = false,
   // Drawn on top of the stored widths only until the row stores them (lib/panelGrow baked).
   const baked = useGrow((s) => s.baked);
   const growLive = !!grow && !baked && side && !panelMax && !desk;
-  const empties = emptyWs.map((e) => (e ? COLLAPSED_SHELF_WIDTH : 0));
+  const empties = emptyWs.map((e) => (e ? NARROW_RAIL_BOX : 0));
   const shrinkTo = baseRow?.mode === "fill" ? readingW : null;
   const growWs = !growLive || !baseRow ? -1 : grow!.kind === "conv" ? convPaneIds.indexOf(grow!.paneId) : [0, 1].find((i) => ownerOf(i) === grow!.conv) ?? -1;
   const row = baseRow && growWs >= 0 ? growRow({ row: baseRow, area: areaWidth, empties, shrinkTo, target: { ws: growWs, shelfId: grow!.kind === "shelf" ? grow!.shelfId : null } }) : baseRow;
@@ -1481,7 +1490,7 @@ function LegacySideWorkArea({ side, covered = false, split = null, desk = false,
     return () => root.removeAttribute("data-edge-to-edge");
   }, [edge]);
   const dragging = useRef(false);
-  const takenAt = (at: ShelfSide) => (row?.workspaces ?? []).reduce((n, w, i) => n + w.shelves.filter((x) => x.at === at).reduce((m, x) => m + x.box, 0) + (emptyWs[i] && w.railAt === at ? COLLAPSED_SHELF_WIDTH : 0), 0);
+  const takenAt = (at: ShelfSide) => (row?.workspaces ?? []).reduce((n, w, i) => n + w.shelves.filter((x) => x.at === at).reduce((m, x) => m + x.box, 0) + (emptyWs[i] && w.railAt === at ? NARROW_RAIL_BOX : 0), 0);
   const rightTaken = splitRow ? takenAt("right") : frame.kind === "flow" ? frame.width : rightRailTaken;
   const leftTakenNow = splitRow ? takenAt("left") : leftTaken;
   useEffect(() => setShelvesTaken(leftTakenNow, rightTaken), [leftTakenNow, rightTaken]);
@@ -1493,7 +1502,7 @@ function LegacySideWorkArea({ side, covered = false, split = null, desk = false,
   // By content the group stays where a drag left it (宽度规则 2): the sidebar's / Settings Shelf's edge moves the
   // row under it, the group keeps its place on screen; after the release no re-centring jump.
   let groupTotal = row
-    ? row.workspaces.reduce((n, w, i) => n + (w.width ?? 0) + w.shelves.reduce((m, x) => m + x.box, 0) + (emptyWs[i] ? COLLAPSED_SHELF_WIDTH : 0), 0) + CARD_GAP
+    ? row.workspaces.reduce((n, w, i) => n + (w.width ?? 0) + w.shelves.reduce((m, x) => m + x.box, 0) + (emptyWs[i] ? NARROW_RAIL_BOX : 0), 0) + CARD_GAP
     : leftTaken + (singleW ?? 0) + rightFlow + rightStrip;
   // 最大化 beside one workspace: the free row (by content) and, filling, the column above the reading width.
   const singleConv = !splitRow ? (convPaneIds[0] ?? single) : null;

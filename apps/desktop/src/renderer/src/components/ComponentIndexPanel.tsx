@@ -1,11 +1,12 @@
 // r269 (plan components-021 §3; contract frozen in shared/componentIndex.ts): a component's effective offers and adapter
 // candidate, under its runtime group in Settings → 运行时. Shows what cutex verified (lib/componentExternal): an adapter update
 // for new agents vs one that needs a newer cutex, a withdrawn (yanked) new-agent default and the safe version to go back to, the
-// versions existing agents stay on, where the offers come from / how fresh they are (检查更新 = index refresh, its own operation);
+// where the offers come from / how fresh they are (检查更新 = index refresh, its own operation);
 // a staged adapter version whose user-installed dependencies are not ready yet (the bundled one stays the default), and the
 // outcome of the last operation (`done` never means selected: cutex's `result.selected` / `outcome` do). Updating only asks cutex
 // (`install {version}`); existing agents keep their pins. Index part only with COMPONENT_INDEX_FEATURE, adapter part only with
 // EXTERNAL_RUNTIME_ROOT_FEATURE.
+import { coreCommand } from "../../../shared/brand";
 import { useI18n } from "../i18n";
 import { componentIndexSupported, componentIndexView, externalStatus, missingCapability, type ExternalStatus, type IndexView } from "../lib/componentExternal";
 import { refusalKey } from "../lib/componentCard";
@@ -36,12 +37,13 @@ export function ComponentIndexPanel({ name, hostId, component, entry, title }: {
   const result = entry.results?.[name];
   if (!component || (!view && !adapter && !result)) return null;
   const busy = entry.pending?.name === name;
+  const offer = view?.offer;
   return (
     <div className="space-y-2 rounded-md border border-border/70 px-3 py-2 text-xs" data-component-index={name} data-index-offer={view?.offer.kind ?? ""}>
       {result && <ResultLine result={result.result} />}
       {view && <IndexPart name={name} hostId={hostId} component={component} view={view} entry={entry} busy={busy} title={title} />}
-      {/* The update offer above already installs that version: no second button for it. */}
-      {adapter && <AdapterPart name={name} hostId={hostId} component={component} ext={adapter} busy={busy} title={title} coveredAbove={view?.offer.kind === "adapterUpdate" && view.offer.version === adapter.external.version} />}
+      {/* The offer above already selects that version. */}
+      {adapter && <AdapterPart name={name} hostId={hostId} component={component} ext={adapter} busy={busy} title={title} coveredAbove={(offer?.kind === "adapterUpdate" || offer?.kind === "channelVersion") && offer.version === adapter.external.version} />}
     </div>
   );
 }
@@ -101,6 +103,13 @@ function IndexPart({ name, hostId, component, view, entry, busy, title }: { name
           <Button primary disabled={busy} onClick={() => install(offer.version)}>{t("modules.component.index.update")}</Button>
         </div>
       )}
+      {offer.kind === "channelVersion" && (
+        <div className="flex flex-wrap items-start gap-2">
+          <p className="min-w-0 flex-1 text-subtle">{offer.older && component?.selected ? t("modules.component.index.sourceNewer", { current: component.selected.replace(/-source-[0-9a-f]+$/, ""), version: offer.version })
+            : t(offer.sourceBuild ? "modules.component.index.sourceBuildVersion" : "modules.component.index.channelVersion", { version: offer.version })}</p>
+          <Button disabled={busy} title={offer.older ? t("modules.component.index.downgradeHint", { command: coreCommand(), version: offer.version, name }) : undefined} onClick={() => install(offer.version)}>{t(offer.older ? "modules.component.index.downgradeTo" : "modules.component.index.useChannelVersion", { version: offer.version })}</Button>
+        </div>
+      )}
       {offer.kind === "needsCutex" && (
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -124,13 +133,6 @@ function IndexPart({ name, hostId, component, view, entry, busy, title }: { name
       )}
       {offer.kind === "current" && !yanked && <p className="text-subtle">{t("modules.component.index.current", { version: offer.version })}</p>}
       {offer.kind === "none" && !yanked && <p className="text-subtle">{t("modules.component.index.noneRecommended")}</p>}
-      {view.pins.length > 0 && (
-        <ul className="space-y-0.5 text-subtle" data-index-pins="">
-          {view.pins.map((p) => (
-            <li key={p.version}>{t("modules.component.index.pinned", { n: p.agents, version: p.version })}</li>
-          ))}
-        </ul>
-      )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 text-subtle" data-index-source={view.source}>
           {/* Null channel / sequence: no signed index supplied these offers (manifest fallback, kit without one). */}

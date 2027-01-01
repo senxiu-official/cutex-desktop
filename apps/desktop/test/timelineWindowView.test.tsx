@@ -3,8 +3,10 @@ import { createRoot } from "react-dom/client";
 // Window-first derivation, hidden-history joins and note placement on the real TimelineBody.
 import { act, createElement as h } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SidebarSnapshot } from "../src/shared/ipc";
 
 const fx = vi.hoisted(() => ({
+  scopes: new Map<string, unknown>(),
   decide: vi.fn(), limit: 50, markdown: 0, notes: {} as Record<string, any>, state: { selectedId: "s1", selectedHost: null, hosts: null, sessions: {}, backgroundItems: {}, outbox: {}, features: new Set<string>(), byHost: {} } as Record<string, unknown>,
 }));
 
@@ -34,7 +36,16 @@ vi.mock("../src/renderer/src/lib/prefs", async (importOriginal) => {
   const original = await importOriginal<typeof import("../src/renderer/src/lib/prefs")>();
   return { ...original, useUiPrefs: () => ({ ...original.useUiPrefs(), timelineTurns: fx.limit }) };
 });
-vi.mock("../src/renderer/src/components/Markdown", () => ({ Markdown: ({ text }: { text: string }) => { fx.markdown++; return h("span", null, text); } }));
+vi.mock("../src/renderer/src/components/Markdown", async () => {
+  const { useContext } = await import("react");
+  const { CodeBlockScope } = await import("../src/renderer/src/lib/codeBlockScope");
+  return { Markdown: ({ text }: { text: string }) => {
+    const scope = useContext(CodeBlockScope);
+    fx.scopes.set(text, scope);
+    fx.markdown++;
+    return h("span", { "data-reply-scope": scope?.sessionId }, text);
+  } };
+});
 vi.mock("../src/renderer/src/components/OwnerNotifyCard", async () => {
   const { SafetyBlockCard } = await import("../src/renderer/src/components/SafetyBlockCard");
   return { OwnerNotifyCard: ({ notificationId, hostId }: { notificationId: string; hostId: string }) => {
@@ -51,14 +62,14 @@ const { record, delivery } = await import("../src/renderer/src/lib/inputLedger/t
 const { applyInputLedgerSnapshot, emptyInputLedgerSession } = await import("../src/renderer/src/lib/inputLedger/alignment");
 const { viewKey } = await import("../src/renderer/src/lib/viewKey");
 const { useFocusRequest } = await import("../src/renderer/src/lib/focusRequest");
-const { ALL_FIRST_TURNS, FILL_BATCH, FILL_QUIET_MS } = await import("../src/renderer/src/lib/allTurnsFill");
+const { ALL_FIRST_TURNS, FIRST_TURNS, FILL_BATCH, FILL_QUIET_MS } = await import("../src/renderer/src/lib/allTurnsFill");
 const { OWNER_NOTIFY_FEATURE } = await import("../src/shared/ownerNotify");
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 const mounted: Array<{ root: ReturnType<typeof createRoot>; host: HTMLDivElement }> = [];
 afterEach(async () => {
   for (const { root, host } of mounted.splice(0)) { await act(async () => root.unmount()); host.remove(); }
   useFocusRequest.setState({ request: null });
-  fx.notes = {}; fx.limit = 50;
+  fx.notes = {}; fx.limit = 50; fx.scopes.clear();
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
@@ -85,15 +96,50 @@ function mount(timeline: ReturnType<typeof emptyTimeline>, overrides: Partial<Re
 }
 
 describe("native TimelineBody window path", () => {
+  it("shares action eligibility between replies and removes it on archive or read-only", async () => {
+    const { host, show } = mount(fixture(1, { turns: 2, replies: 24 }));
+    const sidebar = { hostRows: {}, projects: null } satisfies Omit<SidebarSnapshot, "active" | "retired">;
+    const session = { cutexSessionId: "s1", runtime: { activeTurnId: null } };
+    const active = { ...sidebar, active: [{ ...session, lifecycle: "active" }], retired: [] };
+    try {
+      fx.state.sidebar = active;
+      await show();
+      const replies = () => host.querySelectorAll('[data-reply-scope="s1"]').length;
+      expect(replies()).toBe(24);
+      expect(new Set(fx.scopes.values()).size).toBe(1);
+      expect(fx.scopes.get("reply 0")).toMatchObject({ sessionId: "s1", hostId: "local", platform: null, items: [] });
+      fx.state.sidebar = { ...sidebar, active: [], retired: [{ ...session, lifecycle: "retired" }] };
+      await show();
+      expect(replies()).toBe(0);
+      fx.state.sidebar = active;
+      await show();
+      expect(replies()).toBe(24);
+      await show({ readOnly: true });
+      expect(replies()).toBe(0);
+    } finally { delete fx.state.sidebar; }
+  });
+
   it.each([1, 10])("counts actual mounted derivation at %sx audit history", async scale => {
     const timeline = fixture(scale);
-    const { host, show } = mount(timeline, { readOnly: true });
-    const get = vi.spyOn(timeline.entries, "get");
-    await show();
-    expect(get).toHaveBeenCalledTimes(1219);
-    expect(host.textContent).not.toContain("reply 0");
-    get.mockClear();
-    await show();
+    vi.useFakeTimers();
+    try {
+      const { host, show } = mount(timeline, { readOnly: true });
+      const get = vi.spyOn(timeline.entries, "get");
+      await show();
+      // Load speed #1: the newest FIRST_TURNS turns first (the 50-turn window was 1219 reads at once)…
+      expect(get).toHaveBeenCalledTimes(195);
+      expect(host.textContent).not.toContain("reply 0");
+      // …then the rest of the window in idle batches, each deriving only its new turns.
+      get.mockClear();
+      for (let i = 0; i < 10; i++) await act(async () => { vi.advanceTimersByTime(20); });
+      expect(get).toHaveBeenCalledTimes(1219 - 195);
+      expect(host.textContent).not.toContain("reply 0");
+      get.mockClear();
+      await show();
+      await windowStable(get, show, timeline, host, scale);
+    } finally { vi.useRealTimers(); }
+  });
+  async function windowStable(get: ReturnType<typeof vi.spyOn>, show: () => Promise<void>, timeline: ReturnType<typeof fixture>, host: HTMLElement, scale: number) {
     expect(get).not.toHaveBeenCalled();
     const id = timeline.turns.at(-1)!.entryIds.at(-1)!;
     const previous = Map.prototype.get.call(timeline.entries, id);
@@ -103,7 +149,7 @@ describe("native TimelineBody window path", () => {
     expect(get).toHaveBeenCalledTimes(24);
     expect(host.textContent).toContain("changed last reply");
     expect(orderedEntries(timeline)).toHaveLength(7974 * scale);
-  });
+  }
 
   it("does not resurrect hidden native owner or received inputs at the tail", async () => {
     fx.limit = 2;
@@ -260,6 +306,42 @@ describe("「全部」 fills in the background", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("keeps a word selection local and a cross-row drag confined to its pane", async () => {
+    vi.useFakeTimers();
+    const selection = document.getSelection()!;
+    try {
+      fx.limit = 0;
+      const pane = () => mount(fixture(1, { turns: 60, replies: 60 }), { readOnly: true });
+      const left = pane(), right = pane();
+      for (const { host, show } of [left, right]) {
+        host.setAttribute("data-timeline-root", "");
+        await show();
+      }
+      const text = (i: number) => [...left.host.querySelectorAll("span")].find(s => s.textContent === "reply " + i)!.firstChild!;
+      const drag = async (end: number) => {
+        const range = document.createRange();
+        range.setStart(text(53), 0);
+        range.setEnd(text(end), 5);
+        await act(async () => {
+          selection.removeAllRanges();
+          selection.addRange(range);
+          document.dispatchEvent(new Event("selectionchange"));
+        });
+      };
+      await drag(53);
+      expect(shownTurns(left.host)).toBe(ALL_FIRST_TURNS);
+      expect(shownTurns(right.host)).toBe(ALL_FIRST_TURNS);
+      await drag(55);
+      expect(shownTurns(left.host)).toBe(60);
+      expect(shownTurns(right.host)).toBe(ALL_FIRST_TURNS);
+      await act(async () => {
+        selection.selectAllChildren(right.host);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      expect(shownTurns(right.host)).toBe(60);
+    } finally { selection.removeAllRanges(); vi.useRealTimers(); }
+  });
+
   it("a selection in the timeline gets every turn at once (select all, then copy)", async () => {
     vi.useFakeTimers();
     try {
@@ -305,6 +387,99 @@ describe("「全部」 fills in the background", () => {
       await show({ sessionId: "s2" });
       expect(fx.markdown).toBeLessThan(200);
       expect(shownTurns(host)).toBe(ALL_FIRST_TURNS);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+// Load speed #1 (2026-12-09): every setting opens with the newest turns and fills its window in the same batches.
+describe("a numbered window opens with its newest turns, then fills to the setting", () => {
+  const shownTurns = (host: HTMLElement) => new Set([...host.querySelectorAll<HTMLElement>("[data-turn-id]")].map(el => el.dataset.turnId)).size;
+  const tick = async (ms: number) => { await act(async () => { vi.advanceTimersByTime(ms); }); };
+
+  it.each([0, 30])("batches cached pages on return but shows new pages immediately (setting %i)", async limit => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = limit;
+      const older = { cursor: null, loading: false, error: null, added: 60 };
+      const { host, show } = mount(fixture(1, { turns: 120, replies: 120 }), { readOnly: true, older });
+      await show();
+      expect(shownTurns(host)).toBe(FIRST_TURNS);
+      await tick(20);
+      expect(shownTurns(host)).toBe(FIRST_TURNS + FILL_BATCH);
+      await show({ older: { ...older, added: 70 } });
+      expect(shownTurns(host)).toBe(FIRST_TURNS + FILL_BATCH + 10);
+      for (let i = 0; i < 12; i++) await tick(20);
+      expect(shownTurns(host)).toBe(limit ? limit + 70 : 120);
+      await show({ sessionId: "another", older: { ...older, added: 70 } });
+      expect(shownTurns(host)).toBe(FIRST_TURNS);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("reopens at the saved anchor inside a cached page without adding that page twice", async () => {
+    vi.useFakeTimers();
+    const { rememberScreen, forgetScreen } = await import("../src/renderer/src/lib/lastScreen");
+    const key = viewKey("local", "s1");
+    try {
+      fx.limit = 30;
+      rememberScreen(key, { visible: 3, anchorTurnId: "t55", offset: 0, atBottom: false });
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 100 }), {
+        older: { cursor: null, loading: false, error: null, added: 40 },
+      });
+      await show();
+      expect(shownTurns(host)).toBe(45);
+      expect(host.querySelector('[data-turn-id="t55"]')).not.toBeNull();
+      await tick(20);
+      expect(shownTurns(host)).toBe(45 + FILL_BATCH);
+    } finally { forgetScreen(key); vi.useRealTimers(); }
+  });
+
+  it("draws FIRST_TURNS at once and stops at the setting, with 「显示更早」 for the rest", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 30;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      await show();
+      expect(shownTurns(host)).toBe(FIRST_TURNS);
+      await tick(20);
+      expect(shownTurns(host)).toBe(FIRST_TURNS + FILL_BATCH);
+      for (let i = 0; i < 10; i++) await tick(20);
+      expect(shownTurns(host)).toBe(30);
+      expect(host.textContent).toContain("conversation.showEarlier");
+      // 「显示更早」 once filled: one more window of the setting.
+      const button = [...host.querySelectorAll("button")].find(b => b.textContent?.includes("conversation.showEarlier"))!;
+      await act(async () => button.click());
+      expect(shownTurns(host)).toBe(60);
+      for (let i = 0; i < 10; i++) await tick(20);
+      expect(shownTurns(host)).toBe(60);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a short conversation shows every turn and stops filling", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 30;
+      const { host, show } = mount(fixture(1, { turns: 12, replies: 24 }), { readOnly: true });
+      await show();
+      expect(shownTurns(host)).toBe(FIRST_TURNS);
+      for (let i = 0; i < 5; i++) await tick(20);
+      expect(shownTurns(host)).toBe(12);
+      expect(host.textContent).not.toContain("conversation.showEarlier");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("a selection fills the window at once, not past the setting", async () => {
+    vi.useFakeTimers();
+    try {
+      fx.limit = 30;
+      const { host, show } = mount(fixture(1, { turns: 100, replies: 200 }), { readOnly: true });
+      host.setAttribute("data-timeline-root", "");
+      await show();
+      await act(async () => {
+        document.getSelection()!.selectAllChildren(host);
+        document.dispatchEvent(new Event("selectionchange"));
+      });
+      expect(shownTurns(host)).toBe(30);
+      document.getSelection()!.removeAllRanges();
     } finally { vi.useRealTimers(); }
   });
 });

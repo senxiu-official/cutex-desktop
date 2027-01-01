@@ -5,6 +5,7 @@
 //   `<userData>/fonts/` (main/fontPack.ts, each file checked against its pinned SHA-256) and served to the app window
 //   by main under `cutex-font:` one weight at a time, only when used. The font picker shows them with a tiny bundled
 //   preview subset, so opening the list loads none of the big files.
+import { PROJECT_RELEASE_PAGE } from "./project";
 import { FONT_CATALOG } from "./fontCatalog.generated";
 
 export interface FontCatalogFace {
@@ -68,7 +69,7 @@ export interface FontPackFamilyState {
  */
 export const FONT_PACK_ARCHIVE = {
   name: "cutex-fonts-zh-1.tar",
-  url: "https://github.com/senxiu-official/cutex-desktop/releases/download/fonts-zh-1/cutex-fonts-zh-1.tar",
+  url: `${PROJECT_RELEASE_PAGE}/download/fonts-zh-1/cutex-fonts-zh-1.tar`,
   sha256: "82a82dbd3bf406d7701b6475ea766ec8414d9650e3b4c3e4fd495341a57c1596",
   bytes: 87_826_432,
   /** The archive's top folder; the fonts are under <root>/fonts/. */

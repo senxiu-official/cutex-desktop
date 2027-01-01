@@ -45,11 +45,15 @@ describe("localization audit guards (2026-10-13)", () => {
     expect(bad).toEqual([]);
   });
 
-  it("zh strings spell the product noun Profile capitalized", () => {
-    const bad = Object.entries(zhCN as Record<string, string>)
-      .filter(([, v]) => /[\u4e00-\u9fff]/.test(v) && /\bprofile\b/.test(prose(v)))
-      .map(([k, v]) => `${k}: ${v}`);
-    expect(bad).toEqual([]);
+  // Owner 2026-12-15: the UI noun Profile is 账号 / account. Exceptions: the one-time rename note, search keywords (the
+  // old word stays an alias), and home.* (the owner's personal profile card, another meaning).
+  it("no zh or en string uses the old noun Profile (but the rename note)", () => {
+    for (const catalog of [zhCN, zhHantCN, zhHantTW, zhHantHK, en] as Record<string, string>[]) {
+      const bad = Object.entries(catalog)
+        .filter(([k, v]) => !k.startsWith("accountRename.") && !k.startsWith("home.") && !k.endsWith("Keywords") && /\bProfiles?\b/.test(prose(v)))
+        .map(([k, v]) => `${k}: ${v}`);
+      expect(bad).toEqual([]);
+    }
   });
 
   it("zh strings write a term placeholder flush against Chinese text (settings audit 2026-10-15: 「主 智能体」)", () => {
@@ -59,11 +63,14 @@ describe("localization audit guards (2026-10-13)", () => {
     expect(bad).toEqual([]);
   });
 
-  it("keeps the audited sentences capitalized (spot checks)", () => {
-    expect(zhCN["settings.profiles.new.title"]).toBe("新建 Profile");
-    expect(zhCN["composer.quota.none"]).toContain("该 Profile");
-    expect(zhCN["composer.quota.none"]).toContain("设置 → Profile");
-    expect(zhCN["refusal.profile_is_default"]).toBe("不能删除默认 Profile。先把别的 Profile 设为默认。");
+  it("keeps the renamed sentences (spot checks)", () => {
+    expect(zhCN["settings.profiles.new.title"]).toBe("新建账号");
+    expect(zhCN["composer.quota.none"]).toContain("设置 → 账号");
+    expect(zhCN["refusal.profile_is_default"]).toBe("不能删除默认账号。先把别的账号设为默认。");
+    expect(zhHantTW["settings.profiles.new.title"]).toBe("新建帳號");
+    expect(zhHantCN["settings.profiles.new.title"]).toContain("帳號");
+    expect(en["settings.profiles.new.title"]).toBe("New account");
+    expect(en["composer.quota.none"]).toContain("Settings → Accounts");
   });
 
   it("keeps the reviewed zh terminology consistent", () => {
@@ -76,7 +83,7 @@ describe("localization audit guards (2026-10-13)", () => {
         "side.pin": "固定：改成「并排」，不再盖住对话",
         "updater.title": "桌面应用更新",
         "backend-upgrade.desktopLink": "桌面应用更新",
-        "shell.about.desktop": "Cutex 桌面应用",
+        "shell.about.desktop": "{{app}}桌面应用",
       },
       "zh-Hant-CN": {
         "project-view.title": "項目頁",
@@ -86,7 +93,7 @@ describe("localization audit guards (2026-10-13)", () => {
         "side.pin": "固定：改成「並排」，不再蓋住對話",
         "updater.title": "桌面應用更新",
         "backend-upgrade.desktopLink": "桌面應用更新",
-        "shell.about.desktop": "Cutex 桌面應用",
+        "shell.about.desktop": "{{app}}桌面應用",
       },
     } as const;
     for (const [locale, expected] of Object.entries(reviewed)) {
@@ -98,7 +105,8 @@ describe("localization audit guards (2026-10-13)", () => {
   });
 
   it("writes mouse actions in full in zh-CN", () => {
-    const ownedElsewhere = [/^gestures\./];
+    // Next Up registry words (nextUp.text.*) follow the registry's own approval (docs/design/next-up-registry.md).
+    const ownedElsewhere = [/^gestures\./, /^nextUp\.text\./];
     const nonMouse = new Set([
       "quota.credits",
       "info.avatar.defaultHintImportant",
@@ -267,7 +275,7 @@ describe("copy round 2 guards (2026-11-25)", () => {
   const SCOPE_HINTS = [
     "settings.scope.local.body", "settings.source.localHint", "settings.pageHint.conversation", "settings.pageHint.general",
     "settings.pageHint.sides", "settings.pageHint.tray", "settings.pageHint.shortcuts", "settings.ia.pageDataLink", "settings.ia.homeLocal",
-    "bookmarks.localHint", "remark.hint", "debug.hint", "browser.claim.modeHint", "appearance.launchArtHint",
+    "bookmarks.localHint", "remark.hint", "debug.hint", "browser.claim.modeHint",
   ];
 
   it("the finalized turn keys say 回合, never 轮; a turn 开始", () => {
@@ -392,6 +400,16 @@ describe("copy round 3 guards (2026-11-25): verbs and states, docs/GLOSSARY.md �
     }
   });
 
+  // UI audit P1-15 (shell K): these modules' whole catalogs, not only the state keys, keep the glossary's words
+  // (停止 not 停下, 未能 not 没能, 未确认 not 不明).
+  it("services, quick switch, artifacts and agent bus speak the glossary's words throughout", async () => {
+    for (const dir of ["services", "quick-switch", "artifacts", "agent-bus"]) {
+      const { zhCN: catalog } = (await import(`../src/renderer/src/modules/${dir}/i18n.ts`)) as { zhCN: Record<string, string> };
+      const bad = Object.entries(catalog).filter(([, value]) => /停下|没能|不明/.test(value)).map(([key, value]) => `${key}: ${value}`);
+      expect(bad, dir).toEqual([]);
+    }
+  });
+
   it("cross-review fixes keep their reviewed wording", () => {
     expect(zh["menu.editResend"]).toBe("回退并编辑");
     expect(english["menu.editResend"]).toBe("Revert and edit");
@@ -402,7 +420,7 @@ describe("copy round 3 guards (2026-11-25): verbs and states, docs/GLOSSARY.md �
     }
     expect(zh["queue.addedToPaused"]).toBe("已加入暂停的队列，继续后按顺序发送");
     expect(zh["paused.composerHintQueue"]).toBe("队列已暂停（{n} 条）。这条消息会加入队列，继续后按顺序发送");
-    expect(zh["alarms.messageNotFound"]).toBe("未找到这条消息。它可能已被处理，或当前没有可查看的记录。");
+    expect(zh["alarms.messageNotFound"]).toBe("未找到此闹钟的消息");
     expect(zh["agent-bus.stuck.hint.held"]).toBe("主机启动时发现这条消息等待过久，已将它暂缓。消息尚未交给运行时。");
     expect(zh["noteDelivery.release.recorded"]).toBe("已放行，系统会继续尝试发送，无需重复操作");
     expect(zh["delegation.status.outcomeUnknown"]).toBe("结果未确认");
@@ -423,8 +441,8 @@ describe("copy round 3 guards (2026-11-25): verbs and states, docs/GLOSSARY.md �
   it("the short labels say the glossary word", () => {
     expect(zh["queue.insert.resend"]).toBe("重新发送");
     expect(english["queue.insert.resend"]).toBe("Resend");
-    expect(zh["queue.delivery.other"]).toBe("待送达");
-    expect(zh["agent-bus.stuck.state.pending"]).toBe("等待送达");
+    expect(zh["queue.delivery.other"]).toBe("其他送达类型");
+    expect(zh["agent-bus.stuck.state.pending"]).toBe("待送达");
     expect(zh["agent-bus.stuck.state.stale_held"]).toBe("已暂缓");
     expect(english["agent-bus.stuck.state.stale_held"]).toBe("Held");
     expect(zh["inputLedger.record.failed"]).toBe("未发送");

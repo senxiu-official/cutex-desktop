@@ -7,7 +7,7 @@
 // the button's and Ctrl+Shift+E's); text-rewrite-v1 only: 提示词增强 with this desktop's route.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Settings2, SlidersHorizontal, WandSparkles } from "lucide-react";
+import { WandSparkles } from "lucide-react";
 import { FEATURE_PROFILES_FEATURE } from "../../../../shared/featureProfiles";
 import { TEXT_REWRITE_FEATURE } from "../../../../shared/textRewrite";
 import { TEXT_REWRITE_GLOBAL_ROUTE_FEATURE, TEXT_REWRITE_V2_FEATURE } from "../../../../shared/textRewriteV2";
@@ -160,12 +160,12 @@ export function RewriteAction({ hostId, sessionId, composer, button, panel }: Co
             <div role="separator" className="mx-1.5 my-1 border-t border-border" />
             {v2 && current && (
               <button type="button" role="menuitem" data-testid="input-refinement-menu-template" className={ROW} onClick={() => { close(); openTemplate(); }}>
-                <span className="w-4 text-center text-muted"><SlidersHorizontal size={13} className="inline" /></span>
+                <span className="w-4 text-center text-muted"><Icon name="options" className="inline" /></span>
                 <span className="min-w-0 flex-1 truncate text-sm">{t(follows ? "input-refinement.menuGlobalModel" : "input-refinement.menuTemplateModel", { template: current.name })}</span>
               </button>
             )}
             <button type="button" role="menuitem" data-testid="input-refinement-menu-settings" className={ROW} onClick={() => { close(); openSettings(SETTINGS_PAGE); }}>
-              <span className="w-4 text-center text-muted"><Settings2 size={13} className="inline" /></span>
+              <span className="w-4 text-center text-muted"><Icon name="settings" className="inline" /></span>
               <span className="min-w-0 flex-1 truncate text-sm">{t("input-refinement.menuSettings")}</span>
             </button>
           </div>

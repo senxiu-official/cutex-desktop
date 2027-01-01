@@ -1,5 +1,6 @@
 // 本机备注: a device-local note per project (prefs `projectRemarks`, keyed by hostKey(hostId, projectId);
 // no daemon state). One line, trimmed, at most REMARK_MAX characters; empty = no note.
+import { projectIdMatches } from "./idSearch";
 import { hostKey, parseHostKey } from "./hostKeys";
 import type { AgentRow, SidebarGroup } from "./sidebar";
 
@@ -42,13 +43,14 @@ export function groupRemark(remarks: Readonly<Record<string, string>>, group: Pi
 }
 
 /**
- * Sidebar search over groups: `q` (lower-cased, trimmed) keeps a group whole when its note matches,
+ * Sidebar search over groups: `q` (lower-cased, trimmed) keeps a group whole when its note or its project ID matches,
  * otherwise only its matching agents (groups left with none drop out).
  */
 export function searchGroups<G extends SidebarGroup>(groups: readonly G[], q: string, rowMatch: (row: AgentRow) => boolean, remarkOf: (group: G) => string): G[] {
   if (!q) return [...groups];
   return groups.flatMap((g) => {
-    if (remarkOf(g).toLowerCase().includes(q)) return [g];
+    // The ID too: a renamed project keeps it and agents name the project by it (owner 2026-12-06).
+    if (remarkOf(g).toLowerCase().includes(q) || (g.kind === "project" && projectIdMatches(g.id, q))) return [g];
     const online = g.online.filter(rowMatch);
     const offline = g.offline.filter(rowMatch);
     return online.length + offline.length > 0 ? [{ ...g, online, offline }] : [];

@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { readFile, readdir, rename, mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, parse, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -97,5 +97,192 @@ describe("CUTEX_HOME selection matches cutex select_home", () => {
     const { home } = await fixture();
     const other = join(home, "instances", "a");
     expect(await selectHome(other, home)).toEqual({ kind: "custom", path: other });
+  });
+});
+
+describe("read-only Core discovery during the rename", () => {
+  async function modern() {
+    const { home, instance: old } = await fixture({ management_api_token: "fixture", management_port: 28411 });
+    const next = join(home, ".tethys-une");
+    await rename(old, next);
+    await writeFile(join(next, "instance-id"), "ci-prior-01\n");
+    return { home, old, next };
+  }
+
+  it("keeps the legacy config, pairing and endpoint when new HOME explicitly clears the old one", async () => {
+    const { home, instance } = await fixture({ management_port: 28411, management_api_token: "old" });
+    await writeFile(join(instance, "instance-id"), "ci-prior-01\n");
+    const env = { TETHYS_UNE_HOME: "", CUTEX_HOME: "bad", TETHYS_UNE_MANAGEMENT_URL: "http://localhost:28411/",
+      CUTEX_MANAGEMENT_URL: "http://wrong.invalid:9876" };
+    expect(await discoverLocalDaemon({ home, env })).toEqual({
+      configPath: join(instance, "config.json"), baseUrl: "http://localhost:28411", token: "old", expectedInstanceId: "ci-prior-01",
+    });
+    expect(await readdir(home)).toEqual([".cutex"]);
+    expect(await readFile(join(instance, "instance-id"), "utf8")).toBe("ci-prior-01\n");
+  });
+
+  it("reads one new root with either prefix, including an empty other directory", async () => {
+    const { home, old, next } = await modern();
+    await mkdir(old);
+    for (const env of [{}, { TETHYS_UNE_HOME: next }, { CUTEX_HOME: old }]) {
+      expect(await discoverLocalDaemon({ home, env })).toEqual({
+        configPath: join(next, "config.json"), expectedInstanceId: "ci-prior-01", token: "fixture", baseUrl: "http://127.0.0.1:28411",
+      });
+    }
+    expect(await readdir(old)).toEqual([]);
+    await expect(selectHome(join(next, "child"), home)).rejects.toThrow(/default home/);
+    await expect(selectHome(join(home, ".tethys-une-registry", "v1"), home)).rejects.toThrow(/protected/);
+  });
+
+  it("rejects two distinct empty defaults even if either path is explicitly named", async () => {
+    const { home, instance: old } = await fixture();
+    const next = join(home, ".tethys-une");
+    await rm(join(old, "config.json"));
+    await mkdir(next);
+    for (const env of [{}, { TETHYS_UNE_HOME: next }, { CUTEX_HOME: old }]) {
+      await expect(discoverLocalDaemon({ home, env })).rejects.toThrow(/Conflicting/);
+    }
+    expect(await readdir(old)).toEqual([]);
+    expect(await readdir(next)).toEqual([]);
+  });
+
+  it("deduplicates physical aliases, never same-ID copies", async () => {
+    const { home, old, next } = await modern();
+    await symlink(next, old, "junction");
+    expect((await discoverLocalDaemon({ home, env: {} })).configPath).toBe(join(next, "config.json"));
+    await rm(old);
+    await mkdir(old);
+    await writeFile(join(old, "instance-id"), "ci-prior-01");
+    await writeFile(join(old, "config.json"), "invalid");
+    await expect(discoverLocalDaemon({ home, env: {} })).rejects.toThrow(/Conflicting/);
+    expect(await readFile(join(old, "config.json"), "utf8")).toBe("invalid");
+  });
+
+  it("rejects a lost mount or unreadable configuration without fallback or disclosing contents", async () => {
+    const { home, old, next } = await modern();
+    await symlink(join(home, "unavailable"), old, "junction");
+    await expect(discoverLocalDaemon({ home, env: {} })).rejects.toThrow(/unavailable/);
+    await rm(old);
+    await writeFile(join(next, "config.json"), "malformed-private-fixture");
+    await expect(discoverLocalDaemon({ home, env: {} })).rejects.toThrow(/^Unreadable local daemon config$/);
+  });
+
+  it.each(["ci-tmp-000", "short", "id-with/unsafe", ""])("rejects invalid instance identity %s", async id => {
+    const { home, next } = await modern();
+    await writeFile(join(next, "instance-id"), id);
+    await expect(discoverLocalDaemon({ home, env: {} })).rejects.toThrow(/identity/);
+    await rm(join(next, "instance-id"));
+    await expect(discoverLocalDaemon({ home, env: {} })).rejects.toThrow(/identity/);
+  });
+
+  it("never initializes a new root and keeps independent ports pinned to loopback", async () => {
+    const { home, instance } = await fixture();
+    await rm(instance, { recursive: true });
+    const other = join(home, "测试 private");
+    await mkdir(other);
+    await writeFile(join(other, "config.json"), JSON.stringify({ management_port: 28412, management_api_token: "fixture" }));
+    await discoverLocalDaemon({ home, env: {} });
+    expect(await readdir(home)).toEqual(["测试 private"]);
+    await expect(discoverLocalDaemon({ home: join(home, "missing"), env: {} })).rejects.toThrow(/unavailable/);
+    const env = { TETHYS_UNE_HOME: other, CUTEX_HOME: "ignored" };
+    expect((await discoverLocalDaemon({ home, env })).baseUrl).toBe("http://127.0.0.1:28412");
+    for (const url of ["http://localhost:28411", "http://remote.invalid:28412"]) {
+      await expect(discoverLocalDaemon({ home, env: { ...env, TETHYS_UNE_MANAGEMENT_URL: url } })).rejects.toThrow(/loopback/);
+    }
+  });
+});
+
+describe("independent instance predating the new default name", () => {
+  async function isolatedHome(coexist: boolean, instance: unknown = { name: "isolated", isolated: true }, port: unknown = 28415) {
+    const { home, instance: old } = await fixture({ management_api_token: "old-fixture" });
+    if (coexist) await writeFile(join(old, "instance-id"), "ci-old-root\n");
+    else await rm(old, { recursive: true });
+    const next = join(home, ".tethys-une");
+    await mkdir(next);
+    await writeFile(join(next, "config.json"), JSON.stringify({
+      instance, management_port: port, management_api_token: "private-fixture",
+    }));
+    await writeFile(join(next, "instance-id"), "ci-isolated-15\n");
+    return { home, next, old };
+  }
+
+  it.each([true, false])("requires the exact instance home even with a URL (old default present=%s)", async coexist => {
+    const { home, next } = await isolatedHome(coexist);
+    const before = await readdir(home);
+    for (const env of [{}, { CUTEX_HOME: "" }, { TETHYS_UNE_HOME: "", CUTEX_HOME: next },
+      { TETHYS_UNE_MANAGEMENT_URL: "http://127.0.0.1:28415" }]) {
+      await expect(discoverLocalDaemon({ home, env })).rejects.toThrow(/isolated|conflict/i);
+    }
+    expect(await readdir(home)).toEqual(before);
+    expect(await readFile(join(next, "instance-id"), "utf8")).toBe("ci-isolated-15\n");
+  });
+
+  it.each([true, false])("selects only the named independent port, token and ID (old default present=%s)", async coexist => {
+    const { home, next, old } = await isolatedHome(coexist);
+    expect(await selectHome(next + sep, home)).toEqual({ kind: "custom", path: next });
+    for (const env of [{ CUTEX_HOME: next }, { TETHYS_UNE_HOME: next, CUTEX_HOME: old }]) {
+      expect(await discoverLocalDaemon({ home, env })).toEqual({
+        baseUrl: "http://127.0.0.1:28415", token: "private-fixture", expectedInstanceId: "ci-isolated-15",
+        configPath: join(next, "config.json"),
+      });
+      for (const url of ["http://localhost:28414", "http://remote.invalid:28415", "https://localhost:28415"]) {
+        await expect(discoverLocalDaemon({ home, env, baseUrl: url })).rejects.toThrow(/loopback/);
+      }
+    }
+  });
+
+  it("follows Core's isolated default in a declaration, and keeps isolated=false in default scope", async () => {
+    const { home, next } = await isolatedHome(false, { name: "existing" });
+    await expect(discoverLocalDaemon({ home, env: {} })).rejects.toThrow(/isolated/i);
+    expect(await selectHome(next, home)).toEqual({ kind: "custom", path: next });
+    await writeFile(join(next, "config.json"), JSON.stringify({ instance: { name: "regular", isolated: false } }));
+    expect(await selectHome(next, home)).toEqual({ kind: "default" });
+    expect((await discoverLocalDaemon({ home, env: {} })).expectedInstanceId).toBe("ci-isolated-15");
+  });
+
+  it.each([null, 80, 24270, 24260, 24670, 24660, 24250, "28415"])("never falls back from an invalid independent port %s", async port => {
+    const { home, next } = await isolatedHome(false, undefined, port);
+    await expect(discoverLocalDaemon({ home, env: { CUTEX_HOME: next } })).rejects.toThrow(/management_port/);
+  });
+
+  it("clears stale legacy overrides, but never uses a URL in place of a configured port", async () => {
+    const { home, next } = await isolatedHome(true);
+    const env = { TETHYS_UNE_HOME: next, TETHYS_UNE_MANAGEMENT_URL: "  ", CUTEX_MANAGEMENT_URL: "http://localhost:24270" };
+    expect((await discoverLocalDaemon({ home, env })).baseUrl).toBe("http://127.0.0.1:28415");
+    await writeFile(join(next, "config.json"), JSON.stringify({ instance: { name: "private" }, management_api_token: "fixture" }));
+    await expect(discoverLocalDaemon({ home, env, baseUrl: "http://localhost:28415" })).rejects.toThrow(/management_port/);
+  });
+
+  it("requires the persisted ID and does not adopt an indirect selection", async () => {
+    const { home, next } = await isolatedHome(false);
+    const alias = join(home, "alias");
+    await symlink(next, alias, "junction");
+    await expect(discoverLocalDaemon({ home, env: { CUTEX_HOME: alias } })).rejects.toThrow(/independent|alias/i);
+    await writeFile(join(next, "instance-id"), "ci-tmp-000");
+    await expect(discoverLocalDaemon({ home, env: { TETHYS_UNE_HOME: next } })).rejects.toThrow(/identity/);
+    await rm(join(next, "instance-id"));
+    await expect(discoverLocalDaemon({ home, env: { TETHYS_UNE_HOME: next } })).rejects.toThrow(/identity/);
+  });
+
+  it("does not fall back to the old daemon if the selected token is missing", async () => {
+    const { home, next } = await isolatedHome(true);
+    await writeFile(join(next, "config.json"), JSON.stringify({ instance: { name: "private" }, management_port: 28415 }));
+    await expect(discoverLocalDaemon({ home, env: { TETHYS_UNE_HOME: next } })).rejects.toThrow(/token/);
+  });
+
+  it("keeps ordinary default port settings and conflicts when both ordinary roots have data", async () => {
+    const { home, next, old } = await isolatedHome(true, { name: "regular", isolated: false }, 24270);
+    const env = { TETHYS_UNE_HOME: next };
+    await expect(discoverLocalDaemon({ home, env })).rejects.toThrow(/Conflicting/);
+    await rm(old, { recursive: true });
+    expect((await discoverLocalDaemon({ home, env })).baseUrl).toBe("http://127.0.0.1:24270");
+  });
+
+  it("fails closed on malformed declarations and on an isolated legacy default", async () => {
+    const { home, next, old } = await isolatedHome(false, { name: "existing", isolated: "false" });
+    await expect(discoverLocalDaemon({ home, env: { CUTEX_HOME: next } })).rejects.toThrow(/declaration/);
+    await writeFile(join(next, "config.json"), JSON.stringify({ instance: { name: "isolated", isolated: true }, management_port: 28415 }));
+    await rename(next, old);
+    await expect(discoverLocalDaemon({ home, env: { CUTEX_HOME: old } })).rejects.toThrow(/isolated/i);
   });
 });

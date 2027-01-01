@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-// The sidebar's session search (harness C3, cutex r295 session-search-v1): hosts without the capability keep today's
-// name / preview search (no 工作目录, no 查找旧任务); a capable host gets both. 查找旧任务 searches the capable hosts only,
-// results are plain text with host context, the directory filter narrows that host's rows (and the text still applies),
-// and 已归档 is offered on owner connections only.
+// The sidebar's 筛选名单 (owner 2026-12-14, search entries design A; harness C3, cutex r295 session-search-v1): the field
+// filters the roster by name / preview only; a capable host adds 筛选 (only 只看这个工作目录, a popover over the list) and
+// the 消息搜索 button, which opens the search page with or without text. Typing offers one 「在消息记录里搜「…」」 line;
+// the sidebar itself never searches message history.
 import { act, createElement as h } from "react";
+const fx = vi.hoisted(() => ({ pages: [] as unknown[] }));
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +17,7 @@ vi.mock("../src/renderer/src/modules/react", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useOpenPage: () => null,
   usePageOf: () => null,
-  useSlot: () => [],
+  useSlot: (slot: string) => (slot === "main.page" ? fx.pages : []),
 }));
 
 import type { SessionResource } from "@cutex-desktop/protocol";
@@ -29,6 +30,10 @@ import { Sidebar } from "../src/renderer/src/components/Sidebar";
 import { noteHostAccess } from "../src/renderer/src/lib/hostAccess";
 import { resetIdLookupLists } from "../src/renderer/src/lib/delegationIdSearch";
 import { clearTaskSearch, resetSearchLanes, setArchivedSearch, setDirFilter, setSearchHosts, setSessionSearchApi } from "../src/renderer/src/lib/sessionSearchStore";
+
+/** The pages shown in the main area (lib/messageSearch sets the store's view: the main area, owner 2026-12-14). */
+const opened: [string, Record<string, string> | undefined][] = [];
+let stopViews: () => void = () => {};
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 (globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class {
@@ -92,11 +97,6 @@ async function type(sel: string, value: string) {
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-/** 筛选 → 含已归档 (design A: the checkbox lives in the 筛选 panel). */
-async function toggleArchived() {
-  if (!$("[data-search-filters]")) await click("[data-search-filters-toggle]");
-  await click("[data-search-filter-archived] input");
-}
 async function click(sel: string) {
   await act(async () => $(sel)!.click());
   await settle();
@@ -109,6 +109,12 @@ beforeEach(() => {
   setUiPref("noOnlineProjects", "expand");
   setUiPref("sidebarLayout", "roster");
   calls.length = 0;
+  opened.length = 0;
+  useApp.setState({ view: { kind: "conversation" } } as never);
+  stopViews = useApp.subscribe((s, prev) => {
+    if (s.view !== prev.view && s.view.kind === "page") opened.push([s.view.page, s.view.params as Record<string, string>]);
+  });
+  fx.pages = [{ mode: "show", moduleId: "session-search", item: { id: "session-search.page" } }];
   reply = () => ({ contractVersion: 2, hostId: "x", mode: "tasks", items: [], nextCursor: null, more: false, partial: false });
   setSessionSearchApi((hostId) => ({ async sessionSearch(query) { calls.push({ hostId, query }); return reply(hostId, query); } }));
   resetSearchLanes();
@@ -120,62 +126,66 @@ beforeEach(() => {
   void setDirFilter(null);
 });
 afterEach(() => {
+  stopViews();
   act(() => root.unmount());
   container.remove();
   setSessionSearchApi(null);
   setUiPref("noOnlineProjects", "collapse");
 });
 
-describe("sidebar session search", () => {
-  it("without the capability the search stays name / preview only", async () => {
+describe("sidebar 筛选名单", () => {
+  it("without the capability the field filters names only: no 筛选, no 消息搜索", async () => {
     setup({ localSearch: false, alphaSearch: false });
     await render();
     expect($("[data-search-filters-toggle]")).toBeNull();
+    expect($("[data-sidebar-message-search]")).toBeNull();
     await type("[data-sidebar-search]", "Lum");
     expect(has("Lumen")).toBe(true);
     expect(has("Zeta")).toBe(false);
-    expect($("[data-old-tasks]")).toBeNull();
+    expect($("[data-sidebar-find-messages]")).toBeNull();
     expect(calls).toEqual([]);
   });
 
-  it("查找旧任务 searches the capable hosts only; results are plain text with host context", async () => {
-    setup({ localSearch: true, alphaSearch: false });
-    reply = (hostId, query) => ({
-      contractVersion: 2, hostId: "HOST-A", mode: "tasks", nextCursor: null, more: false, partial: true,
-      items: [{ hostId: "HOST-A", cutexSessionId: "l1", displayName: "Lumen", cwd: "D:\\Work\\app", lifecycle: "active", updatedAt: "", turnId: "t7", title: `<img src=x onerror="boom()"> ${query.q}`, snippet: "", turnStatus: "interrupted" }],
-    });
+  it("消息搜索 opens the page without typing; with text it carries the text; the field is 筛选名单", async () => {
+    setup({ localSearch: true });
     await render();
+    expect(($("[data-sidebar-search]") as HTMLInputElement).placeholder).toBe("Filter roster");
+    const button = $("[data-sidebar-message-search]")!;
+    expect(button.getAttribute("aria-label")).toBe("Message search");
+    expect(button.getAttribute("aria-keyshortcuts")).toBe("Ctrl+Shift+K");
+    expect(button.dataset.tip).toContain("Ctrl+Shift+K");
+    await click("[data-sidebar-message-search]");
+    expect(opened).toEqual([["session-search.page", {}]]);
     await type("[data-sidebar-search]", "flush");
-    expect($("[data-old-tasks-start]")?.textContent).toContain("flush");
-    // Owner connection: 含已归档 is offered in 筛选's 消息记录 group.
-    await click("[data-search-filters-toggle]");
-    expect($('[data-search-filter-group="history"] [data-search-filter-archived]')).not.toBeNull();
-    await click("[data-old-tasks-start]");
-    expect(calls).toEqual([{ hostId: "local", query: { mode: "tasks", q: "flush" } }]);
-    const row = $("[data-old-task]")!;
-    expect(row.querySelector("img")).toBeNull();
-    expect(row.querySelector("[data-old-task-title]")!.textContent).toBe('<img src=x onerror="boom()"> flush');
-    expect(row.querySelector("mark")?.textContent).toBe("flush");
-    expect(row.textContent).toContain("Lumen");
-    expect(row.textContent).toContain("This PC");
-    expect($("[data-old-tasks-partial]")).not.toBeNull();
-    // No cursor left and results: no 继续查找, no empty line.
-    expect($("[data-old-tasks-more]")).toBeNull();
-    expect($("[data-old-tasks-none]")).toBeNull();
+    await click("[data-sidebar-message-search]");
+    expect(opened.at(-1)).toEqual(["session-search.page", { q: "flush" }]);
+    // The sidebar never searched anything itself.
+    expect(calls).toEqual([]);
   });
 
-  it("已归档 sends lifecycle=retired to owner connections only", async () => {
-    setup({ localSearch: true, alphaSearch: true });
-    noteHostAccess("alpha", { user: { id: "u-guest", kind: "user", displayName: "Guest" } });
+  it("typing: name matches only, and one 「在消息记录里搜「…」」 line under the field that opens the page with the text", async () => {
+    setup({ localSearch: true });
     await render();
-    await type("[data-sidebar-search]", "old");
-    await toggleArchived();
-    await click("[data-old-tasks-start]");
-    expect(calls).toEqual([{ hostId: "local", query: { mode: "tasks", q: "old", lifecycle: "retired" } }]);
-    noteHostAccess("alpha", null);
+    expect($("[data-sidebar-find-messages]")).toBeNull();
+    await type("[data-sidebar-search]", "Lum");
+    expect(has("Lumen")).toBe(true);
+    expect(has("Moss")).toBe(false);
+    // No inline message results, no 名字匹配 heading, no hint line (design A of 2026-11-27 is gone).
+    expect($("[data-old-tasks]")).toBeNull();
+    expect($('[data-search-section="names"]')).toBeNull();
+    const line = $("[data-sidebar-find-messages]")!;
+    expect(line.textContent).toBe("Search messages for “Lum”");
+    await click("[data-sidebar-find-messages]");
+    expect(opened).toEqual([["session-search.page", { q: "Lum" }]]);
+    expect(calls).toEqual([]);
+    // 消息搜索 unavailable (its module off / no host in view): neither the button nor the line.
+    fx.pages = [];
+    await render();
+    expect($("[data-sidebar-message-search]")).toBeNull();
+    expect($("[data-sidebar-find-messages]")).toBeNull();
   });
 
-  it("the 工作目录 filter narrows that host's rows, the text still applies, and old tasks search there", async () => {
+  it("the 工作目录 filter narrows that host's rows, the text still applies; 消息搜索 then goes to that host", async () => {
     setup({ localSearch: true, alphaSearch: false });
     reply = (_hostId, query) => (query.mode === "sessions"
       ? { contractVersion: 2, hostId: "HOST-A", mode: "sessions", nextCursor: null, more: false, partial: false, items: ["l1", "l2"].map((id) => ({ hostId: "HOST-A", cutexSessionId: id, displayName: id, cwd: "D:\\Work\\app", lifecycle: "active", updatedAt: "" })) }
@@ -196,90 +206,66 @@ describe("sidebar session search", () => {
     await type("[data-sidebar-search]", "Lark");
     expect(has("Lark")).toBe(true);
     expect(has("Lumen")).toBe(false);
-    await click("[data-old-tasks-start]");
-    expect(calls.at(-1)).toEqual({ hostId: "local", query: { mode: "tasks", q: "Lark", cwd: "D:\\Work\\app" } });
-    // The empty completion: no host has a cursor left.
-    expect($("[data-old-tasks-none]")).not.toBeNull();
+    await click("[data-sidebar-find-messages]");
+    expect(opened.at(-1)).toEqual(["session-search.page", { q: "Lark", host: "local" }]);
     // Clearing the filter brings every row back.
     await type("[data-sidebar-search]", "");
-    await click('[data-sidebar-dir-filter] button[aria-label]');
+    await click("[data-sidebar-dir-filter] button[aria-label]");
     expect(has("Moss") && has("Zeta")).toBe(true);
   });
 
-  it("results are dropped when the scope or a connection changes", async () => {
-    setup({ localSearch: true });
-    reply = () => ({ contractVersion: 2, hostId: "HOST-A", mode: "tasks", nextCursor: "more", more: true, partial: false, items: [{ hostId: "HOST-A", cutexSessionId: "l1", displayName: "Lumen", cwd: "", lifecycle: "active", updatedAt: "", turnId: "t1", title: "a", snippet: "", turnStatus: "completed" }] });
-    await render();
-    await type("[data-sidebar-search]", "a");
-    await click("[data-old-tasks-start]");
-    expect($("[data-old-task]")).not.toBeNull();
-    // Results stay: a cursor is left (8 pages read automatically, then 继续查找).
-    expect($("[data-old-tasks-more]")).not.toBeNull();
-    await act(async () => useApp.setState((s) => ({ hosts: { ...s.hosts!, hosts: s.hosts!.hosts.map((x) => (x.id === "local" ? { ...x, conn: { ...x.conn!, epoch: "e-local-2" } } : x)) } })));
-    await settle();
-    expect($("[data-old-tasks-results]")).toBeNull();
-  });
-
-  it("design A: at most 5 message-history results inline, then 在页面中看全部 N 条; 继续查找 moves to the page", async () => {
-    setup({ localSearch: true });
-    const many = Array.from({ length: 7 }, (_, i) => ({ hostId: "HOST-A", cutexSessionId: "l1", displayName: "Lumen", cwd: "", lifecycle: "active" as const, updatedAt: "", turnId: `t${i}`, title: `hit ${i}`, snippet: "", turnStatus: "completed" as const }));
-    reply = () => ({ contractVersion: 2, hostId: "HOST-A", mode: "tasks", nextCursor: null, more: false, partial: false, items: many });
-    await render();
-    await type("[data-sidebar-search]", "hit");
-    // The action row says what it searches; the names below have their own heading.
-    expect($("[data-old-tasks-hint]")).not.toBeNull();
-    expect($('[data-search-section="names"]')).not.toBeNull();
-    await click("[data-old-tasks-start]");
-    expect($$("[data-old-task]")).toHaveLength(5);
-    expect($("[data-old-tasks-all]")!.textContent).toContain("7");
-    expect($("[data-old-tasks-more]")).toBeNull();
-  });
-
-  it("筛选: one button with a count; closing the panel leaves removable chips", async () => {
-    setup({ localSearch: true });
+  it("筛选: a popover with only the directory; a count and a removable chip once set; message filters are on the page", async () => {
+    setup({ localSearch: true, alphaSearch: true });
     await render();
     expect($("[data-search-filters-count]")).toBeNull();
-    await toggleArchived();
-    expect($$("[data-search-filter-group]").map((x) => x.getAttribute("data-search-filter-group"))).toEqual(["dir", "history"]);
-    await click("[data-search-filters-done]");
+    await click("[data-search-filters-toggle]");
+    const panel = $("[data-search-filters]")!;
+    // A floating panel over the list (it does not push the roster down).
+    expect(panel.className).toContain("float");
+    expect(panel.className).toContain("absolute");
+    expect(panel.getAttribute("role")).toBe("dialog");
+    expect($$("[data-search-filter-group]").map((x) => x.getAttribute("data-search-filter-group"))).toEqual(["dir"]);
+    expect($("[data-search-filter-archived]")).toBeNull();
+    expect($$("[data-search-filter-group] [data-info-mark]").map((x) => x.getAttribute("data-tip"))).toEqual(["The roster keeps only the agents working in this directory"]);
+    // One field: the host picker, the path and (once set) × in the same box.
+    const field = $("[data-sidebar-dir-field]")!;
+    expect(field.querySelector("select[data-sidebar-dir-host]")).not.toBeNull();
+    expect(($("[data-sidebar-dir-path]") as HTMLInputElement).placeholder).toBe("Absolute path");
+    // Pressing inside the panel, the field or the button does not close it (the button toggles on click).
+    const down = async (el: Element) => act(async () => { el.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+    await down($("[data-sidebar-dir-path]")!);
+    await down($("[data-sidebar-search]")!);
+    await down($("[data-search-filters-toggle]")!);
+    expect($("[data-search-filters]")).not.toBeNull();
+    await type("[data-sidebar-dir-path]", "/work");
+    await act(async () => $("[data-sidebar-dir-path]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    await settle();
+    // A press anywhere else closes it; the set condition stays as a chip, the button counts it.
+    await down(document.body);
+    await settle();
     expect($("[data-search-filters]")).toBeNull();
+    expect($$("[data-search-chip]").map((x) => x.getAttribute("data-search-chip"))).toEqual(["dir"]);
     expect($("[data-search-filters-count]")!.textContent).toBe("1");
-    expect($$("[data-search-chip]").map((x) => x.getAttribute("data-search-chip"))).toEqual(["archived"]);
-    await click('[data-search-chip="archived"] button');
+    // Esc inside the panel closes it and gives the button its focus back; Esc in a typed path clears the path first.
+    await click("[data-search-filters-toggle]");
+    const path = $("[data-sidebar-dir-path]") as HTMLInputElement;
+    await act(async () => path.focus());
+    await act(async () => { path.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect($("[data-search-filters]")).not.toBeNull();
+    expect(($("[data-sidebar-dir-path]") as HTMLInputElement).value).toBe("");
     expect($("[data-search-chips]")).toBeNull();
-    expect($("[data-search-filters-count]")).toBeNull();
+    await act(async () => { ($("[data-sidebar-dir-path]") as HTMLInputElement).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await settle();
+    expect($("[data-search-filters]")).toBeNull();
+    expect(document.activeElement).toBe($("[data-search-filters-toggle]"));
+    // 发送方 / 类型 / 时间 live on 消息搜索: the panel's link opens it and closes the panel.
+    await click("[data-search-filters-toggle]");
+    await click("[data-search-filters-more]");
+    expect(opened.at(-1)).toEqual(["session-search.page", {}]);
+    expect($("[data-search-filters]")).toBeNull();
   });
 
-  const hit = (sessionId: string, turnId: string) => ({ hostId: "HOST-A", cutexSessionId: sessionId, displayName: sessionId, cwd: "", lifecycle: "active" as const, updatedAt: "", turnId, title: turnId, snippet: "", turnStatus: "completed" as const });
-
-  it("changing or clearing the text, or 已归档, drops the search: a late reply is discarded and 继续查找 goes", async () => {
-    setup({ localSearch: true });
-    const pending: ((r: SessionSearchResponse) => void)[] = [];
-    setSessionSearchApi((hostId) => ({ sessionSearch: (query) => { calls.push({ hostId, query }); return new Promise((r) => pending.push(r)); } }));
-    await render();
-    await type("[data-sidebar-search]", "flush");
-    await click("[data-old-tasks-start]");
-    expect(calls).toHaveLength(1);
-    await type("[data-sidebar-search]", "flus");
-    await settle();
-    expect($("[data-old-tasks-results]")).toBeNull();
-    await act(async () => pending.shift()!({ contractVersion: 2, hostId: "HOST-A", mode: "tasks", nextCursor: "more", more: true, partial: false, items: [hit("l1", "t1")] }));
-    await settle();
-    expect($("[data-old-task]")).toBeNull();
-    expect(calls).toHaveLength(1);
-    // A new search; 已归档 toggled afterwards drops it too, and its 继续查找 with it.
-    await click("[data-old-tasks-start]");
-    await act(async () => pending.shift()!({ contractVersion: 2, hostId: "HOST-A", mode: "tasks", nextCursor: null, more: false, partial: false, items: [hit("l1", "t2")] }));
-    await settle();
-    expect($("[data-old-task]")).not.toBeNull();
-    await toggleArchived();
-    expect($("[data-old-tasks-results]")).toBeNull();
-    await type("[data-sidebar-search]", "");
-    await settle();
-    expect($("[data-old-tasks]")).toBeNull();
-  });
-
-  it("a directory filter whose host left the scope is suspended: searches go to the hosts in view, blur asks nothing", async () => {
+  it("a directory filter whose host left the scope is suspended: rows of the hosts in view show, blur asks nothing", async () => {
     setup({ localSearch: true, alphaSearch: true });
     await render();
     await click("[data-search-filters-toggle]");
@@ -300,9 +286,10 @@ describe("sidebar session search", () => {
     await act(async () => { ($("[data-sidebar-dir-path]") as HTMLInputElement).blur(); });
     await settle();
     expect(calls).toHaveLength(1);
+    // 消息搜索 does not take the suspended filter's host along.
     await type("[data-sidebar-search]", "Moss");
-    await click("[data-old-tasks-start]");
-    expect(calls.at(-1)).toEqual({ hostId: "local", query: { mode: "tasks", q: "Moss" } });
+    await click("[data-sidebar-find-messages]");
+    expect(opened.at(-1)).toEqual(["session-search.page", { q: "Moss" }]);
   });
 
   it("a search with no matching agent says so, never the empty-roster words (owner 2026-11-25)", async () => {
@@ -315,7 +302,7 @@ describe("sidebar session search", () => {
     expect(empty?.textContent).not.toMatch(/还没有|yet/);
   });
 
-  it("a delegation id looks the delegation up (hosts with delegations); one written as an id offers no 查找旧任务", async () => {
+  it("a delegation id looks the delegation up (hosts with delegations); one written as an id offers no message search", async () => {
     setup({ localSearch: true });
     useApp.setState({ features: new Set(["session-search-v1", "agent-asks"]) });
     await render();
@@ -325,13 +312,13 @@ describe("sidebar session search", () => {
     expect($("[data-delegation-id]")).not.toBeNull();
     // The bridge mock has no delegations: the lookup ends with none found.
     expect($("[data-delegation-id-none]")).not.toBeNull();
-    expect($("[data-old-tasks-start]")).toBeNull();
+    expect($("[data-sidebar-find-messages]")).toBeNull();
     // A bare abbreviation could be text too: both.
     await type("[data-sidebar-search]", "47c47e");
     await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
     await settle();
     expect($("[data-delegation-id]")).not.toBeNull();
-    expect($("[data-old-tasks-start]")).not.toBeNull();
+    expect($("[data-sidebar-find-messages]")).not.toBeNull();
     // Not an id: no delegation section.
     await type("[data-sidebar-search]", "Moss");
     await settle();

@@ -67,16 +67,29 @@ function scoped(mode: ThemeMode | null, sel: string, body: string): string {
 const sel = (id: string, mode: ThemeMode | null = null) => `[data-slot~="${id}"]${mode ? `:not([data-user-look~="${mode}"])` : ""}`;
 const pct = (x: number) => `${Math.round(x * 1000) / 10}%`;
 
-/** The declarations drawing `v` (host + its ::before layer). */
-function paintRules(v: SlotValue, url: (path: string) => string | undefined): { host: string; layer: string } {
+/** A value that paints something (options alone, such as `{ labels: false }`, do not). */
+const draws = (v: SlotValue): boolean => !!(v.image || v.color || v.textColor || v.dim);
+const px = (x: number) => `${Math.round(x * 100) / 100}px`;
+const FADE = "cutex-theme-fade-in";
+
+/**
+ * The declarations drawing `v` (host + its ::before layer; `motion`: the layer's animation, only applied when the
+ * system does not ask for reduced motion).
+ */
+function paintRules(v: SlotValue, url: (path: string) => string | undefined): { host: string; layer: string; motion: string } {
   const u = v.image ? url(v.image) : undefined;
   const host = ["background: none;", "isolation: isolate;"];
   if (v.textColor) host.push(`color: ${v.textColor};`);
-  const layer = ['content: "";', "position: absolute;", "inset: 0;", "z-index: -1;", "pointer-events: none;", "border-radius: inherit;"];
+  // outset: only the layer grows past the box (negative inset); the host's padding, and so its text, do not move
+  const o = v.outset;
+  const inset = o ? `inset: ${-o.top}px ${-o.right}px ${-o.bottom}px ${-o.left}px;` : "inset: 0;";
+  const layer = ['content: "";', "position: absolute;", inset, "z-index: -1;", "pointer-events: none;", "border-radius: inherit;"];
   if (v.color) layer.push(`background-color: ${v.color};`);
   if (u && v.fit === "nine" && v.nine) {
     const n = v.nine;
-    layer.push("border-style: solid;", `border-width: ${n.top}px ${n.right}px ${n.bottom}px ${n.left}px;`, `border-image: url("${u}") ${n.top} ${n.right} ${n.bottom} ${n.left} fill stretch;`);
+    // slices in source px; the border drawn at slice / scale CSS px (3x art: a third)
+    const k = v.scale ?? 1;
+    layer.push("border-style: solid;", `border-width: ${px(n.top / k)} ${px(n.right / k)} ${px(n.bottom / k)} ${px(n.left / k)};`, `border-image: url("${u}") ${n.top} ${n.right} ${n.bottom} ${n.left} fill stretch;`);
   } else if (u) {
     const dim = v.dim ? `linear-gradient(rgba(0,0,0,${v.dim}), rgba(0,0,0,${v.dim})), ` : "";
     const size = v.fit === "contain" ? "contain" : v.fit === "tile" ? "auto" : v.fit === "stretch" ? "100% 100%" : "cover";
@@ -85,8 +98,8 @@ function paintRules(v: SlotValue, url: (path: string) => string | undefined): { 
   } else if (v.dim) layer.push(`background-image: linear-gradient(rgba(0,0,0,${v.dim}), rgba(0,0,0,${v.dim}));`);
   if (v.blur) layer.push(`filter: blur(${v.blur}px);`, "transform: scale(1.04);");
   // a slot with only a text colour leaves the surface as built in
-  if (!v.image && !v.color && !v.dim) return { host: v.textColor ? `color: ${v.textColor};` : "", layer: "" };
-  return { host: host.join(" "), layer: layer.join(" ") };
+  if (!v.image && !v.color && !v.dim) return { host: v.textColor ? `color: ${v.textColor};` : "", layer: "", motion: "" };
+  return { host: host.join(" "), layer: layer.join(" "), motion: v.fadeIn ? `animation: ${FADE} ${v.fadeIn}ms ease-out both;` : "" };
 }
 
 export interface ThemeCssOptions {
@@ -123,11 +136,25 @@ export function themeCss(pack: ThemePack, { platform, url }: ThemeCssOptions): s
   }
 
   const styled = listSlots().filter((d) => d.kind === "paint" || d.kind === "text").map((d) => d.id);
+  let motion = "";
   for (const mode of modes) {
     const vs = values(mode);
-    // see-through surfaces first (lower), explicit values after (they win)
-    for (const [id, v] of Object.entries(vs)) {
-      if (!v.listOpacity || v.listOpacity >= 1) continue;
+    const unknown = Object.keys(vs).filter((id) => !slotDef(id));
+    // a slot's own value, else the first fallback that has one
+    // A slot's own value, else the first fallback that has one. Only a value that draws counts: one with only layout
+    // options (`{ labels: false }` on the tab bar) does not stop the chain.
+    const effective = (id: string) => {
+      const from = slotChain(id).find((c) => vs[c] && draws(vs[c]!) && (slotDef(c)?.kind ?? "paint") !== "icon" && slotDef(c)?.kind !== "image");
+      return from ? vs[from] : undefined;
+    };
+    // see-through surfaces first (lower), explicit values after (they win). A page that takes its background from a
+    // fallback (`page.background.messages` → `page.background`) takes its listOpacity too. The pack's own values
+    // first, in its order, then the pages that inherit one: a pack without inherited listOpacity gets the same
+    // stylesheet, byte for byte, as before fallbacks counted.
+    const own = Object.keys(vs).filter((id) => vs[id]!.listOpacity);
+    for (const id of [...own, ...[...styled, ...unknown].filter((id) => !own.includes(id))]) {
+      const v = effective(id);
+      if (!v?.listOpacity || v.listOpacity >= 1) continue;
       for (const [target, base] of platform.seeThrough) {
         const targets = target.endsWith(".*") ? styled.filter((s) => s.startsWith(target.slice(0, -1))) : [target];
         if (!targets.length) continue;
@@ -135,17 +162,19 @@ export function themeCss(pack: ThemePack, { platform, url }: ThemeCssOptions): s
         css += scoped(mode, targets.map((t) => `:where(${sel(id)}) ${sel(t, mode)}`).join(", "), `background-color: ${colour};`);
       }
     }
-    const unknown = Object.keys(vs).filter((id) => !slotDef(id));
     for (const id of [...styled, ...unknown]) {
-      // a slot's own value, else the first fallback that has one
-      const from = slotChain(id).find((c) => vs[c] && (slotDef(c)?.kind ?? "paint") !== "icon" && slotDef(c)?.kind !== "image");
-      const v = from ? vs[from] : undefined;
+      const v = effective(id);
       if (!v) continue;
-      const { host, layer } = paintRules(v, url);
+      const { host, layer, motion: m } = paintRules(v, url);
       css += scoped(mode, sel(id, mode), host);
       if (layer) css += scoped(mode, `${sel(id, mode)}::before`, layer);
+      if (layer && m) motion += scoped(mode, `${sel(id, mode)}::before`, m);
     }
   }
+  if (motion) css += `@keyframes ${FADE} { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+${motion}}
+`;
   return css;
 }
 
@@ -173,6 +202,18 @@ export function contrastProblems(pack: ThemePack): ContrastProblem[] {
       if (!fg || !bg) continue;
       const r = contrastRatio(fg, bg);
       if (r !== null && r < min) out.push({ mode, what, ratio: Math.round(r * 10) / 10 });
+    }
+    // A text slot given one colour for both modes (no light / dark split) in a two-mode pack: read against the mode's
+    // own page colours (the pack's, else the built-in ones), it may vanish in one of them.
+    if (pack.manifest.modes.length === 2) {
+      const other = pack.slots[mode === "light" ? "dark" : "light"] ?? {};
+      const page = [t.surface, t.background].filter((c): c is string => !!c);
+      if (!page.length) page.push(mode === "dark" ? "#17171a" : "#ffffff");
+      for (const [id, v] of Object.entries(pack.slots[mode] ?? {})) {
+        if (slotDef(id)?.kind !== "text" || !v.textColor || other[id]?.textColor !== v.textColor) continue;
+        const worst = Math.min(...page.map((bg) => contrastRatio(v.textColor!, bg) ?? 99));
+        if (worst < 3) out.push({ mode, what: `${id} (one colour for both modes)`, ratio: Math.round(worst * 10) / 10 });
+      }
     }
     for (const [id, v] of Object.entries(pack.slots[mode] ?? {})) {
       if (!v.textColor || !v.color) continue;

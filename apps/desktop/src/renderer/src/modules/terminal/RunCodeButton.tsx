@@ -1,8 +1,8 @@
 // ▶ 运行 in a reply's code-block toolbar (timeline.codeBlockAction, docs/desktop-modules.md §22): styled
 // like streamdown's Copy / Download beside it. One-line blocks run on click; multi-line blocks arm first
 // (ArmedHint 「再点一次运行这 N 行」) and run on the second click. Never window.confirm, never auto-run.
-import { Play } from "lucide-react";
 import { useRef, useState } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { ArmedHint } from "../../components/ArmedHint";
 import { useI18n } from "../../i18n";
 import { ARMED_COUNTDOWN, useArmed } from "../../lib/armedConfirm";
@@ -37,7 +37,7 @@ export function RunCodeButton({ hostId, sessionId, code, incomplete }: CodeBlock
         aria-label={armed ? t("terminal.runArmed", { n: lines }) : tip}
         className={`${BTN} ${armed ? `${ARMED_COUNTDOWN} bg-danger-solid text-white` : "text-muted hover:text-foreground"}`}
       >
-        <Play aria-hidden size={14} />
+        <Icon name="play" />
       </button>
       {armed && <ArmedHint anchor={anchor} text={t("terminal.runArmed", { n: lines })} />}
     </>

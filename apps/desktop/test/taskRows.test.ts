@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { taskDeliveryRow, taskToolRow, toolErrorText } from "../src/renderer/src/lib/taskRows";
+import { formatAbsolute } from "../src/renderer/src/lib/dateText";
 import type { ExternalMessage } from "../src/renderer/src/lib/timeline";
 
 const call = (tool: string, args: unknown) => ({ type: "mcpToolCall", id: "m1", server: "cutex", tool, status: "completed", arguments: args });
@@ -29,6 +30,23 @@ describe("taskToolRow", () => {
     expect(taskToolRow({ ...call("cutex_task_service", { operation: "start" }), server: "other" })).toBeNull();
     expect(taskToolRow(call("cutex_task_service", { operation: "dance" }))).toBeNull();
     expect(taskToolRow({ type: "commandExecution", id: "c" })).toBeNull();
+  });
+
+  it("keeps legacy alarm calls readable and exposes a list only from an intact successful response", () => {
+    const content = (value: unknown, isError = false) => ({ isError, content: [{ type: "text", text: JSON.stringify(value) }] });
+    const list = call("list_alarms", {});
+    const receipt = { alarm_id: "legacy", message: "Check the build", at: "2027-02-01T01:02:03Z", state: "cancelled" };
+    expect(taskToolRow({ ...list, result: content([]) })).toMatchObject({ cutex: { key: "alarmList" }, alarms: [] });
+    expect(taskToolRow({ ...list, result: content([receipt]) })?.alarms).toMatchObject([{ id: "legacy", message: "Check the build" }]);
+    expect(taskToolRow({ ...list, result: content({ ok: true, result: [receipt] }, true) })?.alarms).toBeUndefined();
+    expect(taskToolRow({ ...list, result: content([receipt]), truncated: true })?.alarms).toBeUndefined();
+    expect(taskToolRow({ ...list, result: content([{ state: "cancelled" }]) })?.alarms).toBeUndefined();
+    expect(taskToolRow({ ...call("cancel_alarm", { alarm_id: "legacy" }), result: content(receipt) })).toMatchObject({
+      cutex: { name: "legacy" }, alarmCancelled: true, detail: expect.stringContaining("Check the build"),
+    });
+    expect(taskToolRow({ ...call("pa_reminder_cancel", { alarmId: "other" }), result: content({ ok: true, result: receipt }) })).toMatchObject({
+      cutex: { name: "other" }, outcome: { kind: "uncertain" },
+    });
   });
 });
 
@@ -79,7 +97,7 @@ describe("delegation rows", () => {
     expect(taskToolRow(call("question_answer", { question: "q-1", answers: { q0: { answers: ["sqlite", "wal"] } } }))).toMatchObject({ verb: "questionAnswer", text: "sqlite; wal" });
     expect(taskToolRow(call("agent_respond", { question: "q-1", answers: {} }))).toMatchObject({ verb: "questionAnswer", text: null });
     expect(taskToolRow(done("agent_tell", { to: "Kimi", text: "fyi" }, { ok: true, to: "cutex.kimi", name: "Kimi" }))).toMatchObject({ verb: "tell", counterpartId: "cutex.kimi", counterpartName: "Kimi", text: "fyi" });
-    expect(taskToolRow(call("alarm_set", { alarm_id: "x", to: "Kimi", message: "check CI", at: "12:00" }))).toMatchObject({ verb: "alarmSet", counterpartName: "Kimi", text: "12:00 · check CI" });
+    expect(taskToolRow(call("alarm_set", { alarm_id: "x", to: "Kimi", message: "check CI", at: "12:00" }))).toMatchObject({ verb: "alarmSet", counterpartName: "Kimi", text: "check CI" });
     expect(taskToolRow(call("set_alarm", { alarm_id: "x", to: "cutex.kimi", message: "check CI", delay_seconds: 60 }))).toMatchObject({ verb: "alarmSet", counterpartId: "cutex.kimi", text: "check CI" });
     expect(taskToolRow(call("agent_create", { name: "worker" }))).toMatchObject({ verb: "agentCreate", counterpartName: "worker" });
     // agent-create-task-delegation: the task is the row text, and later delegation rows name it.
@@ -89,6 +107,72 @@ describe("delegation rows", () => {
     expect(taskToolRow(call("agent_archive", { agent: "cutex.worker" }))).toMatchObject({ verb: "agentArchive", counterpartId: "cutex.worker" });
     expect(taskToolRow(call("cutex_agent_management", { operation: "create", spec: { name: "worker" } }))).toMatchObject({ verb: "agentCreate", counterpartName: "worker" });
     expect(taskToolRow(call("cutex_agent_management", { operation: "restart", cutex_session_id: "cutex.w" }))).toBeNull();
+  });
+
+  it("uses the host time from an exact delayed alarm receipt, including the legacy name", () => {
+    const args = { alarm_id: "fixture-alarm", to: "Kimi", delay_seconds: 60, message: "check CI" };
+    const receipt = { alarm_id: args.alarm_id, at: new Date(2027, 0, 2, 3, 4, 5).toISOString(), delay_seconds: 60 };
+    const wrapped = done("alarm_set", args, { ok: true, result: receipt });
+    expect(taskToolRow(wrapped)).toMatchObject({ verb: "alarmSet", counterpartName: "Kimi", text: "2027-01-02 03:04:05 · check CI" });
+    const old = done("set_alarm", JSON.stringify(args), { ok: true, alarm_id: args.alarm_id, at: receipt.at });
+    expect(taskToolRow(old)?.text).toBe(taskToolRow(wrapped)?.text);
+    expect(taskToolRow({ ...wrapped, id: "same-alarm-replayed" })?.text).toBe(taskToolRow(wrapped)?.text);
+    expect(taskToolRow(wrapped)?.unconfirmedAlarmDelaySeconds).toBeUndefined();
+  });
+
+  it("formats a valid absolute alarm request in local time and omits invalid dates", () => {
+    const request = { alarm_id: "absolute", to: "Kimi", message: "check CI" };
+    const zoned = "2027-02-01T01:02:03+11:00";
+    for (const tool of ["alarm_set", "set_alarm", "pa_reminder_set"]) {
+      expect(taskToolRow(call(tool, { ...request, at: zoned }))?.text).toBe(`${formatAbsolute(Date.parse(zoned) / 1000)} · check CI`);
+      expect(taskToolRow(call(tool, { ...request, at: "2027-02-01 01:02" }))?.text).toBe("2027-02-01 01:02:00 · check CI");
+      for (const at of ["tomorrow", "2027-02-01", "2027-02-29T01:02:03Z", "2027-02-30 01:02", "2027-02-01T25:00:00Z"]) {
+        expect(taskToolRow(call(tool, { ...request, at }))?.text).toBe("check CI");
+      }
+    }
+  });
+
+  it("retains the requested delay on a missing or unconfirmed delayed alarm receipt", () => {
+    const request = { alarm_id: "delayed", to: "Kimi", message: "check CI", delay_seconds: 600 };
+    const uncertain = done("alarm_set", request, { ok: false, status: "response_uncertain", code: "outcome_unknown" });
+    for (const item of [call("alarm_set", request), uncertain, { ...uncertain, truncated: true }]) {
+      expect(taskToolRow(item)).toMatchObject({ text: "check CI", unconfirmedAlarmDelaySeconds: 600, outcome: { kind: "uncertain" } });
+    }
+    const refused = done("alarm_set", request, { ok: false, code: "alarm_rejected" });
+    expect(taskToolRow(refused)).toMatchObject({ text: "check CI", outcome: { kind: "failed" } });
+    expect(taskToolRow(refused)?.unconfirmedAlarmDelaySeconds).toBeUndefined();
+    expect(taskToolRow(call("alarm_set", { ...request, delay_seconds: -1 }))?.unconfirmedAlarmDelaySeconds).toBeUndefined();
+  });
+
+  it("assigns a fixed code to a plain-text alarm failure without delivering its text to the row", () => {
+    const result = { isError: true, content: [{ type: "text", text: 'Rejected {"detail":"internal text"}' }] };
+    for (const tool of ["alarm_set", "alarm_list", "alarm_cancel"]) {
+      expect(taskToolRow({ ...call(tool, { alarm_id: "fixture" }), result })?.outcome).toEqual({ kind: "failed", code: "alarm_error_text", detail: null });
+    }
+    expect(taskToolRow({ ...call("agent_delegate", { target: "Kimi" }), result })?.outcome).toMatchObject({ kind: "failed", detail: result.content[0]!.text });
+  });
+
+  it("keeps the request text when a delayed alarm time is missing, refused or unverified", () => {
+    const args = { alarm_id: "fixture-alarm", to: "Kimi", delay_seconds: 60, message: "check CI" };
+    const receipt = { alarm_id: args.alarm_id, at: "2027-01-02T03:04:05+11:00", delay_seconds: 60 };
+    const completed = (result: unknown) => done("alarm_set", args, { ok: true, result });
+    const exact = completed(receipt);
+    for (const item of [
+      call("alarm_set", args),
+      completed({ ...receipt, alarm_id: "different" }),
+      completed({ ...receipt, delay_seconds: 120 }),
+      completed({ ...receipt, at: "2027-01-02T03:04:05" }),
+      completed({ ...receipt, at: "2027-02-29T03:04:05+11:00" }),
+      completed({ ...receipt, at: "not a time" }),
+      done("alarm_set", args, { ok: false, status: "no_write", result: receipt }),
+      done("alarm_set", args, { ok: false, status: "response_uncertain", result: receipt }),
+      { ...exact, status: "inProgress" },
+      { ...exact, status: "failed" },
+      { ...exact, truncated: true },
+      { ...exact, result: { ...exact.result, isError: true } },
+    ]) {
+      expect(taskToolRow(item)?.text).toBe("check CI");
+    }
   });
 
   it("marks refused calls failed with code and detail (text body, isError, structuredContent)", () => {
@@ -128,11 +212,10 @@ describe("delegation rows", () => {
       expect(taskToolRow(claude(noWrite))?.outcome).toEqual({ kind: "failed", code: "conflict", detail: "unresolved_agent_reservation" });
     });
 
-    it("reads owner_action_required from outcome.failure", () => {
+    it("reads a safe owner action code without counting the legacy receipt as a failure", () => {
       const failure = { status: "owner_action_required", failure: { code: "profile_unavailable", detail: "log the profile in" } };
-      expect(taskToolRow(claude(failure))?.outcome).toEqual({ kind: "failed", code: "profile_unavailable", detail: "log the profile in" });
-      // Even when the item itself says completed (a body-only refusal).
-      expect(taskToolRow({ ...codex(failure), status: "completed" })?.outcome?.kind).toBe("failed");
+      expect(taskToolRow(claude(failure))?.outcome).toEqual({ kind: "uncertain", code: "profile_unavailable", detail: null });
+      expect(taskToolRow({ ...codex(failure), status: "completed" })?.outcome).toEqual({ kind: "uncertain", code: "profile_unavailable", detail: null });
     });
 
     it("reads a no_write response_uncertain as uncertain", () => {
@@ -149,9 +232,9 @@ describe("delegation rows", () => {
     });
   });
 
-  it("leaves agent_list, services and other servers as plain tool rows", () => {
+  it("leaves agent_list, unknown cutex tools and other servers as plain tool rows", () => {
     expect(taskToolRow(call("agent_list", {}))).toBeNull();
-    expect(taskToolRow(call("service_register", { slug: "web" }))).toBeNull();
+    expect(taskToolRow(call("fleet_rebalance", { pool: "sol" }))).toBeNull();
     expect(taskToolRow({ ...call("agent_delegate", { target: "Kimi", text: "x" }), server: "other" })).toBeNull();
     expect(taskToolRow(call("toString", {}))).toBeNull();
   });

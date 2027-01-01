@@ -2,7 +2,7 @@
 // Storage → 手动清理 → Native 临时文件 (cutex storage/stock-tmp-reclaim): offered only where the host's inventory lists the
 // stock-tmp store; each candidate shows its agent and launch generation; held / replaced / unknown-ownership rows are
 // listed but cannot be selected, with the reason; execution is high risk (typed 删除, the cleanup picker's dialog).
-import { act, createElement as h } from "react";
+import { act, createElement as h, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +25,7 @@ vi.mock("../src/renderer/src/i18n", async () => {
 vi.mock("../src/renderer/src/lib/time", () => ({ useNow: () => Date.now() }));
 vi.mock("../src/renderer/src/lib/openOverlays", () => ({ useTrackOverlay: () => {} }));
 vi.mock("../src/renderer/src/components/settings/Form", () => ({
+  Card: ({ children }: { children: ReactNode }) => h("div", null, children), SubPageRow: ({ title, summary, onOpen }: { title: ReactNode; summary?: ReactNode; onOpen(): void }) => h("button", { type: "button", "data-settings-subpage": "", onClick: onOpen }, title, summary), Segmented: () => null, TextInput: ({ value, onChange }: { value: string; onChange(v: string): void }) => h("input", { value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }),
   EmptyState: ({ children }: { children: React.ReactNode }) => h("p", null, children),
   SettingRow: ({ label, hint, children }: { label?: React.ReactNode; hint?: React.ReactNode; children?: React.ReactNode }) => h("div", null, label, h("span", { "data-hint": "" }, hint), children),
   Select: ({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange(v: string): void; label?: string }) =>
@@ -48,10 +49,10 @@ beforeEach(() => {
     controller: { clearPreview: vi.fn(), preview: vi.fn(), select: vi.fn(), execute: vi.fn(), retry: vi.fn(), loadHistory: vi.fn(), loadRun: vi.fn() } };
 });
 afterEach(() => { unmount(); document.body.innerHTML = ""; });
-function mount(stockTmp: boolean) {
+function mount(stockTmp: boolean, view?: "items") {
   const node = document.createElement("div"); document.body.append(node);
   const root = createRoot(node);
-  act(() => root.render(h(CleanupSection, { stockTmp })));
+  act(() => root.render(h(CleanupSection, { stockTmp, view })));
   unmount = () => act(() => root.unmount());
   return node;
 }
@@ -87,27 +88,28 @@ describe("stock-tmp cleanup", () => {
   it("each candidate: agent and launch generation; only stopped launches can be selected, the rest say why", () => {
     const preview = mockStockTmpPreview();
     fx.data.preview = preview;
-    const node = mount(true);
+    const node = mount(true, "items"); // the candidates sub-page (长列表 batch 1)
     const rows = [...node.querySelectorAll<HTMLElement>("[data-cleanup-item]")];
-    expect(rows.map((r) => r.dataset.cleanupItem)).toEqual(["stock_temp_stopped", "stock_temp_stopped", "stock_temp_held", "stock_temp_unknown", "stock_temp_unknown"]);
+    // 长列表 B: the ones that can be picked first, then by path (codex-shell-… before managed/…).
+    expect(rows.map((r) => r.dataset.cleanupItem)).toEqual(["stock_temp_stopped", "stock_temp_stopped", "stock_temp_unknown", "stock_temp_held", "stock_temp_unknown"]);
     expect(rows[0]!.querySelector("[data-stock-tmp-owner]")!.textContent).toBe("Kai · 第 3 次启动");
     expect(rows[1]!.querySelector("[data-stock-tmp-owner]")!.textContent).toBe("Sora（已归档） · 第 7 次启动");
     // Not listed on this host: its id.
-    expect(rows[2]!.querySelector("[data-stock-tmp-owner]")!.textContent).toBe("eva · 第 12 次启动");
-    expect(rows[3]!.querySelector("[data-stock-tmp-owner]")).toBeNull();
+    expect(rows[3]!.querySelector("[data-stock-tmp-owner]")!.textContent).toBe("eva · 第 12 次启动");
+    expect(rows[4]!.querySelector("[data-stock-tmp-owner]")).toBeNull();
     const boxes = [...node.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(boxes.map((b) => b.disabled)).toEqual([false, false, true, true, true]);
-    expect(rows[2]!.textContent).toContain(zhCN["storage.cleanup.reason.stock_temp_held"]);
-    expect(rows[3]!.textContent).toContain(zhCN["storage.cleanup.reason.stock_temp_unknown"]);
+    expect(rows[3]!.textContent).toContain(zhCN["storage.cleanup.reason.stock_temp_held"]);
+    expect(rows[2]!.textContent).toContain(zhCN["storage.cleanup.reason.stock_temp_unknown"]);
     expect(rows[4]!.textContent).toContain(zhCN["storage.cleanup.reason.stock_temp_unknown"]);
     // cutex's own words stay on hover.
-    expect(rows[4]!.querySelector("[title]")!.getAttribute("title")).toBe("Ownership unknown; older Native or tool temporary data");
+    expect(rows[2]!.querySelector("[title]")!.getAttribute("title")).toBe("Ownership unknown; older Native or tool temporary data");
   });
 
   it("execution is high risk: the typed 删除 dialog, which also says what is deleted", () => {
     const preview = mockStockTmpPreview();
     fx.data.preview = preview; fx.data.selected = [preview.items[0]!.id, preview.items[1]!.id];
-    mount(true);
+    mount(true, "items");
     act(() => [...document.querySelectorAll("button")].find((b) => b.textContent === zhCN["storage.cleanup.confirm"])!.click());
     const dialog = document.querySelector("dialog[open]")!;
     expect(dialog.textContent).toContain(zhCN["storage.cleanup.stock-tmp"]);

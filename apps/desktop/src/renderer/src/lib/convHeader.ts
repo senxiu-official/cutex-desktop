@@ -6,6 +6,7 @@
 // column folds items into a ⋯ menu, in a fixed order: network first, then mute, then the project chip
 // (convHeaderOverflow).
 // Non-component helpers live here so components/ConversationHeader.tsx keeps Fast Refresh.
+import { sessionCwd } from "./sessionCwd";
 import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SidebarSnapshot } from "../../../shared/ipc";
@@ -87,5 +88,5 @@ export function convHeaderInfo(sidebar: SidebarSnapshot | null, sessionId: strin
   const project = projectId ? sidebar.projects?.projects.find((p) => p.project_id === projectId) : undefined;
   const director = !!sidebar.projects?.projects.some((p) => p.director_cutex_session_id === id);
   const chip = isQuickChat(session, row) && !projectId ? null : { id: projectId, name: projectId ? project?.presentation.display_name || row?.projectName || projectId : null };
-  return { session, director, project: chip, cwd: session.cwd ?? "" };
+  return { session, director, project: chip, cwd: sessionCwd(session) ?? "" };
 }

@@ -15,6 +15,18 @@ import {
   TrainFront, Trees, Trophy, Turtle, Tv, Umbrella, Users, Utensils, Video, Wallet, Waves, Webhook, Weight, Workflow, Wrench, Zap,
   type LucideIcon,
 } from "lucide-react";
+import type { MessageKey } from "../i18n";
+
+/** A group's shown name (static keys: no translation key built at run time). */
+const GROUP_KEYS = {
+  basic: "section.iconGroup.basic", work: "section.iconGroup.work", dev: "section.iconGroup.dev", science: "section.iconGroup.science",
+  media: "section.iconGroup.media", travel: "section.iconGroup.travel", life: "section.iconGroup.life", money: "section.iconGroup.money",
+  tools: "section.iconGroup.tools", nature: "section.iconGroup.nature", health: "section.iconGroup.health",
+} as const satisfies Record<string, MessageKey>;
+/** The i18n key of a group's name; null for an unnamed group (`current`, `matched`). */
+export function iconGroupKey(id: string): MessageKey | null {
+  return (GROUP_KEYS as Record<string, MessageKey>)[id] ?? null;
+}
 
 export interface FolderIconGroup {
   /** i18n `section.iconGroup.<id>`. */

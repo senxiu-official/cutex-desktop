@@ -2,7 +2,7 @@
 // created is it, any other can be made it here — this device for now) and 简报时间 (off by default; one or more
 // times a day, the owner's choice; cutex phase 1, ./phase1Contract).
 import { useEffect, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { Tag } from "../../components/Tag";
 import { Button, Section, SettingRow } from "../../components/settings/Form";
@@ -116,13 +116,13 @@ function BriefTimesRow({ hostId, view, host, readOnly }: { hostId: string; view:
             <span key={x} className="flex items-center gap-0.5 rounded-md bg-surface-2 py-0.5 pr-0.5 pl-1.5 font-mono text-caption/[inherit]">
               {x}
               <button type="button" className="press flex size-5 items-center justify-center rounded-sm text-subtle hover:text-foreground disabled:opacity-50" disabled={off} aria-label={t("personal-assistants.brief.remove", { time: x })} onClick={() => setTimes(times.filter((y) => y !== x))}>
-                <X size={11} />
+                <Icon name="close" size="xs" />
               </button>
             </span>
           ))}
           <input type="time" value={adding} disabled={off} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} className="h-7 rounded-md border border-border bg-surface px-1.5 text-ui/[inherit]" aria-label={t("personal-assistants.brief.addTime")} />
           <button type="button" className="press flex h-7 items-center gap-0.5 rounded-md px-1.5 text-ui/[inherit] text-accent disabled:text-subtle" disabled={off || full || !TIME.test(adding) || times.includes(adding)} title={full ? t("personal-assistants.brief.full", { n: BRIEF_TIMES_MAX }) : undefined} onClick={add} data-pa-brief-add="">
-            <Plus size={12} aria-hidden />
+            <Icon name="add" size="xs" />
             {t("personal-assistants.brief.add")}
           </button>
           <Button primary disabled={off || !changed} onClick={() => void save()}>{t("personal-assistants.form.save")}</Button>

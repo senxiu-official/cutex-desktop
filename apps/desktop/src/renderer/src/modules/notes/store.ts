@@ -56,3 +56,8 @@ export function useTurnNotesState(ref: CutexRef): { active: boolean; titleKey: "
   const has = show && !!sessionId && result.notes.some((n) => n.anchor?.sessionId === sessionId && n.anchor.turnId === turnId);
   return has ? { active: true, titleKey: "notes.addAnother" } : null;
 }
+/** 智能体动态's 批注 entry (`GutterItem.useCount`, 2026-12-14): the agent's notes, as the tool strip's 批注 counts them; null until read. */
+export function useAgentNotesCount(hostId: string, sessionId: string): number | null {
+  const result = useNotesQuery(hostId, { scope: "session", id: sessionId }, true);
+  return result.loaded ? result.notes.length : null;
+}

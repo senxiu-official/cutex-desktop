@@ -1,7 +1,8 @@
 // `ref.target` kind `artifact` (docs/desktop-modules.md §19.6, contract 1.7): `cutex:artifact/<ref>`
 // links open artifacts.view (reference card or right side); the chip shows name · version · type, and
 // a badge when a pinned link has a newer version or the artifact is gone; image links get thumbnails.
-import { BarChart3, ClipboardList, Database, FileBox, FileText, Send, Table2 } from "lucide-react";
+import { FileBox } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { ARTIFACT_CONTENT_MAX, parseArtifactRef, type ArtifactKind } from "../../../../shared/artifactStore";
 import { useI18n } from "../../i18n";
 import { services } from "../app";
@@ -11,12 +12,12 @@ import { imageMimeFor, isGenericMime } from "../../lib/fileKinds";
 import { loadContent, resolveNow, useArtifactCache, useResolved } from "./store";
 
 export const KIND_ICON: Record<ArtifactKind, Icon> = {
-  report: FileText,
-  figure: BarChart3,
-  table: Table2,
-  data: Database,
-  plan: ClipboardList,
-  handoff: Send,
+  report: ICONS.artifact,
+  figure: ICONS.artifactFigure,
+  table: ICONS.artifactTable,
+  data: ICONS.artifactData,
+  plan: ICONS.request,
+  handoff: ICONS.artifactHandoff,
   other: FileBox,
 };
 
@@ -42,8 +43,9 @@ export function useArtifactLink(ref: CutexRef): RefLinkView | null {
   if (!parts) return { tone: "muted", tooltip: ref.key };
   if (!item) return { icon: FileBox, tooltip: ref.key };
   if (!item.ok) return { icon: FileBox, tone: "muted", badge: t(item.error === "forbidden" ? "artifacts.link.forbidden" : "artifacts.link.deleted"), tooltip: ref.key };
-  const tooltip = t("artifacts.link.tooltip", { name: item.name, n: item.version, kind: t(`artifacts.kind.${item.kind}`) });
   const newer = parts.version !== "latest" && item.latestVersion > item.version;
+  // A pinned link behind the latest (owner 2026-12-11): 「这是 v1，最新是 v3」 on hover; the opened view offers 打开最新版.
+  const tooltip = [t("artifacts.link.tooltip", { name: item.name, n: item.version, kind: t(`artifacts.kind.${item.kind}`) }), newer ? t("artifacts.link.newerHint", { n: item.version, latest: item.latestVersion }) : null].filter(Boolean).join("\n");
   const badge = newer ? t("artifacts.link.newer", { n: item.latestVersion }) : item.archived ? t("artifacts.link.archived") : undefined;
   return { icon: KIND_ICON[item.kind] ?? FileBox, tooltip, ...(badge ? { badge } : {}), ...(newer ? { tone: "warn" as const } : {}) };
 }

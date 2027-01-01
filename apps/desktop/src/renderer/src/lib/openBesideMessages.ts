@@ -9,8 +9,3 @@ export const en: Record<keyof typeof zhCN, string> = {
   "foretell.besideNoRoom": "No room for a second column, so this replaces {name}. Widen the window or hide the {{shelf}} to open side by side",
   "ws.besideNoRoom": "No room for a second column, so it opened here. Widen the window or hide the {{shelf}} to open side by side",
 };
-
-export const zhHant: Record<keyof typeof zhCN, string> = {
-  "foretell.besideNoRoom": "窗口放不下第二欄，會替換{name}。把窗口拉寬或收起{{shelf}}後才能並排",
-  "ws.besideNoRoom": "窗口放不下第二欄，已在這一欄打開。把窗口拉寬或收起{{shelf}}後再並排打開",
-};

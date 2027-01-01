@@ -1,10 +1,12 @@
 // Native collaboration rows retain the baseline layout and sub-agent navigation.
 import { useState, type ReactNode } from "react";
+import { withCode } from "../../lib/unknownCode";
 import { ArrowDownLeft, ArrowUpRight, ChevronDown, ChevronRight, CircleStop, Hourglass, LoaderCircle } from "lucide-react";
 import { canOpenSubAgent, isClaudeTaskRef } from "../../lib/claudeTasks";
 import { useAgentFeatures } from "../../lib/agentFeaturesView";
 import { subAgentName, subAgentTooltip, useSubAgents } from "../../lib/subagents";
 import { useSubAgentMeta } from "../../lib/subagentMetaStore";
+import { subAgentModelText, subAgentModelTip } from "../../lib/subagentModel";
 import { useI18n, type MessageKey } from "../../i18n";
 import { isRunning } from "../../lib/workGroups";
 import type { RawItem } from "../../lib/timeline";
@@ -12,6 +14,8 @@ import { ScriptText } from "../../components/ScriptText";
 import { openSubagentThread } from "../../lib/sideOpen";
 import { useUserLayoutToggle } from "../../lib/userLayoutToggle";
 import { SubagentIcon } from "../../components/AgentIcons";
+
+const nonEmpty = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 
 const COLLAB_VERB: Record<string, MessageKey> = {
   spawnAgent: "subagents.timeline.spawn",
@@ -89,17 +93,21 @@ export function CollabRow({ item }: { item: RawItem }) {
   const prompt = (item.prompt as string | null | undefined) ?? null;
   const running = isRunning(item);
   const Icon = tool === "wait" ? Hourglass : tool === "interruptAgent" || tool === "closeAgent" ? CircleStop : ArrowUpRight;
+  // The spawn call reports the model / effort the sub-agent runs with (Native 0.172 and 0.177).
+  const model = tool === "spawnAgent" ? { model: nonEmpty(item.model), effort: nonEmpty(item.reasoningEffort) } : null;
+  const modelText = model && subAgentModelText(t, model);
   const finished = receivers.filter((id) => ["completed", "errored", "interrupted", "shutdown"].includes(states[id]?.status ?? ""));
   return (
     <div className="my-0.5 text-xs">
       <ToggleRow onToggle={() => prompt && setOpen(!open)}>
-        {running ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : <Icon size={13} className="shrink-0 text-subtle" />}
-        <span className="shrink-0">{t(COLLAB_VERB[tool] ?? "subagents.timeline.other")}</span>
+        {running ? <LoaderCircle size={14} className="shrink-0 animate-spin text-accent" /> : <Icon size={13} className="shrink-0 text-subtle" />}
+        <span className="shrink-0">{COLLAB_VERB[tool] ? t(COLLAB_VERB[tool]) : withCode(t, t("subagents.timeline.other"), tool)}</span>
         {receivers.map((id) => (
           <SubAgentChip key={id} threadId={id} />
         ))}
+        {modelText && model && <span data-subagent-model="" title={subAgentModelTip(t, model)} className="shrink-0 text-subtle">{modelText}</span>}
         {prompt && !open && <span className="min-w-0 truncate text-subtle"><ScriptText text={prompt.replace(/\s+/g, " ")} /></span>}
-        {prompt && (open ? <ChevronDown size={13} className="ml-auto shrink-0" /> : <ChevronRight size={13} className="ml-auto shrink-0" />)}
+        {prompt && (open ? <ChevronDown size={14} className="ml-auto shrink-0" /> : <ChevronRight size={14} className="ml-auto shrink-0" />)}
       </ToggleRow>
       {open && prompt && <div className="selectable message-body font-chat-context mt-1 ml-5 max-w-[75%] rounded-xl border border-dashed border-border px-3 py-1.5 whitespace-pre-wrap text-muted"><ScriptText text={prompt} /></div>}
       {finished.map((id) => (
@@ -116,11 +124,11 @@ function SubAgentResult({ threadId, status, message }: { threadId: string; statu
   return (
     <div className="mt-0.5">
       <ToggleRow onToggle={() => message && setOpen(!open)}>
-        <ArrowDownLeft size={13} className={`shrink-0 ${failed ? "text-danger" : "text-accent"}`} />
+        <ArrowDownLeft size={14} className={`shrink-0 ${failed ? "text-danger" : "text-accent"}`} />
         <SubAgentChip threadId={threadId} />
         <span className={`shrink-0 ${failed ? "text-danger" : ""}`}>{t(`sub.status.${status}` as MessageKey)}</span>
         {message && !open && <span className="min-w-0 truncate text-subtle"><ScriptText text={message.replace(/\s+/g, " ")} /></span>}
-        {message && (open ? <ChevronDown size={13} className="ml-auto shrink-0" /> : <ChevronRight size={13} className="ml-auto shrink-0" />)}
+        {message && (open ? <ChevronDown size={14} className="ml-auto shrink-0" /> : <ChevronRight size={14} className="ml-auto shrink-0" />)}
       </ToggleRow>
       {open && message && <div className="selectable message-body font-chat-context mt-1 ml-5 max-w-[75%] rounded-xl border border-border bg-peer px-3 py-1.5 whitespace-pre-wrap"><ScriptText text={message} /></div>}
     </div>
@@ -159,7 +167,7 @@ export function ClaudeAgentRow({ item, sessionId }: { item: RawItem; sessionId: 
   return (
     <div className="my-0.5 text-xs" data-claude-agent-row="">
       <ToggleRow onToggle={() => (prompt || result) && setOpen(!open)}>
-        {running ? <LoaderCircle size={13} className="shrink-0 animate-spin text-accent" /> : <ArrowUpRight size={13} className={`shrink-0 ${failed ? "text-danger" : "text-subtle"}`} />}
+        {running ? <LoaderCircle size={14} className="shrink-0 animate-spin text-accent" /> : <ArrowUpRight size={14} className={`shrink-0 ${failed ? "text-danger" : "text-subtle"}`} />}
         <span className="shrink-0">{t("subagents.timeline.spawn")}</span>
         {openable ? (
           <button
@@ -177,7 +185,7 @@ export function ClaudeAgentRow({ item, sessionId }: { item: RawItem; sessionId: 
         )}
         {failed && <span className="shrink-0 text-danger">· {t("sub.status.errored")}</span>}
         {prompt && !open && <span className="min-w-0 truncate text-subtle"><ScriptText text={prompt.replace(/\s+/g, " ")} /></span>}
-        {(prompt || result) && (open ? <ChevronDown size={13} className="ml-auto shrink-0" /> : <ChevronRight size={13} className="ml-auto shrink-0" />)}
+        {(prompt || result) && (open ? <ChevronDown size={14} className="ml-auto shrink-0" /> : <ChevronRight size={14} className="ml-auto shrink-0" />)}
       </ToggleRow>
       {open && prompt && <div className="selectable message-body font-chat-context mt-1 ml-5 max-w-[75%] rounded-xl border border-dashed border-border px-3 py-1.5 whitespace-pre-wrap text-muted"><ScriptText text={prompt} /></div>}
       {open && result && <div className="selectable message-body font-chat-context mt-1 ml-5 max-w-[75%] rounded-xl border border-border bg-peer px-3 py-1.5 whitespace-pre-wrap"><ScriptText text={result} /></div>}

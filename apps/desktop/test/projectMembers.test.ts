@@ -2,7 +2,7 @@
 // picked (cutex add_member / Director rules), search, filters and sort.
 import { describe, expect, it } from "vitest";
 import type { SessionResource } from "@cutex-desktop/protocol";
-import { addCandidates, DEFAULT_PICKER_QUERY, detachable, directorChoices, filterCandidates, hiddenQuickChats } from "../src/renderer/src/lib/projectMembers";
+import { addCandidates, choosePickable, DEFAULT_PICKER_QUERY, detachable, directorChoices, filterCandidates, hiddenQuickChats } from "../src/renderer/src/lib/projectMembers";
 import type { AgentRow, SidebarGroup } from "../src/renderer/src/lib/sidebar";
 
 function row(id: string, name: string, over: { status?: AgentRow["status"]; last?: number; note?: string; claude?: boolean; director?: boolean } = {}): AgentRow {
@@ -14,6 +14,22 @@ function row(id: string, name: string, over: { status?: AgentRow["status"]; last
   } as unknown as SessionResource;
   return { id, name, subtitle: "", status: over.status ?? "offline", isDirector: !!over.director, pinned: false, lastActivity: over.last ?? 0, profile: null, color: null, session };
 }
+
+it("indexes 500 candidates once for repeated selection and keeps insertion order as eligibility changes", () => {
+  let visits = 0;
+  const candidates = Array.from({ length: 500 }, (_, i) => ({
+    get row() { visits++; return row(String(i), "Worker"); },
+    projectId: null, projectName: null, online: true, pickable: true,
+  }));
+  const ids = Array.from({ length: 50 }, (_, n) => String(499 - n));
+  const choose = choosePickable(candidates);
+  expect(choose(new Set(ids))).toEqual(ids);
+  expect(choose(new Set(ids.slice(0, 1)))).toEqual(["499"]);
+  expect(choose(new Set())).toEqual([]);
+  expect(visits).toBe(500);
+  const next = [...candidates.slice(0, 499), { ...candidates[499]!, pickable: false }];
+  expect(choosePickable(next)(new Set(ids))).toEqual(ids.slice(1));
+});
 
 const groups: SidebarGroup[] = [
   {
@@ -53,6 +69,15 @@ describe("directorChoices", () => {
 
   it("is empty for an unknown project", () => {
     expect(directorChoices(groups, "nope", null)).toEqual([]);
+  });
+
+  it("uses sidebar operator hints until a canonical roster is available, including offline members", () => {
+    const members = groups.map((g) => ({ ...g, online: g.online.map((r) => ({ ...r, isOperator: r.id === "run" })) }));
+    const hint = directorChoices(members, "demo", "dir");
+    expect(hint.find((c) => c.row.id === "run")).toMatchObject({ pickable: false, operator: true });
+    const roster = directorChoices(members, "demo", "dir", new Set(["dir", "lit"]));
+    expect(ids(roster.filter((c) => c.pickable))).toEqual(["run", "rev"]);
+    expect(ids(roster.filter((c) => c.operator))).toEqual(["lit"]);
   });
 });
 

@@ -4,10 +4,11 @@
 // and the owner's edits. 「从工作区发布…」 publishes a workspace file as the owner (POST /v2/artifact-store).
 // The 项目 page's 成果库 tab (`project.tab`, §21) is the same view for one project's scope (LibraryPanel).
 import { isImeComposing } from "../../lib/ime";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReadIssueLine } from "../../components/ReadIssueLine";
 import { readIssue, retryDelay, type ReadIssue } from "../../lib/transientError";
-import { ArrowLeft, ArrowLeftRight, ArrowUpRight, LayoutGrid, List, LoaderCircle, Search, Star, Upload } from "lucide-react";
+import { ArrowLeftRight, LayoutGrid, List, LoaderCircle, Search, Star, Upload } from "lucide-react";
 import { ARTIFACT_AUDIENCE_FEATURE, ARTIFACT_FILE_KINDS, ARTIFACT_KINDS, ARTIFACT_PURPOSE_FILTERS, ARTIFACT_PURPOSES, artifactRef, type ArtifactKind, type ArtifactPurpose, type ArtifactPurposeFilter, type ArtifactView, type ArtifactList, type ArtifactScope, type ArtifactSummary } from "../../../../shared/artifactStore";
 import { useI18n } from "../../i18n";
 import { contextMenu } from "../../lib/contextMenu";
@@ -16,6 +17,7 @@ import { useThumbnail } from "../../lib/fileThumbnails";
 import { formatAbsolute, formatWhen, useClock } from "../../lib/time";
 import { services } from "../app";
 import { agentHost, featuresOf, useApp } from "../../store";
+import { openStorageAt, STORAGE_ANCHOR } from "../../lib/storageLinks";
 import type { SideBodyProps, SideOpen } from "../slots";
 import { artifactMenu, openDelegation, openVersion, refusalText, toggleStar } from "./actions";
 import { arrangeLibrary, DEFAULT_LIBRARY, initView, parseViewParams, previewKind, typePath, VIEW, type ViewState, LIBRARY_SORTS, libraryFiltered, libraryFilterKey, libraryQuery, libraryScopeKey, producerLabel, producerOptions, type ArchivedFilter, type LibraryScope, type LibrarySort, type LibraryState } from "./model";
@@ -27,6 +29,7 @@ import { Tag } from "../../components/Tag";
 import { btn } from "../../components/Button";
 import { EntitySelect } from "../../components/EntitySelect";
 import { EntityMention } from "../../components/EntityIcon";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 const PAGE = 100;
 const SELECT = "rounded-md border border-border bg-background px-1.5 py-0.5 text-caption/[inherit] outline-none focus:border-accent";
@@ -65,7 +68,7 @@ function Meta({ hostId, a, now, internal }: { hostId: string; a: ArtifactSummary
   return (
     <span className="flex min-w-0 items-center gap-1 text-caption/[inherit] text-subtle">
       <span className={`min-w-0 truncate ${p.kind === "auto" && p.attribution === "ambiguous" ? "text-warn" : ""}`} title={producerLabel(p, t)}>
-        <EntityMention entity={p.kind === "agent" && p.sessionId ? { kind: "agent", id: p.sessionId, name: producerLabel(p, t) } : null}>{producerLabel(p, t)}</EntityMention>
+        <EntityMention entity={p.kind === "agent" && p.sessionId ? { kind: "agent", id: p.sessionId, name: producerLabel(p, t) } : null} hostId={hostId}>{producerLabel(p, t)}</EntityMention>
       </span>
       <span className="shrink-0">·</span>
       <span className="shrink-0" title={formatAbsolute(seconds(a.updatedAt))}>
@@ -77,7 +80,7 @@ function Meta({ hostId, a, now, internal }: { hostId: string; a: ArtifactSummary
             e.stopPropagation();
             void openDelegation(hostId, p.askId!, p.sessionId);
           }}
-          title={p.askId}
+          title={p.askId ? delegationDisplayId(p.askId) : undefined}
           className="press flex shrink-0 items-center gap-0.5 rounded bg-surface-2 px-1 text-caption/[inherit] hover:text-accent"
         >
           <ArrowLeftRight size={10} />
@@ -110,7 +113,7 @@ function StarButton({ hostId, a }: { hostId: string; a: ArtifactSummary }) {
       onKeyDown={(e) => e.stopPropagation()}
       className={`press -m-0.5 shrink-0 rounded-sm p-0.5 ${a.starred ? "text-warn" : "text-subtle opacity-0 group-hover:opacity-100 hover:text-foreground focus-visible:opacity-100"}`}
     >
-      <Star size={11} fill={a.starred ? "currentColor" : "none"} />
+      <Star size={12} fill={a.starred ? "currentColor" : "none"} />
     </button>
   );
 }
@@ -180,7 +183,7 @@ function AudienceFilters({ state, set, onServices }: { state: LibraryState; set(
         {onServices && (
           <button type="button" onClick={onServices} title={t("artifacts.projectServicesHint")} className="press ml-auto flex min-w-0 items-center gap-0.5 rounded-sm text-caption/[inherit] text-accent hover:underline" data-artifacts-services="">
             <span className="truncate">{t("artifacts.projectServices")}</span>
-            <ArrowUpRight size={11} className="shrink-0" />
+            <ICONS.go size={12} className="shrink-0" />
           </button>
         )}
       </div>
@@ -213,7 +216,7 @@ function newRequestId(): string {
   }
 }
 
-function PublishForm({ hostId, scope, open, onDone, audience }: { hostId: string; scope: ArtifactScope; open: SideOpen; onDone(): void; audience: boolean }) {
+export function PublishForm({ hostId, scope, open, onDone, audience }: { hostId: string; scope: ArtifactScope; open: SideOpen; onDone(): void; audience: boolean }) {
   const { t } = useI18n();
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
@@ -222,12 +225,15 @@ function PublishForm({ hostId, scope, open, onDone, audience }: { hostId: string
   const [purpose, setPurpose] = useState<ArtifactPurpose | "">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A full store (owner 2026-12-23): the refusal offers the limit on 设置 → 存储 for this host.
+  const [full, setFull] = useState(false);
   // One request id per form: a retry after a lost answer returns the first result (idempotent).
   const [requestId] = useState(newRequestId);
   const submit = async () => {
     if (!path.trim() || busy) return;
     setBusy(true);
     setError(null);
+    setFull(false);
     try {
       const r = await services.daemonFor(hostId).artifactStorePublish({
         requestId,
@@ -240,6 +246,7 @@ function PublishForm({ hostId, scope, open, onDone, audience }: { hostId: string
       });
       if (!r.ok) {
         setError(refusalText(r.error));
+        setFull(r.error.code === "artifact_quota_exceeded");
         return;
       }
       const { artifact, version, newVersion } = r.published;
@@ -301,6 +308,7 @@ function PublishForm({ hostId, scope, open, onDone, audience }: { hostId: string
         <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder={t("artifacts.publishNoteHint")} className={`${FIELD} resize-y`} />
       </label>
       {error && <p className="text-caption/[inherit] text-danger">{error}</p>}
+      {full && <button type="button" data-artifact-quota-adjust="" className="self-start rounded text-caption/[inherit] text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent" onClick={() => openStorageAt(STORAGE_ANCHOR.artifacts, hostId)}>{t("artifactsQuota.adjust")}</button>}
       <div className="flex justify-end gap-1.5">
         <button type="button" onClick={onDone} className="press rounded-md px-2 py-1 text-muted hover:bg-hover">
           {t("artifacts.cancel")}
@@ -377,7 +385,7 @@ export function ProjectLibraryTab({ hostId, projectId }: { hostId: string; proje
       <div className="flex h-[min(70vh,48rem)] min-h-[18rem] min-w-0 flex-col overflow-hidden rounded-lg border border-border">
         <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-1.5 py-1 text-xs">
           <button onClick={() => setInline(null)} className="press flex items-center gap-1 rounded-md px-1.5 py-0.5 text-muted hover:bg-hover hover:text-foreground">
-            <ArrowLeft size={12} />
+            <ICONS.back size={12} />
             {t("artifacts.backToLibrary")}
           </button>
           <span className="ml-auto">
@@ -392,7 +400,7 @@ export function ProjectLibraryTab({ hostId, projectId }: { hostId: string; proje
   }
   return (
     <div className="flex min-h-[18rem] min-w-0 flex-col">
-      <LibraryPanel hostId={hostId} scope={{ project: projectId }} state={state} setState={setState} visible open={open} emptyKey="artifacts.projectEmpty" />
+      <LibraryPanel hostId={hostId} scope={{ project: projectId }} state={state} setState={setState} visible open={open} emptyKey="artifacts.projectEmpty" flush />
     </div>
   );
 }
@@ -406,9 +414,11 @@ interface PanelProps {
   open: SideOpen;
   /** The text for a scope without artifacts (default artifacts.empty). */
   emptyKey?: "artifacts.empty" | "artifacts.projectEmpty";
+  /** On a page (the 项目 page's 成果库): the page gives the gutters, so no inset of its own (docs/ui/page-layout.md). */
+  flush?: boolean;
 }
 
-function LibraryPanel({ hostId, scope, state, setState, visible, open, emptyKey = "artifacts.empty" }: PanelProps) {
+function LibraryPanel({ hostId, scope, state, setState, visible, open, emptyKey = "artifacts.empty", flush = false }: PanelProps) {
   const { t } = useI18n();
   const set = (patch: Partial<LibraryState>) => setState({ ...state, ...patch });
   const epoch = useEpoch(hostId);
@@ -481,7 +491,7 @@ function LibraryPanel({ hostId, scope, state, setState, visible, open, emptyKey 
   const filtered = libraryFiltered(state, audience);
   return (
     <div className="flex h-full min-h-0 flex-col text-xs">
-      <div className="flex shrink-0 flex-col gap-1.5 p-2">
+      <div className={`flex shrink-0 flex-col gap-1.5 ${flush ? "mb-4" : "p-2"}`}>
         <div className="flex items-center gap-1.5">
           <label className="flex min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 focus-within:border-accent">
             <Search size={12} className="shrink-0 text-subtle" />
@@ -517,7 +527,7 @@ function LibraryPanel({ hostId, scope, state, setState, visible, open, emptyKey 
           </select>}
           <EntitySelect value={state.producer} onChange={(v) => set({ producer: v })} label={t("artifacts.src.producer")} className={`flex w-36 max-w-36 items-center justify-between gap-1 ${SELECT}`}
             options={[{ value: "", label: t("artifacts.producerAll") },
-              ...producers.map((p) => ({ value: p.key, label: p.kind === "auto" ? t("artifacts.producerAuto") : p.kind === "owner" ? t("artifacts.producer.owner") : p.name, entity: p.kind === "agent" ? { kind: "agent" as const, id: p.key.replace(/^agent:/, ""), name: p.name } : null })),
+              ...producers.map((p) => ({ value: p.key, label: p.kind === "auto" ? t("artifacts.producerAuto") : p.kind === "owner" ? t("artifacts.producer.owner") : p.name, entity: p.kind === "agent" ? { kind: "agent" as const, id: p.key.replace(/^agent:/, ""), name: p.name, hostId } : null })),
               ...(state.producer && !producers.some((p) => p.key === state.producer) ? [{ value: state.producer, label: state.producer.replace(/^agent:/, "") }] : [])]} />
           <select value={state.archived} onChange={(e) => set({ archived: e.target.value as ArchivedFilter })} aria-label={t("artifacts.archived.label")} className={SELECT}>
             {(["false", "true", "all"] as const).map((v) => (
@@ -549,7 +559,7 @@ function LibraryPanel({ hostId, scope, state, setState, visible, open, emptyKey 
         </div>
       </div>
       {publishing && list && <PublishForm hostId={hostId} scope={list.scope} open={open} onDone={() => setPublishing(false)} audience={audience} />}
-      <div className={`min-h-0 flex-1 overflow-y-auto px-1 pb-2 ${stale ? "opacity-60" : ""}`}>
+      <div className={`min-h-0 flex-1 overflow-y-auto ${flush ? "" : "px-1 pb-2"} ${stale ? "opacity-60" : ""}`}>
         {loaded?.list && loaded.issue && <ReadIssueLine className="px-2 py-1.5" issue={loaded.issue} retryingText={t("artifacts.listRetrying")} failedText={t("artifacts.listFailed")} onReload={() => { failures.current = 0; setAttempt((n) => n + 1); }} />}
         {!loaded ? (
           <p className="p-3 text-subtle">{t("artifacts.loading")}</p>
@@ -571,7 +581,7 @@ function LibraryPanel({ hostId, scope, state, setState, visible, open, emptyKey 
             <p className="p-3 leading-relaxed text-subtle">{t(emptyKey)}</p>
           )
         ) : state.layout === "grid" ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-1.5 px-1">
+          <div className={`grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-1.5 ${flush ? "" : "px-1"}`}>
             {items.map((a) => (
               <Row key={a.artifactId} hostId={hostId} a={a} open={open} layout="grid" now={now} internal={audience && state.view === "all"} />
             ))}

@@ -2,7 +2,7 @@
 // groups of time · title · address, and per row ⋯ (在新标签打开 / 删除这一条 / 删除这个网站的全部历史). A click opens the
 // page in a new tab of the same identity. Main answers every query; agents have no way to read it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Globe, MoreHorizontal, Search } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { openMenuFrom } from "../../lib/contextMenu";
 import { openSide } from "../../lib/sideOpen";
@@ -60,7 +60,7 @@ export function HistoryBody({ instance, hostId, setState, revealed }: SideBodyPr
     <div data-browser-history={identityId} className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
         <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-ctl border border-border bg-background px-2 focus-within:border-subtle">
-          <Search size={13} className="shrink-0 text-subtle" aria-hidden />
+          <Icon name="search" className="shrink-0 text-subtle" />
           <input ref={input} value={text} onChange={(e) => setText(e.target.value)} placeholder={t("browser.history.search")} aria-label={t("browser.history.search")}
             spellCheck={false} className="h-full min-w-0 flex-1 bg-transparent text-meta text-foreground outline-none placeholder:text-subtle" />
         </div>
@@ -84,7 +84,7 @@ export function HistoryBody({ instance, hostId, setState, revealed }: SideBodyPr
               return (
                 <div key={e.id} data-browser-history-row={e.id} className="group/hist flex min-w-0 items-center gap-2 rounded-md px-2 py-1 hover:bg-hover">
                   <span className="w-11 shrink-0 text-caption text-subtle tabular-nums">{time(e.visitedAt)}</span>
-                  <Globe size={13} className="shrink-0 text-subtle" aria-hidden />
+                  <Icon name="browser" className="shrink-0 text-subtle" />
                   <button type="button" onClick={() => open(e.url)} title={e.url} className="flex min-w-0 flex-1 items-baseline gap-2 text-left">
                     <span className="min-w-0 truncate text-xs text-foreground">{e.title || e.url}</span>
                     <span className="min-w-0 shrink-[2] truncate text-caption text-subtle">{origin ? new URL(e.url).host : e.url}</span>
@@ -97,7 +97,7 @@ export function HistoryBody({ instance, hostId, setState, revealed }: SideBodyPr
                       { label: t("browser.history.deleteOne"), onSelect: () => remove({ ids: [e.id] }) },
                       origin && { label: t("browser.history.deleteSite", { site: new URL(origin).host }), danger: true, onSelect: () => remove({ origin }) },
                     ])}>
-                    <MoreHorizontal size={14} />
+                    <Icon name="more" />
                   </button>
                 </div>
               );

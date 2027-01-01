@@ -145,19 +145,86 @@ describe("the seam between the conversation and its Shelf", () => {
 
 describe("the instance layer during a drag session", () => {
   const Body = () => h("p", null, "page");
-  function setup() {
-    const id = Object.keys(useSide.getState().layout.instances)[0]!;
+  function setup(extraIds: string[] = []) {
+    const { layout } = useSide.getState();
+    const id = Object.keys(layout.instances)[0]!;
+    if (extraIds.length) {
+      const instances = { ...layout.instances };
+      for (const key of extraIds) instances[key] = { ...instances[id]!, key: null };
+      useSide.setState({ layout: { ...layout, instances } });
+    }
     hoisted.registry = new Map([["browser.tab", { moduleId: "browser", item: { Body, useTab: () => ({ title: "page" }) } }]]);
-    const slot = document.createElement("div");
-    document.body.appendChild(slot);
     let box = rectOf(100, 50, 300, 200);
-    Object.defineProperty(slot, "getBoundingClientRect", { configurable: true, value: () => box });
-    const off = registerSideSlot(id, { el: slot, cardId: "card", pageId: useSide.getState().layout.activePage ?? "page" });
+    const cleanups = [id, ...extraIds].map((key, i) => {
+      const slot = document.createElement("div");
+      document.body.appendChild(slot);
+      Object.defineProperty(slot, "getBoundingClientRect", { configurable: true, value: () => box });
+      const off = registerSideSlot(key, { el: slot, cardId: "card" + i, pageId: layout.activePage ?? "page" });
+      return () => { off(); slot.remove(); };
+    });
     act(() => root.render(counted(h(SideInstanceLayer))));
     const el = () => document.querySelector<HTMLElement>(`[data-side-instance="${id}"]`)!;
     const body = () => el().querySelector<HTMLElement>("[data-side-instance-body]")!;
-    return { el, body, resize: (w: number) => (box = rectOf(100, 50, w, 200)), done: () => (off(), slot.remove()) };
+    return { el, body, resize: (w: number) => (box = rectOf(100, 50, w, 200)), done: () => cleanups.forEach(fn => fn()) };
   }
+
+  it("looks up three moving boxes once per changed pass and ignores a hidden copy", () => {
+    const s = setup(["second", 'third "pane"']);
+    const hidden = s.el().cloneNode(true) as HTMLElement;
+    hidden.setAttribute("aria-hidden", "true");
+    document.body.prepend(hidden);
+    try {
+      const boxes = [...container.querySelectorAll<HTMLElement>("[data-side-instance]")];
+      expect(boxes).toHaveLength(3);
+      act(() => glide.resizeDrag(true));
+      const before = commits;
+      const queries = vi.spyOn(document, "querySelectorAll");
+      const lookups = () => queries.mock.calls.filter(([selector]) => selector.includes("[data-side-instance")).length;
+      act(() => slotsRelayout());
+      expect(lookups()).toBe(0);
+      for (const [i, width] of [320, 340].entries()) {
+        s.resize(width);
+        act(() => slotsRelayout());
+        expect(lookups()).toBe(i + 1);
+        for (const el of boxes) {
+          expect(el.style.width).toBe(width + "px");
+          expect(el.querySelector<HTMLElement>("[data-side-instance-body]")!.style.width).toBe(width + "px");
+        }
+        expect(hidden.style.width).toBe("300px");
+        expect(commits).toBe(before);
+      }
+      act(() => glide.resizeDrag(false));
+      expect(commits).toBe(before + 1);
+    } finally {
+      hidden.remove();
+      s.done();
+    }
+  });
+
+  it.each(["duplicate", "missing body"])("rechecks the DOM and falls back to React on a %s", (problem) => {
+    const s = setup(["second"]);
+    const second = q('[data-side-instance="second"]')!;
+    const copy = second.cloneNode(true) as HTMLElement;
+    try {
+      act(() => glide.resizeDrag(true));
+      const before = commits;
+      s.resize(320);
+      act(() => slotsRelayout());
+      expect(commits).toBe(before);
+      if (problem === "duplicate") document.body.append(copy);
+      else second.querySelector("[data-side-instance-body]")!.removeAttribute("data-side-instance-body");
+      s.resize(340);
+      act(() => slotsRelayout());
+      expect(commits).toBe(before + 1);
+      expect(s.el().style.width).toBe("340px");
+      expect(second.style.width).toBe("340px");
+      expect(copy.style.width).toBe("300px");
+      act(() => glide.resizeDrag(false));
+    } finally {
+      copy.remove();
+      s.done();
+    }
+  });
 
   it("moves the boxes by style during a drag (no render per step) and commits once on release", () => {
     const s = setup();

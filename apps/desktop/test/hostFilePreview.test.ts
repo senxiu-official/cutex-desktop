@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { baseName, HOST_FILE_READ_FEATURE, resolveFileHref } from "../src/renderer/src/lib/workspace";
 import { normalizeEntries, type MenuAction } from "../src/renderer/src/lib/contextMenu";
+import { outsideFileMenu } from "../src/renderer/src/lib/menus";
 
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: { platform: "win32", shell: {} }, onEvent: () => () => {} }));
 const opened = vi.hoisted(() => [] as unknown[][]);
@@ -21,17 +22,20 @@ describe("host file preview", { timeout: 20_000 }, () => {
   });
 
   it("outside-root menu: Preview first with the capability, absent without", async () => {
-    const { outsideFileMenu } = await import("../src/renderer/src/lib/menus");
     const ref = resolveFileHref("/home/jy/.cutex/reports/issue.md:12", "/mnt/x/cutex")!;
     expect(ref).toMatchObject({ abs: "/home/jy/.cutex/reports/issue.md", rel: null, line: 12 });
     const preview = vi.fn();
     const labels = (entries: ReturnType<typeof outsideFileMenu>) =>
       normalizeEntries(entries).map((e) => (e === "separator" ? "|" : (e as MenuAction).label));
     const withPreview = outsideFileMenu(ref, "/home/jy/.cutex/reports/issue.md:12", true, t as never, preview);
-    expect(labels(withPreview).slice(0, 3)).toEqual(["/home/jy/.cutex/reports/issue.md:12", "|", "menu.preview"]);
+    // 公共区 (owner 2026-12-05): 在公共区打开 is the first action, under the path.
+    expect(labels(withPreview).slice(0, 4)).toEqual(["/home/jy/.cutex/reports/issue.md:12", "|", labels(withPreview)[2], "menu.preview"]);
+    expect(labels(withPreview)[2]).toMatch(/shelf.zone.open|Open in shared area|在公共区打开/);
+    const copies = normalizeEntries(withPreview).find((entry) => entry !== "separator" && entry.submenu) as MenuAction;
+    expect((copies.submenu as MenuAction[]).map((entry) => entry.label)).toEqual(["menu.copyPath", "menu.copyPathLine"]);
     const note = normalizeEntries(withPreview)[0] as MenuAction;
     expect(note.hint).toBe("menu.fileOutsideWorkspaceHost");
-    (normalizeEntries(withPreview)[2] as MenuAction).onSelect();
+    (normalizeEntries(withPreview)[3] as MenuAction).onSelect();
     expect(preview).toHaveBeenCalledOnce();
     const without = outsideFileMenu(ref, "/home/jy/.cutex/reports/issue.md:12", true, t as never);
     expect(labels(without)).not.toContain("menu.preview");
@@ -39,7 +43,6 @@ describe("host file preview", { timeout: 20_000 }, () => {
   });
 
   it("a local file outside the workspace: 打开 by type; a script gets 打开 off, 以文本打开 (the preview) and 运行…", async () => {
-    const { outsideFileMenu } = await import("../src/renderer/src/lib/menus");
     const { useApp } = await import("../src/renderer/src/store");
     useApp.setState({ hosts: { active: "local", hosts: [{ id: "local", kind: "local", label: "This computer" }] } as never });
     const labels = (entries: ReturnType<typeof outsideFileMenu>) => normalizeEntries(entries).filter((e): e is MenuAction => e !== "separator");
@@ -75,7 +78,7 @@ describe("host file preview", { timeout: 20_000 }, () => {
 
   it("hostFile is exposed through preload and handled in main", () => {
     const root = join(__dirname, "..", "src");
-    for (const file of ["preload/index.ts", "main/index.ts"]) {
+    for (const file of ["preload/index.ts", "main/invokeAllowlist.ts"]) {
       expect(readFileSync(join(root, file), "utf8")).toMatch(/"hostFile",/);
     }
     expect(readFileSync(join(root, "main/daemon.ts"), "utf8")).toContain('this.cachedImageFile("/v2/fs/file", path, maxBytes)');

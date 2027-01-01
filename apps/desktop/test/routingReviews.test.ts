@@ -172,6 +172,16 @@ describe("routing decision authorization and CAS", () => {
     expect(new PendingActions().has(scope)).toBe(false);
   });
 
+  it("carries a routing field's agenda inside 批准 only, and resolves with the host's result", async () => {
+    const shown = approval();
+    const result = await decideRoutingReviewOn(HOST, shown, "approve", { agenda: "ag-1", expectedBindingRevision: 3 });
+    expect(fx.write).toHaveBeenCalledExactlyOnceWith(PROJECT, expect.objectContaining({ kind: "decision", decision: "approve", agenda: "ag-1", expectedBindingRevision: 3 }));
+    expect(result).toMatchObject({ effectState: "committed" });
+    fx.write.mockClear();
+    await decideRoutingReviewOn(HOST, approval(), "deny", { agenda: "ag-1" });
+    expect(fx.write.mock.calls[0]![1]).not.toHaveProperty("agenda");
+  });
+
   it.each(["approved", "denied", "cancelled", "stale"] as const)("does not write when the fresh state is %s", async state => {
     fx.read.mockResolvedValue(approval({ state }));
     await expect(decideRoutingReviewOn(HOST, approval(), "approve")).rejects.toThrow("approval_changed");

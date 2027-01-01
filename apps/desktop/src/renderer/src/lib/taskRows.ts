@@ -1,10 +1,19 @@
 // Task rows in the conversation (DESIGN §4.18): cutex task-service tool calls, delegation (委托)
 // tool calls and task deliveries rendered as one mechanical line — verb, [avatar] counterpart,
 // colored #N, title.
+import { taskDeliveryText, tellDelivery, toolArgs as sharedToolArgs, toolResult as sharedToolResult } from "@cutex-desktop/cutex-client/toolRows";
 import { ATTACHMENT_FORWARD_DENIED, toolAttachmentRefs } from "@cutex-desktop/cutex-client/attachmentRefs";
+import { ultrafastReceiptOfCall, type UltrafastReceipt } from "@cutex-desktop/cutex-client/profileScope";
 import { onHostSwitch } from "./hostSwitch";
+import { isPaDirectorRuntimeTool } from "./paDirectorRuntimeHistory";
+import { paRuntimeHistory } from "./paRuntimeHistory";
+import { runtimeOutcome } from "./paRuntimeResult";
+import { agentActionHistory, agentActionOutcome } from "./agentActionHistory";
+import { directorTargetOf, isDirectorKeyword, resolvedTarget, type DirectorTarget } from "./directorTarget";
 import { findById, isSessionRef } from "./shortIds";
+import { formatAbsolute } from "./dateText";
 import type { ExternalMessage, RawItem } from "./timeline";
+import { cutexToolCall, hasCutexToolRow, type CutexToolCall } from "./cutexToolRows";
 
 /** Removed task-service tools; still rendered for old transcripts. */
 export const TASK_TOOLS = {
@@ -42,10 +51,14 @@ const AGENT_TOOL_VERB: Record<string, TaskVerb | "close" | "management"> = {
   alarm_set: "alarmSet",
   owner_notify: "ownerNotify",
   set_alarm: "alarmSet",
+  pa_reminder_set: "alarmSet",
   agent_create: "agentCreate",
   agent_archive: "agentArchive",
   cutex_agent_management: "management",
 };
+
+/** The cutex agent tools drawn as task rows, and their verbs (dev/timelineGallery coverage). */
+export const agentToolVerbs = (): Readonly<Record<string, string>> => AGENT_TOOL_VERB;
 
 /** i18n key suffix under `taskrow.` for each operation. */
 export type TaskVerb =
@@ -83,10 +96,14 @@ export type TaskVerb =
   | "delegationProgress"
   | "questionAnswer"
   | "tell"
+  /** agent_tell sent as a revision of a delegation: 给 X · 补充委托「title」 (owner 2026-12-05: not the delegation id). */
+  | "tellRevision"
   | "alarmSet"
   | "ownerNotify"
   | "agentCreate"
-  | "agentArchive";
+  | "agentArchive"
+  /** Every other cutex tool (lib/cutexToolRows: one table of words, targets and result summaries). */
+  | "cutex";
 
 export interface TaskRowModel {
   verb: TaskVerb;
@@ -98,12 +115,24 @@ export interface TaskRowModel {
    * model), so its avatar is the tile the sidebar will draw (components/Parties Who `hint`).
    */
   counterpartHint?: { projectId: string | null; profile: string | null; model: string | null } | null;
+  /**
+   * The counterpart is 「the project's Director」 (the keyword `director` or a projectDirector targetRef, lib/directorTarget),
+   * which cutex resolves when it delivers. With no agent in the receipt (an alarm's `resolvedTarget` is null until it fires;
+   * a delegation awaiting approval) the row says the role 「本项目主管」, never the keyword as a name and never today's
+   * Director (a row is history: the Director may have changed, review 7dca2508 P2-1).
+   */
+  director?: DirectorTarget | null;
   taskId: string | null;
   assignmentId: string | null;
   /** Title / summary / decision text shown after the tag. */
   text: string | null;
   /** Shown only when the row is expanded (e.g. what a delegation wait received). */
   detail?: string | null;
+  /** The list as recorded by this tool call, even when it was empty. */
+  alarms?: AlarmHistoryEntry[];
+  alarmCancelled?: true;
+  /** Requested delay when the host has not confirmed an absolute time. */
+  unconfirmedAlarmDelaySeconds?: number;
   /** Set when the call did not simply succeed (refused, failed, uncertain, awaiting the owner). */
   outcome?: TaskRowOutcome | null;
   /**
@@ -112,6 +141,24 @@ export interface TaskRowModel {
    * stays in the tooltip. `label`: the line shows it (false where the row already says it, e.g. agent_delegate).
    */
   delegation?: TaskRowDelegation | null;
+  /**
+   * agent_tell: whether it wakes the recipient (`wake: true`). The row reads like a received one (owner 2026-12-05): an
+   * empty bubble for a 留言 that does not wake, the text bubble and 唤醒 for one that does.
+   */
+  wake?: boolean;
+  /**
+   * agent_tell asked to wake but cutex delivered a note (owner 2026-12-11: the sender's row said 唤醒): `loop` = this host's
+   * loop guard (two agents woke each other more than WAKE_CHAIN_LIMIT times with no other input), `rateLimited` = the
+   * other host's hourly limit of wakes from this host. The row shows 「已降级」 as the received one does.
+   */
+  wakeDowngraded?: "loop" | "rateLimited" | null;
+  /** verb "cutex": the tool's words, targets and short result (lib/cutexToolRows). */
+  cutex?: CutexToolCall;
+  /**
+   * A member create / replace / settings / start receipt's `ultrafastPolicy` (cutex project-profile-ultrafast-policy-v1):
+   * the account is set to 总是 in the project; the row says whether 极速 went on, and why not (components/UltrafastReceipt).
+   */
+  ultrafast?: UltrafastReceipt | null;
 }
 
 export interface TaskRowDelegation {
@@ -120,6 +167,8 @@ export interface TaskRowDelegation {
   /** The handler: a session reference or a name, as the transcript gave it. */
   target: string | null;
   label: boolean;
+  /** An agent_tell revision of it: the link reads 补充委托「title」 (or 补充委托), never the id or the handler. */
+  revision?: boolean;
 }
 
 /**
@@ -158,11 +207,29 @@ const assignmentTasks = new Map<string, string>();
 const assignmentAssignees = new Map<string, string>();
 /** delegation id → its title (or brief) and handler, learned from the delegate call. */
 const delegations = new Map<string, { title: string; target: string | null }>();
+/** action_id → what that agent_delegate / agent_create call was, so a later action_status row names it (owner 2026-12-05). */
+const actions = new Map<string, ActionRecord>();
 onHostSwitch(() => {
   assignmentTasks.clear();
   assignmentAssignees.clear();
   delegations.clear();
+  actions.clear();
 });
+
+/** An agent_delegate / agent_create call this transcript showed, by its action_id (lib/operationToolRows actionStatus). */
+export interface ActionRecord {
+  tool: "agent_delegate" | "agent_create";
+  /** agent_delegate: the delegation (when the call returned its id), its title and handler. */
+  delegationId: string | null;
+  title: string | null;
+  target: string | null;
+  /** agent_create: the new agent's name. */
+  name: string | null;
+}
+
+export function actionRecord(actionId: string | null): ActionRecord | null {
+  return actionId ? (actions.get(actionId) ?? null) : null;
+}
 
 /** Remember assignment → task so worker rows (which only carry assignment_id) get the task's #N. */
 export function rememberAssignment(assignmentId: string | null | undefined, taskId: string | null | undefined): void {
@@ -177,39 +244,109 @@ function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
 }
 
-function args(item: RawItem): Record<string, unknown> {
-  const raw = item.arguments;
-  if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
-  if (typeof raw === "string") {
-    try {
-      const parsed = JSON.parse(raw) as unknown;
-      if (parsed && typeof parsed === "object") return parsed as Record<string, unknown>;
-    } catch {
-      // not JSON
-    }
-  }
-  return {};
-}
+/** A tool call's arguments (shared with the phone: cutex-client toolRows). */
+const args = (item: RawItem): Record<string, unknown> => sharedToolArgs(item);
 
 function obj(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
+export interface AlarmHistoryEntry {
+  id: string;
+  at: string | null;
+  message: string | null;
+  state: string | null;
+}
+
+function alarmHistoryEntry(value: unknown): AlarmHistoryEntry | null {
+  const alarm = obj(value);
+  const id = str(alarm?.alarm_id);
+  if (!alarm || !id) return null;
+  const at = typeof alarm.at === "string" ? Date.parse(alarm.at) : NaN;
+  return {
+    id,
+    at: Number.isFinite(at) ? formatAbsolute(at / 1000) : null,
+    message: str(alarm.message),
+    state: str(alarm.state),
+  };
+}
+
+/** Older transcripts also carry the bare array from a list call. */
+function alarmListResult(item: RawItem, reply: Record<string, unknown> | null): unknown[] | null {
+  if (reply) return reply.ok === true && Array.isArray(reply.result) ? reply.result : null;
+  const raw = obj(item.result);
+  if (Array.isArray(raw?.structuredContent)) return raw.structuredContent;
+  const text = Array.isArray(raw?.content) ? obj(raw.content[0])?.text : null;
+  if (typeof text !== "string" || !text.trimStart().startsWith("[")) return null;
+  try { return JSON.parse(text) as unknown[]; } catch { return null; }
+}
+
+const ALARM_CALLS = new Map<string, "alarm_list" | "alarm_cancel">([
+  ["alarm_list", "alarm_list"], ["list_alarms", "alarm_list"],
+  ["alarm_cancel", "alarm_cancel"], ["cancel_alarm", "alarm_cancel"], ["pa_reminder_cancel", "alarm_cancel"],
+] as const);
+
+export function isAlarmHistoryTool(item: RawItem): boolean {
+  if (item.type !== "mcpToolCall" || item.server !== "cutex" || typeof item.tool !== "string") return false;
+  return ALARM_CALLS.has(item.tool) || AGENT_TOOL_VERB[item.tool] === "alarmSet";
+}
+
+function alarmCall(item: RawItem, tool: "alarm_list" | "alarm_cancel", a: Record<string, unknown>): TaskRowModel {
+  const reply = result(item);
+  const outcome = taskRowOutcome(item);
+  const finished = item.status === "completed" && item.truncated !== true && item.error == null && !outcome;
+  const unconfirmed = item.status === "completed" && !outcome ? ALARM_UNCONFIRMED : outcome;
+  const id = str(a.alarm_id ?? a.alarmId);
+  const call = cutexToolCall(tool, id ? { alarm_id: id } : {}, null)!;
+  const model = { verb: "cutex", counterpartId: null, counterpartName: null, taskId: null, assignmentId: null, text: null, cutex: call } as const;
+  if (tool === "alarm_cancel") {
+    const entry = finished && (reply?.ok === true || reply?.ok === undefined)
+      ? alarmHistoryEntry(reply?.result ?? reply)
+      : null;
+    if (id && entry?.id === id && entry.state === "cancelled") {
+      return { ...model, alarmCancelled: true, detail: [entry.at, entry.message].filter(Boolean).join(" · ") || null };
+    }
+    return { ...model, cutex: { ...call, fullKey: "taskrow.alarmHistory.cancel" }, outcome: unconfirmed };
+  }
+  const list = finished ? alarmListResult(item, reply) : null;
+  const alarms = list?.map(alarmHistoryEntry);
+  return alarms?.every((alarm): alarm is AlarmHistoryEntry => alarm !== null)
+    ? { ...model, alarms, cutex: { ...call, summary: { key: alarms.length === 1 ? "alarmOne" : "alarmCount", vars: { n: alarms.length } } } }
+    : { ...model, outcome: unconfirmed };
+}
+
+const ALARM_UNCONFIRMED: TaskRowOutcome = { kind: "uncertain", code: null, detail: null };
+
+function alarmDelaySeconds(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+/** The host accepts zoned RFC3339 and a legacy local YYYY-MM-DD HH:MM request. */
+function formatAlarmTime(at: unknown, allowLocal = false): string | null {
+  if (typeof at !== "string") return null;
+  const zoned = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,9})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i.test(at);
+  if (!zoned && (!allowLocal || !/^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d$/.test(at))) return null;
+  const day = at.slice(0, 10);
+  const midnight = new Date(`${day}T00:00:00Z`);
+  if (!Number.isFinite(midnight.getTime()) || !midnight.toISOString().startsWith(day)) return null;
+  const ms = Date.parse(zoned ? at : `${day}T${at.slice(11)}:00`);
+  return Number.isFinite(ms) ? formatAbsolute(ms / 1000) : null;
+}
+
+/** A relative delay's absolute time is assigned by the host and preserved on replay. */
+function delayedAlarmTime(item: RawItem, alarmId: unknown, delay: number, reply: Record<string, unknown> | null): string | null {
+  const id = str(alarmId);
+  if (!id || reply?.ok !== true || item.status !== "completed" || item.truncated === true || item.error != null) return null;
+  const alarm = reply.result === undefined ? reply : obj(reply.result);
+  if (alarm?.alarm_id !== id || (alarm.delay_seconds !== undefined && alarm.delay_seconds !== delay)) return null;
+  return formatAlarmTime(alarm.at);
+}
+
 /** The tool's JSON result object (structuredContent, else the single text block), if any. */
 export function toolResultObject(item: RawItem): Record<string, unknown> | null { return result(item); }
-function result(item: RawItem): Record<string, unknown> | null {
-  const r = obj(item.result);
-  if (!r) return null;
-  const structured = obj(r.structuredContent);
-  if (structured) return structured;
-  const first = Array.isArray(r.content) ? obj(r.content[0]) : null;
-  if (typeof first?.text !== "string") return null;
-  try {
-    return obj(JSON.parse(first.text));
-  } catch {
-    return null;
-  }
-}
+const result = (item: RawItem): Record<string, unknown> | null => sharedToolResult(item);
+
+// tellDelivery (what an agent_tell delivered: a wake, or a wake downgraded to a note) is shared with the phone: cutex-client toolRows.
 
 /**
  * An agent reference is a cutex session id or a unique name. The id may be the short form tool
@@ -244,6 +381,13 @@ function delegationRef(id: string | null, r: Record<string, unknown> | null, lab
   return { id, title: str(r?.title) ?? seen?.title ?? null, target: str(r?.target_name) ?? str(r?.target) ?? seen?.target ?? null, label };
 }
 
+/** A row whose counterpart is the project's Director: the agent the receipt says it went to, else the Director marker. */
+function directorRow(base: TaskRowModel, target: DirectorTarget | null, resolved: { id: string | null; name: string | null }): TaskRowModel {
+  if (!target) return base;
+  const id = resolvedTarget(resolved.id), name = isDirectorKeyword(resolved.name) ? null : resolved.name;
+  return id || name ? { ...base, counterpartId: id, counterpartName: id ? null : name } : { ...base, counterpartId: null, counterpartName: null, director: target };
+}
+
 function row(verb: TaskVerb, who: { id: string | null; name: string | null }, text: string | null): TaskRowModel {
   return { verb, counterpartId: who.id, counterpartName: who.name, taskId: null, assignmentId: null, text };
 }
@@ -258,7 +402,8 @@ function createHint(a: Record<string, unknown>, r: Record<string, unknown> | nul
 /** Delegation, note, alarm and agent-lifecycle calls (new and old tool names). */
 function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): TaskRowModel | null {
   const kind = AGENT_TOOL_VERB[tool];
-  const r = result(item);
+  const history = kind === "delegate" || kind === "agentCreate" ? agentActionHistory(item) : null;
+  const r = history ? history.reply : result(item);
   const none = { id: null, name: null };
   switch (kind) {
     case "delegate": {
@@ -266,10 +411,16 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       const who = { id: str(r?.target_id) ?? target.id, name: str(r?.target) ?? target.name };
       const title = str(a.title) ?? str(r?.title);
       const brief = str(a.text);
-      const id = resultDelegationId(r);
+      const id = history ? history.delegationId : resultDelegationId(r);
       const label = title ?? brief;
-      if (id && label) delegations.set(id, { title: label, target: who.name ?? who.id });
-      return { ...row("delegate", who, [title, brief].filter(Boolean).join("\n\n") || null), delegation: delegationRef(id, r, false) };
+      const toDirector = directorTargetOf(a.target, a, r);
+      // To the project's Director: remember the agent cutex says it went to, never the keyword as a handler's name.
+      const handler = toDirector ? (resolvedTarget(str(r?.target_id)) ?? (isDirectorKeyword(r?.target) ? null : str(r?.target))) : (who.name ?? who.id);
+      if (id && label) delegations.set(id, { title: label, target: handler });
+      const action = history ? history.actionId : str(a.action_id) ?? str(r?.action_id);
+      if (action) actions.set(action, { tool: "agent_delegate", delegationId: id, title: label, target: handler, name: null });
+      const delegated = { ...row("delegate", who, [title, brief].filter(Boolean).join("\n\n") || null), delegation: delegationRef(id, r, false) };
+      return directorRow(delegated, toDirector, { id: str(r?.target_id), name: str(r?.target) });
     }
     case "delegationWait": {
       const list = a.delegations ?? a.asks;
@@ -318,12 +469,23 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       const sent = party(str(r?.to));
       // A revision of a delegation goes to its handler: name the delegation too.
       const revision = str(a.delegation);
-      return { ...row(kind, { id: sent.id ?? to.id, name: str(r?.name) ?? to.name }, str(a.text)), delegation: revision ? delegationRef(revision, null) : null };
+      const ref = revision ? delegationRef(revision, r) : null;
+      const told = { ...row(ref ? "tellRevision" : kind, { id: sent.id ?? to.id, name: str(r?.name) ?? to.name }, str(a.text)), delegation: ref ? { ...ref, revision: true } : null, ...tellDelivery(a, r) };
+      const toDirector = ref ? null : directorTargetOf(a.to, a, r);
+      return directorRow(told, toDirector, { id: sent.id, name: str(r?.name) ?? sent.name });
     }
     case "alarmSet": {
-      const at = str(a.at);
+      const hasAt = a.at != null;
+      const delay = hasAt ? null : alarmDelaySeconds(a.delay_seconds);
+      const outcome = taskRowOutcome(item);
+      const at = hasAt ? formatAlarmTime(a.at, true)
+        : delay !== null && !outcome ? delayedAlarmTime(item, a.alarm_id, delay, r) : null;
       const message = str(a.message);
-      return row(kind, party(str(a.to)), at && message ? `${at} · ${message}` : message);
+      const toDirector = directorTargetOf(a.to, a, r);
+      const model = row(kind, party(str(a.to)), [at, message].filter(Boolean).join(" · ") || null);
+      const unconfirmedDelay = delay !== null && !at && (outcome?.kind === "uncertain" || (!outcome && item.status === "completed"));
+      const alarm = unconfirmedDelay ? { ...model, unconfirmedAlarmDelaySeconds: delay, outcome: outcome ?? ALARM_UNCONFIRMED } : model;
+      return directorRow(alarm, toDirector, { id: str(r?.resolvedTarget), name: null });
     }
     // 通知主人 · <text> (owner 2026-11-29): a compact row instead of 「调用工具 cutex.owner_notify」.
     case "ownerNotify":
@@ -336,8 +498,10 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
       // agent-create-task-delegation: the task went to the new agent as a delegation; remember its id
       // so later delegation_* rows show the task instead of a bare id.
       const task = str(a.task);
-      const delegation = str(obj(created?.delegation)?.delegation);
+      const delegation = history ? history.delegationId : str(obj(created?.delegation)?.delegation);
       if (delegation && task) delegations.set(delegation, { title: task, target: name });
+      const action = history ? history.actionId : str(a.action_id) ?? str(r?.action_id);
+      if (action) actions.set(action, { tool: "agent_create", delegationId: history?.delegationId ?? null, title: null, target: null, name });
       return { ...row(kind, { id: str(agent?.cutex_session_id) ?? str(r?.cutex_session_id), name }, task), counterpartHint: createHint(a, r) };
     }
     case "agentArchive":
@@ -361,6 +525,13 @@ function agentToolRow(item: RawItem, tool: string, a: Record<string, unknown>): 
  * `{status: "owner_action_required", failure: {code, detail, …}}` or `{status: "complete", receipt}`.
  */
 export function taskRowOutcome(item: RawItem): TaskRowOutcome | null {
+  const runtime = paRuntimeHistory(item);
+  if (runtime) return runtimeOutcome(runtime);
+  const history = agentActionHistory(item);
+  if (history) {
+    const outcome = agentActionOutcome(history.state, history.task);
+    return outcome ? { ...outcome, code: history.code } : null;
+  }
   const raw = obj(item.result);
   const r = result(item);
   const envelope = obj(r?.outcome);
@@ -375,14 +546,19 @@ export function taskRowOutcome(item: RawItem): TaskRowOutcome | null {
   // The item-level error comes last: the Claude adapter's is always "Cutex tool returned an error".
   const detail =
     str(failure?.detail) ?? str(envelope?.detail) ?? str(r?.detail) ?? str(r?.message) ?? str(error) ?? str(obj(error)?.message) ?? plain ?? str(obj(item.error)?.message);
-  if (status === "approval_required" || state === "pendingReview") return { kind: "approval", code, detail };
+  if (status === "approval_required" || code === "approval_required" || state === "pendingReview") return { kind: "approval", code, detail };
   // The owner turned the request down: declined, not a failure of the call.
   if (status === "approval_denied" || code === "approval_denied") return { kind: "declined", code, detail };
-  // Management reports an unknown outcome as no_write with code response_uncertain.
-  if (status === "response_uncertain" || (envelope && code === "response_uncertain")) return { kind: "uncertain", code, detail };
+  // Management and the browser relay use different codes for the same unconfirmed result.
+  if (status === "response_uncertain" || status === "outcome_unknown" || code === "response_uncertain" || code === "outcome_unknown") {
+    return { kind: "uncertain", code, detail };
+  }
   const itemStatus = item.status;
   const refused = status === "no_write" || status === "owner_action_required";
-  if (refused || r?.ok === false || raw?.isError === true || itemStatus === "failed" || itemStatus === "errored" || itemStatus === "declined") return { kind: "failed", code, detail };
+  if (refused || r?.ok === false || raw?.isError === true || itemStatus === "failed" || itemStatus === "errored" || itemStatus === "declined") {
+    if (plain && isAlarmHistoryTool(item)) return { kind: "failed", code: "alarm_error_text", detail: null };
+    return { kind: "failed", code, detail };
+  }
   return null;
 }
 
@@ -410,6 +586,7 @@ export function unfinishedCreateAction(item: RawItem): string | null {
 export { ATTACHMENT_FORWARD_DENIED };
 
 export function toolErrorText(item: RawItem): string | null {
+  if (agentActionHistory(item)?.legacyOwnerAction) return null;
   const raw = obj(item.result);
   const blocks = Array.isArray(raw?.content) ? raw.content.map(obj).filter((b) => typeof b?.text === "string").map((b) => b!.text as string) : [];
   const structured = obj(raw?.structuredContent);
@@ -444,20 +621,29 @@ export function forwardedRefsOf(item: RawItem): string[] {
 }
 
 export function isAgentTaskTool(item: RawItem): boolean {
-  return item.type === "mcpToolCall" && item.server === "cutex" && typeof item.tool === "string" && Object.prototype.hasOwnProperty.call(AGENT_TOOL_VERB, item.tool);
+  return item.type === "mcpToolCall" && item.server === "cutex" && typeof item.tool === "string" && (Object.prototype.hasOwnProperty.call(AGENT_TOOL_VERB, item.tool) || ALARM_CALLS.has(item.tool) || hasCutexToolRow(item.tool));
 }
 
 /** A cutex task-service or delegation tool call, or null for any other item. */
 export function taskToolRow(item: RawItem): TaskRowModel | null {
   const model = taskToolRowBase(item);
-  return model ? { ...model, outcome: taskRowOutcome(item) } : null;
+  if (!model) return null;
+  const ultrafast = ultrafastReceiptOfCall(String(item.tool ?? ""), args(item), result(item));
+  const outcome = taskRowOutcome(item) ?? model.outcome ?? (model.verb === "alarmSet" && item.status === "completed" && item.truncated === true ? ALARM_UNCONFIRMED : null);
+  return { ...model, outcome, ...(ultrafast ? { ultrafast } : {}) };
 }
 
 function taskToolRowBase(item: RawItem): TaskRowModel | null {
   if (item.type !== "mcpToolCall" || item.server !== "cutex") return null;
+  // Pass through the approvals renderer to the safe runtime row in TimelineOutlet.
+  if (isPaDirectorRuntimeTool(item)) return null;
   const tool = String(item.tool ?? "");
   const a = args(item);
   if (Object.prototype.hasOwnProperty.call(AGENT_TOOL_VERB, tool)) return agentToolRow(item, tool, a);
+  const alarm = ALARM_CALLS.get(tool);
+  if (alarm) return alarmCall(item, alarm, a);
+  const call = cutexToolCall(tool, a, result(item));
+  if (call) return { verb: "cutex", counterpartId: call.who?.id ?? null, counterpartName: call.who?.name ?? null, taskId: null, assignmentId: null, text: null, cutex: call };
   const op = str(a.operation) ?? "";
   const assignmentId = str(a.assignment_id) ?? str((a.selector as Record<string, unknown> | undefined)?.assignment_id);
   let verb: TaskVerb | undefined;
@@ -498,4 +684,14 @@ export function taskDeliveryRow(message: ExternalMessage): TaskRowModel | null {
     assignmentId,
     text: str(d.title) ?? str(d.decisionReference),
   };
+}
+
+/**
+ * What a task delivery's bubble shows (owner 2026-12-05, gallery P6): the words the coordinator wrote, not the
+ * model-facing protocol around them. cutex's task service (removed in r219) wrapped them as
+ * 「Message Type: TASK_SERVICE_ASSIGNMENT … Summary:\n<words>\nOpaque Contract: …」 (`Payload:` / `Decision Reference:` in
+ * other versions); a 「[task … · assignment …] from …」 first line is dropped too. Nothing left: the view's title.
+ */
+export function taskDeliveryBody(message: ExternalMessage): string {
+  return taskDeliveryText(message.text ?? "", message.data);
 }

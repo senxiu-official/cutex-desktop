@@ -16,7 +16,7 @@ import { useHostScope } from "./useHostScope";
  * Host pages that follow the picker (lib/targetHost: they read / write the picked host). Device pages
  * keep their own rules and show no picker.
  */
-export const SETTINGS_HOST_PAGES: ReadonlySet<SettingsTab> = new Set<SettingsTab>(["profiles", "defaults", "instructions", "collab", "runtime", "runtime-config", "mcp", "registered-mcp", "skills", "hooks", "plugins", "access", "remote", "peers", "users", "usage", "archive", "storage", "backend", "nci", INPUT_REFINEMENT_PAGE, GRANTS_PAGE]);
+export const SETTINGS_HOST_PAGES: ReadonlySet<SettingsTab> = new Set<SettingsTab>(["profiles", "defaults", "instructions", "collab", "runtime", "mcp", "registered-mcp", "skills", "hooks", "plugins", "access", "remote", "peers", "users", "usage", "archive", "storage", "backend", "nci", INPUT_REFINEMENT_PAGE, GRANTS_PAGE, /* 主人变量 (module owner-variables ids OWNER_VARIABLES_PAGE) */ "owner-variables"]);
 /**
  * Host pages that also render for a connection that is not the host's owner (the page decides what
  * such a connection sees): 访问管理 — a member sees 你在这台主机上 and their own devices; the management
@@ -29,6 +29,11 @@ const useChosen = create<{ hostId: string | null }>(() => ({ hostId: null }));
 /** Pick the host Settings edits (null = back to the focus host). An explicit user choice. */
 export function setSettingsHost(hostId: string | null): void {
   useChosen.setState({ hostId });
+}
+
+/** Calls `listener` after each pick (lib/shelfHistoryStore). */
+export function subscribeSettingsHost(listener: () => void): () => void {
+  return useChosen.subscribe(listener);
 }
 
 /**
@@ -44,7 +49,19 @@ export function useSettingsHostFollowsFocus(): void {
     seen.current = focus;
     setSettingsHost(null);
   }, [focus]);
-  useEffect(() => () => setSettingsHost(null), []);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      const last = useChosen.getState();
+      // StrictMode replays the shelf's effects on entry. Clear the pick only on a real exit,
+      // and never erase a newer deep link that chose a host while this shelf was leaving.
+      queueMicrotask(() => {
+        if (!mounted.current && useChosen.getState() === last) setSettingsHost(null);
+      });
+    };
+  }, []);
 }
 
 /** The picked host (null: none picked, the focus host is edited). Non-React, for tests / handlers. */

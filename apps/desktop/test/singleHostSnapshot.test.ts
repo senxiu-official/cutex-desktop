@@ -57,6 +57,7 @@ const tag = () => ({ hostId: active, epoch: `epoch-${epoch}` });
 const transport = {
   hosts: (host?: string, fresh = false) => fire("hostsState", hostsState(host, fresh)),
   daemon: (state: DaemonState) => fire("daemonState", { ...tag(), state }),
+  recoverLists: () => fire("hostResync", { ...tag(), reason: "session_status_reconnected", refreshLists: ["approvals", "services"] }),
   host: (envelope: EventEnvelope) => fire("hostEvent", { ...tag(), envelope }),
   session: (sessionId: string, envelope: EventEnvelope) => fire("sessionEvent", { ...tag(), sessionId, envelope }),
 };
@@ -162,6 +163,27 @@ afterEach(() => {
 });
 
 describe("single host: startup", () => {
+  it("can read both owner lists through the focus API before a hosts snapshot exists", async () => {
+    store.setState({ hosts: null, features: new Set(FEATURES) });
+    await Promise.all([store.getState().refreshApprovals(), store.getState().refreshServices()]);
+    expect(callSet()).toEqual(["approvals", "services"]);
+    expect(store.getState().approvals?.map(a => a.approvalId)).toEqual(["apr-1"]);
+    expect(store.getState().services).toEqual([]);
+  });
+
+  it("recovers both owner lists with a single-host snapshot and no per-host API export", async () => {
+    await startConnected();
+    mock.calls.length = 0;
+    mock.responses.set("approvals", () => [approval("recovered")]);
+    mock.responses.set("services", () => ({ services: [{ slug: "recovered" }] }));
+    transport.recoverLists();
+    await settle();
+    expect(callLog().filter(name => name === "approvals" || name === "services").sort()).toEqual(["approvals", "services"]);
+    expect(store.getState().approvals?.map(a => a.approvalId)).toEqual(["recovered"]);
+    expect(store.getState().services?.map(s => s.slug)).toEqual(["recovered"]);
+    expect(occurrences).toEqual([]);
+  });
+
   it("handshake, then sidebar + capabilities, then services / approvals / owner notes", async () => {
     await startConnected();
     expect(callLog().slice(0, 2)).toEqual(["hosts", "daemonState"]);
@@ -313,5 +335,44 @@ describe("single host: switching the host", () => {
     expect(store.getState().outbox).toEqual({});
     transport.hosts("local", true);
     expect(store.getState().outbox[viewKey("local", "a1")]?.map((e) => [e.text, e.state])).toEqual([["lost?", "failed"]]);
+  });
+
+  it.each([
+    ["socket closed", true], ["connect ECONNREFUSED", false],
+  ] as const)("keeps a late local failure isolated and classifies %s on return", async (reason, unknown) => {
+    await startConnected();
+    await store.getState().select("a1");
+    let fail!: (e: Error) => void;
+    mock.responses.set("submit", () => new Promise((_, reject) => { fail = reject; }));
+    const sending = store.getState().submit("local only", "auto", [], { clientUserMessageId: "m" }).catch((e: Error) => e.name);
+    await settle();
+    transport.hosts("ssh-1", true);
+    fail(new Error(reason));
+    expect(await sending).toBe("AbortError");
+    transport.hosts("ssh-2", true);
+    expect(store.getState().outbox).toEqual({});
+    transport.hosts("local", true);
+    const rows = () => store.getState().outbox[viewKey("local", "a1")] ?? [];
+    expect(rows()).toMatchObject([{ id: "m", text: "local only", state: "failed" }]);
+    expect(!!rows()[0]?.outcomeUnknown).toBe(unknown);
+    store.getState().editSend("a1", "m", "local");
+    expect(rows()).toHaveLength(unknown ? 1 : 0);
+    transport.hosts("ssh-1", true);
+    expect(store.getState().outbox).toEqual({});
+    transport.hosts("local", true);
+    expect(rows()).toHaveLength(unknown ? 1 : 0);
+    expect(mock.calls.filter(call => call.method === "submit")).toHaveLength(1);
+  });
+
+  it("never restores an unresolved send to a changed identity after a local snapshot gap", async () => {
+    await startConnected();
+    await store.getState().select("a1");
+    mock.responses.set("submit", () => { throw new Error("socket closed"); });
+    await expect(store.getState().submit("local only", "auto")).rejects.toThrow("socket closed");
+    transport.hosts("ssh-1", true);
+    expect(store.getState().outbox).toEqual({});
+    const changed = hostsState("local", true);
+    fire("hostsState", { ...changed, hosts: changed.hosts.map(host => ({ ...host, tokenId: "different" })) });
+    expect(store.getState().outbox).toEqual({});
   });
 });

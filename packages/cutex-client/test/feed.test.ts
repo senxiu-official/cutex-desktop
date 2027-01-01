@@ -312,6 +312,45 @@ describe("EventFeed", () => {
     expect(seen[0]!.sequence).toBe(3);
   });
 
+  it("fromLatest jumps to the page checkpoint (the tail) instead of paging the backlog", async () => {
+    for (let i = 0; i < 2500; i++) daemon.emit();
+    const seen: EventEnvelope[] = [];
+    let live = false;
+    const feed = new EventFeed(client, { event: (e) => seen.push(e), resync: () => {}, status: (s) => (live ||= s === "live") }, { fromLatest: true });
+    feed.start();
+    await until(() => live);
+    const pages = daemon.requests.filter((r) => r.url.includes("/v2/events?") || /\/v2\/events$/.test(r.url));
+    // One event to learn the tail, then one (empty) page after it — never the 2500-event backlog.
+    expect(pages.length).toBe(2);
+    expect(pages[0]!.url).toContain("limit=1");
+    expect(feed.position.after).toBe(daemon.events.at(-1)!.cursor);
+    daemon.emit();
+    await until(() => seen.length === 1);
+    feed.stop();
+    expect(seen[0]!.sequence).toBe(2501);
+  });
+
+  it("fromLatest pages as before when the checkpoint is not ahead of the page", async () => {
+    const events = [1, 2, 3].map((n) => ({ ...daemon.emit(), sequence: n, cursor: `c${n}` }));
+    const urls: string[] = [];
+    const fetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.includes("/v2/events/stream")) return new Response(new ReadableStream<Uint8Array>({ start() {} }));
+      const after = new URL(url).searchParams.get("after");
+      const from = after ? Number(after.slice(1)) : 0;
+      const limit = Number(new URL(url).searchParams.get("limit"));
+      const page = events.slice(from, from + limit);
+      // An older host: the checkpoint names the page's own last event.
+      return Response.json({ streamId: "stream-1", events: page, nextCursor: page.at(-1)?.cursor ?? null, hasMore: from + limit < events.length, checkpoint: { streamId: "stream-1", sequence: page.at(-1)?.sequence ?? 0, cursor: page.at(-1)?.cursor ?? null } });
+    });
+    const feed = new EventFeed(new CutexClient(client.endpoint, { fetch: fetch as never }), { event() {}, resync() {} }, { fromLatest: true });
+    feed.start();
+    await until(() => urls.some((u) => u.includes("/v2/events/stream")));
+    feed.stop();
+    expect(feed.position.after).toBe("c3");
+  });
+
   it("reconnects after the server drops the stream and catches up missed events", async () => {
     const seen: EventEnvelope[] = [];
     let opens = 0;

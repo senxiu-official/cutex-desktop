@@ -2,6 +2,109 @@
   "schema": 1,
   "releases": [
     {
+      "version": "0.3.1",
+      "title": "Everflow",
+      "blocks": [
+        {
+          "kind": "item",
+          "text": "0.3.1 is the first public release of the 0.3 series. Version 0.3.0 was prepared but never released, for the desktop or for TethysUNE Core; everything below is new since 0.2.12. TethysUNE Core 0.3.1 fixes upgrades, fresh installs and service commands on Linux hosts with systemd user services.",
+          "zh": "本版是 0.3 系列的首个公开版本（0.3.1）。桌面端和 TethysUNE Core 的 0.3.0 都已准备但从未发布；下面列出的都是 0.2.12 之后的新内容。TethysUNE Core 0.3.1 修复了使用 systemd 用户服务的 Linux 主机上的升级、全新安装和服务命令。",
+          "tw": "本版是 0.3 系列的首個公開版本（0.3.1）。桌面端和 TethysUNE Core 的 0.3.0 都已準備但從未釋出；下面列出的都是 0.2.12 之後的新內容。TethysUNE Core 0.3.1 修復了使用 systemd 使用者服務的 Linux 主機上的升級、全新安裝和服務命令。",
+          "hk": "本版是 0.3 系列的首個公開版本（0.3.1）。桌面端和 TethysUNE Core 的 0.3.0 都已準備但從未發佈；下面列出的都是 0.2.12 之後的新內容。TethysUNE Core 0.3.1 修復了使用 systemd 用戶服務的 Linux 主機上的升級、全新安裝和服務命令。"
+        },
+        {
+          "kind": "item",
+          "text": "The first run starts with a chat. Sign in with ChatGPT, Claude, an API key or a Chinese model (DeepSeek or Kimi); when the host supports it, a key is checked on the spot. Projects and teams can wait until later.",
+          "zh": "首次启动直接开始聊天：用 ChatGPT、Claude、API key 或国产模型（DeepSeek、Kimi）登录，主机支持时 key 当场验证；建项目、配团队可以以后再做。",
+          "tw": "首次啟動直接開始聊天：用 ChatGPT、Claude、API key 或國產模型（DeepSeek、Kimi）登入，主機支援時 key 當場驗證；建專案、配團隊可以以後再做。",
+          "hk": "首次啓動直接開始聊天：用 ChatGPT、Claude、API key 或國產模型（DeepSeek、Kimi）登入，主機支持時 key 當場驗證；建項目、配團隊可以以後再做。"
+        },
+        {
+          "kind": "item",
+          "text": "Install only what you use. Getting started offers Minimal, Standard and Custom, avatar themes and covers download separately, and a runtime installed from there can be undone. Upgrading keeps your modules, avatar and settings. The old project board is retired; its content is under Projects › All projects.",
+          "zh": "按需安装：「开始使用」提供精简、标准、自定三档，头像主题与封面单独下载，从这里安装的运行时可以撤销。升级后保留原有模块、头像和设置。旧看板退役，内容并入「项目 › 全部项目」。",
+          "tw": "按需安裝：「開始使用」提供精簡、標準、自定三檔，頭像主題與封面單獨下載，從這裡安裝的執行時可以撤銷。升級後保留原有模組、頭像和設定。舊看板退役，內容併入「專案 › 全部專案」。",
+          "hk": "按需安裝：「開始使用」提供精簡、標準、自定三檔，頭像主題與封面單獨下載，從這裏安裝的運行時可以撤銷。升級後保留原有模塊、頭像和設定。舊看板退役，內容併入「項目 › 全部項目」。"
+        },
+        {
+          "kind": "item",
+          "text": "Everyday use is smoother. Browser actions and incoming cards no longer take focus while you type, the window pauses refreshing in the background and catches up in steps when you return, and sending follows the current turn rather than the sidebar. Freezes are recorded in the local diagnostics log.",
+          "zh": "日常使用更顺畅：打字时焦点不再被浏览器操作或新卡片抢走；窗口在后台暂停刷新，切回后分段补上；发送按当前回合判断，不再依据侧栏状态。卡顿会记录在本机诊断日志中。",
+          "tw": "日常使用更順暢：打字時焦點不再被瀏覽器操作或新卡片搶走；視窗在後臺暫停重新整理，切回後分段補上；傳送按當前回合判斷，不再依據側欄狀態。卡頓會記錄在本機診斷記錄中。",
+          "hk": "日常使用更順暢：打字時焦點不再被瀏覽器操作或新卡片搶走；窗口在後台暫停刷新，切回後分段補上；發送按當前回合判斷，不再依據側欄狀態。卡頓會記錄在本機診斷日誌中。"
+        },
+        {
+          "kind": "item",
+          "text": "The page context menu starts with Back, Forward and Reload, and mouse side buttons work. Agents can answer page dialogs, read long pages in parts, edit fields, and upload or download files for the current task. With send approval on, an agent cannot accept a dialog directly or answer a prompt without explicit text. A named identity can use a fixed exit (HTTP or SOCKS5).",
+          "zh": "网页右键菜单顶部固定「后退 / 前进 / 重新加载」，支持鼠标侧键。智能体可以应答网页对话框、分段读取长页面、编辑输入框，并为当前任务上传或下载文件。开启发送确认时，智能体不能直接确认对话框，也不能不写文字就应答输入提示。具名浏览器身份可以使用固定出口（HTTP 或 SOCKS5）。",
+          "tw": "網頁右鍵選單頂部固定「後退 / 前進 / 重新載入」，支援滑鼠側鍵。智慧體可以應答網頁對話方塊、分段讀取長頁面、編輯輸入框，併為當前任務上傳或下載檔案。開啟發送確認時，智慧體不能直接確認對話方塊，也不能不寫文字就應答輸入提示。具名瀏覽器身份可以使用固定出口（HTTP 或 SOCKS5）。",
+          "hk": "網頁右鍵菜單頂部固定「後退 / 前進 / 重新加載」，支持鼠標側鍵。智能體可以應答網頁對話框、分段讀取長頁面、編輯輸入框，併為當前任務上傳或下載文件。開啓發送確認時，智能體不能直接確認對話框，也不能不寫文字就應答輸入提示。具名瀏覽器身份可以使用固定出口（HTTP 或 SOCKS5）。"
+        },
+        {
+          "kind": "item",
+          "text": "The Agent page opens on a Progress overview, with tabs for items to handle, delegations, rules, usage, info and management. Fork with a chosen name, account and model; revert is under Progress. Hover an agent in a conversation to see its model, account and status. Personal assistants use the same page.",
+          "zh": "智能体页以「进展」总览打开，另有要处理、委托、规则、用量、信息、管理标签。分叉时可选名字、账号和模型，回退在「进展」里。在对话中悬停智能体可查看它的模型、账号和状态。个人助理也使用同一页面。",
+          "tw": "智慧體頁以「進展」總覽開啟，另有要處理、委託、規則、用量、資訊、管理標籤。分叉時可選名字、帳號和模型，回退在「進展」裡。在對話中懸停智慧體可檢視它的模型、帳號和狀態。個人助理也使用同一頁面。",
+          "hk": "智能體頁以「進展」總覽打開，另有要處理、委託、規則、用量、信息、管理標籤。分叉時可選名字、帳號和模型，回退在「進展」裏。在對話中懸停智能體可查看它的模型、帳號和狀態。個人助理也使用同一頁面。"
+        },
+        {
+          "kind": "item",
+          "text": "\"Profile\" is now called \"Account\". Switch accounts from the composer, where an unusable account says why. Order or hide models per account, and preview before archiving or deleting an account. The tray has Fixed, Auto-hide and Off modes, and tapping Alt shows keyboard shortcuts.",
+          "zh": "「Profile」改名为「账号」。可在输入框切换账号，不能用的账号会说明原因；可按账号排序或隐藏模型，归档或删除账号前先预览。托盘分为固定、自动隐藏、关闭三档；轻点 Alt 显示快捷键。",
+          "tw": "「Profile」改名為「帳號」。可在輸入框切換帳號，不能用的帳號會說明原因；可按帳號排序或隱藏模型，歸檔或刪除帳號前先預覽。托盤分為固定、自動隱藏、關閉三檔；輕點 Alt 顯示快捷鍵。",
+          "hk": "「Profile」改名為「帳號」。可在輸入框切換帳號，不能用的帳號會説明原因；可按帳號排序或隱藏模型，歸檔或刪除帳號前先預覽。托盤分為固定、自動隱藏、關閉三檔；輕點 Alt 顯示快捷鍵。"
+        },
+        {
+          "kind": "item",
+          "text": "Every Settings page has its own row in the sidebar, and single on/off options use switches. Two hosts of yours can be connected in one step. On supported hosts, maintenance mode pauses agents, upgrades the backend and shows each step, and Agent programs (formerly Runtimes) explains why a runtime is kept before cleaning up.",
+          "zh": "设置左栏每页单独一行，单个开关选项统一使用滑块开关。你自己的两台主机可以一步互通。在支持的主机上，维护模式会暂停智能体、升级后端并显示每一步；「智能体程序」（原「运行时」）清理前会说明保留某个运行时的原因。",
+          "tw": "設定左欄每頁單獨一行，單個開關選項統一使用滑塊開關。你自己的兩臺主機可以一步互通。在支援的主機上，維護模式會暫停智慧體、升級後端並顯示每一步；「智慧體程式」（原「執行時」）清理前會說明保留某個執行時的原因。",
+          "hk": "設定左欄每頁單獨一行，單個開關選項統一使用滑塊開關。你自己的兩台主機可以一步互通。在支持的主機上，維護模式會暫停智能體、升級後端並顯示每一步；「智能體程序」（原「運行時」）清理前會説明保留某個運行時的原因。"
+        },
+        {
+          "kind": "item",
+          "text": "Crash reports are not uploaded, and freeze and performance records stay on this device. Desktop builds are available for Windows x64, Linux x64 and macOS (Apple silicon and Intel). The backend runs on Windows x64 and Linux x64; on macOS, connect to a remote host.",
+          "zh": "崩溃报告不会上传，卡顿与性能记录只保存在本机。桌面端提供 Windows x64、Linux x64 和 macOS（Apple 芯片与 Intel）版本。后端支持 Windows x64 和 Linux x64；在 macOS 上请连接远程主机。",
+          "tw": "崩潰報告不會上傳，卡頓與效能記錄只儲存在本機。桌面端提供 Windows x64、Linux x64 和 macOS（Apple 晶片與 Intel）版本。後端支援 Windows x64 和 Linux x64；在 macOS 上請連線遠端主機。",
+          "hk": "崩潰報告不會上傳，卡頓與性能記錄只保存在本機。桌面端提供 Windows x64、Linux x64 和 macOS（Apple 芯片與 Intel）版本。後端支持 Windows x64 和 Linux x64；在 macOS 上請連接遠程主機。"
+        }
+      ]
+    },
+    {
+      "version": "0.2.12",
+      "title": "Beautiful World",
+      "blocks": [
+        {
+          "kind": "item",
+          "text": "In-page navigation no longer disables the browser module. If an agent cannot open a tab, the result distinguishes an unavailable browser, a cancelled action and an unsupported operation.",
+          "zh": "修复页内导航导致浏览器模块被误判为关闭的问题。智能体无法打开标签页时，可区分浏览器不可用、操作取消和不支持的操作。",
+          "tw": "修復頁內導航導致瀏覽器模組被誤判為關閉的問題。智慧體無法開啟分頁時，可區分瀏覽器不可用、操作取消和不支援的操作。",
+          "hk": "修復頁內導航導致瀏覽器模塊被誤判為關閉的問題。智能體無法打開標籤頁時，可區分瀏覽器不可用、操作取消和不支持的操作。"
+        },
+        {
+          "kind": "item",
+          "text": "Open an individual message in a separate window. Replies continue to update as they arrive.",
+          "zh": "可将单条消息放入独立浮窗，回复生成时浮窗同步更新。",
+          "tw": "可將單條訊息放入獨立浮窗，回覆生成時浮窗同步更新。",
+          "hk": "可將單條消息放入獨立浮窗，回覆生成時浮窗同步更新。"
+        },
+        {
+          "kind": "item",
+          "text": "The main window automatically reloads after a renderer crash, at most twice per minute. Further crashes show a recovery page. GPU process failures and unresponsive processes are recorded for diagnostics.",
+          "zh": "主窗口渲染进程崩溃后会自动重载，每分钟最多两次。再次崩溃时显示恢复页。诊断日志会记录 GPU 进程异常和进程无响应事件。",
+          "tw": "主視窗渲染行程崩潰後會自動重新載入，每分鐘最多兩次。再次崩潰時顯示恢復頁。診斷記錄會記錄 GPU 行程異常和行程無響應事件。",
+          "hk": "主窗口渲染進程崩潰後會自動重載，每分鐘最多兩次。再次崩潰時顯示恢復頁。診斷日誌會記錄 GPU 進程異常和進程無響應事件。"
+        },
+        {
+          "kind": "item",
+          "text": "On macOS, connect to a remote Windows or Linux host for this release. The updated local backend and Native runtime are available only on Windows x64 and Linux x64.",
+          "zh": "本版 macOS 客户端请连接远程 Windows 或 Linux 主机。新版后端和 Native 运行时仅提供 Windows x64 和 Linux x64 构建。",
+          "tw": "本版 macOS 客戶端請連線遠端 Windows 或 Linux 主機。新版後端和 Native 執行時僅提供 Windows x64 和 Linux x64 構建。",
+          "hk": "本版 macOS 客户端請連接遠程 Windows 或 Linux 主機。新版後端和 Native 運行時僅提供 Windows x64 和 Linux x64 構建。"
+        }
+      ]
+    },
+    {
       "version": "0.2.11",
       "title": "Beautiful World",
       "date": "2026-12-03",

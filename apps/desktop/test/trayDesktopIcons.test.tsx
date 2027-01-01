@@ -63,7 +63,7 @@ import { undoShelfToast, useShelfToast } from "../src/renderer/src/lib/shelves";
 const { HomeDock } = await import("../src/renderer/src/modules/home/Dock");
 
 const agent = (key: string): HomePin => ({ hostId: "local", kind: "agent", key, title: key.toUpperCase() });
-const row = (key: string) => ({ hostId: "local", key, id: key, name: key.toUpperCase(), session: { cutexSessionId: key, displayName: key.toUpperCase(), note: null } });
+const row = (key: string) => ({ hostId: "local", key, id: key, name: key.toUpperCase(), session: { cutexSessionId: key, displayName: key.toUpperCase(), note: null, lifecycle: "active", runtime: { status: "online", activeTurnId: null } } });
 const keysOf = (pins: readonly HomePin[]) => pins.map((p) => p.key);
 const doc = () => home.state.doc as HomeDoc;
 
@@ -150,10 +150,13 @@ describe("dragging a tray avatar onto the desktop", () => {
 describe("放到桌面 on the avatar's menu (the keyboard way)", () => {
   it("puts its icon on the desktop (the pins are copied in first, once); 撤销 takes it away; the tray is unchanged", async () => {
     // Before the split the pinned avatars show on the desktop: already there.
-    const onE = menuOf("E").find((m) => m.label === "home.desk.onDesk");
-    expect(onE?.disabled).toBe(true);
+    const existing = menuOf("E").map((item) => item?.label);
+    expect(existing).not.toContain("home.desk.drop");
+    expect(existing).toContain("menu.stop");
+    expect(existing).toContain("menu.restart");
+    expect(existing).not.toContain("home.pinShared");
     const put = menuOf("M").find((m) => m.label === "home.desk.drop")!;
-    expect(put.disabled).toBe(false);
+    expect(put.disabled).toBeFalsy();
     await act(async () => put.onSelect!());
     expect(keysOf(deskIconsOf(doc()))).toEqual(["e", "x", "m"]);
     expect(keysOf(pinsOf(doc()))).toEqual(["e", "x"]);

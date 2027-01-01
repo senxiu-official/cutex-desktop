@@ -1,20 +1,21 @@
 import { isImeComposing } from "../lib/ime";
+import { Icon } from "@cutex-desktop/ui-icons";
 // The SSH question dialog (key passphrase, password, keyboard-interactive, unknown host key): one
 // question at a time, oldest first, from any host / operation (lib/sshPrompts.ts).
 import { useState } from "react";
-import { KeyRound, ShieldAlert } from "lucide-react";
 import { useI18n, type MessageKey } from "../i18n";
 import { answerSshPrompt, useSshPrompts } from "../lib/sshPrompts";
 import type { SshPromptView } from "../../../shared/sshPrompt";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
 
 export function SshPromptDialog() {
   const prompts = useSshPrompts();
   const first = prompts[0];
   if (!first) return null;
   return (
-    <div className="fixed inset-0 z-[151] flex items-start justify-center bg-black/30 pt-[18vh]">
+    <div {...dialogScrim({ layer: 151 })}>
       {/* role: Esc anywhere else stops the running turn unless a dialog is open (lib/escInterrupt). */}
-      <div role="dialog" aria-modal="true" className="w-[28rem] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-surface p-4 shadow-2xl">
+      <div role="dialog" aria-modal="true" className={dialogPanel({ width: null, className: "w-[28rem] p-4" })}>
         <PromptBody key={first.id} prompt={first} more={prompts.length - 1} />
       </div>
     </div>
@@ -38,7 +39,7 @@ function PromptBody({ prompt, more }: { prompt: SshPromptView; more: number }) {
     return (
       <div onKeyDown={(e) => !isImeComposing(e) && (e.key === "Escape" && done(null))}>
         <div className="mb-3 flex items-center gap-2 text-sm font-medium">
-          <ShieldAlert size={16} className="shrink-0 text-warn" />
+          <Icon name="insecure" size="md" className="shrink-0 text-warn" />
           <span className="min-w-0 break-words">{title}</span>
         </div>
         {hostKey && prompt.fingerprint && (
@@ -81,7 +82,7 @@ function PromptBody({ prompt, more }: { prompt: SshPromptView; more: number }) {
       }}
     >
       <div className="mb-3 flex items-center gap-2 text-sm font-medium">
-        <KeyRound size={16} className="shrink-0 text-muted" />
+        <Icon name="credential" size="md" className="shrink-0 text-muted" />
         <span className="min-w-0 break-words">{title}</span>
       </div>
       {message}

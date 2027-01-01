@@ -11,7 +11,9 @@ import { lateAnswerOf, peerStateKey, remoteSyncKey, requesterPeer } from "../lib
 import { delegationApi } from "../lib/delegationStore";
 import { singleLine } from "../lib/peerText";
 import { services } from "../modules/app";
-import { Markdown } from "./Markdown";
+import { DelegationMarkdown } from "./DelegationMarkdown";
+import { useDelegationTextSource } from "../lib/delegationTextSource";
+import { DelegationLimitLine } from "./PeerLimitLine";
 import { ClaimedCaps } from "./PeerParty";
 import { CrossHostReceipt } from "./CrossHostReceipt";
 import { useCrossHost } from "../lib/useCrossHost";
@@ -21,6 +23,8 @@ function LateAnswer({ d, label, hostId }: { d: AskSummary; label: string; hostId
   const late = lateAnswerOf(d);
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  // The handler's words: a late answer comes from a paired host, so this is null there and its links stay inert.
+  const source = useDelegationTextSource(d, hostId, "handler");
   if (!late) return null;
   const id = late.artifactId ?? null;
   const open = async () => {
@@ -43,8 +47,8 @@ function LateAnswer({ d, label, hostId }: { d: AskSummary; label: string; hostId
       <div className="mb-0.5 text-caption/[inherit] text-subtle" title={t("delegation.peer.lateAnswerHint", { label })}>
         {t("delegation.peer.lateAnswer")}
       </div>
-      {text === null && late.preview && <div className="selectable text-ui/[inherit] whitespace-pre-wrap text-muted">{late.preview}</div>}
-      {text !== null && <Markdown text={text} streaming={false} />}
+      {text === null && late.preview && <div className="selectable text-ui/[inherit] text-muted"><DelegationMarkdown text={late.preview} preview source={source} /></div>}
+      {text !== null && <DelegationMarkdown text={text} source={source} />}
       <div className="mt-0.5 text-caption/[inherit] text-subtle">{t("delegation.peer.lateAnswerHint", { label })}</div>
       {id && text === null && (
         <button onClick={() => void open()} className="mt-1 text-accent hover:underline">
@@ -57,7 +61,12 @@ function LateAnswer({ d, label, hostId }: { d: AskSummary; label: string; hostId
 }
 
 /** `hostId`: the host whose record `d` is (the late answer's artifact lives there). */
-export function DelegationPeerSection({ d, hostId, detail = false }: { d: AskSummary; hostId: string; detail?: boolean }) {
+export function DelegationPeerSection({ d, hostId, detail = false, compact }: { d: AskSummary; hostId: string; detail?: boolean; compact?: boolean }) {
+  if (compact) return <DelegationLimitLine d={d} hostId={hostId} />;
+  return <PeerDetailSection d={d} hostId={hostId} detail={detail} />;
+}
+
+function PeerDetailSection({ d, hostId, detail }: { d: AskSummary; hostId: string; detail: boolean }) {
   const { t } = useI18n();
   const peer = requesterPeer(d.requester);
   const remote = d.remote ?? null;
@@ -84,7 +93,7 @@ export function DelegationPeerSection({ d, hostId, detail = false }: { d: AskSum
           {t(`delegation.peer.sync.${sync}` as MessageKey, { label, state: remote?.syncState ?? "" })}
         </div>
       )}
-      {err && <div className="truncate text-caption/[inherit] text-subtle" title={err}>{err}</div>}
+      {remote && <DelegationLimitLine d={d} hostId={hostId} diagnostic={err} />}
       {remoteExec && <div className="text-caption/[inherit] text-subtle">{t("delegation.peer.remoteState", { state: [stateWord(remoteExec), remoteHold ? stateWord(remoteHold) : null].filter(Boolean).join(" · ") })}</div>}
       {peer && <ClaimedCaps caps={peer.claimedCaps} />}
       {d.resultUndeliverable && <div className="text-xs text-danger">{t("delegation.peer.resultUndeliverable", { label })}</div>}

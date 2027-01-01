@@ -1,5 +1,5 @@
-import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { isImeComposing } from "../lib/ime";
 import { Popover } from "./Menu";
 import { SettingsGroup } from "./settings/Form";
@@ -7,14 +7,21 @@ import { EntityIcon, EntityMention } from "./EntityIcon";
 import { entityIconSlot, type EntityRef } from "../lib/entityIcon";
 import { useProjectIcons } from "../lib/projectIconSync";
 import { useStaggeredCount } from "../lib/useStagger";
+import { menuRow } from "../lib/menuRow";
 
 /** `detail`: a quiet second text at the row's end (e.g. an agent's project in the 当前与最近 group).
  * `hiddenUntilSearch`: listed only once something is typed (quick chats in agent pickers).
  * `entity`: the agent / project / Profile the row names, drawn as its icon before the label (and in the trigger).
  * `groupEntity`: what the group names (a project), its icon before the group's header. */
-export type SearchablePickerOption = { value: string; label: string; group: string; searchText?: string; disabled?: boolean; detail?: string; hiddenUntilSearch?: boolean; entity?: EntityRef | null; groupEntity?: EntityRef | null };
+export type SearchablePickerOption = { value: string; label: string; title?: string; group: string; searchText?: string; disabled?: boolean; /** Why it is disabled: the row's hover (a disabled button gets no hover, so its wrapper carries it). */ disabledReason?: string; detail?: string; hiddenUntilSearch?: boolean; entity?: EntityRef | null; groupEntity?: EntityRef | null;
+  /** The object `detail` names (an agent's project): its icon before the detail text, which stays the searched words. */
+  detailEntity?: EntityRef | null;
+  /** An action row (「新项目…」): shown whatever is typed, so it stays at the top while filtering. */
+  pinned?: boolean;
+  /** A plain icon (＋) in the entity icon slot, for a row that names no entity. */
+  icon?: ReactNode };
 const searchable = (value: string) => value.normalize("NFKC").toLocaleLowerCase();
-const FIELD = "rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus:border-accent focus-visible:ring-2 focus-visible:ring-accent/30 disabled:opacity-50";
+import { SEARCH_FIELD as FIELD } from "../lib/searchField";
 
 /** Content only: the enclosing Popover or MenuFlyout owns positioning (and, without `onDismiss`, dismissal).
  * WAI-ARIA: the search field is an editable combobox (it keeps focus: aria-activedescendant names the active
@@ -42,7 +49,7 @@ export function SearchablePickerBody({ options, onPick, placeholder, emptyLabel,
   const listId = listboxId ?? `${id}-options`;
   const filtered = useMemo(() => {
     const term = searchable(query.trim());
-    return term ? options.filter(option => searchable(`${option.label}\n${option.group}\n${option.searchText ?? ""}`).includes(term)) : options.filter(option => !option.hiddenUntilSearch);
+    return term ? options.filter(option => option.pinned || searchable(`${option.label}\n${option.group}\n${option.searchText ?? ""}`).includes(term)) : options.filter(option => !option.hiddenUntilSearch);
   }, [options, query]);
   const hidden = query.trim() ? 0 : options.filter(option => option.hiddenUntilSearch).length;
   const enabled = filtered.filter(option => !option.disabled);
@@ -140,19 +147,20 @@ const PickerRow = memo(function PickerRow({ option, id, rows, active, chosen, ic
   /** 0 = no option of the list has an icon. */
   iconSlot: number; showIcon: boolean; onActive(value: string): void; onPick(value: string): void;
 }) {
-  const check = chosen ? <Check size={14} className="shrink-0 text-accent" aria-hidden /> : null;
-  return <button type="button" role="option" id={id} data-value={option.value} disabled={option.disabled} aria-disabled={option.disabled || undefined}
+  const check = chosen ? <Icon name="checked" className="shrink-0 text-accent" /> : null;
+  const row = <button type="button" role="option" id={id} title={option.title} data-value={option.value} disabled={option.disabled} aria-disabled={option.disabled || undefined} aria-description={option.disabled ? option.disabledReason : undefined}
     aria-selected={chosen ?? active}
     ref={node => { if (node) rows.current.set(option.value, node); else rows.current.delete(option.value); }}
     onFocus={() => onActive(option.value)}
     onClick={() => { if (!option.disabled) onPick(option.value); }}
-    className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-sm outline-none hover:bg-surface-2 focus:bg-surface-2 disabled:opacity-40 disabled:hover:bg-transparent ${active ? "bg-surface-2" : ""}`}>
+    className={`${menuRow({ active, hover: true, press: false, block: true })} focus:bg-surface-2`}>
     {iconSlot
-      ? <span className="flex min-w-0 items-center gap-2">{option.entity && showIcon ? <EntityIcon entity={option.entity} slot={iconSlot} /> : <span className="shrink-0" style={{ width: iconSlot, height: 16 }} aria-hidden />}<span className="min-w-0 flex-1 truncate">{option.label}</span>{option.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-subtle">{option.detail}</span>}{check}</span>
+      ? <span className="flex min-w-0 items-center gap-2">{option.entity && showIcon ? <EntityIcon entity={option.entity} slot={iconSlot} /> : option.icon ? <span className="flex shrink-0 items-center justify-center text-subtle" style={{ width: Math.max(iconSlot, 16), height: 16 }} aria-hidden>{option.icon}</span> : <span className="shrink-0" style={{ width: iconSlot, height: 16 }} aria-hidden />}<span className="min-w-0 flex-1 truncate">{option.label}</span>{option.detail && <Detail option={option} />}{check}</span>
       : option.detail || check
       ? <span className="flex min-w-0 items-baseline gap-2"><span className="min-w-0 flex-1 truncate">{option.label}</span>{option.detail && <span className="max-w-[45%] shrink-0 truncate text-xs text-subtle">{option.detail}</span>}{check}</span>
       : <span className="block truncate">{option.label}</span>}
   </button>;
+  return option.disabled && option.disabledReason ? <span className="block [&>button]:pointer-events-none" data-tip={option.disabledReason} data-option-disabled-reason="">{row}</span> : row;
 });
 
 export function SearchableSelect({ value, options, onChange, placeholder, emptyLabel, label, disabled, width = "w-56", triggerText, triggerClassName, hiddenNote }: {
@@ -163,11 +171,22 @@ export function SearchableSelect({ value, options, onChange, placeholder, emptyL
   const selected = options.find(option => option.value === value);
   const text = selected?.label ?? triggerText ?? placeholder;
   const listboxId = useId();
-  return <Popover disabled={disabled} triggerLabel={label} triggerTitle={text} width={width}
+  return <Popover disabled={disabled} triggerLabel={label} triggerTitle={text} width={width} panelScrolls
     triggerProps={{ role: "combobox", "aria-haspopup": "listbox", "aria-controls": listboxId }}
     triggerClassName={triggerClassName ?? `flex items-center justify-between gap-2 ${width} ${FIELD}`}
-    trigger={<><span className="inline-flex min-w-0 items-center gap-1.5 align-middle">{selected?.entity && <EntityIcon entity={selected.entity} />}<span className="min-w-0 truncate">{text}</span></span><ChevronDown size={14} className="shrink-0 text-subtle" /></>}>
+    trigger={<><span className="inline-flex min-w-0 items-center gap-1.5 align-middle">{selected?.entity && <EntityIcon entity={selected.entity} />}<span className="min-w-0 truncate">{text}</span></span><Icon name="expand" className="shrink-0 text-subtle" /></>}>
     {(_close, dismiss) => <SearchablePickerBody options={options} placeholder={placeholder} emptyLabel={emptyLabel} label={label} listboxId={listboxId}
       hiddenNote={hiddenNote} onDismiss={dismiss} onPick={next => { onChange(next); dismiss(); }} />}
   </Popover>;
+}
+
+/** A row's quiet second text; a named object (`detailEntity`) keeps its own icon before it (docs/ui/identity.md B4). */
+function Detail({ option }: { option: SearchablePickerOption }) {
+  if (!option.detailEntity) return <span className="max-w-[45%] shrink-0 truncate text-xs text-subtle">{option.detail}</span>;
+  return (
+    <span className="flex max-w-[45%] min-w-0 shrink-0 items-center gap-1 text-xs text-subtle" data-picker-detail-entity={option.detailEntity.kind}>
+      <EntityIcon entity={option.detailEntity} />
+      <span className="min-w-0 truncate">{option.detail}</span>
+    </span>
+  );
 }

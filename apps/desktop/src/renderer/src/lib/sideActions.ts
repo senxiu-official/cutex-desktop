@@ -26,7 +26,7 @@ import {
   type SideCard,
   type SidePage,
 } from "./sideLayout";
-import { flashCard, setFocusedCard, setMode, updateLayout, useSide, type SideMode } from "./sideLayoutStore";
+import { flashCard, setFocusedCard, setMode, shelfDropKeys, shelfDropSnapshot, undoShelfDrop, updateLayout, useSide, type SideMode } from "./sideLayoutStore";
 import { laneClickAction, type LaneClickAction } from "./sideLaneClick";
 import { exitFullscreen, toggleFullscreen } from "./panelFull";
 import { getUiPrefs, setUiPref } from "./prefs";
@@ -219,10 +219,39 @@ export function pinnedFromFloatNow(): boolean {
 // A close that would end something (components' `closeConfirm`, e.g. a running terminal) is
 // confirmed in place, click-twice style (lib/armedConfirm.ts): the card × / menu item arms first and
 // shows the warnings, the second click closes. Callers ask `…CloseWarnings` before calling the close.
+// A close that ends nothing (Shelf close audit 2026-12-21; owner's rule: confirm only the irreversible) is not confirmed:
+// its toast offers 撤销 for 7 s, which puts the tabs back where they were with their state.
+
+/**
+ * Closes `ids` (lib/sideServices closeSideInstances: off the Shelf at once, clean-ups after). When every one of them is
+ * in the live layout and its component has nothing to end or hide (no `onClose` / `hideOnClose`), the toast offers
+ * 撤销 (lib/sideLayoutStore undoShelfDrop: the arrangement from before, the closed tabs' state as it was; not once the
+ * layout changed since). `then`: runs after the close, before the toast's arrangement is taken.
+ */
+function closeOffering(ids: readonly string[], opts: { removePage?: boolean } = {}, then?: () => void): void {
+  const s = useSide.getState();
+  const registry = sideRegistry();
+  const undoable = ids.length > 0 && ids.every((id) => {
+    const inst = s.layout.instances[id];
+    const item = inst && registry.get(inst.kind)?.item;
+    return !!item && !item.onClose && !item.hideOnClose;
+  });
+  const first = ids[0] && s.layout.instances[ids[0]];
+  const name = ids.length === 1 && first ? s.tabInfo[ids[0]!]?.title || translate(registry.get(first.kind)?.item.titleKey ?? "pane.page") : "";
+  const before = undoable ? shelfDropSnapshot(null) : null;
+  void closeSideInstances(ids, opts).then(() => {
+    then?.();
+    if (!before) return;
+    const after = shelfDropKeys(before);
+    showShelfToast(ids.length === 1 ? translate("side.closedUndo", { name }) : translate("side.closedUndoN", { n: ids.length }), () => {
+      if (!undoShelfDrop(before, after)) showShelfToast(translate("shelf.toast.dropUndoStale"));
+    });
+  });
+}
 
 /** A tab's ×: no confirm (same as today's single close; its menu item names what closing ends). */
 export function closeTab(id: string): void {
-  void closeSideInstances([id]);
+  closeOffering([id]);
 }
 
 export function cardName(card: SideCard): string {
@@ -287,7 +316,7 @@ export const joinWarnings = (lines: readonly string[]): string => lines.join(" �
 /** Card × (confirmed in place by the caller when `cardCloseWarnings` is non-empty). */
 export function closeCard(cardId: string): void {
   const ids = cardTargets(cardId);
-  if (ids.length) void closeSideInstances(ids);
+  if (ids.length) closeOffering(ids);
 }
 
 /** 关闭页 (confirmed in place by the caller when `pageCloseWarnings` is non-empty); an empty page just goes. */
@@ -301,7 +330,7 @@ export function closePage(pageId: string): void {
   }
   const ids = pageTargets(pageId);
   const preview = ids.length > 0 && ids.every((id) => !!EMPTY_PREVIEW_LAUNCHERS[s.layout.instances[id]?.kind ?? ""]);
-  if (ids.length) void closeSideInstances(ids, { removePage: true }).then(() => {
+  if (ids.length) closeOffering(ids, { removePage: true }, () => {
     if (preview) updateLayout((l) => dropEmptyPage(l, pageId));
   });
 }
@@ -309,7 +338,7 @@ export function closePage(pageId: string): void {
 /** 关闭其他 (confirmed in place by the caller when `otherTabsCloseWarnings` is non-empty). */
 export function closeOtherTabs(id: string): void {
   const ids = otherTabTargets(id);
-  if (ids.length) void closeSideInstances(ids);
+  if (ids.length) closeOffering(ids);
 }
 
 /** The page in view for the current agent (title bar actions). */

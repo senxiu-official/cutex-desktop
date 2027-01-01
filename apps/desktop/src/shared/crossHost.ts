@@ -19,6 +19,16 @@ export const RECEIPT_REASONS = [
 ] as const;
 export type ReceiptReason = (typeof RECEIPT_REASONS)[number];
 
+/**
+ * cutex R6: which setting stopped a refused or held call — `side` (source / destination), the host it is on (its name),
+ * and the switch (e.g. `inbound.assumedCaps`). Absent on an older host: nothing is inferred then.
+ */
+export interface ReceiptBlocker {
+  side: "source" | "destination" | (string & {});
+  host: string;
+  switch: string;
+}
+
 export interface CrossHost {
   direction: "inbound" | "outbound";
   peer: { instanceId: string; label: string };
@@ -26,7 +36,18 @@ export interface CrossHost {
     state: ReceiptState | (string & {});
     reason: ReceiptReason | (string & {}) | null;
     confirmedAt: string | null;
+    blocker?: ReceiptBlocker;
   };
+}
+
+/** A receipt's `blocker`, or null when absent or malformed. */
+export function asBlocker(raw: unknown): ReceiptBlocker | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const b = raw as { side?: unknown; host?: unknown; switch?: unknown };
+  const side = text(b.side, 32);
+  const sw = text(b.switch, 64);
+  if (!side || !sw || !/^[A-Za-z][A-Za-z0-9_.]*$/.test(sw)) return null;
+  return { side, host: text(b.host, 128) ?? "", switch: sw };
 }
 
 /** A cutex instance id (`ci-` + 32 hex). */
@@ -40,15 +61,16 @@ export function asCrossHost(raw: unknown): CrossHost | null {
   const o = raw as { direction?: unknown; peer?: unknown; receipt?: unknown };
   if (o.direction !== "inbound" && o.direction !== "outbound") return null;
   const peer = (o.peer && typeof o.peer === "object" ? o.peer : {}) as { instanceId?: unknown; label?: unknown };
-  const receipt = (o.receipt && typeof o.receipt === "object" ? o.receipt : null) as { state?: unknown; reason?: unknown; confirmedAt?: unknown } | null;
+  const receipt = (o.receipt && typeof o.receipt === "object" ? o.receipt : null) as { state?: unknown; reason?: unknown; confirmedAt?: unknown; blocker?: unknown } | null;
   if (typeof peer.instanceId !== "string" || !INSTANCE_ID.test(peer.instanceId) || !receipt) return null;
   const state = text(receipt.state, 64);
   if (!state) return null;
   const at = typeof receipt.confirmedAt === "string" && Number.isFinite(Date.parse(receipt.confirmedAt)) ? receipt.confirmedAt : null;
+  const blocker = asBlocker(receipt.blocker);
   return {
     direction: o.direction,
     peer: { instanceId: peer.instanceId, label: text(peer.label, 128) ?? "" },
-    receipt: { state, reason: text(receipt.reason, 64), confirmedAt: at },
+    receipt: { state, reason: text(receipt.reason, 64), confirmedAt: at, ...(blocker ? { blocker } : {}) },
   };
 }
 
@@ -57,7 +79,8 @@ export function sameCrossHost(a: CrossHost | null | undefined, b: CrossHost | nu
   if (a === b) return true;
   if (!a || !b) return false;
   return a.direction === b.direction && a.peer.instanceId === b.peer.instanceId && a.peer.label === b.peer.label
-    && a.receipt.state === b.receipt.state && a.receipt.reason === b.receipt.reason && a.receipt.confirmedAt === b.receipt.confirmedAt;
+    && a.receipt.state === b.receipt.state && a.receipt.reason === b.receipt.reason && a.receipt.confirmedAt === b.receipt.confirmedAt
+    && JSON.stringify(a.receipt.blocker ?? null) === JSON.stringify(b.receipt.blocker ?? null);
 }
 
 const RANK: Record<string, number> = { queuedAtSource: 0, outcomeUnknown: 0, deliveredToPeer: 1, accepted: 2, failed: 2 };

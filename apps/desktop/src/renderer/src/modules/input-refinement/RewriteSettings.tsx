@@ -8,8 +8,9 @@
 // (fallback / profiles vs featureFallback / featureProfiles), so neither is lost when a host gains or loses the
 // capability. Saved on this desktop, per host (IDs belong to their host).
 import { useEffect, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronRight, KeyRound, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
+import { rawIdTitle, useModelName } from "../../lib/modelDisplay";
 import type { ProfileItem } from "../../../../shared/ipc";
 import { FEATURE_PROFILES_FEATURE } from "../../../../shared/featureProfiles";
 import { TEXT_REWRITE_FEATURE, TEXT_REWRITE_MAX_PROFILES } from "../../../../shared/textRewrite";
@@ -22,6 +23,7 @@ import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targ
 import { useBindingLabel } from "../../lib/useKeybindings";
 import { useApp } from "../../store";
 import { AddButton, Button, EmptyState, ErrorNote, HintAction, IconButton, LinkRow, ListRow, Loading, Notice, Section, Segmented, Select, SettingRow, SubPageRow, Toggle } from "../../components/settings/Form";
+import { InPlaceList } from "../../components/settings/InPlaceList";
 import { INPUT_REFINEMENT_SECTION } from "../../lib/inputRefinementNav";
 import { EntityIcon } from "../../components/EntityIcon";
 import { hostRoute, setHostRoute, setPromptEnhanceEnabled, usePromptEnhancePrefs } from "./rewrite";
@@ -52,6 +54,9 @@ function OrderList({ ids, max, choices, addLabel, onChange, testId, rowAttr, mis
   rowAttr: "data-profile-id" | "data-feature-profile-id"; missingIcon(id: string): ReactNode;
 }) {
   const { t } = useI18n();
+  // A choice's model as it reads elsewhere ("Opus 5.5"; its profile's own names first), the raw id in the hover.
+  const modelName = useModelName();
+  const modelOf = (c: Choice) => (c.model ? modelName(c.model, null, c.id) || c.model : undefined);
   const byId = new Map((choices ?? []).map((c) => [c.id, c]));
   const move = (i: number, by: -1 | 1) => {
     const next = [...ids];
@@ -69,11 +74,11 @@ function OrderList({ ids, max, choices, addLabel, onChange, testId, rowAttr, mis
           <div key={id} className="flex min-h-7 items-center gap-1.5 rounded-md border border-border bg-surface px-2" {...{ [rowAttr]: id }}>
             <span className="w-4 shrink-0 text-right font-mono text-caption/[inherit] text-subtle">{i + 1}</span>
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">{c?.icon ?? missingIcon(id)}<span className="min-w-0 truncate">{c?.name ?? id}</span></span>
-            {c?.model && <span className="truncate text-caption/[inherit] text-subtle">{c.model}</span>}
+            {c?.model && <span className="truncate text-caption/[inherit] text-subtle" title={rawIdTitle(c.model, modelOf(c)!)}>{modelOf(c)}</span>}
             {choices && !c && <span className="text-caption/[inherit] text-warn-text">{t("input-refinement.settings.missingProfile")}</span>}
-            <IconButton label={t("input-refinement.settings.moveUp")} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={13} /></IconButton>
-            <IconButton label={t("input-refinement.settings.moveDown")} disabled={i === ids.length - 1} onClick={() => move(i, 1)}><ArrowDown size={13} /></IconButton>
-            <IconButton label={t("input-refinement.settings.remove")} onClick={() => onChange(ids.filter((x) => x !== id))}><X size={13} /></IconButton>
+            <IconButton label={t("input-refinement.settings.moveUp")} disabled={i === 0} onClick={() => move(i, -1)}><Icon name="send" /></IconButton>
+            <IconButton label={t("input-refinement.settings.moveDown")} disabled={i === ids.length - 1} onClick={() => move(i, 1)}><Icon name="moveDown" /></IconButton>
+            <IconButton label={t("input-refinement.settings.remove")} onClick={() => onChange(ids.filter((x) => x !== id))}><Icon name="close" /></IconButton>
           </div>
         );
       })}
@@ -81,7 +86,7 @@ function OrderList({ ids, max, choices, addLabel, onChange, testId, rowAttr, mis
         <Select<string>
           value=""
           label={addLabel}
-          options={[{ value: "", label: addLabel }, ...addable.map((c) => ({ value: c.id, label: c.model ? `${c.name} · ${c.model}` : c.name, ...(c.option ? { entity: c.option } : {}) }))]}
+          options={[{ value: "", label: addLabel }, ...addable.map((c) => ({ value: c.id, label: c.model ? `${c.name} · ${modelOf(c)}` : c.name, ...(c.option ? { entity: c.option } : {}) }))]}
           onChange={(v) => { if (v) onChange([...ids, v]); }}
         />
       )}
@@ -89,7 +94,7 @@ function OrderList({ ids, max, choices, addLabel, onChange, testId, rowAttr, mis
   );
 }
 
-const featureIcon = <KeyRound size={13} className="shrink-0 text-muted" aria-hidden />;
+const featureIcon = <Icon name="credential" className="shrink-0 text-muted" />;
 
 /** v1 hosts (no text-rewrite-v2): which Profiles the 提示词增强 call uses, saved on this desktop per host. */
 function RouteSection() {
@@ -262,16 +267,18 @@ function TemplatesSection() {
       {!list && !error && <Loading />}
       {list?.length === 0 && <EmptyState>{t("input-refinement.settings.templatesHint")}</EmptyState>}
       <div data-testid="input-refinement-templates">
-        {list?.map((tpl) => (
+        {list && list.length > 0 && <InPlaceList id="input-refinement.templates" items={list} basis={t("input-refinement.settings.order")} none={t("input-refinement.settings.templatesTitle")}
+          placeholder={t("input-refinement.settings.filter")} summary={t("input-refinement.settings.summary", { n: list.length })}
+          text={(tpl) => [templateName(t, tpl), tpl.builtIn ? t("input-refinement.settings.builtIn") : null, t(templateSummaryKey(tpl))]} row={(tpl) => (
           <ListRow key={tpl.id}
             title={<span className="inline-flex items-center gap-1.5" data-template-id={tpl.id}>{templateName(t, tpl)}{tpl.builtIn && <span className="rounded bg-surface-2 px-1 text-caption/[inherit] text-muted">{t("input-refinement.settings.builtIn")}</span>}</span>}
             detail={`${t(templateSummaryKey(tpl))} · ${summary(tpl)}`}
             actions={<>
               {tpl.builtIn && <Button onClick={() => copy(tpl)}>{t("input-refinement.settings.copy")}</Button>}
-              <IconButton label={t("input-refinement.settings.open")} onClick={() => open({ hostId, id: tpl.id })}><ChevronRight size={14} /></IconButton>
+              <IconButton label={t("input-refinement.settings.open")} onClick={() => open({ hostId, id: tpl.id })}><Icon name="collapsed" /></IconButton>
             </>}
           />
-        ))}
+        )} />}
       </div>
     </Section>
   );

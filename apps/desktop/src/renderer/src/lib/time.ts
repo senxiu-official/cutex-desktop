@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { AppLocale } from "../../../shared/locales";
 import { subscribeTick } from "./ticker";
 
+export { formatAbsolute } from "./dateText";
+
 type Locale = AppLocale;
 
 const LABELS: Record<Locale, { justNow: string; minAgo: (m: number) => string; yesterday: string }> = {
@@ -50,12 +52,6 @@ export function formatAt(unixSeconds: number, now: number): string {
   if (d.toDateString() === today.toDateString()) return clock;
   if (d.getFullYear() === today.getFullYear()) return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock}`;
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${clock}`;
-}
-
-/** Full local timestamp for tooltips: "2026-10-06 11:02:15". */
-export function formatAbsolute(unixSeconds: number): string {
-  const d = new Date(unixSeconds * 1000);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 /** Now (ms), re-rendering every second while `active` (live durations). */

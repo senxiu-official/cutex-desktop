@@ -309,10 +309,15 @@ describe("the tray's band and edge (owner 2026-10-21)", () => {
     expect(trayArrowStep("ArrowRight", true)).toBe(0);
   });
 
-  it("stored prefs: 托盘常驻 on, the bottom, two columns and one tray row by default; unknown values fall back", () => {
-    expect(DEFAULT_TRAY_PREFS).toEqual({ persistent: true, edge: "bottom", allowThreeColumns: false, twoRows: false });
+  it("stored prefs: no tray on a new install (托盘显示 关闭, owner 2026-12-14), the orb on, the bottom, two columns and one tray row by default; unknown values fall back", () => {
+    expect(DEFAULT_TRAY_PREFS).toEqual({ mode: "off", persistent: false, orb: true, edge: "bottom", allowThreeColumns: false, twoRows: false });
     expect(parseTrayPrefs(null)).toEqual(DEFAULT_TRAY_PREFS);
-    expect(parseTrayPrefs({ persistent: false, edge: "left" })).toEqual({ persistent: false, edge: "left", allowThreeColumns: false, twoRows: false });
+    expect(parseTrayPrefs({ persistent: false, edge: "left" })).toEqual({ mode: "auto", persistent: false, orb: true, edge: "left", allowThreeColumns: false, twoRows: false });
+    expect(parseTrayPrefs({ persistent: true })).toMatchObject({ mode: "fixed", persistent: true });
+    expect(parseTrayPrefs({ mode: "off", persistent: true })).toMatchObject({ mode: "off", persistent: false });
+    expect(parseTrayPrefs({ mode: "sideways" })).toMatchObject({ mode: "off" });
+    expect(parseTrayPrefs({}, true)).toMatchObject({ mode: "fixed", persistent: true });
+    expect(parseTrayPrefs({ orb: false })).toMatchObject({ orb: false });
     expect(parseTrayPrefs({ allowThreeColumns: true })).toEqual({ ...DEFAULT_TRAY_PREFS, allowThreeColumns: true });
     expect(parseTrayPrefs({ twoRows: true })).toEqual({ ...DEFAULT_TRAY_PREFS, twoRows: true });
     expect(parseTrayPrefs({ twoRows: "yes" })).toEqual(DEFAULT_TRAY_PREFS);

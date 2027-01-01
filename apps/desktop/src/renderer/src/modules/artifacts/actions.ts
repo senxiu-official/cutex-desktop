@@ -9,6 +9,7 @@ import { delegationOn, loadDelegationDetail, useDelegations } from "../../lib/de
 import { hostKey } from "../../lib/hostKeys";
 import { focusDelegation } from "../../lib/focusRequest";
 import { copyText } from "../../lib/menus";
+import { openInZoneEntry } from "../../lib/publicZone";
 import { artifactOriginOf, rememberArtifactOrigin } from "../../lib/artifactOrigins";
 import { agentHost, useApp } from "../../store";
 import { services } from "../app";
@@ -85,11 +86,13 @@ export function saveArtifactEntry(hostId: string, version: ArtifactVersion | nul
 /** The owner's menu rows for one artifact (library rows, the view's header). */
 export function artifactMenu(hostId: string, a: ArtifactSummary, open: SideOpen | null, version: ArtifactVersion | null = a.latest): MenuEntry[] {
   const latest = artifactRef(a.artifactId, "latest");
-  const pinned = artifactRef(a.artifactId, a.latestVersion);
+  const pinned = version && artifactRef(a.artifactId, version.version);
   return [
+    // 公共区 (owner 2026-12-05): the latest version, in the 公共区.
+    openInZoneEntry(() => openVersion(open, latest, a.name)),
     { label: translate("artifacts.openLatest"), onSelect: () => openVersion(open, latest, a.name) },
-    { label: translate("artifacts.openPinned", { n: a.latestVersion }), onSelect: () => openVersion(open, pinned, a.name) },
-    { label: translate("artifacts.copyLink"), onSelect: () => copyArtifactLink(pinned, a.name, hostId) },
+    version && pinned && { label: translate("artifacts.openPinned", { n: version.version }), onSelect: () => openVersion(open, pinned, a.name) },
+    pinned && { label: translate("artifacts.copyLink"), onSelect: () => copyArtifactLink(pinned, a.name, hostId) },
     saveArtifactEntry(hostId, version, a.scope),
     ...artifactSourceFileEntries(hostId, version),
     "separator",

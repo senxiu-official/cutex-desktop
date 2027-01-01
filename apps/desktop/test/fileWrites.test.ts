@@ -3,8 +3,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { rotateUpdateLog, UPDATE_LOG_MAX_BYTES, writeFileAtomic } from "../src/main/fileWrites";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { revealUpdateLog, rotateUpdateLog, updateLogPath, UPDATE_LOG_MAX_BYTES, writeFileAtomic } from "../src/main/fileWrites";
 import { nodeReleaseOps } from "../src/shared/releases";
 
 let dir = "";
@@ -50,6 +50,27 @@ describe("rotateUpdateLog", () => {
     expect(readdirSync(dir)).toEqual(["update.1.log"]);
     expect(readFileSync(join(dir, "update.1.log"), "utf8").startsWith("second")).toBe(true);
     expect(UPDATE_LOG_MAX_BYTES).toBe(2 * 1024 * 1024);
+  });
+});
+
+describe("revealUpdateLog", () => {
+  it("propagates both a resolved open error and a rejected folder operation", async () => {
+    const shell = { showItemInFolder: vi.fn(), openPath: vi.fn().mockResolvedValueOnce("no opener").mockRejectedValueOnce(Error("offline")) };
+    await expect(revealUpdateLog(dir, shell)).rejects.toThrow("no opener");
+    await expect(revealUpdateLog(dir, shell)).rejects.toThrow("offline");
+    expect(shell.showItemInFolder).not.toHaveBeenCalled();
+  });
+
+  it("selects the updater's log in user data or opens its folder before it exists", () => {
+    const shell = { showItemInFolder: vi.fn(), openPath: vi.fn().mockResolvedValue("") };
+    revealUpdateLog(dir, shell);
+    expect(shell.openPath).toHaveBeenCalledExactlyOnceWith(dir);
+    expect(shell.showItemInFolder).not.toHaveBeenCalled();
+
+    writeFileSync(updateLogPath(dir), "update failed");
+    revealUpdateLog(dir, shell);
+    expect(shell.showItemInFolder).toHaveBeenCalledExactlyOnceWith(join(dir, "update.log"));
+    expect(shell.openPath).toHaveBeenCalledTimes(1);
   });
 });
 

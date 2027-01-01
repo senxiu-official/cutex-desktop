@@ -11,7 +11,7 @@ export interface OverviewFold {
 }
 
 /** The section title: name, a quiet count, then (right) its buttons and the 「… →」 link. `fold`: the title folds it. */
-export function OverviewHeading({ title, count, link, onLink, fold, actions }: { title: string; count?: ReactNode; link?: string; onLink?(): void; fold?: OverviewFold; actions?: ReactNode }) {
+export function OverviewHeading({ title, count, link, onLink, fold, actions }: { title: ReactNode; count?: ReactNode; link?: string; onLink?(): void; fold?: OverviewFold; actions?: ReactNode }) {
   const { t } = useI18n();
   const label = fold ? (
     <button onClick={fold.toggle} aria-expanded={fold.open} title={t(fold.open ? "projects.overview.collapse" : "projects.overview.expand")} className="press flex min-w-0 items-center gap-1 rounded-sm text-left">
@@ -42,13 +42,17 @@ export function OverviewHeading({ title, count, link, onLink, fold, actions }: {
   );
 }
 
-/** The section's card. `maxHeight` (px): taller content scrolls inside it (the section stays one size). */
-export function OverviewCard({ children, tone, maxHeight }: { children: ReactNode; tone?: "warn"; maxHeight?: number }) {
+/**
+ * The section's card. `maxHeight` (px): taller content scrolls inside it (the section stays one size). `flat` (the agent
+ * page, owner 2026-12-22 「少边框」): no card — the title, the page's hairline between sections and space tell them apart.
+ */
+export function OverviewCard({ children, tone, maxHeight, flat = false }: { children: ReactNode; tone?: "warn"; maxHeight?: number; flat?: boolean }) {
+  const look = flat ? (tone === "warn" ? "rounded-lg bg-warn/5" : "") : `rounded-xl border px-1 py-1 ${tone === "warn" ? "border-warn/40 bg-warn/5" : "border-border bg-surface"}`;
   return (
     <div
-      className={`rounded-xl border px-1 py-1 ${tone === "warn" ? "border-warn/40 bg-warn/5" : "border-border bg-surface"} ${maxHeight ? "overflow-y-auto overscroll-contain" : ""}`}
+      className={`${look} ${maxHeight ? "overflow-y-auto overscroll-contain" : ""}`}
       style={maxHeight ? { maxHeight } : undefined}
-      data-overview-card=""
+      data-overview-card={flat ? "flat" : ""}
     >
       {children}
     </div>
@@ -70,11 +74,11 @@ export function OverviewFooter({ children, link, onLink }: { children: ReactNode
 }
 
 /** Title + card in one: what most sections are. */
-export function OverviewSection({ title, count, link, onLink, actions, maxHeight, tone, children, ...rest }: { title: string; count?: ReactNode; link?: string; onLink?(): void; actions?: ReactNode; maxHeight?: number; tone?: "warn"; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
+export function OverviewSection({ title, count, link, onLink, actions, maxHeight, tone, flat, children, ...rest }: { title: ReactNode; count?: ReactNode; link?: string; onLink?(): void; actions?: ReactNode; maxHeight?: number; tone?: "warn"; flat?: boolean; children: ReactNode } & { [data: `data-${string}`]: string | undefined }) {
   return (
-    <section {...rest}>
+    <section className={flat ? "[&>h3]:flex-wrap" : undefined} {...rest}>
       <OverviewHeading title={title} count={count} link={link} onLink={onLink} actions={actions} />
-      <OverviewCard tone={tone} maxHeight={maxHeight}>{children}</OverviewCard>
+      <OverviewCard tone={tone} maxHeight={maxHeight} flat={flat}>{children}</OverviewCard>
     </section>
   );
 }

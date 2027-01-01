@@ -7,6 +7,7 @@
 //   E1 (capture on submit, fill)               → BrowserPasswordService, on top of a BrowserPasswordStore
 //   notify-ui (secure store)                   → BrowserPasswordStore
 import type { BrowserWindow, Session } from "electron";
+import type { BrowserIdentityEgressBridge } from "../../../shared/browserEgress";
 import type {
   BrowserClearDataRequest, BrowserHistoryDelete, BrowserHistoryEntry, BrowserHistoryPage, BrowserHistoryQuery, BrowserIdentityColor,
   BrowserIdentityEvent, BrowserIdentityPrefs, BrowserIdentityState, BrowserIdentityStorage, BrowserIdentityView, BrowserPasswordPromptChoice,
@@ -135,6 +136,7 @@ export interface BrowserIdentitySyncService {
 }
 
 export interface BrowserIdentityServices {
+  egress?: BrowserIdentityEgressBridge;
   identities?: BrowserIdentityService;
   sync?: BrowserIdentitySyncService;
   history?: BrowserHistoryService;

@@ -1,5 +1,4 @@
-// Live thumbnails of background agent tabs (main's offscreen carrier, ~1 frame per second while the
-// app window is visible). Display only: a bounded JPEG data URL, never a guest, URL or credential.
+// Shared thumbnails for parked native tabs and the mock preview. Offscreen cards pull their own bounded JPEG.
 import { useSyncExternalStore } from "react";
 import { browserCacheKey } from "./browserCache";
 import { safeBrowserThumbnail } from "./browserState";
@@ -31,7 +30,8 @@ if (import.meta.env.DEV && typeof window !== "undefined")
     browserThumbnails.set(BROWSER_PREVIEW_BACKGROUND.hostId, BROWSER_PREVIEW_BACKGROUND.tabKey, (event as CustomEvent<unknown>).detail);
   });
 
+const noSubscription = () => () => {};
 export function useBrowserThumbnail(hostId: string | null, tabKey: string): string | undefined {
   const snapshot = () => hostId ? browserThumbnails.get(hostId, tabKey) : undefined;
-  return useSyncExternalStore(browserThumbnails.subscribe, snapshot, snapshot);
+  return useSyncExternalStore(hostId ? browserThumbnails.subscribe : noSubscription, snapshot, snapshot);
 }

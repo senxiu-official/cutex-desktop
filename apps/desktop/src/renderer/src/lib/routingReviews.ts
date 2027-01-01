@@ -5,7 +5,7 @@ import type { UpgradeAction, UpgradeApprovalRead } from "../../../shared/delegat
 import { bridge } from "../bridge";
 import { featuresOf, useApp } from "../store";
 import { canDecideApprovals } from "./approvals";
-import { hostAccessNow, hostAccessStore, useHostAccess } from "./hostAccess";
+import { accessAuthority, hostAccessNow, hostAccessStore, noteHostAccess, onHostAccessRead, useHostAccess } from "./hostAccess";
 import { hostApi } from "./hostLists";
 import { captureHostAction, onHostReset } from "./hostSwitch";
 import { isUpgradeApprovalRead } from "./delegationApprovalRead";
@@ -23,10 +23,44 @@ export function refreshRoutingReviews(): void {
   for (const listener of listeners) listener();
 }
 export function useRoutingRevision(): number { return useSyncExternalStore(subscribe, () => revision, () => 0); }
-onHostReset(refreshRoutingReviews);
-hostAccessStore.subscribe(refreshRoutingReviews);
-bridge.on("hostEvent", ({ envelope }) => {
-  if (envelope.cutex?.method === "cutex/delegation/routingApprovalChanged" || envelope.cutex?.method === "cutex/access/changed") refreshRoutingReviews();
+// Per host, what the approvals lists must do with what they show (review 7dc3e66ea P2/P4: one host's reset or a name
+// change emptied every host's cards and the reason being typed): `reset` — that host's connection was replaced or its
+// rights changed, drop its cards; `hold` — its rights are being re-read (cutex/access/changed), keep its cards but
+// disabled; `confirmed` — its rights were read again, a read that starts now may enable its cards again.
+export type RoutingScopeEvent = { kind: "reset" | "hold" | "confirmed"; host: string };
+const scopeListeners = new Set<(event: RoutingScopeEvent) => void>();
+export function onRoutingScope(listener: (event: RoutingScopeEvent) => void): () => void {
+  scopeListeners.add(listener);
+  return () => { scopeListeners.delete(listener); };
+}
+// Hosts whose rights are being re-read: 重试 reads their rights again too (review 04e10a217 F1: a failed re-read left
+// the cards held until the next reconnect).
+const heldHosts = new Set<string>();
+function scopeEvent(kind: RoutingScopeEvent["kind"], host: string): void {
+  if (kind === "hold") heldHosts.add(host); else heldHosts.delete(host);
+  for (const listener of scopeListeners) listener({ kind, host });
+  refreshRoutingReviews();
+}
+/** 重试 on the approvals lists: the lists again, and the rights of a host still waiting for them. */
+export function retryRoutingReads(): void {
+  for (const host of heldHosts) void hostApi(host).capabilities().then((caps) => noteHostAccess(host, caps), () => {});
+  refreshRoutingReviews();
+}
+onHostReset((host) => scopeEvent("reset", host));
+let authorities = new Map(Object.entries(hostAccessStore.get()).map(([host, access]) => [host, accessAuthority(access)]));
+hostAccessStore.subscribe(() => {
+  const next = new Map(Object.entries(hostAccessStore.get()).map(([host, access]) => [host, accessAuthority(access)]));
+  const changed = [...new Set([...authorities.keys(), ...next.keys()])].filter((host) => authorities.has(host) && authorities.get(host) !== next.get(host));
+  authorities = next;
+  for (const host of changed) scopeEvent("reset", host);
+});
+onHostAccessRead((host) => scopeEvent("confirmed", host));
+// The host's rights changed: main turns the stream's last frame (cutex/access/changed) into `accessChanged` (review
+// 04e10a217 B1: a real host never sends it as a hostEvent); the hostEvent form is kept for a host that does.
+bridge.on("accessChanged", ({ hostId }) => scopeEvent("hold", hostId));
+bridge.on("hostEvent", ({ hostId, envelope }) => {
+  if (envelope.cutex?.method === "cutex/access/changed") scopeEvent("hold", hostId);
+  else if (envelope.cutex?.method === "cutex/delegation/routingApprovalChanged") refreshRoutingReviews();
 });
 
 function authority(host: string): string { return JSON.stringify(hostAccessNow(host)); }
@@ -87,7 +121,8 @@ export function endRoutingWrite(host: string, project: string): void {
 }
 
 /** The current full record authorizes the write; references and compact rows never provide CAS. */
-export async function decideRoutingReviewOn(host: string, shown: UpgradeApprovalRead, decision: ApprovalDecision): Promise<void> {
+/** `agenda`: a routing field's choice, sent inside 批准 (project-agendas-v1); resolves with the host's result (`rawResult`). */
+export async function decideRoutingReviewOn(host: string, shown: UpgradeApprovalRead, decision: ApprovalDecision, agenda?: { agenda: string; expectedBindingRevision?: number }): Promise<unknown> {
   const entity = `approval:${shown.id}`, scope = routingActionScope(host, shown.projectId, entity);
   if (!beginRoutingWrite(host, shown.projectId, entity)) throw Error("routing_not_authorized");
   const current = captureHostAction(host), access = authority(host);
@@ -97,13 +132,15 @@ export async function decideRoutingReviewOn(host: string, shown: UpgradeApproval
     if (!current() || access !== authority(host) || !permitted(host)) throw Error("context_changed");
     if (latest.state !== "pending" || !latest.allowedActions[decision] || latest.revision !== shown.revision || latest.requestDigest !== shown.requestDigest ||
         latest.delegationRef.hostId !== shown.delegationRef.hostId || latest.delegationRef.id !== shown.delegationRef.id) throw Error("approval_changed");
-    action = { kind: "decision", actionId: crypto.randomUUID(), approvalId: latest.id, decision, expectedDigest: latest.requestDigest, expectedRevision: latest.revision, decisionNote: null };
+    action = { kind: "decision", actionId: crypto.randomUUID(), approvalId: latest.id, decision, expectedDigest: latest.requestDigest, expectedRevision: latest.revision, decisionNote: null,
+      ...(agenda && decision === "approve" ? { agenda: agenda.agenda, ...(agenda.expectedBindingRevision !== undefined ? { expectedBindingRevision: agenda.expectedBindingRevision } : {}) } : {}) };
     unresolved.set(scope, action);
     const result = await hostApi(host).delegationUpgradeAction(latest.projectId, action);
     if (!current() || access !== authority(host)) throw Error("context_changed");
     if (isConfirmedUpgradeResult(result, action)) unresolved.delete(scope, action.actionId);
     else if (isKnownNoneUpgradeResult(result, action)) { unresolved.delete(scope, action.actionId); throw Error("action_not_applied"); }
     else throw Error("outcome_unknown");
+    return result;
   } catch (error) {
     if (action && isUpgradePreconditionFailure(error)) unresolved.delete(scope, action.actionId);
     throw error;

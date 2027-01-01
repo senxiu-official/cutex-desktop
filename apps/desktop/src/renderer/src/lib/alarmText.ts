@@ -62,8 +62,15 @@ export function routingApprovalAlarm(text: string): RoutingApprovalAlarm | null 
   if (start < 0 || body.slice(MARKER.length, start).trim()) return null;
   const found = objectAt(body, start);
   if (!found) return null;
-  let raw: Record<string, unknown>;
-  try { raw = JSON.parse(found.json) as Record<string, unknown>; } catch { return null; }
+  let raw: unknown;
+  try { raw = JSON.parse(found.json); } catch { return null; }
+  return routingApprovalFromFields(raw, body.slice(found.end).trim());
+}
+
+/** The same review from its fields (the cutex.alarm.v1 view / ledger `details.notice`, kind routingApprovalRequest), else null. */
+export function routingApprovalFromFields(value: unknown, note = ""): RoutingApprovalAlarm | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
   const approvalId = str(raw.approvalId), delegationId = str(raw.delegationId), projectId = str(raw.projectId);
   const requester = party(raw.requester), target = party(raw.target);
   if (!approvalId || !delegationId || !projectId || !requester || !target) return null;
@@ -71,7 +78,7 @@ export function routingApprovalAlarm(text: string): RoutingApprovalAlarm | null 
     approvalId, delegationId, projectId, requester, target,
     revision: typeof raw.revision === "number" && Number.isSafeInteger(raw.revision) ? raw.revision : null,
     briefPreview: typeof raw.briefPreview === "string" ? raw.briefPreview.trim() : "",
-    note: body.slice(found.end).trim(),
+    note,
   };
 }
 

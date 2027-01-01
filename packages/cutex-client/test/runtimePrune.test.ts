@@ -26,3 +26,17 @@ it("never retries an uncertain deletion", async () => {
   expect(calls).toBe(1);
   client.dispose();
 });
+
+it("sends discardUndo only when asked, as true", async () => {
+  const bodies: unknown[] = [];
+  const client = new CutexClient({ baseUrl: "http://fixture.invalid", token: "owner" }, { fetch: async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ freedBytes: 0, results: [] });
+  } });
+  await client.pruneRuntimes(["a"], { discardUndo: true });
+  await client.pruneRuntimes(["a"], { discardUndo: false });
+  await client.pruneRuntimes(["a"]);
+  expect(bodies).toEqual([{ ids: ["a"], discardUndo: true }, { ids: ["a"] }, { ids: ["a"] }]);
+  expect(() => client.pruneRuntimes(["a"], { discardUndo: "yes" as unknown as boolean })).toThrow("boolean");
+  client.dispose();
+});

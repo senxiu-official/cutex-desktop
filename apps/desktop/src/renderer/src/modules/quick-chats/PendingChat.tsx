@@ -6,15 +6,15 @@
 // session (~1 s); messages typed meanwhile go out as soon as it exists. Multi-host (P1 step 2c): a
 // host picker (RFC ★ Q10 default, lib/useCreateHost) chooses where the chat is created; the profiles,
 // models, skills and quota under the input are that host's (TargetHostContext).
+import { modalitiesAllowImages } from "../../lib/modelModalities";
 import { isImeComposing } from "../../lib/ime";
 import { profileRuntimeAvailable } from "../../lib/profileKind";
 import { acpRuntimeAvailable, isAcpRuntime } from "../../lib/acpRuntimes";
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from "react";
-import { MessageSquarePlus, Target, X } from "lucide-react";
 import type { SkillMetadata, SkillsListResponse } from "@cutex-desktop/protocol/codex/v2";
 import type { ProfileItem, ProfileModelsView } from "../../../../shared/ipc";
-import type { DraftImage } from "../../../../shared/input";
-import { BUILTIN_THREAD_DEFAULTS, readNewThreadDefaults, type ClaudeLaunchMode, type LaunchOverrides, type LaunchPermissions } from "../../../../shared/launch";
+import { MAX_EXTRA_INPUTS, type DraftImage } from "../../../../shared/input";
+import { BUILTIN_THREAD_DEFAULTS, hostDefaultsKnown, readNewThreadDefaults, type ClaudeLaunchMode, type HostDefaultsStatus, type LaunchOverrides, type LaunchPermissions } from "../../../../shared/launch";
 import { useEnglishCatalog, useI18n, type MessageKey } from "../../i18n";
 import { bridge } from "../../bridge";
 import { zhCN } from "../../i18n/zh-CN";
@@ -22,6 +22,7 @@ import { appendToken } from "../../lib/composerTools";
 import { useImagePickBlocked } from "../../lib/remoteMode";
 import { onHostSwitch } from "../../lib/hostSwitch";
 import { imageFileToDataUrl } from "../../lib/images";
+import { pickHostImagesForDraft, useImageDraftSignal } from "../../lib/draftImagePicker";
 import { draftOffersGoal, draftSlashCommands, pendingSettingLocked } from "../../lib/pendingChat";
 import { claudeLaunchModes, shownClaudeMode } from "../../lib/newAgentClaude";
 import { LAUNCH_FOR_MODE, PERMISSION_MODES, permissionModeOfLaunch } from "@cutex-desktop/cutex-client/permissions";
@@ -120,10 +121,10 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   // The host the chat is created on; its daemon serves everything this page reads before that.
   const hostId = pending?.sessionId ? (pending.hostId ?? target.hostId) : target.hostId;
   const api = hostApi(hostId);
+  const imageDraftSignal = useImageDraftSignal(hostId);
   const retry = useApp((s) => s.retryPendingChat);
   const { sendKeys, multilineEnterNewline } = useUiPrefs();
   const [text, setText] = useState("");
-  const [portraitSelected, setPortraitSelected] = useState(!!pending?.profile);
   const [images, setImages] = useState<DraftImage[]>([]);
   const [pickedSkills, setPickedSkills] = useState<{ name: string; path: string }[]>([]);
   const [allSkills, setAllSkills] = useState<SkillMetadata[] | null>(null);
@@ -141,6 +142,10 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   const features = useApp((s) => featuresOf(s, hostId));
   const available = useMemo(() => ordered?.filter((p) => profileRuntimeAvailable(p, features)) ?? null, [ordered, features]);
   const [quick, setQuick] = useState<LaunchPermissions>(BUILTIN_THREAD_DEFAULTS.quickChat);
+  // Where `quick` comes from (shared/launch HostDefaultsStatus): an older host's built-ins, or the host's own once read.
+  // While reading or after a failed read the old built-ins (no reviewer) say nothing about this host: the host decides.
+  const hasThreadDefaults = features.has("new-thread-defaults");
+  const [quickStatus, setQuickStatus] = useState<HostDefaultsStatus>(hasThreadDefaults ? "loading" : "legacy");
   const quickProfileFeature = useApp((s) => featuresOf(s, hostId).has(QUICK_CHAT_PROFILE_FEATURE));
   /** `quickChatDefaultProfile` (quick-chat-default-profile): cutex uses it when no profile is passed. */
   const [quickDefault, setQuickDefault] = useState<string | null>(() => quickDefaults.get(hostId) ?? null);
@@ -151,14 +156,22 @@ function PendingChatBody({ target }: { target: CreateHost }) {
     // A failed load ends "loading" with an empty list, so the intro falls back to the icon one.
     const none = { defaultProfile: null, profiles: [] };
     loadProfileList(hostId).then((r) => setProfiles((p) => r ?? p ?? none), () => setProfiles((p) => p ?? none));
+    setQuick(BUILTIN_THREAD_DEFAULTS.quickChat);
+    setQuickStatus(hasThreadDefaults ? "loading" : "legacy");
+    let alive = true;
     api.getSettings().then((s) => {
+      if (!alive) return;
       const d = readNewThreadDefaults(s);
       if (d) setQuick(d.current.quickChat);
+      if (hasThreadDefaults) setQuickStatus(d ? "loaded" : "failed");
       quickDefaults.set(hostId, s.quickChatDefaultProfile ?? null);
       setQuickDefault(s.quickChatDefaultProfile ?? null);
-    }, () => {});
+    }, () => alive && setQuickStatus((st) => (st === "loading" ? "failed" : st)));
+    return () => {
+      alive = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hostId]);
+  }, [hostId, hasThreadDefaults]);
   // The picked host goes into the draft (the store creates the session there).
   useEffect(() => {
     if (pending && !pending.sessionId && pending.hostId !== hostId) update({ hostId });
@@ -211,6 +224,10 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   const effortView = launchEffortShown(launch.reasoningEffort, variant ? null : (catalog?.models.find((m) => m.id === model) ?? null), (variant ? (launch.model ? row?.defaultReasoningEffort : variantEffort(variant, model)) : launch.model ? row?.defaultReasoningEffort : (item?.modelReasoningEffort ?? row?.defaultReasoningEffort)) ?? null, runtimeOf.claude);
   const effort = effortView.level;
   const mode = permissionModeOfLaunch(launch.sandbox ?? quick.sandbox, launch.approvalPolicy ?? quick.approvalPolicy, launch.approvalsReviewer ?? quick.approvalsReviewer);
+  // No mode picked and the host's quick-chat defaults not known: the chip says the host decides; the create sends no
+  // permissions and no reviewer fallback ("custom").
+  const modeFromHost = launch.sandbox === undefined && launch.approvalPolicy === undefined && !hostDefaultsKnown(quickStatus);
+  const sentMode = modeFromHost ? "custom" : mode;
   // Claude profiles: Claude Code's own modes (same names as the composer); an older cutex shows the
   // profile's rules only (Codex presets would be refused for a Claude profile).
   const claude = runtimeOf.claude;
@@ -224,9 +241,9 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   // a Claude profile's launch: lib/newAgentClaude).
   useEffect(() => {
     if (!pending || pending.sessionId) return;
-    const same = pending.permissionMode === mode && !!pending.dsh === dsh && !!pending.claude === claude && JSON.stringify(pending.claudeModes ?? null) === JSON.stringify(claudeModes);
-    if (!same) update({ permissionMode: mode, claude, claudeModes, dsh, ...(dsh ? { plan: false, goal: null } : {}) });
-  }, [pending, mode, claude, claudeModes, dsh, update]);
+    const same = pending.permissionMode === sentMode && !!pending.dsh === dsh && !!pending.claude === claude && JSON.stringify(pending.claudeModes ?? null) === JSON.stringify(claudeModes);
+    if (!same) update({ permissionMode: sentMode, claude, claudeModes, dsh, ...(dsh ? { plan: false, goal: null } : {}) });
+  }, [pending, sentMode, claude, claudeModes, dsh, update]);
   const drafts = pending?.drafts ?? [];
   // Session-shaping choices lock with the first send; plan / goal until they were applied.
   const locked = creating || drafts.length > 0 || !!pending?.sessionId;
@@ -242,8 +259,9 @@ function PendingChatBody({ target }: { target: CreateHost }) {
     setGoalEdit(null);
     if (goal) update({ goal: null });
   }, [offersGoal, goalLocked, goal, update]);
-  // Unknown model: let the native decide — except DSH, which takes images only on a model cutex lists with them.
-  const canImages = dsh ? !!row?.inputModalities.includes("image") : (row ? row.inputModalities.includes("image") : true);
+  // Unknown model or modalities: let the native decide — except DSH, which takes images only on a model cutex lists
+  // with them (lib/modelModalities, same rule as the new-agent page).
+  const canImages = modalitiesAllowImages(row?.inputModalities, !dsh);
   const imagePickBlocked = useImagePickBlocked();
 
   const focusEnd = () =>
@@ -336,9 +354,12 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   };
   const pickImages = async () => {
     try {
-      for (const p of await api.pickImages()) {
+      for (const p of await pickHostImagesForDraft(hostId, api, imageDraftSignal())) {
         if (p.error) notify(t(p.error === "tooLarge" ? "composer.image.tooLarge" : "composer.image.unreadable", { name: p.name }));
-        else setImages((prev) => [...prev, { id: `draft-img-${++imageSeq}`, name: p.name, preview: p.preview, pickedLocally: true, source: { kind: "path", path: p.path } }]);
+        else if (p.shrunk && p.preview) {
+          const url = p.preview;
+          setImages(prev => [...prev, { id: `draft-img-${++imageSeq}`, name: p.name, preview: url, source: { kind: "data", url } }]);
+        } else setImages((prev) => [...prev, { id: `draft-img-${++imageSeq}`, name: p.name, preview: p.preview, pickedLocally: true, source: { kind: "path", path: p.path } }]);
       }
     } catch (e) {
       notify(e instanceof Error ? e.message : String(e));
@@ -365,6 +386,10 @@ function PendingChatBody({ target }: { target: CreateHost }) {
     const trimmed = text.trim();
     if (!trimmed && images.length === 0) return;
     const command = images.length === 0 ? parseSlash(trimmed) : null;
+    const skills = boundSkills(command?.id === "plan" ? command.args : text, pickedSkills);
+    if ((!command || command.id === "plan") && images.length + skills.length > MAX_EXTRA_INPUTS) {
+      return notify(t("composer.extraLimit", { n: MAX_EXTRA_INPUTS }));
+    }
     if (command) {
       if (command.id === "plan") {
         if (dsh) return notify(t("slash.notice.agentUnsupported", { name: command.id }));
@@ -373,7 +398,7 @@ function PendingChatBody({ target }: { target: CreateHost }) {
         // Like the composer: `/plan text` sends the text in plan mode.
         if (command.args) {
           update({ plan: true });
-          queue({ text: command.args, images: [], skills: boundSkills(command.args, pickedSkills) });
+          queue({ text: command.args, images: [], skills });
           setPickedSkills([]);
         } else update({ plan: !plan });
         return;
@@ -390,7 +415,7 @@ function PendingChatBody({ target }: { target: CreateHost }) {
       return notify(t("chat.draft.commandAfterCreate", { name: command.id }));
     }
     rememberCreateHost(hostId);
-    queue({ text, images, skills: boundSkills(text, pickedSkills) });
+    queue({ text, images, skills });
     setText("");
     setImages([]);
     setPickedSkills([]);
@@ -439,7 +464,6 @@ function PendingChatBody({ target }: { target: CreateHost }) {
       current={item?.id ?? null}
       locked={locked}
       onPick={(p) => {
-        setPortraitSelected(true);
         // Model / effort belong to the profile: reset them, keep the permission choice.
         update({ profile: p.id, launch: keptMode(launch) });
         close();
@@ -449,7 +473,7 @@ function PendingChatBody({ target }: { target: CreateHost }) {
   const effortHover = effortTip(t, effortView);
 
   return (
-    <LaunchPage intro={drafts.length === 0 ? <LaunchIntro showArtGreeting columns={{ hostId, profileId: item?.id, profiles: available, selected: portraitSelected, auto: false, unavailable: () => null, disabled: locked, onSelect: (id) => { if (locked) return; setPortraitSelected(true); update({ profile: id, launch: keptMode(launch) }); } }} provider={item ? profileProvider(item) : undefined} icon={<MessageSquarePlus size={24} />} title={t("quick-chats.title")} hint={t("chat.draftHint")} /> : null}>
+    <LaunchPage intro={drafts.length === 0 ? <LaunchIntro showGreeting columns={{ hostId, profileId: item?.id, profiles: available, auto: false, unavailable: () => null, disabled: locked, onSelect: (id) => { if (locked) return; update({ profile: id, launch: keptMode(launch) }); } }} provider={item ? profileProvider(item) : undefined} icon={<Icon name="quickChat" size="xl" />} title={t("quick-chats.title")} hint={t("chat.draftHint")} /> : null}>
       <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-3xl px-6 pt-4 pb-8">
           {drafts.map((d, i) => (
@@ -487,7 +511,7 @@ function PendingChatBody({ target }: { target: CreateHost }) {
       {/* Goal row, like the conversation's GoalBar (static: it is set when the session is created). */}
       {(goal || goalEdit !== null) && (
         <div className="mx-auto flex w-full max-w-3xl items-center gap-1.5 px-6 py-1 text-xs text-muted">
-          <Target size={13} className="shrink-0 text-accent" />
+          <Icon name="goal" className="shrink-0 text-accent" />
           <span className="shrink-0">{t("goal.label")}</span>
           {goalEdit !== null ? (
             <>
@@ -524,7 +548,7 @@ function PendingChatBody({ target }: { target: CreateHost }) {
               <span className="shrink-0 text-subtle">· {t(pending?.applied.goal ? "goal.status.active" : "chat.draft.goalPending")}</span>
               {!goalLocked && (
                 <button onClick={() => update({ goal: null })} title={t("chat.draft.goalClear")} className="ml-auto shrink-0 rounded p-0.5 hover:bg-surface-2 hover:text-foreground">
-                  <X size={12} />
+                  <Icon name="close" size="xs" />
                 </button>
               )}
             </>
@@ -596,15 +620,15 @@ function PendingChatBody({ target }: { target: CreateHost }) {
               <span className="trim-cap">{t("composer.claudeLaunch.rules")}</span>
             </span>
           ) : locked ? (
-            <span className={`${staticChip} whitespace-nowrap ${mode === "full" ? "text-warn" : ""}`}>
-              <span className="trim-cap">{t(`composer.mode.${mode}` as MessageKey)}</span>
+            <span className={`${staticChip} whitespace-nowrap ${!modeFromHost && mode === "full" ? "text-warn" : ""}`}>
+              {modeFromHost ? <span className="trim-cap whitespace-nowrap" data-testid="draft-mode" data-defaults={quickStatus} title={t(quickStatus === "failed" ? "quick-chats.hostDefaultsFailed" : "quick-chats.hostDefaultsLoading")}>{t("quick-chats.hostDefaultMode")}</span> : <span className="trim-cap">{t(`composer.mode.${mode}` as MessageKey)}</span>}
             </span>
           ) : (
             <Menu
               title={t("composer.permissionTitle")}
-              trigger={<span className={`trim-cap whitespace-nowrap ${mode === "full" ? "text-warn" : ""}`}>{t(`composer.mode.${mode}` as MessageKey)}</span>}
+              trigger={modeFromHost ? <span className="trim-cap whitespace-nowrap" data-testid="draft-mode" data-defaults={quickStatus} title={t(quickStatus === "failed" ? "quick-chats.hostDefaultsFailed" : "quick-chats.hostDefaultsLoading")}>{t("quick-chats.hostDefaultMode")}</span> : <span className={`trim-cap whitespace-nowrap ${mode === "full" ? "text-warn" : ""}`} data-testid="draft-mode">{t(`composer.mode.${mode}` as MessageKey)}</span>}
               items={PERMISSION_MODES.map((m) => ({ value: m, label: t(`composer.mode.${m}` as MessageKey), description: t(`composer.modeHint.${m}` as MessageKey) }))}
-              selected={mode}
+              selected={modeFromHost ? null : mode}
               onSelect={(m) => m !== "custom" && update({ launch: { ...launch, ...LAUNCH_FOR_MODE[m] } })}
             />
           )}
@@ -616,7 +640,7 @@ function PendingChatBody({ target }: { target: CreateHost }) {
               className="ml-0.5 flex items-center gap-1 rounded-md bg-accent/15 px-1.5 py-0.5 text-xs text-accent hover:bg-accent/25 disabled:pointer-events-none"
             >
               {t("composer.collab.plan")}
-              {!planLocked && <X size={11} />}
+              {!planLocked && <Icon name="close" size="xs" />}
             </button>
           )}
           {/* Same right group as the conversation's composer (no context ring before a session exists). */}

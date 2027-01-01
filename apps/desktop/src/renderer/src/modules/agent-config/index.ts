@@ -6,6 +6,7 @@ import { pageTitle } from "../react";
 import { defineModule } from "../slots";
 import { COLLAB_SEARCH, DEFAULTS_SEARCH, INSTRUCTIONS_SEARCH, PROFILES_SEARCH } from "./settingsSearch";
 import { lazyPage } from "../../lib/lazyPage";
+import { CROSS_HOST_SUB_ANCHORS } from "../../lib/settingsNav";
 import { FEATURE_PROFILES_ALL_SECTION, FEATURE_PROFILES_SUB } from "../../lib/featureProfilesNav";
 import { NewAgentIcon } from "../../components/AgentIcons";
 
@@ -22,6 +23,7 @@ const CollabAuditSubPage = lazyPage(() => import("../../components/settings/Secu
 const CollabRulesSubPage = lazyPage(() => import("../../components/settings/SecuritySettings").then((m) => m.CollabRulesSubPage));
 const CollabExternalSubPage = lazyPage(() => import("../../components/settings/SecuritySettings").then((m) => m.CollabExternalSubPage));
 const CollabLinksSubPage = lazyPage(() => import("../../components/settings/SecuritySettings").then((m) => m.CollabLinksSubPage));
+const CollabPeersSubPage = lazyPage(() => import("../../components/settings/SecuritySettings").then((m) => m.CollabPeersSubPage));
 
 export default defineModule({
   id: "agent-config",
@@ -49,6 +51,8 @@ export default defineModule({
           rules: { titleKey: "approvals.rules.allTitle", hintKey: "approvals.rules.settings.hint", Page: CollabRulesSubPage, anchors: ["approvals.rules.all"] },
           external: { titleKey: "security.external", hintKey: "security.external.hint", Page: CollabExternalSubPage, anchors: ["external"] },
           links: { titleKey: "security.links", hintKey: "security.links.hint", Page: CollabLinksSubPage, anchors: ["links"] },
+          // 跨主机设置 (owner 2026-12-16; was 主机 › 跨机协作): its cards' and the old sub-page's anchors land here.
+          peers: { titleKey: "collab.crossHost.settings", hintKey: "collab.crossHost.settingsHint", Page: CollabPeersSubPage, anchors: [...CROSS_HOST_SUB_ANCHORS] },
         },
       },
     ],

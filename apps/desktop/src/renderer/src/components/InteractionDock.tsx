@@ -1,13 +1,17 @@
 import { questionDraftAnswer, questionAnswer, questionAnswers, questionDraftKey, questionSchemaIdentity, readQuestionDraft, writeQuestionDraft, type QuestionDraft, type QuestionDraftScope } from "../lib/questionDrafts";
 import type { AgentRuntime } from "../lib/agentFeatures";
 import { isImeComposing } from "../lib/ime";
+import { focusIsFree, INTERACTION_CARD, ownerAnsweredCard, ownerTypingRecently, watchOwnerTyping } from "../lib/ownerTyping";
+import { useOwnerWindow } from "../lib/ownerContext";
 // Docked interaction card above the composer (pattern from ZCode's V4InteractionDialogs /
 // PermissionDialog / ElicitationDialog): shows the first pending server request, keyboard driven.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useI18n, type MessageKey } from "../i18n";
 import { ApprovalSource } from "./ApprovalSource";
 import {
+  answersNothing,
   approvalKeyAction,
+  choiceBlock,
   elicitationReply,
   formContent,
   formDefaults,
@@ -17,13 +21,16 @@ import {
   questionsReply,
   questionTrim,
   toInteraction,
+  type ApprovalReach,
   type Choice,
+  type ChoiceBlock,
   type FormValue,
   type FormValues,
   type InteractionModel,
   type PendingRequest,
 } from "../lib/interactions";
 import { btn } from "./Button";
+import { ReasonButton } from "./ReasonButton";
 
 const TONE: Record<Choice["tone"], string> = {
   primary: "bg-accent text-on-accent",
@@ -39,13 +46,28 @@ const KeyHints = createContext(true);
 function Card({ children, onKeyDown }: { children: React.ReactNode; onKeyDown?: (e: KeyboardEvent<HTMLDivElement>) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const takeFocus = useContext(TakeFocus);
+  // A card arrives by itself: it never takes the keys from the owner's typing (an Enter meant for the composer would
+  // answer it). It waits until they stop, then takes the focus only from nowhere — the body, the composer it replaced
+  // (now hidden), itself — never from a field they are in (a side chat's card vs the main composer). P0 2026-12-28.
   useEffect(() => {
-    if (takeFocus) ref.current?.focus();
+    const el = ref.current;
+    if (!takeFocus || !el) return;
+    const doc = el.ownerDocument;
+    watchOwnerTyping(doc);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = () => {
+      if (!el.isConnected) return;
+      if (ownerTypingRecently(doc)) { timer = setTimeout(attempt, 250); return; }
+      if (focusIsFree(doc, el)) el.focus();
+    };
+    attempt();
+    return () => clearTimeout(timer);
   }, [takeFocus]);
   return (
     <div
       ref={ref}
       tabIndex={-1}
+      {...{ [INTERACTION_CARD]: "" }}
       onKeyDown={onKeyDown}
       className="max-h-[min(60vh,36rem)] overflow-y-auto rounded-2xl border border-border bg-surface p-4 shadow-lg outline-none"
     >
@@ -54,12 +76,20 @@ function Card({ children, onKeyDown }: { children: React.ReactNode; onKeyDown?: 
   );
 }
 
-function Approval({ model, runtime, onReply }: { model: Extract<InteractionModel, { kind: "approval" }>; runtime?: AgentRuntime; onReply: (result: unknown) => void }) {
+const BLOCK_REASON: Record<Exclude<ChoiceBlock, null>, MessageKey> = { rule: "interaction.scope.rule", permissions: "interaction.scope.permissions", owner: "interaction.scope.owner", host: "interaction.scope.host", sideChat: "interaction.scope.sideChat", read: "interaction.scope.read" };
+
+function Approval({ model, runtime, reach, onReply }: { model: Extract<InteractionModel, { kind: "approval" }>; runtime?: AgentRuntime | null; reach: ApprovalReach; onReply: (result: unknown) => void }) {
   const { t } = useI18n();
-  const [selected, setSelected] = useState(0);
+  // A choice this connection may not send (a lasting rule or a permission request on a 对话和查看 device or for a user
+  // who is not the owner, any approval on an older host, in a side chat or on a 只查看 device): shown, with why on
+  // hover; a click or its key does nothing.
+  const blocks = model.choices.map((choice) => choiceBlock(reach, model.request.method, choice));
+  // The highlight (Enter) starts on the first choice that can be sent.
+  const [selected, setSelected] = useState(() => Math.max(0, blocks.findIndex((b) => !b)));
+  const allBlocked = blocks.length > 0 && blocks.every(Boolean);
   const pick = (i: number) => {
     const choice = model.choices[i];
-    if (choice) onReply(choice.result);
+    if (choice && !blocks[i]) onReply(choice.result);
   };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (isImeComposing(e)) return;
@@ -76,32 +106,37 @@ function Approval({ model, runtime, onReply }: { model: Extract<InteractionModel
     <Card onKeyDown={onKeyDown}>
       <div className="mb-2 flex items-start gap-2">
         <span className="min-w-0 flex-1 text-sm font-semibold">{t(`interaction.title.${model.title}` as MessageKey)}</span>
-        <ApprovalSource source="native" runtime={runtime} />
+        {/* null: the runtime is not known here (a workflow's hidden step): no badge rather than a wrong one. */}
+        {runtime !== null && <ApprovalSource source="native" runtime={runtime} />}
       </div>
       {model.reason && <p className="mb-2 text-sm text-muted">{model.reason}</p>}
       {model.subject && (
         <pre className="selectable mb-2 max-h-48 overflow-auto rounded-lg bg-background p-2 font-mono text-xs whitespace-pre-wrap">{model.subject}</pre>
       )}
       {model.cwd && <p className="mb-3 font-mono text-caption/[inherit] text-subtle">{model.cwd}</p>}
+      {/* Nothing on this card can be answered here: say so once (the tips say it per choice). */}
+      {allBlocked && <p className="mb-2 text-meta text-warn-text" data-interaction-scope-note={blocks[0]!}>{t(BLOCK_REASON[blocks[0]!])}</p>}
       <div className="flex flex-col gap-1.5">
         {model.choices.map((choice, i) => (
-          <button
+          <ReasonButton
             key={i}
+            reason={blocks[i] ? t(BLOCK_REASON[blocks[i]]) : null}
+            data-interaction-choice-blocked={blocks[i] || undefined}
             onClick={() => pick(i)}
             onMouseEnter={() => setSelected(i)}
-            className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm ${TONE[choice.tone]} ${selected === i ? "ring-2 ring-accent/50" : ""}`}
+            className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-left text-sm ${blocks[i] ? "cursor-not-allowed border border-border text-subtle" : TONE[choice.tone]} ${selected === i ? "ring-2 ring-accent/50" : ""}`}
           >
             <span className="w-4 text-xs opacity-60">{i + 1}</span>
             <span className="min-w-0">
               {choice.literal ? choice.label : t(`interaction.choice.${choice.label}` as MessageKey)}
               {choice.detail && <span className="block truncate font-mono text-caption/[inherit] opacity-70" title={choice.detail}>{choice.detail}</span>}
             </span>
-          </button>
+          </ReasonButton>
         ))}
       </div>
-      {keyHints && <p className="mt-2 text-caption/[inherit] text-subtle" data-interaction-keys>
+      {keyHints && !allBlocked && <p className="mt-2 text-caption/[inherit] text-subtle" data-interaction-keys>
         {t("interaction.keys")}
-        {escape && ` · ${t(escape.label === "cancel" ? "interaction.escCancel" : "interaction.escDecline")}`}
+        {escape && !blocks[model.cancelIndex!] && ` · ${t(escape.label === "cancel" ? "interaction.escCancel" : "interaction.escDecline")}`}
       </p>}
     </Card>
   );
@@ -395,12 +430,21 @@ export function InteractionDock({
   runtime,
   optionsV1 = false,
   draftScope,
+  readOnly = false,
+  readOnlyReason = "stale",
+  reach = "all",
 }: {
   pending: PendingRequest[];
+  /** A stale view (kept across a host reset, or resyncing): the cards show but take no answer until the fresh read lands. */
+  readOnly?: boolean;
+  /** Why it is read-only: `stale` (default) says 正在重新同步; `scope` (this device may not answer) leaves the words to the caller. */
+  readOnlyReason?: "stale" | "scope";
+  /** What this device may answer on an approval card (lib/interactions approvalReach); default every choice. */
+  reach?: ApprovalReach;
   optionsV1?: boolean;
   draftScope?: QuestionDraftScope;
   /** The agent's runtime: names whose sandbox asks (DSH's own approvals are not Codex's). */
-  runtime?: AgentRuntime;
+  runtime?: AgentRuntime | null;
   onReply: (request: PendingRequest, reply: { result: unknown } | { error: { code: number; message: string } }) => void;
   /** A new card takes the keyboard focus (default); the side agent view passes false. */
   takeFocus?: boolean;
@@ -408,18 +452,26 @@ export function InteractionDock({
   keyHints?: boolean;
 }) {
   const { t } = useI18n();
+  const win = useOwnerWindow();
   const first = pending[0];
   if (!first) return null;
   const model = toInteraction(first, optionsV1);
   const draftKey = model.kind === "questions" ? questionDraftKey(draftScope, first, model.questions) : null;
   const questionKey = model.kind === "questions" ? JSON.stringify([draftKey, first.id, questionSchemaIdentity(model.questions)]) : null;
-  const reply = (result: unknown) => onReply(first, { result });
+  // A question, prompt or unknown request this connection cannot answer at all (a side chat on a 对话和查看 device, a
+  // 只查看 device): read-only with that reason (approval cards say it per choice instead).
+  const locked = answersNothing(reach) && model.kind !== "approval";
+  const frozen = readOnly || locked;
+  const why = locked ? "scope" : readOnlyReason;
+  const reply = (result: unknown) => { if (frozen) return; ownerAnsweredCard(win?.document); onReply(first, { result }); };
   return (
-    <TakeFocus.Provider value={takeFocus}>
-    <KeyHints.Provider value={keyHints}>
-    <div data-gutter-anchor="dock" className="side-col side-col-composer w-full px-4 pb-2">
+    <TakeFocus.Provider value={takeFocus && !frozen}>
+    <KeyHints.Provider value={keyHints && !frozen}>
+    <div data-gutter-anchor="dock" data-dock-stale={(frozen && why === "stale") || undefined} data-dock-readonly={frozen ? why : undefined} inert={frozen || undefined} className={`side-col side-col-composer w-full px-4 pb-2 ${frozen ? "opacity-60" : ""}`}>
+      {frozen && why === "stale" && <p className="mb-1 text-caption/[inherit] text-warn" data-dock-stale-note="">{t("conversation.resync")}</p>}
+      {locked && <p className="mb-1 text-meta text-warn-text" data-interaction-scope-note={reach}>{t(BLOCK_REASON[reach])}</p>}
       {pending.length > 1 && <p className="mb-1 text-caption/[inherit] text-subtle">{t("pending.title", { count: pending.length })}</p>}
-      {model.kind === "approval" && <Approval key={String(first.id)} model={model} runtime={runtime} onReply={reply} />}
+      {model.kind === "approval" && <Approval key={String(first.id)} model={model} runtime={runtime} reach={reach} onReply={reply} />}
       {model.kind === "questions" && (model.questions.some(q => q.cutexQuestionOptions)
         ? <Questions key={questionKey} draftKey={draftKey} model={model} onReply={reply} />
         : <LegacyQuestions key={questionKey} draftKey={draftKey} model={model} onReply={reply} />)}
@@ -428,7 +480,7 @@ export function InteractionDock({
         <Card>
           <p className="mb-2 text-sm">{t("interaction.unsupported", { method: first.method })}</p>
           <button
-            onClick={() => onReply(first, { error: { code: -32601, message: "unsupported by cutex-desktop" } })}
+            onClick={() => { if (!frozen) ownerAnsweredCard(win?.document); if (!frozen) onReply(first, { error: { code: -32601, message: "unsupported by cutex-desktop" } }); }}
             className="rounded-lg border border-border px-3 py-1.5 text-sm"
           >
             {t("interaction.choice.decline")}

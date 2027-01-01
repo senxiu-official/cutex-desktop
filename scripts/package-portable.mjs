@@ -19,7 +19,7 @@
 // --update-test-hooks: local end-to-end tests of the binary self-update only (never CI / releases): the
 // package records `updateTestHooks: true` and then honours CUTEX_DESKTOP_UPDATE_TEST_API (a loopback fake
 // GitHub) and CUTEX_DESKTOP_UPDATE_TEST_PUBKEY (an extra trusted minisign key). NOTICE, THIRD_PARTY_NOTICES.md and LICENSES/ ship next to Electron's own
-// LICENSE / LICENSES.chromium.html in every package, with docs/QUICKSTART.md and skills/cutex-docs/.
+// LICENSE / LICENSES.chromium.html in every package, with README.md, README.zh-CN.md and skills/cutex-docs/.
 //
 // The executable is renamed to cutex(.exe) (macOS: Cutex.app/Contents/MacOS/Cutex) so app.isPackaged
 // is true (Electron checks the executable's name); userData stays "Cutex" (productName), the same as dev runs.
@@ -41,6 +41,8 @@ import { thirdPartyNotices } from "./third-party-notices.mjs";
 /** The packaged app's copyright line (Windows version info, macOS Info.plist); same as NOTICE. */
 const COPYRIGHT = "Copyright 2026 The Cutex Authors";
 
+// Keep Electron productName and the executable names stable through 0.3.1 (the bridge release).
+const DISPLAY_NAME = "TethysUNE";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const app = join(root, "apps/desktop");
 const args = process.argv.slice(2);
@@ -62,7 +64,7 @@ const dest = resolve(destArg);
 const pkg = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
 const version = versionArg ?? pkg.version;
 const numericVersion = version.split(/[-+]/, 1)[0];
-const signIdentity = process.platform === "darwin" ? codesignIdentity(process.env.CUTEX_DESKTOP_CODESIGN_IDENTITY) : null;
+const signIdentity = process.platform === "darwin" ? codesignIdentity(process.env.TETHYS_UNE_DESKTOP_CODESIGN_IDENTITY ?? process.env.CUTEX_DESKTOP_CODESIGN_IDENTITY) : null;
 if (existsSync(dest)) throw new Error(`${dest} already exists`);
 if (!existsSync(join(app, "out/main/index.cjs"))) throw new Error("apps/desktop/out is missing — build first");
 
@@ -90,17 +92,17 @@ const exe = process.platform === "win32" ? "electron.exe" : "electron";
 if (process.platform !== "darwin") renameSync(join(dest, exe), join(dest, process.platform === "win32" ? "cutex.exe" : "cutex"));
 
 if (process.platform === "win32") {
-  await stampExe(join(dest, "cutex.exe"), join(app, "resources/icons/icon.ico"), pkg.productName, version, numericVersion);
+  await stampExe(join(dest, "cutex.exe"), join(app, "resources/icons/icon.ico"), version, numericVersion);
 }
 const target = bundle ? join(bundle, "Contents", "Resources", "app") : join(dest, "resources/app");
 mkdirSync(target, { recursive: true });
 cpSync(join(app, "out"), join(target, "out"), { recursive: true });
-const moduleUpgrade = process.env.CUTEX_DESKTOP_MODULE_UPGRADE_DIR;
+const moduleUpgrade = process.env.TETHYS_UNE_DESKTOP_MODULE_UPGRADE_DIR ?? process.env.CUTEX_DESKTOP_MODULE_UPGRADE_DIR;
 if (moduleUpgrade) {
   const entries = readdirSync(resolve(moduleUpgrade), { withFileTypes: true });
   const names = entries.map(entry => entry.name);
   const archives = names.filter(name => name !== "modules.json" && name !== "modules.json.minisig");
-  const ids = archives.map(name => /^(claude-science|nci|baidu-pan)-\d+\.\d+\.\d+\.tar\.gz$/.exec(name)?.[1]);
+  const ids = archives.map(name => /^(nci|baidu-pan)-\d+\.\d+\.\d+\.tar\.gz$/.exec(name)?.[1]);
   if (entries.some(entry => !entry.isFile() || entry.isSymbolicLink()) ||
       !names.includes("modules.json") || !names.includes("modules.json.minisig") || !ids.length ||
       ids.some(id => !id) || new Set(ids).size !== ids.length) {
@@ -112,11 +114,7 @@ if (moduleUpgrade) {
 // Main references resources/icons as ../../resources/icons from out/main (electron-vite leaves
 // resources/ in place), so ship the icon set next to out/; the source logo stays behind.
 cpSync(join(app, "resources/icons"), join(target, "resources/icons"), { recursive: true });
-// 外观 → 应用图标 styles (shared/appIcons.ts; built by scripts/make-app-icons.mjs): main reads them at run time from
-// resources/app-icons/<id>; the owner's masters (src/) stay behind.
-if (existsSync(join(app, "resources/app-icons"))) {
-  cpSync(join(app, "resources/app-icons"), join(target, "resources/app-icons"), { recursive: true, filter: (from) => !/[\\/]app-icons[\\/]src([\\/]|$)/.test(from) });
-}
+if (!existsSync(join(target, "out/main/appearance-proof.json"))) throw Error("missing appearance proof; rebuild the desktop first");
 // koffi, the one native dependency (saved browser passwords on Windows: Credential Manager + Windows Hello; docs/DESIGN.md
 // browser contract). The main bundle keeps `import("koffi")` external, so ship it as resources/app/node_modules: koffi's
 // JS loader (no C sources, docs or vendored headers) and the platform's prebuilt @koromix/koffi-<platform>-<arch> (the
@@ -127,11 +125,22 @@ cpSync(join(root, "NOTICE"), join(dest, "NOTICE"));
 cpSync(join(root, "LICENSES"), join(dest, "LICENSES"), { recursive: true });
 writeFileSync(join(dest, "THIRD_PARTY_NOTICES.md"), thirdPartyNotices(app));
 // Docs that a package without a source checkout still needs (a few dozen KB): the identity menu's
-// 帮助与文档 opens docs/QUICKSTART.md (src/shared/quickstart.ts), and AGENT-INSTALL §13 copies the
-// skills/cutex-docs manual from <base>/current/skills/cutex-docs.
-mkdirSync(join(dest, "docs"), { recursive: true });
-cpSync(join(root, "docs/QUICKSTART.md"), join(dest, "docs/QUICKSTART.md"));
-cpSync(join(root, "skills/cutex-docs"), join(dest, "skills/cutex-docs"), { recursive: true });
+// 帮助与文档 opens README.md (src/shared/quickstart.ts; it links README.zh-CN.md), and AGENT-INSTALL §13
+// can copy either skill name. Only the frontmatter name follows the directory name.
+cpSync(join(root, "README.md"), join(dest, "README.md"));
+cpSync(join(root, "README.zh-CN.md"), join(dest, "README.zh-CN.md"));
+const manual = join(root, "skills/cutex-docs");
+const alias = join(dest, "skills/tethysune-docs");
+const skill = readFileSync(join(manual, "SKILL.md"), "utf8");
+const renamed = skill.replace(/^(---\r?\n)name: cutex-docs(?=\r?\n)/, "$1name: tethysune-docs");
+if (renamed === skill) throw new Error("missing cutex-docs skill name in frontmatter");
+cpSync(manual, join(dest, "skills/cutex-docs"), { recursive: true });
+cpSync(manual, alias, { recursive: true });
+writeFileSync(join(alias, "SKILL.md"), renamed);
+if (process.platform === "linux") {
+  const helper = "scripts/lib/linux-apparmor.sh";
+  cpSync(join(root, helper), join(dest, helper));
+}
 // Self-update (src/main/updater.ts) pulls and rebuilds in the checkout recorded here, with this node.
 // releaseDir: where this package lives, so a macOS launcher clone of the bundle finds its install
 // (apps/desktop/src/shared/releases.ts syncMacLauncher).
@@ -158,7 +167,7 @@ if (bundle) {
   execFileSync("codesign", ["--force", "--deep", "--sign", signIdentity ?? "-", bundle], { stdio: "pipe" });
   execFileSync("codesign", ["--verify", "--deep", "--strict", bundle], { stdio: "pipe" });
 }
-console.log(`portable ${pkg.productName} ${version} (${commit?.slice(0, 7)}${dirty ? ", dirty" : ""}${bundle ? `, signed ${signIdentity ?? "ad hoc"}` : ""}) → ${dest}`);
+console.log(`portable ${DISPLAY_NAME} ${version} (${commit?.slice(0, 7)}${dirty ? ", dirty" : ""}${bundle ? `, signed ${signIdentity ?? "ad hoc"}` : ""}) → ${dest}`);
 
 /** --release-page: an https URL the app opens in the system browser (shared/update.ts parseReleasePage accepts the same). */
 function releasePageUrl(value) {
@@ -179,7 +188,7 @@ function releasePageUrl(value) {
 function codesignIdentity(value) {
   const v = (value ?? "").trim();
   if (!v || v === "-") return null;
-  if (v.startsWith("-") || v.length > 200 || /[\x00-\x1f\x7f]/.test(v)) throw new Error("CUTEX_DESKTOP_CODESIGN_IDENTITY is not a usable identity name");
+  if (v.startsWith("-") || v.length > 200 || /[\x00-\x1f\x7f]/.test(v)) throw new Error("TETHYS_UNE_DESKTOP_CODESIGN_IDENTITY is not a usable identity name");
   return v;
 }
 
@@ -196,7 +205,7 @@ function stampAppBundle(bundle, version, numericVersion) {
   const plist = join(bundle, "Contents", "Info.plist");
   const pb = (op, ...args) => execFileSync("/usr/libexec/PlistBuddy", ["-c", [op, ...args].join(" "), plist], { stdio: "pipe" });
   pb("Set", ":CFBundleName", "Cutex");
-  try { pb("Set", ":CFBundleDisplayName", "Cutex"); } catch { pb("Add", ":CFBundleDisplayName", "string", "Cutex"); }
+  try { pb("Set", ":CFBundleDisplayName", DISPLAY_NAME); } catch { pb("Add", ":CFBundleDisplayName", "string", DISPLAY_NAME); }
   pb("Set", ":CFBundleIdentifier", "dev.cutex.desktop");
   // Apple's system version fields require digits and periods. Keep the full product version in the bundle too.
   pb("Set", ":CFBundleShortVersionString", numericVersion);
@@ -234,7 +243,7 @@ function buildIcns() {
 }
 
 /** Replace Electron's icon and version strings in the Windows executable. */
-async function stampExe(exePath, icoPath, productName, version, numericVersion) {
+async function stampExe(exePath, icoPath, version, numericVersion) {
   const { NtExecutable, NtExecutableResource, Data, Resource } = await import("resedit");
   // electron.exe is Authenticode-signed; editing resources invalidates that, so drop the certificate.
   const exe = NtExecutable.from(readFileSync(exePath), { ignoreCert: true });
@@ -244,11 +253,10 @@ async function stampExe(exePath, icoPath, productName, version, numericVersion) 
   const group = Resource.IconGroupEntry.fromEntries(res.entries)[0] ?? { id: 1, lang: 1033 };
   Resource.IconGroupEntry.replaceIconsForResource(res.entries, group.id, group.lang, ico.icons.map((i) => i.data));
   const vi = Resource.VersionInfo.fromEntries(res.entries)[0] ?? Resource.VersionInfo.createEmpty();
-  const name = productName ?? "Cutex";
   // LegalCopyright replaces Electron's own ("GitHub, Inc."), which would otherwise show in Explorer → Properties.
   vi.setFileVersion(numericVersion);
   vi.setProductVersion(numericVersion);
-  const strings = { FileDescription: name, ProductName: name, CompanyName: name, LegalCopyright: COPYRIGHT, InternalName: "cutex", OriginalFilename: "cutex.exe", FileVersion: version, ProductVersion: version };
+  const strings = { FileDescription: DISPLAY_NAME, ProductName: DISPLAY_NAME, CompanyName: DISPLAY_NAME, LegalCopyright: COPYRIGHT, InternalName: "cutex", OriginalFilename: "cutex.exe", FileVersion: version, ProductVersion: version };
   const langs = vi.getAllLanguagesForStringValues();
   for (const lang of langs.length ? langs : [{ lang: 1033, codepage: 1200 }]) vi.setStringValues(lang, strings);
   vi.outputToResourceEntries(res.entries);

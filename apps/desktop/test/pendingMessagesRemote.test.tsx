@@ -97,3 +97,40 @@ describe("PendingMessagesSection: a note from another host", () => {
     root.unmount();
   });
 });
+
+// Owner 2026-12-28: five edits to a service's settings left five raw `{"actor":…,"type":"SERVICE_CHANGED"}` rows here and in
+// their hover. A cutex-services note reads as one line; its full text lists the changes; never the JSON.
+describe("PendingMessagesSection: cutex system notes", () => {
+  const SERVICE = JSON.stringify({
+    schemaVersion: 1, type: "SERVICE_CHANGED", service: { slug: "gift-pick", name: "Gift pick" }, actor: { kind: "owner", name: "owner", id: null },
+    changes: [{ action: "update", at: "2026-12-28T01:00:00Z", before: { idleStopPreset: "forever" }, after: { idleStopPreset: "24h" } }],
+  });
+  const note = (from: string, body: string): AgentMessageRecord => ({ ...remoteNote, messageId: `svc-${from}`, from, remote: null, senderName: null, sourceKind: "service", body });
+  const rowOf = async (record: AgentMessageRecord) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const el = document.createElement("div");
+    const root = createRoot(el);
+    await act(async () => root.render(h(PendingMessagesSection, { sessionId: "cutex.b", messages: [record], busy: false })));
+    const row = el.querySelector('[data-testid="pending-message"]')!;
+    return { text: row.textContent ?? "", html: row.innerHTML, unmount: () => root.unmount() };
+  };
+
+  it("a SERVICE_CHANGED note from cutex-services: one sentence, the changes in its full text", async () => {
+    const row = await rowOf(note("cutex-services", SERVICE));
+    expect(row.text).toContain("serviceNotice.set:");
+    expect(row.text).not.toContain("schemaVersion");
+    expect(row.html).toContain("serviceNotice.detail.set");
+    expect(row.html).not.toContain("&quot;schemaVersion&quot;");
+    row.unmount();
+  });
+
+  it("another cutex service's typed JSON: 系统消息 · TYPE, the JSON only in its full text; plain text as written", async () => {
+    const typed = await rowOf(note("cutex-peers", '{"type":"PEER_LINKED","host":"alpha"}'));
+    expect(typed.text).toContain('systemTip.typed:{"type":"PEER_LINKED"}');
+    expect(typed.text).not.toContain('"host"');
+    typed.unmount();
+    const plain = await rowOf(note("cutex-peers", "Peer alpha linked."));
+    expect(plain.text).toContain("Peer alpha linked.");
+    plain.unmount();
+  });
+});

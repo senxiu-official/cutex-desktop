@@ -14,9 +14,11 @@
 // Settings → 网络代理 picks the mode (system / none / manual, `UpdateProxyConfig` below); it applies to this
 // session only — never to desktop → cutex calls (Node fetch, loopback / SSH tunnel, always direct).
 //
-// Test builds only (`--update-test-hooks` packages, binarySource): CUTEX_DESKTOP_UPDATE_TEST_PROXY =
+// Test builds only (`--update-test-hooks` packages, binarySource): TETHYS_UNE_DESKTOP_UPDATE_TEST_PROXY
+// (legacy CUTEX_DESKTOP_UPDATE_TEST_PROXY) =
 // http://127.0.0.1:<port> replaces the system proxy with that fixed proxy, loopback not bypassed.
-import { app, net, session, type ClientRequestConstructorOptions, type ProxyConfig, type Session } from "electron";
+import { app, net, session, type AuthInfo, type ClientRequestConstructorOptions, type ProxyConfig, type Session } from "electron";
+import { isIP } from "node:net";
 import type { Readable } from "node:stream";
 import { nodeTransport, parseResolvedProxy, ProxyAuthError, type ProxyServer, type Transport, type TransportResponse } from "./updateTransport";
 
@@ -27,7 +29,7 @@ export interface UpdateNet {
   /** The proxy Chromium would use for `url` (null = DIRECT / unknown). */
   proxyFor(url: string): Promise<ProxyServer | null>;
   /** Re-apply the update proxy setting (Settings → 网络代理 changed). */
-  reconfigure?(): Promise<void>;
+  reconfigure(): Promise<void>;
 }
 
 /**
@@ -43,60 +45,125 @@ export function chromiumProxyConfig(config: UpdateProxyConfig): ProxyConfig {
   return { mode: "system" };
 }
 
+function proxyHost(host: string): string | null {
+  if (typeof host !== "string") return null;
+  const bracketed = host.startsWith("[") && host.endsWith("]");
+  const address = bracketed ? host.slice(1, -1) : host;
+  if (/^[a-f\d:.]+$/i.test(address) && isIP(address) === 6) {
+    return new URL(`http://[${address}]`).hostname;
+  }
+  return !bracketed && /^[a-z\d.-]+$/i.test(address) ? address.toLowerCase() : null;
+}
+
+function sameProxyEndpoint(expected: ProxyServer, observed: Pick<ProxyServer, "host" | "port">): boolean {
+  const host = proxyHost(expected.host);
+  return host !== null && host === proxyHost(observed.host)
+    && Number.isInteger(expected.port) && expected.port > 0 && expected.port < 65536 && observed.port === expected.port;
+}
+
+function sameProxy(expected: ProxyServer, observed: ProxyServer): boolean {
+  return expected.scheme === observed.scheme && sameProxyEndpoint(expected, observed);
+}
+
+async function resolvedProxy(s: Session, url: string): Promise<ProxyServer | null> {
+  try { return parseResolvedProxy(await s.resolveProxy(url)); }
+  catch { return null; }
+}
+
+/** Only the Node transfers use this login; the git / pnpm proxy URLs omit it. */
+function proxyForNode(route: ProxyServer | null, manual: ProxyServer | null): ProxyServer | null {
+  return route && manual?.auth && sameProxy(manual, route) ? { ...route, auth: manual.auth } : route;
+}
+
 export function createUpdateNet(opts: { contained: () => boolean; testProxy?: string | null; proxy?: () => UpdateProxyConfig }): UpdateNet {
   let ready: Promise<Session> | null = null;
   const config = (): UpdateProxyConfig => opts.proxy?.() ?? { mode: "system" };
+  const openSession = async () => {
+    await app.whenReady();
+    // The binary updater's loopback test proxy has its own routing and authentication state.
+    return session.fromPartition(opts.testProxy ? `${UPDATER_PARTITION}-test` : UPDATER_PARTITION, { cache: false });
+  };
   const apply = async (s: Session) => {
     if (opts.testProxy) await s.setProxy({ mode: "fixed_servers", proxyRules: opts.testProxy, proxyBypassRules: "<-loopback>" });
     else await s.setProxy(chromiumProxyConfig(config()));
   };
-  const ses = (): Promise<Session> =>
-    (ready ??= (async () => {
-      await app.whenReady();
-      const s = session.fromPartition(UPDATER_PARTITION, { cache: false });
+  const ses = (): Promise<Session> => {
+    if (ready) return ready;
+    const initial = openSession().then(async s => {
       await apply(s);
       return s;
-    })().catch((error) => {
-      ready = null;
-      throw error;
-    }));
-  const manualServer = (): ProxyServer | null => {
-    const c = config();
-    return c.mode === "manual" ? c.server : null;
+    });
+    ready = initial;
+    void initial.catch(() => { if (ready === initial) ready = null; });
+    return initial;
   };
-  const proxyFor = async (url: string): Promise<ProxyServer | null> => {
+  const manualServer = (): ProxyServer | null => {
+    if (opts.testProxy) return null;
     try {
-      const resolved = parseResolvedProxy(await (await ses()).resolveProxy(url));
-      // The manual proxy's credentials ride along for the Node fallback (never into git / pnpm URLs).
-      const manual = manualServer();
-      return resolved && manual?.auth && resolved.host === manual.host && resolved.port === manual.port ? { ...resolved, auth: manual.auth } : resolved;
+      const c = config();
+      return c.mode === "manual" ? c.server : null;
     } catch {
       return null;
     }
   };
-  const transport: Transport = async (url, init) => {
-    const s = await ses();
-    if (!opts.contained()) return chromiumRequest(s, url, init, manualServer()?.auth ?? null);
-    return nodeTransport(await proxyFor(url))(url, init);
+  const proxyFor = async (url: string): Promise<ProxyServer | null> => {
+    for (;;) {
+      const setting = ses();
+      const s = await setting;
+      if (setting !== ready) continue;
+      const route = await resolvedProxy(s, url);
+      if (setting === ready) return proxyForNode(route, manualServer());
+    }
   };
-  const reconfigure = async () => {
-    if (!ready) return;
-    const s = await ready.catch(() => null);
-    if (!s) return;
-    await apply(s);
-    await s.closeAllConnections().catch(() => {});
+  const transport: Transport = async (url, init) => {
+    for (;;) {
+      const setting = ses();
+      const s = await setting;
+      if (setting !== ready) continue;
+      const contained = opts.contained();
+      const server = manualServer();
+      const manual = server?.auth ? { ...server, auth: { ...server.auth } } : null;
+      const route = !init.signal.aborted && (manual || contained) ? await resolvedProxy(s, url) : null;
+      if (setting !== ready || contained !== opts.contained()) continue;
+      if (contained) return nodeTransport(proxyForNode(route, manualServer()))(url, init);
+      return chromiumRequest(s, url, init, info => {
+        if (setting !== ready || !manual || !route || !sameProxy(manual, route) || !sameProxyEndpoint(manual, info)) return null;
+        // Settings or the keyring can change while the Chromium request is in flight.
+        const current = manualServer();
+        return current?.auth && sameProxy(manual, current)
+          && current.auth.username === manual.auth.username && current.auth.password === manual.auth.password ? current.auth : null;
+      });
+    }
+  };
+  const reconfigure = () => {
+    const previous = ready;
+    const changed = (async () => {
+      await previous?.catch(() => {});
+      try {
+        const s = await openSession();
+        await apply(s);
+        try { await s.closeAllConnections(); }
+        finally { await s.clearAuthCache(); }
+        return s;
+      } catch {
+        throw new Error("the update proxy could not be applied");
+      }
+    })();
+    // Publish the change before yielding. A failed reset also blocks transfers until one succeeds.
+    ready = changed;
+    return changed.then(() => {});
   };
   return { transport, proxyFor, reconfigure };
 }
 
-/** One GET through Chromium on `ses`: redirects are returned (never followed), no cookies, no credentials. */
-function chromiumRequest(ses: Session, url: string, init: { headers: Record<string, string>; signal: AbortSignal }, proxyCredentials: { username: string; password: string } | null): Promise<TransportResponse> {
+/** One GET through Chromium on `ses`: manual redirects, with no cookies or origin credentials. */
+function chromiumRequest(ses: Session, url: string, init: { headers: Record<string, string>; signal: AbortSignal }, proxyCredentials: (info: AuthInfo) => NonNullable<ProxyServer["auth"]> | null): Promise<TransportResponse> {
   return new Promise((resolve, reject) => {
     const options: ClientRequestConstructorOptions = { url, method: "GET", session: ses, redirect: "manual", credentials: "omit", useSessionCookies: false, cache: "no-store" };
     const req = net.request(options);
     for (const [k, v] of Object.entries(init.headers)) req.setHeader(k, v);
     let settled = false;
-    let proxyAuth: string | null = null;
+    let proxyAuthDenied = false;
     let answered = false;
     const done = (fn: () => void) => {
       if (settled) return;
@@ -113,16 +180,18 @@ function chromiumRequest(ses: Session, url: string, init: { headers: Record<stri
     // No prompt in v1: the manual proxy's Basic credentials are answered once; otherwise (or when
     // they are refused) an authenticating proxy fails the request (cancelled auth → 407 / error).
     req.on("login", (info, callback) => {
-      if (info.isProxy && proxyCredentials && !answered) {
+      const auth = info.isProxy === true && !settled && !answered && !proxyAuthDenied ? proxyCredentials(info) : null;
+      if (auth) {
         answered = true;
-        return callback(proxyCredentials.username, proxyCredentials.password);
+        return callback(auth.username, auth.password);
       }
-      if (info.isProxy) proxyAuth = `${info.host}:${info.port}`;
+      if (info.isProxy === true) proxyAuthDenied = true;
       callback();
     });
     req.on("redirect", (status, _method, redirectUrl, headers) => {
       done(() => {
         abort();
+        if (proxyAuthDenied) return reject(new ProxyAuthError("407"));
         resolve({
           status,
           header: (name) => (name.toLowerCase() === "location" ? redirectUrl : first(headers[name.toLowerCase()])),
@@ -132,9 +201,11 @@ function chromiumRequest(ses: Session, url: string, init: { headers: Record<stri
       });
     });
     req.on("response", (res) => {
-      if (res.statusCode === 407 || proxyAuth) {
-        abort();
-        return done(() => reject(new ProxyAuthError(proxyAuth ?? "407")));
+      if (res.statusCode === 407 || proxyAuthDenied) {
+        return done(() => {
+          abort();
+          reject(new ProxyAuthError("407"));
+        });
       }
       // An abort mid-body ends the stream with an error instead of leaving the reader waiting.
       // (Electron's IncomingMessage is a Readable at runtime; its typings omit destroy.)
@@ -142,7 +213,7 @@ function chromiumRequest(ses: Session, url: string, init: { headers: Record<stri
       res.on("aborted", () => stream.destroy(new Error("request aborted")));
       done(() => resolve({ status: res.statusCode, header: (name) => first(res.headers[name.toLowerCase()]), body: stream, cancel: abort }));
     });
-    req.on("error", (error) => done(() => reject(proxyAuth ? new ProxyAuthError(proxyAuth) : error)));
+    req.on("error", (error) => done(() => reject(proxyAuthDenied ? new ProxyAuthError("407") : error)));
     if (init.signal.aborted) {
       abort();
       return done(() => reject(init.signal.reason ?? new Error("aborted")));

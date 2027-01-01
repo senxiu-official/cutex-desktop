@@ -1,7 +1,7 @@
 // The 成果 view's card header button (artifacts.view `Actions`), apart from the view itself (View.tsx) so the view
 // loads when first shown (lib/lazyPage; 0.2.0 beta perf audit) while the header stays in the entry chunk.
-import { Copy, Download, FolderOpen } from "lucide-react";
 import { parseArtifactRef } from "../../../../shared/artifactStore";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
 import { openMenuFrom } from "../../lib/contextMenu";
 import type { SideBodyProps } from "../slots";
@@ -27,7 +27,7 @@ export function ViewActions({ instance, hostId }: SideBodyProps<ViewState>) {
       disabled={!canSave}
       onClick={() => { if (hostId && shown) void saveArtifact(hostId, shown, detail?.artifact.scope); }}
       className="flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground disabled:opacity-40" data-artifact-save>
-      <Download size={13} />
+      <Icon name="download" />
     </button>
     <button type="button"
       title={t("artifacts.sourceFileActions" as MessageKey)} aria-label={t("artifacts.sourceFileActions" as MessageKey)}
@@ -39,7 +39,7 @@ export function ViewActions({ instance, hostId }: SideBodyProps<ViewState>) {
         else void openArtifactSourceFileMenu(hostId, instance.state.ref, event.currentTarget);
       }}
       className="flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground disabled:opacity-40">
-      <FolderOpen size={13} />
+      <Icon name="folderOpen" />
     </button>
     <button
       title={t("artifacts.copyLink")}
@@ -47,7 +47,7 @@ export function ViewActions({ instance, hostId }: SideBodyProps<ViewState>) {
       onClick={() => copyArtifactLink(instance.state.ref, detail?.artifact.name ?? instance.state.name ?? instance.state.ref, hostId)}
       className="flex h-6 w-6 items-center justify-center rounded-md text-subtle hover:bg-hover hover:text-foreground"
     >
-      <Copy size={13} />
+      <Icon name="copy" />
     </button>
     </>
   );

@@ -164,6 +164,24 @@ describe("(c) scopeRefreshPending and r302 project actions", () => {
     expect(readPaProjectScope({ revision: 1, rules: [], include: [], exclude: [], effective: [], scopeRefreshPending: "yes" }).scopeRefreshPending).toBe(false);
   });
 
+  it("keeps the project scope read failure after a conflict and refreshes without saving again", async () => {
+    const save = vi.spyOn(phase1, "saveProjectScope").mockRejectedValueOnce(new Error("revision_conflict: another editor"));
+    try {
+      await render(h(ProjectScopeCard, { hostId: "a", view: view(assistant()), hosts: [host(true)], readOnly: false }));
+      await click($('[data-pa-pscope-exceptions] button[aria-label="移除"]')!);
+      scopeReply = async () => { throw new Error("scope unavailable"); };
+      await click(button("保存"));
+      expect($('[role="alert"]')?.textContent).toContain("scope unavailable");
+      expect(container.textContent).not.toContain("已读取最新内容");
+      scopeReply = async () => scope({ revision: 2 });
+      await click(button("刷新"));
+      expect(container.textContent).toContain("已读取最新内容");
+      expect(save).toHaveBeenCalledOnce();
+    } finally {
+      save.mockRestore();
+    }
+  });
+
   it("the card says it shows the last saved result, and reads once more a little later", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

@@ -16,6 +16,7 @@ import { DEFAULT_REASONING_VIEW, migrateReasoningView, REASONING_VIEW_REV, type 
 import type { TurnSummaryMode } from "./turnSummary";
 import { DEFAULT_QUOTA_VIEW, migrateGaugeChoices, migrateQuotaView, type GaugeChoice, type QuotaView } from "./quota";
 import { migrateSections, type SectionCollapsedShows, type SidebarSection } from "./sidebarSections";
+import { activeView, migrateViews, toggleViewTarget, type SidebarView } from "./sidebarViews";
 import { readAssistantsGroupPrefs, type AssistantsGroupPrefs } from "./sidebarAssistants";
 import { migrateRemarks, withRemark } from "./projectRemarks";
 import { migrateIcons, withIcon, type ProjectIconChoice } from "./projectIcons";
@@ -36,6 +37,9 @@ import { migrateAgentIconStyle, type AgentIconStylePref } from "./agentIconStyle
 import { DEFAULT_DIRECTOR_HEADWEAR, migrateDirectorHeadwear, type DirectorHeadwear } from "./directorHeadwear";
 import { migrateImageHistoryHintDone } from "./imageHistoryHint";
 import { migrateMultiWindow, takeLegacyDesksFlag } from "./multiWindowPref";
+import { isRetiredKind, withoutRetiredKeys } from "./retiredModules";
+import { migrateServicePins, type ServicePin } from "./servicePinList";
+import { cleanKeepCustom, KEEP_PAGE_RANGE, KEEP_TIER_PREFS, type KeepCustom, type KeepTierPref } from "./keepAlivePolicy";
 
 export type ProjectIconStyle = "tint" | "line";
 /**
@@ -51,6 +55,15 @@ export const SYSTEM_ROW_STYLES: readonly SystemRowStyle[] = ["plain", "line", "b
 /** 2 (owner 2026-12-02 「底部这几个特殊分组…和普通类别行不一样」): an earlier 虚线 / 灰底条 goes back to 无线 once; picking one again sticks. */
 export const SYSTEM_ROWS_REV = 2;
 
+/**
+ * 侧栏底部 (UiPrefs.sidebarBottom, owner 2026-12-05): the system rows under the folders — 未分组, 更早的项目, each
+ * host's 独立智能体, 快速对话 — each on its own row (separate), merged (更早的项目 at the bottom of 未分组; the hosts'
+ * 独立智能体 under one row, grouped by host) or one compact row of icons and numbers that opens a group in place.
+ */
+export type SidebarBottom = "separate" | "merged" | "compact";
+export const SIDEBAR_BOTTOMS: readonly SidebarBottom[] = ["separate", "merged", "compact"];
+export const readSidebarBottom = (v: unknown): SidebarBottom => (v === "separate" || v === "compact" ? v : "merged");
+
 export function migrateSystemRows(stored: unknown, rev: unknown): SystemRowStyle {
   if ((stored === "band" || stored === "line") && typeof rev === "number" && rev >= SYSTEM_ROWS_REV) return stored;
   return "plain";
@@ -59,9 +72,27 @@ export type { AgentAvatarDefault };
 
 /** 头像底色 (UiPrefs.avatarTint). */
 export type AvatarTint = "none" | "provider";
+/** Where the conversation's quick bar sits (UiPrefs.quickBarPlace). */
+export type QuickBarPlace = "historyTop" | "historyBottom" | "composer";
+export const QUICK_BAR_PLACES: readonly QuickBarPlace[] = ["historyTop", "historyBottom", "composer"];
+/** A stored place, or ★ historyTop (absent / unknown: the place before the setting existed). */
+export function readQuickBarPlace(v: unknown): QuickBarPlace {
+  return QUICK_BAR_PLACES.includes(v as QuickBarPlace) ? (v as QuickBarPlace) : "historyTop";
+}
 export const AVATAR_TINTS: readonly AvatarTint[] = ["none", "provider"];
 
+/** 会话中的表格 (UiPrefs.chatTables). */
+export const CHAT_TABLES = ["capped", "expanded"] as const;
+export type ChatTables = (typeof CHAT_TABLES)[number];
+
+/** How a page's title-bar tabs show (UiPrefs.pageHeadTabs). */
+export const PAGE_HEAD_TABS = ["auto", "icons", "text", "both"] as const;
+export type PageHeadTabs = (typeof PAGE_HEAD_TABS)[number];
+
 export interface UiPrefs {
+  altOverlayTrigger: "default" | "double" | "custom" | "off";
+  altOverlayDensity: "light" | "medium" | "full";
+  altOverlayTerminal: boolean;
   /** Refresh open file / working-tree diff previews after completed agent patches. */
   viewerAutoRefresh: boolean;
   /** Per-gauge choices in the composer quota popover, keyed by gauge display name ("Claude 7d") and
@@ -92,6 +123,8 @@ export interface UiPrefs {
   /** Pinned models per host id, then profile name (composer model picker; lib/models); absent =
    *  first few of the catalog. Two hosts with a same-named profile keep their own pins. */
   modelPins: Record<string, Record<string, string[]>>;
+  /** Manual catalog order by host and stable account ID. Legacy picker pins remain available on reset. */
+  modelOrders?: Record<string, Record<string, { name: string; ids: string[]; count: number }>>;
   /** Models recently picked in the composer, newest first, per host then Profile (lib/modelMenu; study 2026-11-28). */
   modelRecent: Record<string, Record<string, string[]>>;
   /** Last working directory used for a new independent agent (prefill). */
@@ -158,6 +191,12 @@ export interface UiPrefs {
   nameGrouping: NameGrouping | null;
   /** How Han names are read when sorting: Chinese, Korean or Japanese; null = the UI language's default. */
   nameReading: NameReading | null;
+  /**
+   * The page tabs of a page's own title bar (项目, 个人助理; components/PageHeadRow, owner 2026-12-11): "auto" = names
+   * with icons while they fit, icons when short of room (as before); "icons" / "text" / "both" = always that look;
+   * every one folds into one 「› 概览 ⌄」 crumb when even that does not fit.
+   */
+  pageHeadTabs: PageHeadTabs;
   /** Conversation header 启动 / 停止运行时 button: every conversation, independent agents only, or none. */
   runtimeButton: "all" | "independent" | "off";
   /** Long-message folding (lib/messageFold): the user's own messages taller than `foldLines`
@@ -182,6 +221,12 @@ export interface UiPrefs {
   /** Sidebar project sections (lib/sidebarSections): named, ordered, foldable; members are project
    *  host keys. Global across view scopes (not a HOST_LISTS entry: members are always host keys). */
   sidebarSections: SidebarSection[];
+  /** 侧栏视图 (lib/sidebarViews): named presets of a few projects. Synced with the sidebar layout like the sections. */
+  sidebarViews: SidebarView[];
+  /** The view this device shows; null = 全部. Per device, never synced. */
+  sidebarView: string | null;
+  /** The view Mod+Shift+A goes back to from 全部. Per device. */
+  sidebarViewLast: string | null;
   /** The 个人助理 group at the top of the sidebar (lib/sidebarAssistants): the owner's label / colour / icon. */
   sidebarAssistantsGroup: AssistantsGroupPrefs;
   /** 本机备注 per project (lib/projectRemarks): hostKey(hostId, projectId) → one-line note. Always host
@@ -212,16 +257,22 @@ export interface UiPrefs {
    */
   systemRows: SystemRowStyle;
   systemRowsRev: number;
+  /** 侧栏底部 (Settings → 左侧栏, owner 2026-12-05): separate / merged (default) / compact (readSidebarBottom). */
+  sidebarBottom: SidebarBottom;
   /** 状态标签: agent rows' status chips as text, icon only, or automatic by row width (lib/statusChips). */
   statusChips: StatusChips;
   /** 「需要你」 chips above the composer (done / needs-you / error agents of every project). */
   needsYouStrip: boolean;
+  /** 自己发起的运行中智能体头像转圈 (owner 2026-12-21): the avatar's spinning ring for a running turn the owner started (hosts that say so). */
+  ownerRunRing: boolean;
   /** Title bar: agent line + a second line with cwd · branch · diff. */
   titleTwoLines: boolean;
   /** Latest message as a second line under the agent name: never, Director rows only, every row. */
   rowPreview: RowPreview;
   /** 1: IM-style rows (2026-10-20) made 「每行」 the default; an older stored default (Director only) moved with it. */
   rowPreviewRev: number;
+  /** 1: 「Profile 在前」 became the default (owner 2026-12-11); a value stored before is not an explicit choice. */
+  atMentionOrderRev: number;
   /** 默认头像 of agents without their own avatar: a bundled emoji picked from the id (lib/agentEmoji), the
    *  initial, or (★ "important") the emoji for important agents only and a Profile-coloured dot in list
    *  rows for the rest (lib/avatarDefault). */
@@ -249,6 +300,9 @@ export interface UiPrefs {
   avatarThemes: Record<string, AvatarThemeId[]>;
   /** Image file links in messages: an inline thumbnail (read through cutex fs/file) or the link only. */
   messageImages: "thumbnail" | "link";
+  /** 会话中的表格 (owner 2026-12-15): Markdown tables in messages keep streamdown's height cap (each truncated one has
+   *  its own 展开 / 收起, components/MarkdownTableToggles) or all show in full (only a horizontal scroll stays). */
+  chatTables: ChatTables;
   /** 轮尾摘要 under a finished turn's last reply (lib/turnSummary): collapsed, the latest one expanded, or off. */
   turnSummary: TurnSummaryMode;
   /** Conversations whose one-time image-heavy history hint was dismissed (cutex session ids). */
@@ -276,6 +330,8 @@ export interface UiPrefs {
   sideKeepMounted: number;
   /** Title-bar launchers the owner pinned (true) / unpinned (false), by component id (§18.3); absent = the component's `launcher.pin`. */
   sideLauncherPins: Record<string, boolean>;
+  /** Empty Shelf launch tiles the owner hid (true) / showed (false), by launcher kind; absent = lib/shelfTiles' default. */
+  shelfTilesHidden: Record<string, boolean>;
   /** 侧栏布局 (design 040 §4, step 14): 花名册 (the roster, default) or 现在 / 全部 (components/SidebarNowAll). */
   sidebarLayout: SidebarLayout;
   /** 现在 / 全部: the 「现在」 half's height (px), dragged at the divider. */
@@ -293,6 +349,11 @@ export interface UiPrefs {
   sideHomes: Record<string, string>;
   /** Width of the docked gutter lists (px, 200–480, ★260; lib/gutterDock, dragged on the list's inner edge). */
   gutterDockWidth: number;
+  /**
+   * Where the conversation's quick bar (the gutter's top entries: 搜索 / 备忘 / 变量 / 书签 / 批注) sits (owner 2026-12-17):
+   * the history's top left (★, as before), its bottom left, or the composer's top left beside 🔔. Absent / unknown = ★.
+   */
+  quickBarPlace: QuickBarPlace;
   /** Host marks (dot / chip, multi-host RFC §8.2) also in a one-host scope (★ Q7 off; lib/hostScope showHostMarks). */
   hostMarksSingle: boolean;
   /** Host marks also on this machine (local host) entries in the sidebar; off: only other hosts are marked. */
@@ -303,6 +364,16 @@ export interface UiPrefs {
   createHostDefault: CreateHostDefault;
   /** 性能 (Settings → 通用, owner 2026-10-23; lib/perfMode): "save" 节省资源 = looping animations rest while the window is not in front, rarely used pages load on first open; "smooth" 流畅优先 = the loops keep running, those pages load right after start when idle. */
   perfMode: PerfMode;
+  /** 后台页面保留 (Settings → 通用 → 性能, owner 2026-12-06; lib/keepAlivePolicy): 自动 by this machine's memory, or a tier. */
+  keepAliveTier: KeepTierPref;
+  /** Its 自定义 lines (per class pages / idle minutes, the heavy pages' budget); a line left out follows the tier. */
+  keepAliveCustom: KeepCustom;
+  /** 置顶 services on the Services page (owner 2026-12-06, lib/servicePinList): hostKey(hostId, slug) in the owner's order,
+   *  with the last name seen. Always host keys, global across view scopes (not a HOST_LISTS entry); never sent to cutex. */
+  servicePins: ServicePin[];
+  /** 打开方式 「每次新开」 per service (owner 2026-12-09, lib/serviceTabReuse): hostKey(hostId, slug) of the services whose
+   *  opens always make a new tab; every other service reuses its tab. Desktop-only, like servicePins. */
+  serviceOpenNew: string[];
 }
 
 export type PerfMode = "save" | "smooth";
@@ -323,7 +394,13 @@ export type { RunningAgents };
 
 const KEY = "cutex-desktop.ui";
 const ROW_PREVIEW_REV = 1;
-const BASE_DEFAULTS: Omit<UiPrefs, "imageHistoryHintDone"> = { deskPerformanceHintDone: false, viewerAutoRefresh: true, quotaGauges: {}, quotaResetDefault: true, quotaMerge: true, quotaRunOutAlert: true, composerProfileAvatar: true, quotaView: DEFAULT_QUOTA_VIEW, sidebarOpen: true, sidebarRail: false, agentMessages: "compact", foldedGroups: [], modelPins: {}, modelRecent: {}, lastAgentCwd: "", remoteAgentCwd: {}, sendKeys: "queueFirst", multilineEnterNewline: false, atMentionOrder: "agents", delegationSteerKeys: false, capsuleCorner: DEFAULT_CAPSULE_CORNER, capsuleEdge: DEFAULT_CAPSULE_EDGE, reasoningView: DEFAULT_REASONING_VIEW, reasoningViewRev: REASONING_VIEW_REV, capsuleOpen: false, capsuleFoldedItems: [], timelineTurns: 30, timelineInteractions: true, timelineSplitInteractions: true, timelineIntro: true, showMyAvatar: false, capsuleAlways: false, projectOrder: [], profileOrder: [], restOpen: [], olderProjectsAfter: DEFAULT_OLDER_PROJECTS_AFTER, nameGrouping: null, nameReading: null,runtimeButton: "all", foldLong: true, foldLines: DEFAULT_FOLD_LINES, foldOlderReplies: false, projectGrouping: "all", noOnlineProjects: "collapse", runningAgents: DEFAULT_RUNNING_AGENTS, runningAgentsRev: RUNNING_AGENTS_REV, offlineFoldOpen: [], foldedProjects: [], starredProjects: [], sidebarSections: [], sidebarAssistantsGroup: {}, projectRemarks: {}, projectDirectors: {}, projectIcons: {}, standaloneFilters: {}, sectionCollapsedShows: "summary", projectSeparation: DEFAULT_PROJECT_SEPARATION, projectSeparationRev: PROJECT_SEPARATION_REV, projectIconStyle: "tint", systemRows: "plain", systemRowsRev: SYSTEM_ROWS_REV, statusChips: DEFAULT_STATUS_CHIPS, needsYouStrip: true, titleTwoLines: true, rowPreview: "all", rowPreviewRev: ROW_PREVIEW_REV, agentAvatarDefault: "important", agentAvatarDefaultRev: AGENT_AVATAR_DEFAULT_REV, avatarTint: "none", agentIconStyle: "auto", directorHeadwear: DEFAULT_DIRECTOR_HEADWEAR, operatorHeadwear: true, seasonalHeadwear: true, portraitPacks: [...DEFAULT_PORTRAIT_THEMES], avatarThemes: {}, messageImages: "thumbnail", turnSummary: "collapsed", sideMode: "push", sideNarrow: "overlay", sidePreview: DEFAULT_SIDE_PREVIEW, sidePreviewRev: SIDE_PREVIEW_REV, sideRestore: true, sideKeepHidden: 4, sideKeepMounted: 4, sideLauncherPins: {}, sidebarLayout: "roster", sidebarNowHeight: NOW_HEIGHT.def, navPins: null, turnBarPins: {}, peekTarget: "auto", gutterDocked: [], sideHomes: {}, gutterDockWidth: DOCK_WIDTH_DEFAULT, hostMarksSingle: false, hostMarkLocal: false, queueSectionStrip: true, queuePanelFold: DEFAULT_QUEUE_PANEL_FOLD, lastCreateHost: "", createHostDefault: "local", perfMode: "save" };
+const AT_MENTION_ORDER_REV = 1;
+/** Before rev 1 every write stored the default "agents"; only "profiles" was ever a choice, and it stays. */
+export function migrateAtMentionOrder(value: unknown, rev: unknown): AtMentionOrder {
+  if (value === "agents" && typeof rev === "number" && rev >= AT_MENTION_ORDER_REV) return "agents";
+  return "profiles";
+}
+const BASE_DEFAULTS: Omit<UiPrefs, "imageHistoryHintDone"> = { altOverlayTrigger: "default", altOverlayDensity: "medium", altOverlayTerminal: false, deskPerformanceHintDone: false, viewerAutoRefresh: true, quotaGauges: {}, quotaResetDefault: true, quotaMerge: true, quotaRunOutAlert: true, composerProfileAvatar: true, quotaView: DEFAULT_QUOTA_VIEW, sidebarOpen: true, sidebarRail: false, agentMessages: "compact", foldedGroups: [], modelPins: {}, modelRecent: {}, lastAgentCwd: "", remoteAgentCwd: {}, sendKeys: "queueFirst", multilineEnterNewline: false, atMentionOrder: "profiles", atMentionOrderRev: AT_MENTION_ORDER_REV, delegationSteerKeys: false, capsuleCorner: DEFAULT_CAPSULE_CORNER, capsuleEdge: DEFAULT_CAPSULE_EDGE, reasoningView: DEFAULT_REASONING_VIEW, reasoningViewRev: REASONING_VIEW_REV, capsuleOpen: false, capsuleFoldedItems: [], timelineTurns: 30, timelineInteractions: true, timelineSplitInteractions: true, timelineIntro: true, showMyAvatar: false, capsuleAlways: false, projectOrder: [], profileOrder: [], restOpen: [], olderProjectsAfter: DEFAULT_OLDER_PROJECTS_AFTER, nameGrouping: null, nameReading: null, pageHeadTabs: "auto", runtimeButton: "all", foldLong: true, foldLines: DEFAULT_FOLD_LINES, foldOlderReplies: false, projectGrouping: "all", noOnlineProjects: "collapse", runningAgents: DEFAULT_RUNNING_AGENTS, runningAgentsRev: RUNNING_AGENTS_REV, offlineFoldOpen: [], foldedProjects: [], starredProjects: [], sidebarSections: [], sidebarViews: [], sidebarView: null, sidebarViewLast: null, sidebarAssistantsGroup: {}, projectRemarks: {}, projectDirectors: {}, projectIcons: {}, standaloneFilters: {}, sectionCollapsedShows: "summary", projectSeparation: DEFAULT_PROJECT_SEPARATION, projectSeparationRev: PROJECT_SEPARATION_REV, projectIconStyle: "tint", systemRows: "plain", systemRowsRev: SYSTEM_ROWS_REV, sidebarBottom: "merged", statusChips: DEFAULT_STATUS_CHIPS, needsYouStrip: true, ownerRunRing: true, titleTwoLines: true, rowPreview: "all", rowPreviewRev: ROW_PREVIEW_REV, agentAvatarDefault: "important", agentAvatarDefaultRev: AGENT_AVATAR_DEFAULT_REV, avatarTint: "none", agentIconStyle: "auto", directorHeadwear: DEFAULT_DIRECTOR_HEADWEAR, operatorHeadwear: true, seasonalHeadwear: true, portraitPacks: [...DEFAULT_PORTRAIT_THEMES], avatarThemes: {}, messageImages: "thumbnail", chatTables: "capped", turnSummary: "collapsed", sideMode: "push", sideNarrow: "overlay", sidePreview: DEFAULT_SIDE_PREVIEW, sidePreviewRev: SIDE_PREVIEW_REV, sideRestore: true, sideKeepHidden: 4, sideKeepMounted: 4, sideLauncherPins: {}, shelfTilesHidden: {}, sidebarLayout: "roster", sidebarNowHeight: NOW_HEIGHT.def, navPins: null, turnBarPins: {}, peekTarget: "auto", gutterDocked: [], sideHomes: {}, gutterDockWidth: DOCK_WIDTH_DEFAULT, quickBarPlace: "historyTop", hostMarksSingle: false, hostMarkLocal: false, queueSectionStrip: true, queuePanelFold: DEFAULT_QUEUE_PANEL_FOLD, lastCreateHost: "", createHostDefault: "local", perfMode: "save", keepAliveTier: "auto", keepAliveCustom: {}, servicePins: [], serviceOpenNew: [] };
 const DEFAULTS: UiPrefs = { ...BASE_DEFAULTS, imageHistoryHintDone: [] };
 const listeners = new Set<() => void>();
 /**
@@ -362,7 +439,7 @@ function project(prefs: UiPrefs): UiPrefs {
 }
 
 function effective(): UiPrefs { return { ...stored, ...layoutStore()?.local() }; }
-export function getLocalLayoutPrefs() { return { sidebarSections: stored.sidebarSections, starredProjects: stored.starredProjects, projectOrder: stored.projectOrder, foldedProjects: stored.foldedProjects, navPins: stored.navPins, turnBarPins: stored.turnBarPins }; }
+export function getLocalLayoutPrefs() { return { sidebarSections: stored.sidebarSections, sidebarViews: stored.sidebarViews, starredProjects: stored.starredProjects, projectOrder: stored.projectOrder, foldedProjects: stored.foldedProjects, navPins: stored.navPins, turnBarPins: stored.turnBarPins }; }
 export function refreshLayoutPrefs(): void {
   current = project(effective());
   for (const l of listeners) l();
@@ -406,10 +483,13 @@ function migrateSideHomes(raw: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(raw).filter(([k, v]) => k && k.length <= 128 && typeof v === "string" && v && v.length <= 64));
 }
 
-/** 消息预览 (rowPreview): the IM-style rows show every agent's last message by default; a stored old default follows. */
-export function migrateRowPreview(value: unknown, rev: unknown): RowPreview {
-  if (value === "off" || value === "all") return value;
-  if (value === "director") return typeof rev === "number" && rev >= ROW_PREVIEW_REV ? "director" : "all";
+/**
+ * 消息预览 (rowPreview): the IM-style rows show every agent's last message by default (a missing value). A stored
+ * value is kept: an upgrade never widens what the rows show. "director" saved before rowPreviewRev may have been the
+ * old default or a choice; which one is not known, so it stays (public-release defaults audit, 2026-12-21).
+ */
+export function migrateRowPreview(value: unknown, _rev: unknown): RowPreview {
+  if (value === "off" || value === "all" || value === "director") return value;
   return "all";
 }
 
@@ -480,6 +560,9 @@ function load(): UiPrefs {
     return {
       ...DEFAULTS,
       ...rest,
+      altOverlayTrigger: stored.altOverlayTrigger === "custom" || stored.altOverlayTrigger === "double" || stored.altOverlayTrigger === "off" ? stored.altOverlayTrigger : "default",
+      altOverlayDensity: stored.altOverlayDensity === "light" || stored.altOverlayDensity === "full" ? stored.altOverlayDensity : "medium",
+      altOverlayTerminal: stored.altOverlayTerminal === true,
       ...(anchor && { capsuleCorner: anchor.corner, capsuleEdge: anchor.edge }),
       quotaView: migrateQuotaView(stored.quotaView),
       // quotaGauges / quotaResetDefault replace the removed global 「显示重置时间」 switch: an owner who
@@ -491,11 +574,16 @@ function load(): UiPrefs {
       olderProjectsAfter: migrateOlderProjectsAfter(stored.olderProjectsAfter),
       nameGrouping: (NAME_GROUPINGS as readonly unknown[]).includes(stored.nameGrouping) ? (stored.nameGrouping as NameGrouping) : null,
       nameReading: (NAME_READINGS as readonly unknown[]).includes(stored.nameReading) ? (stored.nameReading as NameReading) : null,
+      pageHeadTabs: (PAGE_HEAD_TABS as readonly unknown[]).includes(stored.pageHeadTabs) ? (stored.pageHeadTabs as PageHeadTabs) : "auto",
+      chatTables: stored.chatTables === "expanded" ? "expanded" : "capped",
       quotaRunOutAlert: stored.quotaRunOutAlert !== false,
       foldLines: migrateFoldLines(stored.foldLines),
       reasoningView: migrateReasoningView(stored.reasoningView, stored.reasoningViewRev),
       reasoningViewRev: REASONING_VIEW_REV,
       sidebarSections: migrateSections(stored.sidebarSections),
+      sidebarViews: migrateViews(stored.sidebarViews),
+      sidebarView: typeof stored.sidebarView === "string" ? stored.sidebarView : null,
+      sidebarViewLast: typeof stored.sidebarViewLast === "string" ? stored.sidebarViewLast : null,
       sidebarAssistantsGroup: readAssistantsGroupPrefs(stored.sidebarAssistantsGroup),
       projectRemarks: migrateRemarks(stored.projectRemarks),
       projectDirectors: migrateProjectDirectors(stored.projectDirectors),
@@ -508,18 +596,22 @@ function load(): UiPrefs {
       timelineInteractions: stored.timelineInteractions !== false,
       timelineSplitInteractions: stored.timelineSplitInteractions !== false,
       gutterDockWidth: clampDockPref(stored.gutterDockWidth),
+      quickBarPlace: readQuickBarPlace(stored.quickBarPlace),
       projectSeparation: migrateProjectSeparation(stored.projectSeparation, stored.projectSeparationRev, projectHeaderTint),
       projectSeparationRev: PROJECT_SEPARATION_REV,
       projectIconStyle: stored.projectIconStyle === "line" ? "line" : "tint",
       systemRows: migrateSystemRows(stored.systemRows, stored.systemRowsRev),
       systemRowsRev: SYSTEM_ROWS_REV,
+      sidebarBottom: readSidebarBottom(stored.sidebarBottom),
       statusChips: migrateStatusChips(stored.statusChips),
-      sideLauncherPins: migrateLauncherPins(stored.sideLauncherPins),
+      sideLauncherPins: withoutRetiredKeys(migrateLauncherPins(stored.sideLauncherPins)),
+      shelfTilesHidden: withoutRetiredKeys(migrateLauncherPins(stored.shelfTilesHidden)),
       sideHomes: migrateSideHomes(stored.sideHomes),
-      navPins: migrateNavPins(stored.navPins),
+      navPins: migrateNavPins(stored.navPins)?.filter((id) => !isRetiredKind(id)) ?? null,
       turnBarPins: migrateTurnBarPins(stored.turnBarPins),
       sidebarLayout: stored.sidebarLayout === "now-all" ? "now-all" : "roster",
-      atMentionOrder: stored.atMentionOrder === "profiles" ? "profiles" : "agents",
+      atMentionOrder: migrateAtMentionOrder(stored.atMentionOrder, stored.atMentionOrderRev),
+      atMentionOrderRev: AT_MENTION_ORDER_REV,
       sidebarNowHeight: clampNowHeight(stored.sidebarNowHeight),
       sidePreview: migrateSidePreview(stored.sidePreview, stored.sidePreviewRev),
       sidePreviewRev: SIDE_PREVIEW_REV,
@@ -542,10 +634,27 @@ function load(): UiPrefs {
       rowPreview: migrateRowPreview(stored.rowPreview, stored.rowPreviewRev),
       rowPreviewRev: ROW_PREVIEW_REV,
       perfMode: stored.perfMode === "smooth" ? "smooth" : "save",
+      keepAliveTier: (KEEP_TIER_PREFS as readonly unknown[]).includes(stored.keepAliveTier) ? (stored.keepAliveTier as KeepTierPref) : "auto",
+      keepAliveCustom: migrateKeepCustom(stored.keepAliveCustom, stored.sideKeepHidden),
+      servicePins: migrateServicePins(stored.servicePins),
+      serviceOpenNew: Array.isArray(stored.serviceOpenNew) ? [...new Set(stored.serviceOpenNew.filter((k: unknown): k is string => typeof k === "string" && k.length > 0 && k.length <= 600))].slice(0, 500) : [],
     };
   } catch {
     return DEFAULTS;
   }
+}
+
+/**
+ * 后台页面保留 → 自定义 as stored; before it existed, an explicitly chosen 隐藏时保持加载 count (sideKeepHidden other than
+ * its default 4; the default itself cannot be told from a choice, so it keeps the tier) becomes the 原生模块 line.
+ */
+export function migrateKeepCustom(stored: unknown, sideKeepHidden: unknown): KeepCustom {
+  if (stored !== undefined) return cleanKeepCustom(stored);
+  if (typeof sideKeepHidden === "number" && Number.isFinite(sideKeepHidden) && Math.round(sideKeepHidden) !== 4) {
+    const [lo, hi] = KEEP_PAGE_RANGE.native;
+    return { classes: { native: { pages: Math.min(hi, Math.max(lo, Math.round(sideKeepHidden))) } } };
+  }
+  return {};
 }
 
 export function setUiPref<K extends keyof UiPrefs>(key: K, value: UiPrefs[K]): void {
@@ -635,6 +744,28 @@ export function toggleStarred(groupId: string, hostId?: string): void {
 /** The 个人助理 group's label / look: `null` = back to the term and the default look (恢复默认). */
 export function setAssistantsGroup(next: AssistantsGroupPrefs | null): void {
   persist({ ...effective(), sidebarAssistantsGroup: next ? readAssistantsGroupPrefs(next) : {} });
+}
+
+/** Rewrites the sidebar views (lib/sidebarViews helpers take the current list, return the next). A deleted active view falls back to 全部. */
+export function updateViews(update: (views: readonly SidebarView[]) => SidebarView[]): void {
+  const now = effective();
+  const views = update(now.sidebarViews);
+  persist({ ...now, sidebarViews: views, sidebarView: activeView(views, now.sidebarView)?.id ?? null });
+}
+
+/** Shows view `id` on this device (null = 全部); the view left behind becomes the one Mod+Shift+A returns to. */
+export function showSidebarView(id: string | null): void {
+  const now = effective();
+  const next = activeView(now.sidebarViews, id)?.id ?? null;
+  const left = activeView(now.sidebarViews, now.sidebarView)?.id ?? null;
+  persist({ ...now, sidebarView: next, sidebarViewLast: next ?? left ?? now.sidebarViewLast });
+}
+
+/** Mod+Shift+A: a view ⇄ 全部 (lib/sidebarViews toggleViewTarget). */
+export function toggleSidebarView(): void {
+  const now = effective();
+  const target = toggleViewTarget(now.sidebarViews, now.sidebarView, now.sidebarViewLast);
+  persist({ ...now, sidebarView: target.active, sidebarViewLast: target.last });
 }
 
 /** Rewrites the sidebar sections (lib/sidebarSections helpers take the current list, return the next). */

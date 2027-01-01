@@ -74,6 +74,22 @@ describe("claim decision", () => {
     expect(claimDecision({ features: yes, credential: "T1", publicKey: "K1", record: record({ pending: true, outcome: "pending", displayName: "New" }), displayName: "New" })).toBe("done");
     expect(claimDecision({ features: yes, credential: "T1", publicKey: "K1", record: record({ displayName: "Old" }), displayName: "New" })).toBe("done");
   });
+  it("R8: an owner claim an older cutex only recorded is claimed once more, only where the host advertises personClaimOwnerAdditionalKeys", () => {
+    const old = record({ personUserId: null });
+    const flagged = new Set(["users", "person-identity", "personClaimOwnerAdditionalKeys"]);
+    // Unknown features: read the capabilities first (never "done" straight away, never a claim on its own).
+    expect(claimDecision({ features: null, credential: "T1", publicKey: "K1", record: old })).toBe("claim");
+    expect(claimDecision({ features: yes, credential: "T1", publicKey: "K1", record: old })).toBe("done");
+    expect(claimDecision({ features: new Set(), credential: "T1", publicKey: "K1", record: old })).toBe("done");
+    expect(claimDecision({ features: flagged, credential: "T1", publicKey: "K1", record: old })).toBe("claim");
+    // Already claimed again (or claimed on a host with the feature): done.
+    expect(claimDecision({ features: flagged, credential: "T1", publicKey: "K1", record: record({ personUserId: null, ownerReclaim: 1 }) })).toBe("done");
+    // Not the target records: done, flag or not.
+    for (const other of [record(), record({ personUserId: null, userId: "u-member" }), record({ personUserId: null, outcome: "ownerKeyAdded" }), record({ personUserId: null, pending: true, outcome: "pending", userId: null })]) {
+      expect(claimDecision({ features: flagged, credential: "T1", publicKey: "K1", record: other })).toBe("done");
+      expect(claimDecision({ features: null, credential: "T1", publicKey: "K1", record: other })).toBe("done");
+    }
+  });
   it("an older host (no person-identity) is left alone; unknown features defer to a capabilities read", () => {
     expect(claimDecision({ features: new Set(["users"]), credential: "T1", publicKey: "K1", record: undefined })).toBe("unsupported");
     expect(claimDecision({ features: null, credential: "T1", publicKey: "K1", record: undefined })).toBe("claim");
@@ -93,11 +109,15 @@ describe("claim flow (main PersonIdentityService)", () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  function fakeClient(script: { claimErrors?: CutexApiError[] } = {}) {
+  function fakeClient(script: { claimErrors?: CutexApiError[]; features?: string[]; capsError?: Error } = {}) {
     const errors = [...(script.claimErrors ?? [])];
-    const calls: { challenge: number; claims: { publicKey: string; signature: string; nonce: string; displayName?: string | null }[] } = { challenge: 0, claims: [] };
+    const calls: { challenge: number; caps: number; claims: { publicKey: string; signature: string; nonce: string; displayName?: string | null }[] } = { challenge: 0, caps: 0, claims: [] };
     const client = {
-      capabilities: async () => ({ featureList: ["users", "person-identity"] }),
+      capabilities: async () => {
+        calls.caps++;
+        if (script.capsError) throw script.capsError;
+        return { featureList: script.features ?? ["users", "person-identity"] };
+      },
       identityChallenge: async () => ({ nonce: `n${++calls.challenge}`, hostId: "host-a", tokenId: "root", expiresAt: "" }),
       identityClaim: async (claim: (typeof calls.claims)[number]) => {
         calls.claims.push(claim);
@@ -128,6 +148,65 @@ describe("claim flow (main PersonIdentityService)", () => {
     await settle();
     expect(calls.challenge).toBe(1);
     expect(views.at(-1)!.fingerprint).toMatch(/^[0-9a-f]{16}$/);
+  });
+
+  it("R8: an old recorded owner claim is claimed once more after the upgrade (same credential and key), across restarts never twice", async () => {
+    // The key this desktop already has, and the record an older cutex left.
+    const first = new PersonIdentityService(dir, () => {}, () => null, () => []);
+    const publicKey = first.view().publicKey!;
+    const old: ClaimRecord = { publicKey, credential: "mct-1", tokenId: "mct-1", outcome: "recorded", at: "2026-12-01T00:00:00Z", userId: "owner", pending: false, personUserId: null, displayName: null };
+    writeFileSync(join(dir, "claims.json"), JSON.stringify({ version: 2, displayName: null, claims: { "ssh-1": old } }));
+    const stored = () => (JSON.parse(readFileSync(join(dir, "claims.json"), "utf8")) as { claims: Record<string, ClaimRecord> }).claims["ssh-1"]!;
+
+    // Old cutex (no feature): stays done, nothing presented.
+    const before = new PersonIdentityService(dir, () => {}, () => null, () => []);
+    const legacy = fakeClient();
+    before.onConnected({ hostId: "ssh-1", credential: "mct-1", epoch: "e1", client: legacy.client });
+    await settle();
+    expect(legacy.calls.caps).toBe(1);
+    expect(legacy.calls.claims).toHaveLength(0);
+    expect(before.view().claims["ssh-1"]).toMatchObject({ state: "claimed", outcome: "recorded" });
+    expect(stored()).toEqual(old);
+    // The capabilities read fails: still the remembered claim, no request.
+    const broken = fakeClient({ capsError: new Error("offline") });
+    before.onConnected({ hostId: "ssh-1", credential: "mct-1", epoch: "e2", client: broken.client });
+    await settle();
+    expect(broken.calls.claims).toHaveLength(0);
+    expect(before.view().claims["ssh-1"]).toMatchObject({ state: "claimed", outcome: "recorded" });
+
+    // Upgraded cutex (feature advertised), same credential and key: one claim, remembered with its version.
+    const upgraded = new PersonIdentityService(dir, () => {}, () => null, () => []);
+    const r8 = fakeClient({ features: ["users", "person-identity", "personClaimOwnerAdditionalKeys"] });
+    upgraded.onConnected({ hostId: "ssh-1", credential: "mct-1", epoch: "e3", client: r8.client });
+    await settle();
+    expect(r8.calls.claims).toHaveLength(1);
+    expect(r8.calls.claims[0]!.publicKey).toBe(publicKey);
+    expect(stored()).toMatchObject({ publicKey, credential: "mct-1", outcome: "ownerKeyAdded", ownerReclaim: 1 });
+    upgraded.onConnected({ hostId: "ssh-1", credential: "mct-1", epoch: "e4", client: r8.client });
+    await settle();
+    expect(r8.calls.claims).toHaveLength(1);
+
+    // Restart: read back from claims.json, still done without a request.
+    const restarted = new PersonIdentityService(dir, () => {}, () => null, () => []);
+    const again = fakeClient({ features: ["users", "person-identity", "personClaimOwnerAdditionalKeys"] });
+    restarted.onConnected({ hostId: "ssh-1", credential: "mct-1", epoch: "e5", client: again.client });
+    await settle();
+    expect(again.calls.caps + again.calls.claims.length).toBe(0);
+    expect(restarted.view().claims["ssh-1"]).toMatchObject({ state: "claimed", outcome: "ownerKeyAdded" });
+  });
+
+  it("R8: a claim on a host with the feature that is still only recorded is not repeated", async () => {
+    const service = new PersonIdentityService(dir, () => {}, () => null, () => []);
+    const { client, calls } = fakeClient({ features: ["users", "person-identity", "personClaimOwnerAdditionalKeys"] });
+    const recorded = { ...client, identityClaim: async (claim: (typeof calls.claims)[number]) => {
+      calls.claims.push(claim);
+      return { outcome: "recorded" as const, tokenId: "mct-2", userId: "owner", pending: false, personUserId: null, publicKey: claim.publicKey, fingerprint: "" };
+    } };
+    service.onConnected({ hostId: "ssh-2", credential: "mct-2", epoch: "e1", client: recorded });
+    await settle();
+    service.onConnected({ hostId: "ssh-2", credential: "mct-2", epoch: "e2", client: recorded });
+    await settle();
+    expect(calls.claims).toHaveLength(1);
   });
 
   it("retries challenge_invalid once with a fresh challenge", async () => {
@@ -218,7 +297,7 @@ describe("person key (main)", () => {
     const b = generatePersonKey();
     expect(parsePersonKey(JSON.parse(serializePersonKey(a))).publicKey).toBe(a.publicKey);
     expect(() => parsePersonKey({ ...a.file, publicKey: b.publicKey })).toThrow(/does not match/);
-    expect(() => parsePersonKey({ ...a.file, type: "other" })).toThrow(/not a cutex identity/);
+    expect(() => parsePersonKey({ ...a.file, type: "other" })).toThrow(/not a TethysUNE identity/);
   });
 });
 
@@ -637,7 +716,7 @@ describe("identity export native dialog", () => {
     expect(await service.exportIdentity("Export identity")).toEqual({ ok: true, path: out });
     expect(dialog.showSaveDialog).toHaveBeenCalledWith({
       title: "Export identity", defaultPath: `cutex-identity-${service.view().fingerprint}.json`,
-      filters: [{ name: "Cutex identity", extensions: ["json"] }],
+      filters: [{ name: "TethysUNE identity", extensions: ["json"] }],
     });
     expect(parsePersonKey(JSON.parse(readFileSync(out, "utf8"))).publicKey).toBe(service.view().publicKey);
   });

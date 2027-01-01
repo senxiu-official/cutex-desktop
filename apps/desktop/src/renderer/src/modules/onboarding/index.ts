@@ -1,6 +1,7 @@
 // Onboarding (owner 2026-10-19): the one-time introduction and the per-version 新功能 dialog
-// (components/OnboardingDialog, state in lib/onboarding), the permanent feature directory and replays in About.
-import { ListChecks, LifeBuoy, Sparkles } from "lucide-react";
+// (components/OnboardingDialog, state in lib/onboarding). Settings → 新功能 is the one place for what is new (owner
+// 2026-12-09): the summary switch and replay (onboarding.section), every 0.2+ version, then the older changelog.
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { defineModule } from "../slots";
 import { lazyPage } from "../../lib/lazyPage";
 
@@ -22,12 +23,12 @@ export default defineModule({
   required: true,
   contributes: {
     "settings.page": [
-      { id: "onboarding.newFeatures", page: "whats-new", group: "system", order: 450, icon: Sparkles, titleKey: "onboarding.features.title", hintKey: "settings.pageHint.whats-new", source: "local", Page: NewFeaturesPage },
-      { id: "onboarding.help", page: "help", group: "system", order: 460, icon: LifeBuoy, titleKey: "onboarding.guide.help.title", hintKey: "settings.pageHint.help", source: null, Page: HelpPage },
-      { id: "onboarding.nextUpStates", page: "next-up-states", group: "system", order: 461, navParent: "help", icon: ListChecks, titleKey: "nextUp.help.title", hintKey: "nextUp.help.hint", source: "local", Page: NextUpStatesPage },
+      { id: "onboarding.newFeatures", page: "whats-new", group: "system", order: 450, icon: ICONS.toolSkill, titleKey: "onboarding.features.title", hintKey: "settings.pageHint.whats-new", source: "local", Page: NewFeaturesPage },
+      { id: "onboarding.help", page: "help", group: "system", order: 460, icon: ICONS.help, titleKey: "onboarding.guide.help.title", hintKey: "settings.pageHint.help", source: null, Page: HelpPage },
+      { id: "onboarding.nextUpStates", page: "next-up-states", group: "system", order: 461, navParent: "help", icon: ICONS.task, titleKey: "nextUp.help.title", hintKey: "nextUp.help.hint", source: "local", Page: NextUpStatesPage },
     ],
     "settings.section": [
-      { id: "onboarding.section", page: "about", order: 50, titleKey: "onboarding.section", keywords: ["onboarding.whatsNewToggle", "onboarding.helpLink", "onboarding.replayWhatsNew"], Section: OnboardingSection },
+      { id: "onboarding.section", page: "whats-new", order: 10, titleKey: "onboarding.section", keywords: ["onboarding.whatsNewToggle", "onboarding.helpLink", "onboarding.replayWhatsNew"], Section: OnboardingSection },
     ],
   },
 });

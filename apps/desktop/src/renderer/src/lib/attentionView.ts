@@ -3,7 +3,7 @@ import { isFoldedConversation } from "./foldedTest";
 import { keyFocus } from "./hostKeys";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { MessageKey } from "../i18n";
-import { useApp } from "../store";
+import { useApp, type AgentAddress } from "../store";
 import { subscribeTick } from "./ticker";
 import { sessionsMetaOf, viewsOfHost } from "./sessionsMeta";
 import { taskTag } from "./tasks";
@@ -12,14 +12,18 @@ import { ASKS_FEATURE } from "./delegations";
 import { useFocusDelegations } from "./delegationStore";
 import { useOwnerNotify } from "./ownerNotifyStore";
 import { OWNER_NOTIFY_FEATURE } from "../../../shared/ownerNotify";
-import { pendingByAgent, type AgentRow } from "./sidebar";
+import { pendingByAgent, type AgentRow, type MethodViews } from "./sidebar";
 import { useSidebarModel } from "./sidebarView";
-import { getTurnMarks, markSeen, markSeenOn, pruneTurnMarks, settleStartedTurnsOn, subscribeTurnMarks, turnMarksOn, useTurnMarks, type TurnMarks } from "./turnUnread";
-import { onEveryAppWindow } from "./appWindowSet";
+import { getTurnMarks, markSeenTogether, pruneTurnMarks, settleStartedTurnsOn, subscribeTurnMarks, useTurnMarks, type TurnMarks } from "./turnUnread";
+import { appWindowOfKey, onEveryAppWindow } from "./appWindowSet";
+import { shownInActiveWindow, useActiveWindow } from "./windowScope";
+import { viewKey } from "./viewKey";
 import { bridge } from "../bridge";
 import { attentionChangedOn, attentionFeedOn, pruneHostAttention, refreshHostAttention, syncHostAttention } from "./hostAttention";
 import { ATTENTION_FEATURE } from "../../../shared/attention";
 import { hostEpoch } from "../../../shared/hosts";
+import { directorProjects } from "./approvalTier";
+import { settle } from "./resumeGate";
 
 export interface Attention {
   /** Every agent row of the sidebar (groups + quick chats). */
@@ -107,11 +111,12 @@ export function useAttention(): Attention {
   const ownerNotify = useApp((s) => s.features.has(OWNER_NOTIFY_FEATURE));
   const notes = useOwnerNotify((s) => s.byId);
   const marks = useTurnMarks();
+  const projects = useApp((s) => s.sidebar?.projects);
   const rows = useMemo(() => [...model.groups.flatMap((g) => [...g.online, ...g.offline]), ...model.chats], [model]);
   const needs = useMemo(() => {
     const pending = pendingByAgent(sessions, hostWaiting);
-    return needsYouByAgent({ pending, approvals, delegations: asks ? Object.values(byId) : null, ownerNotes: ownerNotify ? Object.values(notes) : null });
-  }, [sessions, hostWaiting, approvals, asks, byId, ownerNotify, notes]);
+    return needsYouByAgent({ pending, approvals, delegations: asks ? Object.values(byId) : null, ownerNotes: ownerNotify ? Object.values(notes) : null, directorProjects: directorProjects({ projects: projects ?? null }) });
+  }, [sessions, hostWaiting, approvals, asks, byId, ownerNotify, notes, projects]);
   const signals = useMemo(() => new Map(rows.map((r) => [r.id, agentSignal(r, needs.get(r.id), marks[r.id])])), [rows, needs, marks]);
   return useMemo(() => ({ rows, signals, needs, marks }), [rows, signals, needs, marks]);
 }
@@ -122,18 +127,30 @@ export function useAttention(): Attention {
  */
 export function useTurnMarkUpkeep(): void {
   useEffect(() => {
-    const onFocus = () => {
+    const onFocus = (win: Window) => {
+      if (win.closed || appWindowOfKey(useActiveWindow.getState().key) !== win || win.document.hidden || !win.document.hasFocus()) return;
       const s = useApp.getState();
       if (s.view.kind !== "conversation") return;
-      // A folded one (strip / 只看 Shelf, docs/design/002) is not looked at: its mark stays.
-      if (s.selectedId && getTurnMarks()[s.selectedId] && !isFoldedConversation(s.selectedHost ?? s.hosts?.active ?? "local", s.selectedId)) markSeen(s.selectedId);
-      // Every conversation on screen is looked at (panes step 2: the other column too).
-      for (const v of Object.values(s.views)) if (v.visible && turnMarksOn(v.hostId)[v.sessionId] && !isFoldedConversation(v.hostId, v.sessionId)) markSeenOn(v.hostId, v.sessionId);
+      const seen: AgentAddress[] = [];
+      const include = (hostId: string, sessionId: string) => {
+        if (shownInActiveWindow(viewKey(hostId, sessionId)) && !isFoldedConversation(hostId, sessionId)) seen.push({ hostId, sessionId });
+      };
+      if (s.selectedId) include(s.selectedHost ?? s.hosts?.active ?? "local", s.selectedId);
+      for (const v of Object.values(s.views)) if (v.visible) include(v.hostId, v.sessionId);
+      markSeenTogether(seen);
     };
     // Any app window getting the focus (a desk window too, multi-window).
     return onEveryAppWindow((win) => {
-      win.addEventListener("focus", onFocus);
-      return () => win.removeEventListener("focus", onFocus);
+      // Window routing can run later in the same focus event. Wait for it even when the resume gate is idle.
+      let attached = true;
+      const focused = () => setTimeout(() => {
+        if (attached) settle("turnMarks:focus", () => { if (attached) onFocus(win); });
+      }, 0);
+      win.addEventListener("focus", focused);
+      return () => {
+        attached = false;
+        win.removeEventListener("focus", focused);
+      };
     });
   }, []);
   // Not a render subscription (perf §9): App would re-render, with the whole tree under it, on every sidebar refresh.
@@ -152,7 +169,11 @@ export function useTurnMarkUpkeep(): void {
       last = sidebar;
       if (sidebar) {
         settleStartedTurnsOn(keyFocus(), sidebar.active);
-        pruneTurnMarks(new Set(sidebar.active.map((s) => s.cutexSessionId)));
+        // A cache or a first page can confirm a later turn, but cannot disprove a missing agent.
+        // Archives load on demand and may still be pending after all active agents arrived.
+        if (!sidebar.cached && !sidebar.loading && (!sidebar.partial || sidebar.activeComplete)) {
+          pruneTurnMarks(new Set(sidebar.active.map((s) => s.cutexSessionId)));
+        }
       }
     };
     prune(useApp.getState());
@@ -217,4 +238,28 @@ export function useNow(ms: number, active = true): number {
     return subscribeTick(ms, setNow);
   }, [ms, active]);
   return now;
+}
+
+/**
+ * One agent's needs-you as the sidebar counts it (useAttention: its requests, approvals, delegations and owner notes),
+ * for a site outside the sidebar's context (the agent card, components/AgentHoverCard). The focus host's records only
+ * (the sidebar's); another host's agent: undefined. `view`: the agent's open conversation, if any (its requests).
+ * Mounted only while such a site is shown.
+ */
+export function useAgentNeeds(hostId: string, id: string, view: MethodViews[string] | undefined): NeedsYou | undefined {
+  const focus = useApp((s) => s.hosts?.active ?? "local");
+  const waiting = useApp((s) => s.hostWaiting?.[id]);
+  const approvals = useApp((s) => s.approvals);
+  const asks = useApp((s) => s.features.has(ASKS_FEATURE));
+  const byId = useFocusDelegations();
+  const ownerNotify = useApp((s) => s.features.has(OWNER_NOTIFY_FEATURE));
+  const notes = useOwnerNotify((s) => s.byId);
+  const projects = useApp((s) => s.sidebar?.projects);
+  const requests = view?.timeline.pending;
+  return useMemo(() => {
+    if (hostId !== focus) return undefined;
+    const pending = pendingByAgent(view ? { [id]: view } : {}, waiting ? { [id]: waiting } : undefined);
+    return needsYouByAgent({ pending, approvals, delegations: asks ? Object.values(byId) : null, ownerNotes: ownerNotify ? Object.values(notes) : null, directorProjects: directorProjects({ projects: projects ?? null }) }).get(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `requests` stands for the view (its requests are all that is read)
+  }, [hostId, id, focus, requests, waiting, approvals, asks, byId, ownerNotify, notes, projects]);
 }

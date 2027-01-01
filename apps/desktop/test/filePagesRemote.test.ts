@@ -58,10 +58,25 @@ function remote() {
     ensureContained: async () => {},
     fileReader: (hostId) => (hostId === "remote" ? daemon : null),
   });
-  return { documents, service };
+  return { documents, service, daemon };
 }
 
 describe("a large file page from a remote host", () => {
+  it("forwards byte offsets only on explicit preview requests, on both fixed file routes", async () => {
+    const { daemon } = remote();
+    page = Buffer.from("甲乙终");
+    const first = await daemon.hostFile("/elsewhere/note.md", 4, 0);
+    expect(first).toMatchObject({ content: "甲", truncated: true, offset: 0 });
+    expect(await daemon.hostFile("/elsewhere/note.md", 4, 3)).toMatchObject({ content: "乙", offset: 3, revision: first.revision });
+    expect(await daemon.fsFile({ kind: "project", id: "proj_remote" }, "note.md", 4, 6)).toMatchObject({ content: "终", offset: 6, truncated: false });
+    await expect(daemon.hostFile("/elsewhere/note.md", 4, -1)).rejects.toThrow();
+    expect(requests.map(r => [r.route, r.path, r.offset])).toEqual([
+      ["/v2/fs/file", "/elsewhere/note.md", "0"],
+      ["/v2/fs/file", "/elsewhere/note.md", "3"],
+      ["/v2/projects/proj_remote/fs/file", "note.md", "6"],
+    ]);
+  });
+
   it("workspace route: asks first, then reads 10 MiB windows over HTTP and serves the whole page", async () => {
     const { documents, service } = remote();
     const input = { hostId: "remote", path: "review/grow-wide.html", scope: { kind: "project" as const, id: "proj_remote" } };
@@ -97,6 +112,8 @@ describe("a large file page from a remote host", () => {
 
   it("the window reader is main-only: not in the renderer's daemon method list", () => {
     const index = readFileSync(join(__dirname, "../src/main/index.ts"), "utf8");
+    const allowlist = readFileSync(join(__dirname, "../src/main/invokeAllowlist.ts"), "utf8");
+    expect(allowlist).not.toContain('"fileWindow"');
     expect(index).not.toContain('"fileWindow"');
   });
 });

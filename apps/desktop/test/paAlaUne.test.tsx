@@ -221,7 +221,7 @@ describe("fixed header, scrolling body", () => {
       expect(shownIn(placement)).toBe("all");
       if (placement === "shelf") {
         expect($$("[data-pa-shelf-tab]").map((e) => e.getAttribute("data-pa-shelf-tab"))).toEqual(["today", "projects", "requests"]);
-        expect($("[data-pa-shelf-tab=today]")?.textContent).toBe("À LA UNE");
+        expect($("[data-pa-shelf-tab=today]")?.textContent).toBe("要闻");
       }
       for (const tab of ["today", "projects", "requests"]) {
         if (placement === "main") {
@@ -355,8 +355,9 @@ describe("全部 › À LA UNE › 待你确认 grouping", () => {
     const snap = (active: unknown[], retired: unknown[] = []) => ({ active, retired, projects: null, hostRows: {} });
     const agent = (id: string, avatar: unknown) => ({ cutexSessionId: id, displayName: id, profile: "omega", runtime: { backend: "codex", status: "online" }, native: { threadId: null, schema: null }, avatar, createdAt: "2026-11-01T00:00:00Z" });
     const before = useApp.getState();
-    // 生活助理's agent lives on another host; 研究助理's is archived on the focus host.
-    useApp.setState({ sidebar: snap([], [agent("pa-2-s", { kind: "emoji", value: "🐱" })]), byHost: { remote: { sidebar: snap([agent("pa-1-s", { kind: "emoji", value: "🦊" })]) } } } as never);
+    // Both assistants belong to a. The focus host has the same ids with opposite faces.
+    const fox = { kind: "emoji", value: "🦊" }, cat = { kind: "emoji", value: "🐱" };
+    useApp.setState({ sidebar: snap([agent("pa-1-s", cat), agent("pa-2-s", fox)]), byHost: { a: { sidebar: snap([agent("pa-1-s", fox)], [agent("pa-2-s", cat)]) } } } as never);
     try {
       await render(h(AlaUne, { placement: "main", hostId: null, sessionId: null }));
       const shown = (el: Element | null | undefined) => { const f = el?.querySelector<HTMLElement>("[data-avatar]"); return f ? (f.textContent ?? "") + [...f.querySelectorAll("img")].map((i) => i.alt).join(" ") : ""; };
@@ -387,5 +388,47 @@ describe("全部 › À LA UNE › 待你确认 grouping", () => {
     expect(row?.querySelectorAll("[data-pa-project-covered] [data-pa-row-assistant] [data-avatar]").length).toBe(2);
     await click($("[data-pa-picker]"));
     expect($$("[data-pa-pick]").find((e) => e.getAttribute("data-pa-pick") === `a${NL}pa-1`)?.querySelector("[data-avatar]")).not.toBeNull();
+  });
+});
+
+// The 「{{agent}}」 page (owner 2026-12-17): beside an assistant's own conversation this surface is the page's layout,
+// with the page's 进展 as the tab after 今日; the right-side entries open that page there.
+describe("the 「{{agent}}」 page's assistant layout", () => {
+  const progress = h("div", { "data-test-progress": "" }, "panels");
+  it("puts 进展 second for the assistant's own conversation and shows the page's panels there", async () => {
+    seed([life, research]);
+    await render(h(AlaUne, { placement: "shelf", hostId: "a", sessionId: "pa-1-s", progress }));
+    expect($$("[data-pa-shelf-ruler-cell]").length).toBe(11); // ten tabs and 管理
+    expect($$("[data-pa-shelf-tabs] [data-pa-shelf-tab]").map((e) => e.getAttribute("data-pa-shelf-tab")).slice(0, 2)).toEqual(["today", "progress"]);
+    await click($("[data-pa-shelf-tab=progress]"));
+    expect(selectedTab("shelf")).toBe("progress");
+    expect($("[data-pa-shelf-progress] [data-test-progress]")).not.toBeNull();
+  });
+  it("has no 进展 for another assistant (the picker's) or without the page, and a 进展 asked there shows 今日", async () => {
+    seed([life, research]);
+    setShelf({ tab: "progress" });
+    await render(h(AlaUne, { placement: "shelf", hostId: "a", sessionId: "x-s", progress }));
+    expect($("[data-pa-shelf-tab=progress]")).toBeNull();
+    expect(selectedTab("shelf")).toBe("today");
+    await render(h(AlaUne, { placement: "shelf", hostId: "a", sessionId: "pa-1-s" }));
+    expect($("[data-pa-shelf-tab=progress]")).toBeNull();
+    expect(selectedTab("shelf")).toBe("today");
+  });
+  it("the right-side opener: beside the assistant's own conversation the page opens with the ask applied here", async () => {
+    seed([life, research]);
+    const before = useApp.getState();
+    useApp.setState({ selectedId: "pa-1-s", selectedHost: "a" } as never);
+    try {
+      openAlaUneShelf({ host: "a", id: "pa-1", tab: "requests" });
+      expect(services.panes.open).toHaveBeenCalledWith("conversation.agentView", {}, { focus: true });
+      expect(usePaShelf.getState().tab).toBe("requests");
+      expect(useAlaUneScopes.getState()).toMatchObject({ shelf: { kind: "one", hostId: "a", assistantId: "pa-1" }, shelfConv: `a${NL}pa-1-s` });
+      services.panes.open.mockClear();
+      useApp.setState({ selectedId: "x-s" } as never);
+      openAlaUneShelf({ tab: "today" });
+      expect(services.panes.open).toHaveBeenCalledWith(TODAY_KIND, { tab: "today" }, { focus: true });
+    } finally {
+      useApp.setState({ selectedId: before.selectedId, selectedHost: before.selectedHost } as never);
+    }
   });
 });

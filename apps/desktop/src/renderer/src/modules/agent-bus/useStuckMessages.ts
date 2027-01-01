@@ -7,7 +7,7 @@ import { useTargetApi, useTargetHostId } from "../../lib/targetHost";
 import { useHostData } from "../../lib/useHostScope";
 import { bridge } from "../../bridge";
 import { MESSAGE_SETTLEMENT_EVENT } from "../../../../shared/messageSettlement";
-import { bulkTargets, discardAll, discardOutcome, discardRequest, emptySummary, failure, type BulkSummary } from "./stuck";
+import { bulkTargets, countOutcome, discardAll, discardOutcome, discardRequest, emptySummary, failure, type BulkSummary } from "./stuck";
 
 export interface StuckMessagesState {
   view: StuckBusView | null;
@@ -99,12 +99,7 @@ export function useStuckMessages(minAge: number, enabled = true): StuckMessagesS
       setBusy((b) => new Set(b).add(message.messageId));
       const done = emptySummary();
       try {
-        const outcome = discardOutcome(await hostApi.discardStuckBusMessage(discardRequest(message)));
-        if (outcome.kind === "discarded") {
-          done.discarded = 1;
-          if (outcome.liveWithdrawError) done.liveWarnings = 1;
-        } else if (outcome.kind === "gone") done.gone = 1;
-        else done.failed.push({ messageId: message.messageId, code: outcome.code, message: outcome.message });
+        countOutcome(done, message.messageId, discardOutcome(await hostApi.discardStuckBusMessage(discardRequest(message)), message.durable));
       } catch (e) {
         done.failed.push({ messageId: message.messageId, ...failure(e) });
       }

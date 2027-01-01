@@ -2,14 +2,14 @@ import { appendFile, mkdir, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import { RELAY_CODES, BROWSER_REFUSAL_CODES, type RelayErrorCode, type RelayState } from "./relayTypes";
 
-export type BrowserAuditStage = "execute" | "mount_wait" | "mount" | "navigation" | "grant_http" | "hold_prepare" | "prepare" | "activate_http" | "open_confirm" | "cleanup" | "result_http";
+export type BrowserAuditStage = "execute" | "mount_wait" | "mount" | "navigation" | "grant_http" | "hold_prepare" | "prepare" | "activate_http" | "open_confirm" | "cleanup" | "result_http" | "heartbeat_http";
 export interface BrowserAuditEvent {
   event: "state" | "lateResult" | "rejected" | "stage";
   requestId?: string; state?: RelayState; code?: RelayErrorCode; abortCause?: RelayErrorCode;
   cause?: "relay_inflight_limit" | "ledger_capacity" | "guest_already_mounted";
   stage?: BrowserAuditStage; elapsedMs?: number; inflight?: number; ledgerSize?: number;
 }
-const stages: BrowserAuditStage[] = ["execute", "mount_wait", "mount", "navigation", "grant_http", "hold_prepare", "prepare", "activate_http", "open_confirm", "cleanup", "result_http"];
+const stages: BrowserAuditStage[] = ["execute", "mount_wait", "mount", "navigation", "grant_http", "hold_prepare", "prepare", "activate_http", "open_confirm", "cleanup", "result_http", "heartbeat_http"];
 const codes: readonly string[] = [...RELAY_CODES, ...BROWSER_REFUSAL_CODES];
 /** Rebuild from a whitelist at the disk boundary; no exception, URL or page payload is logged. */
 export function browserAuditRecord(value: BrowserAuditEvent): Record<string, unknown> {

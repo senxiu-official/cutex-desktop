@@ -5,10 +5,10 @@ import { Avatar } from "./Avatar";
 import { AssistantIcon } from "./AgentIcons";
 import { useAgentAvatar } from "../lib/agentAvatar";
 
-export function AssistantFace({ name, sessionId, size }: { name: string; sessionId: string | null | undefined; size: number }) {
-  const avatar = useAgentAvatar(sessionId);
+export function AssistantFace({ hostId, name, sessionId, size }: { hostId?: string; name: string; sessionId: string | null | undefined; size: number }) {
+  const avatar = useAgentAvatar(sessionId, hostId);
   if (!sessionId || avatar === undefined) {
     return <span className="flex shrink-0 items-center justify-center rounded-full bg-attention-soft text-warn-text" style={{ width: size, height: size }} data-need-assistant=""><AssistantIcon size={Math.round(size * 0.54)} /></span>;
   }
-  return <span className="inline-flex shrink-0" data-need-assistant="avatar"><Avatar name={name} avatar={avatar} seed={sessionId} size={size} /></span>;
+  return <span className="inline-flex shrink-0" data-need-assistant="avatar"><Avatar hostId={hostId} name={name} avatar={avatar} seed={sessionId} size={size} /></span>;
 }

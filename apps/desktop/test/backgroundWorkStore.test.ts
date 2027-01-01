@@ -291,6 +291,52 @@ it("disconnect null event clears the row and survives an old sidebar response", 
   expect(workOf()).toBeNull();
 });
 
+it("paces equal-count pages, allowing only one peek and one trailing request per host", async () => {
+  const whole = deferred<unknown>(), slow = deferred<unknown>();
+  mock.responses.set("local:sidebar", () => whole.promise);
+  mock.responses.set("local:sidebarPeek", () => slow.promise);
+  await start();
+  const progress = (n: number) => fire("sidebarProgress", { hostId: "local", epoch: "local-1", loaded: n, total: n });
+  const peeks = () => mock.calls.filter(c => c.method === "sidebarPeek").length;
+  progress(50);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(peeks()).toBe(1);
+  for (let n = 100; n <= 1000; n += 50) progress(n);
+  await vi.advanceTimersByTimeAsync(1200);
+  expect(peeks()).toBe(1);
+  const partial = { ...sidebarOf([["a1", "Alpha"]])(), partial: true, loading: { loaded: 50, total: 50 } };
+  mock.responses.set("local:sidebarPeek", () => partial);
+  slow.resolve(partial);
+  await vi.advanceTimersByTimeAsync(5);
+  expect(peeks()).toBe(2);
+  progress(1050);
+  await vi.advanceTimersByTimeAsync(900);
+  expect(peeks()).toBe(2);
+  whole.resolve(sidebarOf([["a1", "Alpha"], ["b2", "Beta"]])());
+  await vi.advanceTimersByTimeAsync(200);
+  expect(peeks()).toBe(2);
+  expect(ids(store.getState().sidebar?.active)).toEqual(["a1", "b2"]);
+});
+
+it("drops the old peek and its follow-up on access change even within the same epoch", async () => {
+  const whole = deferred<unknown>(), slow = deferred<unknown>();
+  mock.responses.set("local:sidebar", () => whole.promise);
+  mock.responses.set("local:sidebarPeek", () => slow.promise);
+  await start();
+  const tag = { hostId: "local", epoch: "local-1" };
+  fire("sidebarProgress", { ...tag, loaded: 1, total: 1 });
+  await vi.advanceTimersByTimeAsync(0);
+  fire("sidebarProgress", { ...tag, loaded: 2, total: 2 });
+  fire("accessChanged", { ...tag, changedAt: null });
+  slow.resolve({ ...sidebarOf([["old", "Old"]])(), partial: true, loading: { loaded: 1, total: 1 } });
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(store.getState().sidebar).toBeNull();
+  expect(mock.calls.filter(c => c.method === "sidebarPeek")).toHaveLength(1);
+  whole.resolve(sidebarOf([["fresh", "Fresh"]])());
+  await settle();
+  expect(ids(store.getState().sidebar?.active)).toEqual(["fresh"]);
+});
+
 it("shows the rows of a host's first read as they arrive, never over a whole list", async () => {
   const local = deferred<unknown>(), remote = deferred<unknown>();
   mock.responses.set("local:sidebar", () => local.promise);
@@ -361,6 +407,53 @@ it("after a restart shows each host's kept list once its capabilities confirm wh
 const diag = (host: string, id: string, claudeDiagnostics: unknown, runtimeGeneration = 1) => transport.host(host,
   cutex(id, "cutex/session/claudeDiagnostics/changed", { cutexSessionId: id, runtimeGeneration, claudeDiagnostics }));
 const diagOf = (host = "local", id = "a1") => (host === mock.state.focus ? store.getState().sidebar : store.getState().byHost[host]?.sidebar)?.active.find(r => r.cutexSessionId === id)?.runtime.claudeDiagnostics;
+
+it("publishes a burst of 80 agents in at most two snapshots, retaining both status channels and explicit clears", async () => {
+  mock.responses.set("local:sidebar", sidebarOf(Array.from({ length: 80 }, (_, i) => [`a${i}`, `Agent ${i}`])));
+  await start();
+  const before = store.getState().sidebar!;
+  let changes = 0;
+  const stop = store.subscribe((s, prev) => { if (s.sidebar !== prev.sidebar) changes++; });
+  for (let i = 0; i < 80; i++) work("local", `a${i}`, true);
+  diag("local", "a79", { warnings: ["mcpConnectionFailed"], activeHooks: [] });
+  transport.host("local", cutex("a79", "cutex/session/backgroundWork/changed", { cutexSessionId: "a79", runtimeGeneration: 1, backgroundWork: null }));
+  work("local", "a79", true, 0);
+  work("local", "a0", false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(changes).toBe(2);
+  expect(store.getState().sidebar!.active.slice(1, 79).every(row => row.runtime.backgroundWork?.running)).toBe(true);
+  expect(workOf("local", "a0")?.running).toBe(false);
+  expect(workOf("local", "a79")).toBeNull();
+  expect(diagOf("local", "a79")?.warnings).toEqual(["mcpConnectionFailed"]);
+  expect(store.getState().sidebar!.retired).toBe(before.retired);
+  for (let i = 1; i < 79; i++) work("local", `a${i}`, true);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(changes).toBe(2);
+  stop();
+});
+
+it("uses the current rows at the hidden-window deadline and discards a disconnected host's batch", async () => {
+  mock.responses.set(`${WORKSTATION}:sidebar`, sidebarOf([["a1", "Alpha"], ["b2", "Beta"]]));
+  await start();
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  for (const host of ["local", WORKSTATION]) {
+    work(host, "a1", true);
+    work(host, "b2", true);
+  }
+  const moved = sidebarOf([["b2", "New"], ["a1", "Alpha"]])();
+  moved.active[0]!.runtime.runtimeGeneration = 2;
+  mock.responses.set("local:sidebar", () => moved);
+  await store.getState().refreshSidebar();
+  work("local", "b2", true, 1);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(workOf("local", "b2")).toBeUndefined();
+  expect(workOf(WORKSTATION, "b2")?.running).toBe(true);
+  work(WORKSTATION, "a1", false);
+  diag(WORKSTATION, "b2", { warnings: ["managedHooksNotLoaded"], activeHooks: [] });
+  fire("daemonState", { hostId: WORKSTATION, epoch: `${WORKSTATION}-1`, state: { kind: "unreachable", baseUrl: "fake://offline", message: "gone" } });
+  await vi.advanceTimersByTimeAsync(50);
+  expect(diagOf(WORKSTATION, "b2")).toBeUndefined();
+});
 
 it("Claude diagnostics frames replace the row's snapshot (allowlisted), touch no other row and read no list", async () => {
   await start();

@@ -14,6 +14,8 @@ export const POP_MARGIN = 8;
 export const POP_GAP = 6;
 /** Title, sub line, footer (and pager), padding. */
 export const POP_CHROME = 136;
+/** The filter row under the title once the agent has more services than read at a glance (docs/ui/long-list.md). */
+export const FILTER_ROW_H = 36;
 /** A one-column row (name, status, the 和它的智能体一起打开 checkbox) and a compact two-column one. */
 export const ROW_H = 66;
 export const ROW_H_COMPACT = 44;
@@ -36,17 +38,18 @@ export interface ServicesPopoverLayout {
   pageSize: number;
 }
 
-export function servicesPopoverLayout(count: number, anchor: Rect, view: { width: number; height: number }): ServicesPopoverLayout {
+export function servicesPopoverLayout(count: number, anchor: Rect, view: { width: number; height: number }, { filter = false }: { filter?: boolean } = {}): ServicesPopoverLayout {
+  const chrome = POP_CHROME + (filter ? FILTER_ROW_H : 0);
   const below = Math.max(0, view.height - anchor.bottom - POP_GAP - POP_MARGIN);
   const above = Math.max(0, anchor.top - POP_GAP - POP_MARGIN);
-  const natural = POP_CHROME + count * ROW_H;
+  const natural = chrome + count * ROW_H;
   const up = natural > below && above > below;
   const room = up ? above : below;
   const two = natural > room && view.width >= POP_W_WIDE + 2 * POP_MARGIN;
   const wanted = two ? POP_W_WIDE : POP_W;
   const width = Math.min(wanted, view.width - 2 * POP_MARGIN);
   const left = Math.max(POP_MARGIN, Math.min(anchor.right - width, view.width - width - POP_MARGIN));
-  const pageSize = two ? 2 * Math.max(1, Math.floor((room - POP_CHROME) / ROW_H_COMPACT)) : Infinity;
+  const pageSize = two ? 2 * Math.max(1, Math.floor((room - chrome) / ROW_H_COMPACT)) : Infinity;
   const place = up ? { bottom: view.height - anchor.top + POP_GAP } : { top: anchor.bottom + POP_GAP };
   return { ...place, left, width, maxHeight: room, columns: two ? 2 : 1, pageSize };
 }

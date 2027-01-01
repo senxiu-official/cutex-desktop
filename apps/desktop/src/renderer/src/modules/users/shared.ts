@@ -8,6 +8,27 @@ import { useTargetApi, useTargetFeatures, useTargetHostId } from "../../lib/targ
 import { useApp } from "../../store";
 import type { useUsersWrite } from "./hooks";
 import { sortedUsers } from "./model";
+import { create } from "zustand";
+import { ON_PAGE } from "../../lib/listPages";
+
+/** A link to one user (「打开用户」 in a device's details; long lists batch 2): a user among the card's five is on the 用户
+ *  card; any other opens 用户 › 全部, which turns to the user's page and opens their editor (once per link: `n`). */
+export const useUserReveal = create<{ id: string | null; n: number }>(() => ({ id: null, n: 0 }));
+
+/** Whether the user is on the 用户 card (the owner first, then by name; the first ON_PAGE). */
+export const userOnCard = (users: readonly UserRecord[], id: string) => sortedUsers(users).slice(0, ON_PAGE).some((u) => u.id === id);
+
+export function revealUser(id: string): void {
+  useUserReveal.setState((s) => ({ id, n: s.n + 1 }));
+}
+
+/** Opens one user (a device's 「打开用户」, a project's 「在设置中更改」): on the 用户 card when among its five, else on
+ *  用户 › 全部 at their page; either way their editor opens and they are scrolled to (review e86a1cf04 P2-2). From any
+ *  page or sub-page: the card is looked for after the page is open, not before. */
+export function openUser(users: readonly UserRecord[], id: string): void {
+  revealUser(id);
+  useApp.getState().openSettings("access", userOnCard(users, id) ? { anchor: USERS_ANCHOR } : { sub: "users" });
+}
 
 export type Write = ReturnType<typeof useUsersWrite>;
 

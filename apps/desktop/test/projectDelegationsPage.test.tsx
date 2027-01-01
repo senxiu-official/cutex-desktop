@@ -77,7 +77,7 @@ beforeEach(() => {
   box = document.createElement("div"); document.body.append(box); root = createRoot(box);
 });
 afterEach(() => { act(() => root.unmount()); box.remove(); });
-const render = (focus: string | null = null) => act(() => root.render(h(DelegationsPage, { hostId: "h", projectId: "p1", narrow: !env.wide, focus, open: env.open, project: {} as never, onError() {}, pick: { add: null, director: null } })));
+const render = (focus: string | null = null, projectId = "p1") => act(() => root.render(h(DelegationsPage, { hostId: "h", projectId, narrow: !env.wide, focus, open: env.open, project: {} as never, onError() {}, pick: { add: null, director: null } })));
 
 describe("异常 (the former 委托树's 只看异常)", () => {
   const now = Date.parse("2026-12-03T02:00:00Z");
@@ -97,6 +97,64 @@ describe("异常 (the former 委托树's 只看异常)", () => {
 });
 
 describe("page", () => {
+  const rows = () => [...box.querySelectorAll<HTMLElement>("[data-delegation-row]")].map(r => `${r.dataset.delegationRow}:${r.dataset.depth}`);
+  const click = (selector: string) => act(() => box.querySelector<HTMLElement>(selector)!.click());
+  const filter = (id: string) => click(`[data-delegations-filter="${id}"]`);
+  const fold = (id: string) => click(`[data-delegation-row="${id}"] [aria-expanded]`);
+  const search = (text: string) => act(() => {
+    const input = box.querySelector("input")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  it("needs reveals every matching branch through nested folds, then restores manual folds", () => {
+    const records = [
+      ask("root"), ask("left"), ask("question", { ownerQuestions: 1 }), ask("irrelevant"),
+      ask("right"), ask("result", { execution: "answered", review: "awaitingAcceptance", requester: { kind: "owner" } }),
+    ];
+    env.records = Object.fromEntries(records.map(d => [d.askId, d]));
+    env.nodes = [node("left", "root"), node("right", "root"), node("question", "left"), node("irrelevant", "left"), node("result", "right")];
+    render();
+    fold("left"); fold("root");
+    expect(rows()).toEqual(["root:0"]);
+    expect(box.querySelector("[data-delegations-filter=needs]")?.textContent).toMatch(/ 2$/);
+    filter("needs");
+    expect(rows()).toEqual(["root:0", "left:1", "question:2", "right:1", "result:2"]);
+    expect(box.querySelector("[data-delegations-tree] [aria-expanded]")).toBeNull();
+    expect(box.querySelector("[data-detail-of]")?.textContent).toBe("question");
+    click('[data-delegation-row="question"]');
+    search("result");
+    expect(rows()).toEqual(["root:0", "right:1", "result:2"]);
+    expect(box.querySelector("[data-detail-of]")?.textContent).toBe("result");
+    search("irrelevant");
+    expect(rows()).toEqual([]);
+    search("");
+    filter("open");
+    expect(rows()).toEqual(["root:0"]);
+    fold("root");
+    expect(rows()).toEqual(["root:0", "left:1", "right:1", "result:2"]);
+    expect(box.querySelector('[data-delegation-row="left"] [aria-expanded=false]')).not.toBeNull();
+  });
+
+  it("needs respects project changes, missing, redacted and cross-host parents", () => {
+    const records = [ask("p"), ask("child", { ownerQuestions: 1 }), ask("other", { projectId: "p2" }),
+      ...["hidden", "remote", "absent", "outside"].map(id => ask(id, { projectId: "p2", ownerQuestions: 1 }))];
+    env.records = Object.fromEntries(records.map(d => [d.askId, d]));
+    env.nodes = [node("child", "p"), node("hidden", "other", { parentState: "redacted" }),
+      node("remote", "other", { parent: { id: "other", hostId: "peer" } }), node("absent", "missing"), node("outside", "p")];
+    render();
+    fold("p"); filter("needs");
+    expect(rows()).toEqual(["p:0", "child:1"]);
+    click('[data-delegation-row="child"]');
+    render(null, "p2");
+    expect(rows().sort()).toEqual(["absent:0", "hidden:0", "outside:0", "remote:0"]);
+    expect(box.querySelector("[data-detail-of=child]")).toBeNull();
+    render(null, "p1");
+    expect(rows()).toEqual(["p:0", "child:1"]);
+    filter("all");
+    expect(rows()).toEqual(["p:0"]);
+  });
+
   it("filters with counts over the project only; the tree nests; the first row's detail shows beside it when wide", () => {
     render();
     const counts = [...box.querySelectorAll("[data-delegations-filter]")].map((b) => `${b.getAttribute("data-delegations-filter")}:${b.textContent}`);
@@ -156,11 +214,9 @@ describe("page", () => {
 
   it("search keeps a match's path and says when nothing matches", () => {
     render();
-    const input = box.querySelector("input")!;
-    const set = (v: string) => act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, v); input.dispatchEvent(new Event("input", { bubbles: true })); });
-    set("T c1");
+    search("T c1");
     expect([...box.querySelectorAll("[data-delegation-row]")].map((r) => r.getAttribute("data-delegation-row"))).toEqual(["p", "c1"]);
-    set("nothing here");
+    search("nothing here");
     expect(box.textContent).toContain("projects.delegations.noMatch");
   });
 });

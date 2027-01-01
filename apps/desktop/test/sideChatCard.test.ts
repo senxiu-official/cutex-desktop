@@ -5,7 +5,7 @@ describe("Side card state", () => {
   it("does not persist a one-shot prompt or replay it after restoring", () => {
     const state = initSide({ text: "private question", turnId: "t1" }, null);
     expect(JSON.stringify(state)).not.toContain("private question");
-    expect(sideStart(state.start)).toEqual({ text: "private question", turnId: "t1" });
+    expect(sideStart(state.start)).toEqual({ text: "private question", turnId: "t1", explicit: true });
     expect(takeSideText(state.start)).toBe("private question");
     expect(takeSideText(state.start)).toBe("");
     expect(restoreSide(state)).toBeNull();

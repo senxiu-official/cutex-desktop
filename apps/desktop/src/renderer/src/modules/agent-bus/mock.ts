@@ -2,6 +2,13 @@
 // - `wake-busy-wait`: `/v2/settings` agentBus.wakeBusyWaitSecs (PATCH {agentBus} lands in core.settings;
 //   a negative value reads as null = never early, like cutex). Default 120 s; `?wakeoff` starts with null
 //   (the old 本轮结束后处理 label).
+// - `agent-wake-chain-limit-v1` (r332): agentBus.wakeChainLimit 1-20 or null, default 5. `?wakechain=none` starts with
+//   null (不限); `?wakechainold`: a host without it (the row disabled). cutex merges agentBus by key; the core mock
+//   replaces the object, so each field keeps its last value here.
+// - `operation-notice-switches-v1` (r357): agentBus.operationNotices {memberLifecycle, runtimeSettings, serviceChanges},
+//   all default on, PATCH merged by key like cutex. `?noticesold`: a host without it (no 发给智能体的系统消息 section);
+//   `?noticesnosvc`: a host from before serviceChanges (two rows);
+//   `?noticesfail`: every switch PATCH is refused (the toggle keeps its value, the card shows the error).
 // - `agent-bus-stuck-messages`: five stuck messages in cutex's wire shape (`GET /v2/agent-bus/stuck-messages`,
 //   run through the same adapter main uses), and a discard that removes them like cutex (a Task / Job /
 //   control message needs allowProtected, a changed digest or a missing id is refused). `?stuck=empty`:
@@ -11,6 +18,9 @@
 //   without it (结束跟进 greyed, 从队列撤下（可能被再次排入）). `?stuck=gone`: the settlement row's recipient is
 //   retired (evidence read / close answer 409 runtime_gone). `?stuck=full`: withdrawing the live-only "m-d4" is
 //   refused with live_discard_capacity.
+// - cutex r357 A: `externalCommandLimits` {perAgent 2, perHost 8, timeoutSeconds 3600}, PATCH merged by key and
+//   validated like cutex (integers, 1-64 / 1-256 / 1-86400, else 400). `?eclold`: a host without it (no 等待命令结束
+//   section); `?eclfail`: every limits PATCH is refused (the field shows the host's value, the card the error).
 import { asStuckDiscarded, asStuckView } from "../../../../shared/agentBusStuck";
 import type { MessageSettlement, MessageSettlementCloseRequest } from "@cutex-desktop/protocol";
 import { MESSAGE_SETTLEMENT_EVENT, MESSAGE_SETTLEMENT_FEATURE, STALE_ACK_SETTLEMENT_FEATURE } from "../../../../shared/messageSettlement";
@@ -18,6 +28,8 @@ import type { ModuleMock } from "../../dev/mockTypes";
 import type { MessageEndFollowUpRequest, MessageEndFollowUpResult, OwnerMessageSettlement } from "../../../../shared/ownerDispositions";
 
 const DEFAULT_SECS = 120;
+const ECL_RANGE = { perAgent: [1, 64], perHost: [1, 256], timeoutSeconds: [1, 86_400] } as const;
+const ecl: Record<keyof typeof ECL_RANGE, number> = { perAgent: 2, perHost: 8, timeoutSeconds: 3600 };
 const params = typeof location !== "undefined" ? new URLSearchParams(location.search) : new URLSearchParams();
 const startOff = params.has("wakeoff");
 const STUCK = params.get("stuck");
@@ -34,11 +46,56 @@ function settlementFixture(): MessageSettlement {
   };
 }
 
-function wakeBusyWaitSecs(settings: Record<string, unknown>): number | null {
-  const agentBus = settings.agentBus as { wakeBusyWaitSecs?: unknown } | undefined;
-  if (!agentBus || !("wakeBusyWaitSecs" in agentBus)) return startOff ? null : DEFAULT_SECS;
-  const secs = agentBus.wakeBusyWaitSecs;
-  return typeof secs === "number" && secs >= 0 ? secs : null;
+const CHAIN_OLD = params.has("wakechainold");
+const NOTICES_OLD = params.has("noticesold");
+const NOTICES_FAIL = params.has("noticesfail");
+const NOTICES_NO_SVC = params.has("noticesnosvc");
+const notices: { memberLifecycle: boolean; runtimeSettings: boolean; serviceChanges?: boolean } = NOTICES_NO_SVC
+  ? { memberLifecycle: true, runtimeSettings: true }
+  : { memberLifecycle: true, runtimeSettings: true, serviceChanges: true };
+let busyWait: number | null = startOff ? null : DEFAULT_SECS;
+let chainLimit: number | null = params.get("wakechain") === "none" ? null : 5;
+/** The last value of each agentBus field (a PATCH carries one of them). */
+function agentBusView(settings: Record<string, unknown>): { wakeBusyWaitSecs: number | null; wakeChainLimit?: number | null; operationNotices?: typeof notices } {
+  const agentBus = settings.agentBus as { wakeBusyWaitSecs?: unknown; wakeChainLimit?: unknown; operationNotices?: Record<string, unknown> } | undefined;
+  const patchNotices = agentBus?.operationNotices;
+  if (patchNotices && typeof patchNotices === "object" && !NOTICES_OLD) {
+    const kinds = (["memberLifecycle", "runtimeSettings", "serviceChanges"] as const).filter((kind) => kind in notices && typeof patchNotices[kind] === "boolean" && patchNotices[kind] !== notices[kind]);
+    if (NOTICES_FAIL && kinds.length) {
+      // The core mock already stored the PATCH: put the last good switches back before refusing.
+      (agentBus as Record<string, unknown>).operationNotices = { ...notices };
+      throw new Error("500 internal: could not write config.toml (mock refusal)");
+    }
+    for (const kind of kinds) notices[kind] = patchNotices[kind] as boolean;
+  }
+  const noticeView = NOTICES_OLD ? {} : { operationNotices: { ...notices } };
+  if (agentBus && "wakeBusyWaitSecs" in agentBus) busyWait = typeof agentBus.wakeBusyWaitSecs === "number" && agentBus.wakeBusyWaitSecs >= 0 ? agentBus.wakeBusyWaitSecs : null;
+  if (agentBus && "wakeChainLimit" in agentBus) chainLimit = typeof agentBus.wakeChainLimit === "number" ? agentBus.wakeChainLimit : null;
+  // Keep both in the stored object so the next one-field PATCH does not hide the other.
+  if (agentBus) settings.agentBus = { wakeBusyWaitSecs: busyWait, ...(CHAIN_OLD ? {} : { wakeChainLimit: chainLimit }), ...noticeView };
+  return { wakeBusyWaitSecs: busyWait, ...(CHAIN_OLD ? {} : { wakeChainLimit: chainLimit }), ...noticeView };
+}
+
+/** GET's externalCommandLimits, after applying a PATCH the core mock stored (it replaces the object; cutex merges by key). */
+function externalCommandLimitsView(settings: Record<string, unknown>): Record<string, unknown> {
+  if (params.has("eclold")) {
+    delete settings.externalCommandLimits;
+    return {};
+  }
+  const patch = settings.externalCommandLimits as Record<string, unknown> | undefined;
+  if (patch && typeof patch === "object") {
+    const keys = Object.keys(patch) as (keyof typeof ECL_RANGE)[];
+    const changed = keys.some((key) => patch[key] !== ecl[key]);
+    settings.externalCommandLimits = { ...ecl };
+    if (changed) {
+      if (keys.length === 0 || keys.some((key) => !(key in ECL_RANGE) || typeof patch[key] !== "number" || !Number.isInteger(patch[key]) || (patch[key] as number) < ECL_RANGE[key][0] || (patch[key] as number) > ECL_RANGE[key][1]))
+        throw new Error("400 bad_request: externalCommandLimits out of range (mock)");
+      if (params.has("eclfail")) throw new Error("500 internal: could not write config.toml (mock refusal)");
+      for (const key of keys) ecl[key] = patch[key] as number;
+      settings.externalCommandLimits = { ...ecl };
+    }
+  }
+  return { externalCommandLimits: { ...ecl } };
 }
 
 interface WireRow {
@@ -123,14 +180,15 @@ function wire(row: WireRow, nowSecs: number): Record<string, unknown> {
 }
 
 export const mock: ModuleMock = {
-  features: { new: ["wake-busy-wait", "agent-bus-stuck-messages", MESSAGE_SETTLEMENT_FEATURE, STALE_ACK_SETTLEMENT_FEATURE, ...(STUCK_OLD ? [] : ["agent-bus-owner-end-followup-v1"])] },
+  features: { new: ["wake-busy-wait", ...(CHAIN_OLD ? [] : ["agent-wake-chain-limit-v1"]), ...(NOTICES_OLD ? [] : ["operation-notice-switches-v1"]), "agent-bus-stuck-messages", MESSAGE_SETTLEMENT_FEATURE, STALE_ACK_SETTLEMENT_FEATURE, ...(STUCK_OLD ? [] : ["agent-bus-owner-end-followup-v1"])] },
   cutexState: (sessionId) => ({
     ...(params.has("settlement") && sessionId === "scratch" ? { agentBusMessages: rows.filter((r) => r.settlement).map((r) => ({ ...wire(r, Date.now() / 1000), fromCutexSessionId: "mika", toCutexSessionId: "scratch", body: r.contentPreview, deliveryKind: "wake" })) } : {}),
   }),
   settings: (core) => ({
-    agentBus: { wakeBusyWaitSecs: wakeBusyWaitSecs(core.settings) },
-    agentBusDefault: { wakeBusyWaitSecs: DEFAULT_SECS },
-    agentBusRange: { wakeBusyWaitSecs: [0, 86_400] },
+    ...externalCommandLimitsView(core.settings),
+    agentBus: agentBusView(core.settings),
+    agentBusDefault: { wakeBusyWaitSecs: DEFAULT_SECS, ...(CHAIN_OLD ? {} : { wakeChainLimit: 5 }) },
+    agentBusRange: { wakeBusyWaitSecs: [0, 86_400], ...(CHAIN_OLD ? {} : { wakeChainLimit: [1, 20] as [number, number] }) },
   }),
   api: (core) => ({
     async stuckBusMessages(minAgeSecs) {

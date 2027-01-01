@@ -7,7 +7,7 @@ import { parseBrowserRequest } from "../src/main/browser/channel";
 import { WhatsAppObserver } from "../src/main/browser/whatsAppObserver";
 import { isWhatsAppWeb, parseWhatsAppSnapshot, READ_WHATSAPP_UNREAD, WhatsAppUnread, type WhatsAppSnapshot } from "../src/main/browser/whatsAppUnread";
 
-vi.mock("electron", () => ({ safeStorage: {} }));
+vi.mock("electron", () => ({ safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => "gnome_libsecret" } }));
 
 const ready = (total: number, rows: WhatsAppSnapshot["rows"] = []): WhatsAppSnapshot => ({ state: "ready", total, rows });
 const link: WhatsAppSnapshot = { state: "link", total: null, rows: [] };

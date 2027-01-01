@@ -6,6 +6,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OwnerNotifySettings } from "@cutex-desktop/protocol";
 
 const features = vi.hoisted(() => ({ value: new Set<string>() }));
+const sandbox = vi.hoisted(() => ({ ready: false }));
+vi.mock("../src/renderer/src/lib/windowsSandboxView", () => ({
+  useHostWindowsSandbox: () => ({ readiness: sandbox.ready ? "ready" : "notConfigured", phase: { kind: sandbox.ready ? "done" : "idle" } }),
+}));
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, bridge: {}, onEvent: () => () => {}, cleanIpcMessage: (value: string) => value }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key, locale: "en" }) }));
 vi.mock("../src/renderer/src/lib/targetHost", async original => ({
@@ -19,6 +23,7 @@ vi.mock("../src/renderer/src/store", () => {
   return { useApp: Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state }) };
 });
 import { SettingsPage } from "../src/renderer/src/components/settings/Form";
+import { WindowsSandboxSection } from "../src/renderer/src/components/WindowsSandboxNotice";
 import { OwnerNotifySection } from "../src/renderer/src/components/settings/OwnerNotifySettings";
 import { SideChatSettings, SideSummarySettings } from "../src/renderer/src/modules/side-chat/SideSettings";
 import { NOTIFICATION_LEVELS_FEATURE, NOTIFICATION_PRESETS_NO_LEGACY_FEATURE } from "../src/shared/notificationLevels";
@@ -39,6 +44,15 @@ const ownerNotify = (): OwnerNotifySettings => ({
 });
 const render = (node: ReturnType<typeof h>) => act(() => root.render(h(SettingsPage, { children: node })));
 const noCardLabels = () => expect(host.querySelector('section button[data-timing-presentation="header"]')).toBeNull();
+
+it("the host Windows sandbox default only applies to new agents, including after setup", () => {
+  for (const ready of [false, true]) {
+    sandbox.ready = ready;
+    render(h(WindowsSandboxSection, { supported: true }));
+    expect(row("winSandbox.status").getAttribute("data-effect-timing")).toBe("newAgents");
+    expect(host.textContent).toContain(ready ? "winSandbox.hostSetupDone" : "winSandbox.status.notConfigured");
+  }
+});
 
 it("owner_notify: call-time limits now, audience off now / on next, the page says mixed", () => {
   features.value = new Set([NOTIFICATION_LEVELS_FEATURE, NOTIFICATION_PRESETS_NO_LEGACY_FEATURE]);

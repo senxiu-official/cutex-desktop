@@ -9,12 +9,15 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { FIELD_W } from "../../lib/fieldWidths";
 import { defaultQuotaLabel, gaugeErrors, isQuotaReaderPreset, latestObservedAt, observedClock, PROFILE_GENERIC_SWITCHES_FEATURE, QUOTA_CLAUDE_FEATURE, QUOTA_DISPLAY_LABEL_FEATURE, QUOTA_NATIVE_FEATURE, quotaLabelFieldProblem, quotaLabelText, quotaPresetChoices, quotaPresetLabel, quotaReadersOff, readerFollowsBaseUrl, usesQuotaReaders, withLabelText, withPrimaryEnabled } from "../../lib/quota";
 import { GaugeChip } from "../GaugeBar";
+import { QuotaAlertArmList } from "../QuotaAlertArm";
+import { QuotaTrend } from "./QuotaTrend";
 import { Button, Loading, NumberField, RefreshButton, SettingRow, Section, Segmented, Select, TextInput, Toggle, RowGroup } from "./Form";
 import { useTargetFeatures, useTargetHostId, useTargetLoadQuota, useTargetQuotas } from "../../lib/targetHost";
 import { RESET_CREDITS_FEATURE } from "../../../../shared/resetCredits";
 import { ResetCreditsDetail, ResetCreditsUnsupportedRow } from "../ResetCredits";
 import { ResetCreditSchedule } from "../ResetCreditSchedule";
 import { RESET_CREDIT_SCHEDULE_FEATURE } from "../../../../shared/resetCreditSchedule";
+import { QuotaContinueAccountRow } from "./QuotaContinueDefaults";
 
 const MODES: QuotaReaderConfig["mode"][] = ["remaining_and_limit", "used_and_limit", "remaining_percent", "used_percent", "used_ratio", "balance"];
 const RESET_FORMATS: QuotaReaderConfig["reset_format"][] = ["rfc3339", "unix_seconds", "unix_millis"];
@@ -135,6 +138,8 @@ function GaugesRow({ profile, label, empty, errors = false }: { profile: string;
     <SettingRow agents="none" source="host" readOnly label={label} hint={observed ?? undefined}>
       <span className="max-w-96">
         <GaugeList profile={profile} empty={empty} />
+        {/* 本周期提醒 per window (额度提醒 in 手动开启（本周期） mode; components/QuotaAlertArm). */}
+        <QuotaAlertArmList profile={profile} gauges={gauges} />
         {failed.map((line) => (
           <span key={line} className="mt-1 block text-right text-xs break-words text-danger">
             {line}
@@ -147,7 +152,8 @@ function GaugesRow({ profile, label, empty, errors = false }: { profile: string;
 
 /** 额度 for official-login profiles: nothing to configure. */
 /** `gemini`: an Antigravity-kind Profile (r308): cutex reads the 5-hour / weekly windows from Google's CLI (`source:"antigravity"`). */
-export function OfficialQuotaSection({ profile, claude, gemini = false, name = profile }: { profile: string; claude: boolean; gemini?: boolean; name?: string }) {
+/** `account`: the Profile id and CLI kind for its 额度用完后自动继续 default (QuotaContinueAccountRow). */
+export function OfficialQuotaSection({ profile, claude, gemini = false, name = profile, account }: { profile: string; claude: boolean; gemini?: boolean; name?: string; account?: { id: string; cliKind: string } }) {
   const { t } = useI18n();
   const loadQuota = useTargetLoadQuota();
   const native = useTargetFeatures().has(QUOTA_NATIVE_FEATURE);
@@ -161,18 +167,20 @@ export function OfficialQuotaSection({ profile, claude, gemini = false, name = p
   return (
     <Section   title={t("agent-config.quota.title")} hint={gemini ? t("antigravity.quota.hint", { name }) : claude ? undefined : t("settings.profileParity.officialQuotaHint" as MessageKey, { name })} actions={<RefreshButton label={t("composer.quota.refresh")} target={`${hostId}\u0000${profile}`} onClick={() => loadQuota(profile, true)} />}>
       <GaugesRow profile={profile} label={t(label)} empty={t(empty)} />
+      <QuotaTrend profile={profile} />
       {resets && !gemini && (
         <SettingRow source="host" agents="now" label={t("resets.title")} hint={t("resets.hint")}>
           <ResetCreditsDetail hostId={hostId} profile={profile} afterReset={() => void loadQuota(profile, true)} />
         </SettingRow>
       )}
       {schedule && <ResetCreditSchedule hostId={hostId} profile={profile} />}
+      {account && <QuotaContinueAccountRow accountId={account.id} cliKind={account.cliKind} />}
     </Section>
   );
 }
 
 /** 额度 for API-key profiles; the config draft is saved by the editor's save bar. */
-export function QuotaConfigSection({ profile, name = profile, draft, setDraft }: { profile: string; name?: string; draft: QuotaConfigView | null; setDraft(v: QuotaConfigView): void }) {
+export function QuotaConfigSection({ profile, name = profile, draft, setDraft, account }: { profile: string; name?: string; draft: QuotaConfigView | null; setDraft(v: QuotaConfigView): void; account?: { id: string; cliKind: string } }) {
   const { t } = useI18n();
   const loadQuota = useTargetLoadQuota();
   const presetLabel = (preset: string) => quotaPresetLabel(t, preset);
@@ -219,6 +227,8 @@ export function QuotaConfigSection({ profile, name = profile, draft, setDraft }:
       ) : (
         <GaugesRow profile={profile} label={t("agent-config.quota.current")} empty={t("agent-config.quota.currentEmpty")} errors />
       )}
+      {/* The history stays readable after a reader is switched off. */}
+      <QuotaTrend profile={profile} />
       </RowGroup>
       {!draft ? (
         <Loading rows={1} />
@@ -272,6 +282,7 @@ export function QuotaConfigSection({ profile, name = profile, draft, setDraft }:
         </RowGroup>
       )}
       {resets && <ResetCreditsUnsupportedRow hostId={hostId} profile={profile} />}
+      {account && <QuotaContinueAccountRow accountId={account.id} cliKind={account.cliKind} />}
     </Section>
   );
 }

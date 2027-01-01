@@ -4,6 +4,26 @@ import { BackgroundWorkProjection, backgroundWorkChange } from "../src/shared/ba
 const row = (cutexSessionId: string, runtimeGeneration = 1) => ({ cutexSessionId, runtime: { runtimeGeneration, backgroundWork: null as { running: boolean } | null | undefined } });
 const change = (running: boolean, runtimeGeneration = 1) => ({ cutexSessionId: "a", runtimeGeneration, backgroundWork: { running } });
 
+it("only projects indexed rows after a status patch and reindexes a replaced, reordered list", () => {
+  const p = new BackgroundWorkProjection();
+  const untouched = row("other");
+  const runtime = untouched.runtime;
+  let reads = 0;
+  Object.defineProperty(untouched, "runtime", { get() { reads++; return runtime; } });
+  const snapshot = { active: [row("a"), untouched], retired: [row("a"), untouched] };
+  p.record(change(true));
+  const ids = new Set(["a"]);
+  const started = p.project(snapshot, ids);
+  expect(started.active[0]!.runtime.backgroundWork?.running).toBe(true);
+  expect(started.retired[0]!.runtime.backgroundWork?.running).toBe(true);
+  expect(p.project(started, ids)).toBe(started);
+  p.record(change(false));
+  const ordered = p.project({ active: [untouched, started.active[0]!], retired: started.retired }, ids);
+  expect(ordered.active[1]!.runtime.backgroundWork?.running).toBe(false);
+  expect(ordered.retired[0]!.runtime.backgroundWork?.running).toBe(false);
+  expect(reads).toBe(0);
+});
+
 it("accepts optional counters/complete, strips unknown keys, rejects malformed payloads", () => {
   expect(backgroundWorkChange({ ...change(true), backgroundWork: { running: true, shells: 0, complete: false, other: "ignored" } }))
     .toEqual({ ...change(true), backgroundWork: { running: true, shells: 0, complete: false } });

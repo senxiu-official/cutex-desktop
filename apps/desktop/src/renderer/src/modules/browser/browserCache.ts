@@ -41,6 +41,9 @@ export function createBrowserCache() {
         pageGeneration: view.pageGeneration, status: view.status,
         loading: view.loading, canGoBack: view.canGoBack, canGoForward: view.canGoForward,
         url: safeBrowserUrl(view.url, MAX_BROWSER_INPUT) ?? "about:blank", title: browserTitle(view.title),
+        address: view.address?.kind === "blank" && view.url === "about:blank" ? { kind: "blank" } as const
+          : view.address?.kind === "shortened" && /^https?:\/\/[^\s?#]+…$/u.test(view.address.text) && view.address.text.length <= 512
+            ? Object.freeze({ kind: "shortened" as const, text: view.address.text }) : undefined,
         favicon: safeBrowserFavicon(view.favicon), error: view.error ? browserError(view.error) : undefined,
         zoom: typeof view.zoom === "number" && Number.isFinite(view.zoom) && view.zoom >= BROWSER_ZOOM_BOUNDS.min && view.zoom <= BROWSER_ZOOM_BOUNDS.max && view.zoom !== 1 ? view.zoom : undefined,
         pool: view.pool === "agent" ? "agent" : "owner",
@@ -57,6 +60,8 @@ export function createBrowserCache() {
         cursor: browserCursorView(view.cursor),
         control: view.control ? Object.freeze({ grantee: view.control.grantee, state: view.control.state, operating: view.control.operating }) : undefined,
         carrier: view.carrier === "background" ? "background" : undefined,
+        nativeThumbnail: view.nativeThumbnail === true ? true : undefined,
+        nativeReturning: view.nativeReturning === true ? true : undefined,
         handover: view.handover === true ? true : undefined,
         // 演讲者视图 (owner tabs only).
         presenter: view.pool !== "agent" && (view.presenter === "available" || view.presenter === "active" || view.presenter === "returning" || view.presenter === "page") ? view.presenter : undefined,

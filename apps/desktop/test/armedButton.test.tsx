@@ -11,7 +11,7 @@ import type { AskSummary } from "../src/shared/ipc";
 const run = vi.hoisted(() => vi.fn());
 const t = (key: string) => key;
 vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({ ...(await importOriginal<object>()), useI18n: () => ({ locale: "en", t }) }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (value: unknown) => unknown) => select({ features: new Set(), activity: {}, sessions: {} }), { getState: () => ({ select: vi.fn() }) }), featuresOf: (s: { features: ReadonlySet<string> }) => s.features }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((select: (value: unknown) => unknown) => select({ features: new Set(), activity: {}, sessions: {} }), { getState: () => ({ select: vi.fn() }) }), featuresOf: (s: { features: ReadonlySet<string> }) => s.features, sidebarOf: () => null, agentHost: () => "local" }));
 vi.mock("../src/renderer/src/lib/delegationsView", () => ({
   useDelegationContext: () => () => ({}),
   useAgentNames: () => (id: string) => id,

@@ -20,6 +20,18 @@ function native(method: string, params: unknown, kind: "notification" | "serverR
   };
 }
 
+it("keeps the first position of repeated turns and items in long history reads", () => {
+  const turns = Array.from({ length: 1000 }, (_, i) => ({
+    id: "turn" + i, status: "completed", items: [{ type: "agentMessage", id: "item" + i, text: "a" }],
+  }));
+  turns.push({ ...turns[0]!, items: [{ type: "agentMessage", id: "item0", text: "updated" }, { type: "agentMessage", id: "late", text: "b" }] });
+  const state = timelineFromThreadRead({ thread: { turns } });
+  expect(state.turns).toHaveLength(1000);
+  expect(state.turns[0]?.entryIds).toEqual(["item0", "late"]);
+  expect(state.entries.get("item0")).toMatchObject({ text: "updated" });
+  expect(orderedEntries(state)).toHaveLength(1001);
+});
+
 const externalItem = {
   type: "functionCallOutput",
   id: "msg-1",
@@ -158,6 +170,67 @@ describe("timeline", () => {
     applyEvent(state, sent);
     expect(orderedEntries(state)).toEqual([
       { kind: "sent", id: "sent:m1", turnId: "turn-1", to: "alden", deliveryMode: "soon", text: "ping", messageId: "m1" },
+    ]);
+  });
+
+  it("projects maintenance notices once and retains the interrupted turn", () => {
+    const state = timelineFromThreadRead({ thread: { id: "t", turns: [
+      { id: "interrupted-turn", status: "interrupted", items: [] },
+      { id: "later-turn", status: "completed", items: [] },
+    ] } });
+    const interrupt: EventEnvelope = {
+      ...native("unused", {}), source: "cutex", native: undefined,
+      cutex: { method: "cutex/runtime/maintenanceInterrupt",
+        params: { operationId: "op", requestId: "interrupt-1", turnId: "interrupted-turn" } },
+    };
+    expect(applyEvent(state, interrupt)).toBe(true);
+    expect(applyEvent(state, { ...interrupt, eventId: "retried" })).toBe(false);
+    const empty = timelineFromThreadRead({ thread: { id: "empty", turns: [] } });
+    expect(applyEvent(empty, {
+      ...interrupt, eventId: "handoff",
+      cutex: { method: "cutex/runtime/maintenanceDeliveryHandoff",
+        params: { operationId: "op", inputId: "input", source: "ownerInput", result: "outcomeUnknown" } },
+    })).toBe(true);
+    expect(orderedEntries(state)).toMatchObject([{ kind: "notice", turnId: "interrupted-turn", maintenance: true }]);
+    expect(orderedEntries(empty)).toMatchObject([{ kind: "notice", maintenance: true }]);
+    expect(empty.activeTurnId).toBeNull();
+    expect(empty.turns[0]?.status).toBe("completed");
+    expect(applyEvent(empty, {
+      ...interrupt, eventId: "handoff-new-code",
+      cutex: { method: "cutex/runtime/maintenanceDeliveryHandoff",
+        params: { operationId: "op", inputId: "other", source: "ownerInput", result: "newHandoffResult" } },
+    })).toBe(true);
+    expect(orderedEntries(empty).at(-1)).toMatchObject({ kind: "notice", text: "newHandoffResult" });
+  });
+
+  it("shows degraded and recovered Claude tool catalogs without an active turn", () => {
+    const state = timelineFromThreadRead({ thread: { id: "empty", turns: [] } });
+    const event: EventEnvelope = {
+      ...native("unused", {}), source: "cutex", native: undefined, eventId: "catalog-degraded",
+      cutex: { method: "cutex/runtime/maintenanceCatalogStatus", params: { server: "cutex", status: "degraded" } },
+    };
+    expect(applyEvent(state, event)).toBe(true);
+    expect(applyEvent(state, event)).toBe(false);
+    expect(applyEvent(state, {
+      ...event, eventId: "catalog-recovered",
+      cutex: { method: "cutex/runtime/maintenanceCatalogStatus", params: { server: "cutex", status: "recovered" } },
+    })).toBe(true);
+    expect(orderedEntries(state).map((entry) => entry.kind)).toEqual(["notice", "notice"]);
+    expect(state.activeTurnId).toBeNull();
+  });
+
+  it("a send that lands after its turn ended goes at the end of the last turn, not nowhere (timeline gallery 2026-12-05)", () => {
+    const state = timelineFromThreadRead({ thread: { id: "t", turns: [
+      { id: "turn-0", status: "completed", items: [{ type: "agentMessage", id: "a0", text: "earlier" }] },
+      { id: "turn-1", status: "completed", items: [{ type: "agentMessage", id: "a1", text: "done" }] },
+    ] } });
+    expect(state.activeTurnId).toBeNull();
+    applyEvent(state, {
+      ...native("x", {}), source: "cutex", native: undefined,
+      cutex: { method: "cutex/agentBus/messageSent", params: { messageId: "m2", fromCutexSessionId: "me", toCutexSessionId: "mika", deliveryMode: "passive", content: "late note" } },
+    });
+    expect(orderedEntries(state).map((e) => [e.kind, e.id, e.turnId])).toEqual([
+      ["agent", "a0", "turn-0"], ["agent", "a1", "turn-1"], ["sent", "sent:m2", "turn-1"],
     ]);
   });
 });

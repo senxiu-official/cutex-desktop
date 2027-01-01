@@ -30,6 +30,8 @@ export const PA_RECURRING_FEATURE = "personal-assistants-recurring-v1";
 export const PA_QUALIFIED_REFS_FEATURE = "personal-assistants-qualified-project-refs-v1";
 /** compatible notes, list rows with availability, newest-first requests, the owner request query and change events. */
 export const PA_OWNER_VIEWS_FEATURE = "personal-assistants-owner-views-v1";
+/** The owner can delete one memory entry (`DELETE …/{id}/notes`; owner 2026-12-31). */
+export const PA_NOTES_DELETE_FEATURE = "personal-assistants-notes-delete-v1";
 /**
  * cutex r305 (`personalAssistantsAttentionV1`): requests waiting for the owner are host 需要你 items of the assistant's
  * agent (summary needs / attention, kind `personalAssistantRequest`, summary.ts PA_REQUEST_NEED). A client counts them
@@ -39,6 +41,26 @@ export const PA_ATTENTION_FEATURE = "personal-assistants-attention-v1";
 /** r299 create preflight, evaluated authority and agenda source metadata. */
 export const PA_READINESS_FEATURE = "personal-assistants-readiness-v1";
 export const PA_AGENT_FEATURE = "personal-assistants-agent-v1";
+export const PA_PARITY_FEATURE = "pa-parity-v1";
+
+/** First-batch defaults applied by the host to new and existing assistants. */
+export const PA_PARITY_DEFAULTS = Object.freeze({
+  memberContact: true,
+  memberRuntime: false,
+  memberPause: false,
+  memberSettings: false,
+  memberRename: false,
+  agendaRead: true,
+  agendaWrite: false,
+  memoRead: true,
+  memoWrite: false,
+  scheduleRead: true,
+  scheduleWrite: false,
+  upgradeRead: false,
+});
+export type PaParityKey = keyof typeof PA_PARITY_DEFAULTS;
+export type PaParity = Record<PaParityKey, boolean>;
+export const PA_PARITY_KEYS: readonly PaParityKey[] = Object.keys(PA_PARITY_DEFAULTS) as PaParityKey[];
 export type PaPermissionMode = "auto" | "fullAccess";
 export interface PaRuntimePolicy {
   version: 1;
@@ -96,6 +118,8 @@ export interface PaProjectRef {
 }
 export interface PaConfig {
   name: string;
+  /** chat-bubbles-v1: the assistant's chat bubble (absent on older hosts, null = default). */
+  chatBubble?: { id: string; sha256: string } | null;
   /** The Profile (or provider selector) chosen at creation; the session's current one is `activeProfile`. */
   profile: string;
   homeInstanceId: string;
@@ -126,7 +150,19 @@ export interface PaAssistant {
   projectCreation?: PaProjectCreationPolicy;
   /** r318 project roles: a Director change or 副主管 grant / revoke goes ahead without the owner's card (omitted = false). */
   autoConfirmProjectRoleChanges?: boolean;
+  /**
+   * Whose quota the assistant may read (pa_profile_quota and the other account tools). On a host with
+   * `personal-assistants-profile-access-all-v1`, omitted = every local account; older hosts read omitted as none.
+   */
+  profileAccess?: PaProfileAccess;
+  /** paParityV1 owner settings, including defaults. Absent on older hosts. */
+  parity?: PaParity;
 }
+/**
+ * `all`: every local account except `excludedProfileIds` (accounts added later are included). `selected`: exactly these
+ * accounts (an explicit list, at most 32; cutex pins each to the account it was saved for).
+ */
+export type PaProfileAccess = { mode: "all"; excludedProfileIds: string[] } | { mode: "selected"; profileIds: string[] };
 export type PaLifecycle = "active" | "archiving" | "archived" | "restoring";
 export interface PaNameSync { state: "pending" | "conflict"; code: string | null; message: string | null; holders: { cutexSessionId: string; name: string }[] }
 /** r301 POST /v2/personal-assistants/{id}/archive | /restore. */
@@ -166,6 +202,7 @@ export interface PaCapabilities {
   requestFollowup?: boolean;
   /** r318: the assistant may ask to replace a project's Director or grant / revoke 副主管 (`pa_project_roles`). */
   projectRoleAdministration?: boolean;
+  paParityV1?: boolean;
 }
 export interface PaCapabilityDetail {
   configured: boolean;
@@ -421,12 +458,19 @@ export type PaChange =
   | { kind: "scopedSettings"; name: string; projectRefs: PaProjectRef[] }
   | { kind: "grants"; grants: PaGrants }
   | { kind: "enabled"; enabled: boolean }
+  | { kind: "parity"; parity: PaParity }
   /** r301: the name only (its agent follows; the dynamic project scope is left alone). */
   | { kind: "name"; name: string }
   /** r307: the complete project creation policy (`personal-assistants-project-creation-v1`). */
   | { kind: "projectCreation"; policy: PaProjectCreationPolicyInput }
   /** r318: Director changes and 副主管 grants without the owner's card (independent of projectCreation's autoConfirm). */
-  | { kind: "projectRoles"; autoConfirm: boolean };
+  | { kind: "projectRoles"; autoConfirm: boolean }
+  /** chat-bubbles-v1: the assistant's chat bubble (null = default); a pack in the host's library, by sha256. */
+  | { kind: "chatBubble"; chatBubble: { id: string; sha256: string } | null }
+  /** personal-assistants-profile-access-v1: exactly these accounts (replaces any exclusions). */
+  | { kind: "profileAccess"; policy: { profileIds: string[] } }
+  /** personal-assistants-profile-access-all-v1: every local account except these (clears an explicit list). */
+  | { kind: "profileAccessAll"; excludedProfileIds: string[] };
 
 export interface PaCreateInput {
   permissionMode?: PaPermissionMode;
@@ -434,6 +478,8 @@ export interface PaCreateInput {
   approvalRules?: Partial<Record<PaDefaultRuleKind, boolean>>;
   actionId: string;
   config: PaConfig;
+  /** Feature project-workspace-root: the project creation policy set at create time (same shape as the projectCreation change). */
+  projectCreation?: PaProjectCreationPolicyInput;
 }
 export interface PaUpdateInput {
   actionId: string;
@@ -495,6 +541,17 @@ export interface PaNotesQuery {
   q?: string;
   cursor?: string | null;
   limit?: number;
+}
+/** Deletes one entry of the assistant's memory at the revision the owner saw. */
+export interface PaNoteDelete {
+  actionId: string;
+  key: string;
+  expectedRevision: number;
+}
+export interface PaNoteDeleted {
+  key: string;
+  revision: number;
+  deleted: boolean;
 }
 
 // ---- compatible recurring templates (定期任务) ----
@@ -720,7 +777,8 @@ export function paCreateBody(input: PaCreateInput): PaCreateInput {
   }
   return { actionId: text(input?.actionId, 128, "action id"), config,
     ...(input.permissionMode === undefined ? {} : { permissionMode: permissionMode(input.permissionMode) }),
-    ...(input.approvalRules === undefined ? {} : { approvalRules: approvalRules(input.approvalRules) }) };
+    ...(input.approvalRules === undefined ? {} : { approvalRules: approvalRules(input.approvalRules) }),
+    ...(input.projectCreation === undefined ? {} : { projectCreation: creationPolicyInput(input.projectCreation) }) };
 }
 function approvalRules(value: unknown): Partial<Record<PaDefaultRuleKind, boolean>> {
   if (!obj(value)) throw new Error("invalid approval rules");
@@ -764,9 +822,34 @@ export function paChange(change: PaChange): PaChange {
     case "enabled":
       if (typeof change.enabled !== "boolean") throw new Error("invalid change");
       return { kind: "enabled", enabled: change.enabled };
+    case "profileAccess":
+      if (!obj(change.policy) || Object.keys(change.policy).some((k) => k !== "profileIds")) throw new Error("invalid change");
+      return { kind: "profileAccess", policy: { profileIds: profileIdList(change.policy.profileIds, PA_PROFILE_ACCESS_MAX) } };
+    case "profileAccessAll":
+      return { kind: "profileAccessAll", excludedProfileIds: profileIdList(change.excludedProfileIds, PA_PROFILE_EXCLUDED_MAX) };
+    case "parity": {
+      const settings = readParity(change.parity);
+      if (!settings || Object.keys(change.parity).length !== PA_PARITY_KEYS.length) throw new Error("invalid parity");
+      return { kind: "parity", parity: settings };
+    }
+    case "chatBubble": {
+      const b = change.chatBubble;
+      if (b === null) return { kind: "chatBubble", chatBubble: null };
+      if (!b || typeof b.id !== "string" || !b.id || b.id.length > 64 || typeof b.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(b.sha256)) throw new Error("invalid change");
+      return { kind: "chatBubble", chatBubble: { id: b.id, sha256: b.sha256 } };
+    }
     default:
       throw new Error("invalid change");
   }
+}
+/** cutex's limits: an explicit list holds at most 32 accounts, the exclusions at most 512; IDs are 1–256 bytes. */
+export const PA_PROFILE_ACCESS_MAX = 32;
+export const PA_PROFILE_EXCLUDED_MAX = 512;
+function profileIdList(v: unknown, max: number): string[] {
+  if (!Array.isArray(v) || v.length > max) throw new Error("invalid change");
+  const ids = v.map((id) => text(id, 256, "account id"));
+  if (new Set(ids).size !== ids.length) throw new Error("invalid change");
+  return ids;
 }
 export function paUpdateBody(input: PaUpdateInput): PaUpdateInput {
   return { actionId: text(input?.actionId, 128, "action id"), expectedRevision: revision(input?.expectedRevision), change: paChange(input?.change) };
@@ -923,6 +1006,13 @@ export function paCalendarBody(input: PaCalendarImport): PaCalendarImport {
   if (utf8Bytes(JSON.stringify(body)) > PA_CALENDAR_BODY_MAX) throw new Error("invalid calendar (tooLarge)");
   return body;
 }
+export function paNoteDeleteBody(input: PaNoteDelete): PaNoteDelete {
+  return { actionId: text(input?.actionId, 128, "action id"), key: text(input?.key, 160, "memory key"), expectedRevision: revision(input?.expectedRevision) };
+}
+export function readPaNoteDeleted(v: unknown): PaNoteDeleted {
+  if (!obj(v) || typeof v.key !== "string") bad("note delete");
+  return { key: v.key, revision: Number(v.revision ?? 0), deleted: v.deleted === true };
+}
 export function paCalendarClearBody(input: PaCalendarClear): PaCalendarClear {
   return { actionId: text(input?.actionId, 128, "action id"), expectedRevision: revision(input?.expectedRevision) };
 }
@@ -934,15 +1024,25 @@ function bad(what: string): never {
 const str = (v: unknown): string | null => (typeof v === "string" ? v : null);
 const readRef = (v: unknown): PaProjectRef | null => (obj(v) && typeof v.instanceId === "string" && typeof v.projectId === "string" ? { instanceId: v.instanceId, projectId: v.projectId } : null);
 const readSeat = (v: unknown): PaSeat | null => (obj(v) ? { sessionId: str(v.sessionId), epoch: typeof v.epoch === "number" ? v.epoch : 0 } : null);
+/** chat-bubbles-v1 `config.chatBubble`: kept when well-formed (null = default); absent otherwise. */
+function readChatBubble(v: unknown): { chatBubble?: { id: string; sha256: string } | null } {
+  if (v === null) return { chatBubble: null };
+  return obj(v) && typeof v.id === "string" && typeof v.sha256 === "string" && /^[0-9a-f]{64}$/.test(v.sha256) ? { chatBubble: { id: v.id, sha256: v.sha256 } } : {};
+}
+function readParity(v: unknown): PaParity | undefined {
+  if (!obj(v) || PA_PARITY_KEYS.some((key) => !Object.hasOwn(v, key) || typeof v[key] !== "boolean")) return undefined;
+  return Object.fromEntries(PA_PARITY_KEYS.map((key) => [key, v[key]])) as PaParity;
+}
 function readAssistant(v: unknown): PaAssistant {
   if (!obj(v) || typeof v.id !== "string" || typeof v.revision !== "number" || !obj(v.config) || !obj(v.grants) || typeof v.enabled !== "boolean") bad("assistant");
   const c = v.config as Record<string, unknown>;
   const g = v.grants as Record<string, unknown>;
+  const parity = readParity(v.parity);
   const refs = Array.isArray(c.projectRefs) ? c.projectRefs.map(readRef).filter((r): r is PaProjectRef => !!r) : null;
   return {
     id: v.id,
     revision: v.revision,
-    config: { name: String(c.name ?? ""), profile: String(c.profile ?? ""), homeInstanceId: String(c.homeInstanceId ?? ""), projectIds: Array.isArray(c.projectIds) ? c.projectIds.map(String) : [], ...(refs ? { projectRefs: refs } : {}) },
+    config: { name: String(c.name ?? ""), profile: String(c.profile ?? ""), homeInstanceId: String(c.homeInstanceId ?? ""), projectIds: Array.isArray(c.projectIds) ? c.projectIds.map(String) : [], ...(refs ? { projectRefs: refs } : {}), ...readChatBubble(c.chatBubble) },
     grants: { tier: (PA_TIERS.includes(g.tier as PaTier) ? g.tier : "coordinator") as PaTier, operations: Array.isArray(g.operations) ? (g.operations.filter((op) => PA_OPERATIONS.includes(op as PaOperation)) as PaOperation[]) : [], fullOwner: g.fullOwner === true },
     coordinationProjectId: String(v.coordinationProjectId ?? ""),
     sessionId: typeof v.sessionId === "string" ? v.sessionId : null,
@@ -951,7 +1051,16 @@ function readAssistant(v: unknown): PaAssistant {
     ...(v.nameSync === undefined ? {} : { nameSync: readNameSync(v.nameSync) }),
     ...(obj(v.projectCreation) ? { projectCreation: readCreationPolicy(v.projectCreation) } : {}),
     ...(v.autoConfirmProjectRoleChanges === true ? { autoConfirmProjectRoleChanges: true } : {}),
+    ...readProfileAccess(v),
+    ...(parity ? { parity } : {}),
   };
+}
+/** `profileAccess.profiles` (ID → opaque binding) is an explicit list; otherwise `profileAccessExcluded` (omitted = none). */
+function readProfileAccess(v: Record<string, unknown>): { profileAccess?: PaProfileAccess } {
+  const explicit = v.profileAccess;
+  if (obj(explicit) && obj(explicit.profiles)) return { profileAccess: { mode: "selected", profileIds: Object.keys(explicit.profiles) } };
+  const excluded = Array.isArray(v.profileAccessExcluded) ? v.profileAccessExcluded.filter((id): id is string => typeof id === "string") : [];
+  return excluded.length ? { profileAccess: { mode: "all", excludedProfileIds: excluded } } : {};
 }
 const LIFECYCLES: readonly PaLifecycle[] = ["active", "archiving", "archived", "restoring"];
 function readLifecycle(v: unknown): PaLifecycle {
@@ -1265,6 +1374,13 @@ export function readPaRuns(v: unknown): PaRunPage {
 // (POST /v2/approvals/{id}/approve `projectCreation`), bound to the card's `requestSha256`. Validation is cutex's: here
 // only the shape the schema states.
 export const PA_PROJECT_CREATION_FEATURE = "personal-assistants-project-creation-v1";
+/** Owner 2026-12-30: an assistant reads every local account's quota unless the owner unticks it (`profileAccessAll`). */
+export const PA_PROFILE_ACCESS_ALL_FEATURE = "personal-assistants-profile-access-all-v1";
+/** The older explicit account list (`profileAccess {policy:{profileIds}}`, at most PA_PROFILE_ACCESS_MAX): on such a host an
+ *  assistant without a list reads no account. */
+export const PA_PROFILE_ACCESS_FEATURE = "personal-assistants-profile-access-v1";
+/** Host project workspace root (GET/PUT /v2/settings/project-workspace-root); also lets PA create carry projectCreation. */
+export const PROJECT_WORKSPACE_ROOT_FEATURE = "project-workspace-root";
 export const PA_PROJECT_CREATION_KIND = "personal_assistant_project_creation";
 export const PA_PROJECT_ACTION_SCHEMA = "cutex.personal-assistant-project-action.v1";
 /** The first task's limit (UTF-8 bytes; the schema's FirstTask). */
@@ -1405,6 +1521,9 @@ export function readPaScheduleRuns(v: unknown): PaRunPage {
 // one, kind `personal_assistant_project_roles`, its details `{ operation, projectRef, intent }`. Desktop and phone read
 // the operation the same way to say it in words; anything incomplete is null (the generic card shows).
 export const PA_PROJECT_ROLES_KIND = "personal_assistant_project_roles";
+
+/** One irreversible memo or schedule deletion, approved by the owner through the ordinary approvals endpoint. */
+export const PA_PERMANENT_DELETE_KIND = "personal_assistant_permanent_delete";
 export type PaPredecessor = "archive" | "member" | "operator";
 export type PaProjectRolesOperation =
   | { kind: "replaceDirector"; directorSessionId: string; predecessor: PaPredecessor; successorName: string | null }
@@ -1467,12 +1586,14 @@ export function shortScheduleId(id: string): string {
 }
 
 /** What a cause code means for the owner (one line each in the apps' catalogs); `other` = the general line. */
-export type RecurringCause = "connecting" | "admission" | "targetAbsent" | "targetArchived" | "targetForeignHost" | "timedOut" | "denied" | "review" | "busy" | "other";
+export type RecurringCause = "connecting" | "admission" | "targetAbsent" | "targetArchived" | "targetForeignHost" | "timedOut" | "denied" | "review" | "busy" | "ownerStartLocked" | "other";
 
 const CAUSE_KINDS: Readonly<Record<string, RecurringCause>> = {
   targetAbsent: "targetAbsent", targetArchived: "targetArchived", targetForeignHost: "targetForeignHost",
   "io:TimedOut": "timedOut", "io:PermissionDenied": "denied",
   confirmation_stale: "review", director_changed: "review", project_outside_scope: "review",
+  // 主人启动锁 (cutex runtime-owner-start-lock): the target is started only by the owner; not retried.
+  ownerStartLocked: "ownerStartLocked",
 };
 const CAUSE_STAGES: Readonly<Record<string, RecurringCause>> = { runtimeOnline: "connecting", templateAdmission: "admission" };
 

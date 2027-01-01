@@ -12,25 +12,25 @@ export interface OwnerGestures {
   /** Starts observing one app window; returns its stop function. */
   listen(contents: Contents, window: BrowserWindow | null): () => void;
   /** The window of a fresh unused gesture (and uses it up), or null. */
-  consume(): { window: BrowserWindow | null } | null;
-  note(window: BrowserWindow | null): void;
+  consume(activationOnly?: boolean): { window: BrowserWindow | null } | null;
+  note(window: BrowserWindow | null, activation?: boolean): void;
 }
 
 export function createOwnerGestures(now: () => number = Date.now): OwnerGestures {
-  let last: { at: number; window: BrowserWindow | null } | null = null;
+  let last: { at: number; window: BrowserWindow | null; activation: boolean } | null = null;
   const gestures: OwnerGestures = {
-    note(window) { last = { at: now(), window }; },
-    consume() {
+    note(window, activation = false) { last = { at: now(), window, activation }; },
+    consume(activationOnly) {
       const g = last;
       last = null;
-      return g && now() - g.at <= OWNER_GESTURE_MS ? { window: g.window } : null;
+      return g && (!activationOnly || g.activation) && now() - g.at <= OWNER_GESTURE_MS ? { window: g.window } : null;
     },
     listen(contents, window) {
-      const key = (_event: unknown, input: { type?: string; isAutoRepeat?: boolean }) => {
-        if ((input?.type === "keyDown" || input?.type === "rawKeyDown") && !input.isAutoRepeat) gestures.note(window);
+      const key = (_event: unknown, input: { type?: string; isAutoRepeat?: boolean; key?: string }) => {
+        if ((input?.type === "keyDown" || input?.type === "rawKeyDown") && !input.isAutoRepeat) gestures.note(window, input.key === "Enter" || input.key === " ");
       };
-      const mouse = (_event: unknown, input: { type?: string }) => {
-        if (input?.type === "mouseDown" || input?.type === "mouseUp") gestures.note(window);
+      const mouse = (_event: unknown, input: { type?: string; button?: string }) => {
+        if (input?.type === "mouseDown" || input?.type === "mouseUp") gestures.note(window, input.type === "mouseUp" && input.button === "left");
       };
       contents.on("before-input-event", key as never);
       contents.on("before-mouse-event", mouse as never);

@@ -6,7 +6,7 @@
 // settings live on the host (cutex `user-home`, revision-checked; store.ts), else on this device.
 // Modules pin their own pages through lib/trayPins (kind `page`, `<pageId>:<argument>`; only where the source
 // host has `user-home-page-pins` or the list lives on this device) and draw / open them via lib/pagePins.
-import { Monitor, Pin, UserRound } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { readPortableHome, writePortableHome } from "./portable";
 import { useLayoutView } from "../../lib/userLayoutSync";
 import { USER_HOME_FEATURE, type HomeDoc, type HomePin } from "../../../../shared/home";
@@ -78,8 +78,9 @@ export default defineModule({
     "pane.kind": [
       {
         id: PROFILE_KIND,
+        launcher: { page: true, order: 10, pin: "never", params: () => ({}) },
         titleKey: "home.profile",
-        icon: UserRound,
+        icon: ICONS.member,
         instances: "single",
         binding: "none",
         parseParams: () => ({}),
@@ -90,8 +91,8 @@ export default defineModule({
         minSize: { w: 360, h: 320 },
       },
     ],
-    "nav.primary": [{ id: "home.nav", order: 10, icon: Monitor, titleKey: "home.nav", target: { run: revealDesktop }, useHint: useDesktopHint, lead: true, useShown: useSidebarEntryShown, useActive: useDesktopActive }],
-    "ref.action": [{ id: "home.pin", order: 50, kinds: PIN_REF_KINDS, icon: Pin, titleKey: "home.pinShared", useState: usePinState, run: (ref) => togglePinOfRef(ref) }],
+    "nav.primary": [{ id: "home.nav", order: 10, icon: ICONS.desktop, titleKey: "home.nav", target: { run: revealDesktop }, useHint: useDesktopHint, lead: true, useShown: useSidebarEntryShown, useActive: useDesktopActive }],
+    "ref.action": [{ id: "home.pin", order: 50, kinds: PIN_REF_KINDS, icon: ICONS.pin, titleKey: "home.pinShared", useState: usePinState, run: (ref) => togglePinOfRef(ref) }],
   },
   activate: (ctx) => {
     // Hosts with `user-home` keep the document; others (older cutex) → this device (module prefs).

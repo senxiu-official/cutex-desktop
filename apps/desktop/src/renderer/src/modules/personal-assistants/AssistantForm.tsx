@@ -8,19 +8,25 @@
 // assistant are greyed with the reason and never chosen by default (./readiness): r299 hosts say which (create-options),
 // older ones by this app's rule. r303 hosts name the approval rules a new assistant starts with (create-options
 // `approvalRules`): 「默认自动批准」 shows them as switches and only the kinds the owner flipped are sent.
+// 新项目位置 (owner 2026-12-06): on hosts with project creation, the policy rows of 设置 → 建项目 (CreationPolicyFields)
+// prefilled with the host's project workspace root; sent with the create request where the host takes it
+// (project-workspace-root), else saved right after create (a failure is said, the assistant is kept).
 import { PA_PROJECT_SCOPE_FEATURE } from "./phase1Contract";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useI18n, type MessageKey } from "../../i18n";
 import { PageBody } from "../../components/Page";
-import { Button, Section, Select, SettingRow, TextInput } from "../../components/settings/Form";
+import { Button, RowGroup, Section, Select, SettingRow, TextInput } from "../../components/settings/Form";
 import type { PaApprovalRulesOptions, PaAssistant, PaChange, PaConfig, PaCreateInput, PaPermissionMode, PaView } from "../../../../shared/personalAssistants";
 import { changedRules, type DefaultRules } from "./defaultRules";
 import { DefaultRulesChoice } from "./DefaultRulesChoice";
 import { seedApprovalRules } from "../../lib/rulesSnapshot";
-import { PA_AGENT_FEATURE, PA_NAME_MAX } from "../../../../shared/personalAssistants";
+import { PA_AGENT_FEATURE, PA_NAME_MAX, PA_PROJECT_CREATION_FEATURE } from "../../../../shared/personalAssistants";
+import { useProjectWorkspaceRoot } from "../../lib/projectWorkspaceRoot";
+import { CreationPolicyFields, policyInput, type PolicyDraft } from "./CreationPolicyCard";
 import { hostApi } from "../../lib/hostLists";
-import { assistantRefs, draftOverlaps, homeProjectIds, keepsActionId, newActionId, paErrorCode, refKey, remoteProjectsSupported, STALE_CODES, type PaProjectRef } from "../../lib/personalAssistants";
-import { createAssistant, refreshAssistant, updateAssistant, usePa } from "../../lib/personalAssistantStore";
+import { assistantRefs, draftOverlaps, homeProjectIds, keepsActionId, newActionId, paErrorCode, refKey, remoteProjectsSupported, type PaProjectRef } from "../../lib/personalAssistants";
+import { useAssistantSave } from "./useAssistantSave";
+import { createAssistant, updateAssistant, usePa } from "../../lib/personalAssistantStore";
 import { OverlapNotice } from "./OverlapNotice";
 import { ProjectSetPicker } from "./ProjectSetPicker";
 import { paErrorText, type PaHost } from "./paHooks";
@@ -55,7 +61,7 @@ export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hos
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   /** An attempt without a known outcome: retried exactly (same id, same config, same mode). */
-  const [pending, setPending] = useState<{ actionId: string; config: PaConfig; permissionMode?: PaPermissionMode; approvalRules?: PaCreateInput["approvalRules"] } | null>(null);
+  const [pending, setPending] = useState<Attempt | null>(null);
   /** r303: the host's default rules and the owner's choice (null: the host does not offer them; nothing is sent). */
   const [rules, setRules] = useState<{ options: PaApprovalRulesOptions; chosen: DefaultRules } | null>(null);
   /** r303 create-options `defaultProjectRole`: what a new assistant does for its projects (shown as one line). */
@@ -66,6 +72,15 @@ export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hos
   const [modes, setModes] = useState<{ offered: PaPermissionMode[]; chosen: PaPermissionMode } | null>(null);
   const agentHost = !!host?.featureSet?.has(PA_AGENT_FEATURE);
   const others = usePa((s) => s.byHost[hostId]?.assistants ?? NO_ASSISTANTS);
+  // 新项目位置: the policy rows where the host has project creation; prefilled from the host's root until edited.
+  const policyHost = !!host?.featureSet?.has(PA_PROJECT_CREATION_FEATURE);
+  const hostRoot = useProjectWorkspaceRoot(policyHost ? hostId : null);
+  const [policy, setPolicy] = useState<{ hostId: string; draft: PolicyDraft } | null>(null);
+  const [policyNote, setPolicyNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+  const root = hostRoot.view?.root ?? null;
+  const prefill = useMemo(() => emptyPolicy(root), [root]);
+  const draft = policy?.hostId === hostId ? policy.draft : prefill;
+  useEffect(() => setPolicyNote(null), [hostId]);
   useEffect(() => {
     setProfiles(null);
     setVerdictError(null);
@@ -124,12 +139,12 @@ export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hos
   // exceptions (总是包含), so the scope stays rules + exceptions and never a flattened copy of what matches today.
   const scopeHost = !!host?.featureSet?.has(PA_PROJECT_SCOPE_FEATURE);
   const scopeId = useRetryId("project-scope");
-  const submit = async (attempt: { actionId: string; config: PaConfig; permissionMode?: PaPermissionMode; approvalRules?: PaCreateInput["approvalRules"]; scope?: PaProjectRef[] }) => {
+  const submit = async (attempt: Attempt) => {
     setBusy(true);
     setError(null);
     setRulesFull(false);
     try {
-      const view = await createAssistant(hostId, attempt.actionId, attempt.config, attempt.permissionMode, attempt.approvalRules);
+      const view = await createAssistant(hostId, attempt.actionId, attempt.config, attempt.permissionMode, attempt.approvalRules, attempt.projectCreation);
       // r303: the rules written for it go straight into the host's rules snapshot (its 权限 shows them); a 202 reply
       // (null: not bound yet) reads them again.
       if (view.approvalRules !== undefined) seedApprovalRules(hostId, view.approvalRules);
@@ -149,6 +164,15 @@ export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hos
           services.ui.toast(t("personal-assistants.form.scopeNotSaved", { error: paErrorText(e, t) }));
         }
       }
+      // A host that does not take the policy at create: saved right after it (nothing to save when left as cutex's default).
+      if (attempt.policyAfter) {
+        try {
+          await updateAssistant(hostId, view.assistant, { kind: "projectCreation", policy: attempt.policyAfter });
+        } catch (e) {
+          // Created: say the policy was not saved (设置 → 建项目 can set it) and go on to the new assistant.
+          services.ui.toast(t("personal-assistants.form.policyNotSaved", { error: paErrorText(e, t) }));
+        }
+      }
       onCreated(hostId, view.assistant.id);
     } catch (e) {
       setPending(keepsActionId(e) ? attempt : null);
@@ -165,7 +189,11 @@ export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hos
     const config: PaConfig = { name: name.trim(), profile, homeInstanceId: instanceId, projectIds: scopeHost ? [] : homeProjectIds(refs, instanceId) };
     if (host?.features.qualifiedRefs) config.projectRefs = scopeHost ? [] : picked;
     const approvalRules = changedRules(rules?.options, rules?.chosen ?? null);
-    void submit({ actionId: newActionId("create"), config, ...(agentHost && modes ? { permissionMode: modes.chosen } : {}), ...(approvalRules ? { approvalRules } : {}), ...(scopeHost ? { scope: picked } : {}) });
+    // project-workspace-root hosts take the policy with the create request; others get it right after, when not the default.
+    const projectCreation = policyHost ? policyInput(draft) : null;
+    const atCreate = policyHost && hostRoot.supported;
+    const after = projectCreation && !atCreate && JSON.stringify(draft) !== JSON.stringify(emptyPolicy(null)) ? projectCreation : null;
+    void submit({ actionId: newActionId("create"), config, ...(agentHost && modes ? { permissionMode: modes.chosen } : {}), ...(approvalRules ? { approvalRules } : {}), ...(scopeHost ? { scope: picked } : {}), ...(atCreate && projectCreation ? { projectCreation } : {}), ...(after ? { policyAfter: after } : {}) });
   };
   const locked = busy || !!pending;
   return (
@@ -181,7 +209,7 @@ export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hos
           )}
         </div>
       )}
-      <Section
+      <Section pin
         title={t("personal-assistants.create")}
         hint={t("personal-assistants.empty.hint")}
         actions={
@@ -215,10 +243,27 @@ export function CreateAssistant({ hosts, onCreated, initialHost, picker }: { hos
         )}
         {rules && <DefaultRulesChoice hostId={hostId} value={rules.chosen} disabled={locked} onChange={(chosen) => setRules({ ...rules, chosen })} />}
         {projectRole && <ProjectRoleLine role={projectRole} />}
+        {policyHost && hostRoot.loaded && (
+          <div data-pa-create-policy={hostRoot.supported ? "atCreate" : "after"}>
+            <RowGroup title={t("personal-assistants.form.projectLocation")} hint={t("personal-assistants.form.projectLocationHint")}>
+              {policyNote && <div className={`py-1 text-caption/[inherit] ${policyNote.tone === "error" ? "text-danger" : "text-warn"}`} role="status" data-pa-create-policy-note={policyNote.tone}>{policyNote.text}</div>}
+              <CreationPolicyFields hostId={hostId} draft={draft} hostRoot={root} disabled={locked}
+                setDraft={(f) => setPolicy({ hostId, draft: f(draft) })} onNote={setPolicyNote} />
+            </RowGroup>
+          </div>
+        )}
         <OverlapNotice rows={overlaps} selfId={null} host={host} />
       </Section>
     </PageBody>
   );
+}
+
+/** One creation as sent (and retried exactly). `policyAfter`: saved right after create (hosts without project-workspace-root). */
+type Attempt = { actionId: string; config: PaConfig; permissionMode?: PaPermissionMode; approvalRules?: PaCreateInput["approvalRules"]; scope?: PaProjectRef[]; projectCreation?: PaCreateInput["projectCreation"]; policyAfter?: PaCreateInput["projectCreation"] };
+
+/** The policy a new assistant starts with: asks first; new projects may go in the host's root, the default place (null root: cutex's default, no folders). */
+function emptyPolicy(root: string | null): PolicyDraft {
+  return { autoConfirm: false, allowedWorkspaceRoots: root ? [root] : [], defaultProjectRoot: "" };
 }
 
 /** r303: the role a new assistant takes for its projects, one line; how to change one project in the ⓘ. */
@@ -247,8 +292,7 @@ export function AssistantSettings({ hostId, view, hosts, readOnly }: { hostId: s
   const host = hosts.find((h) => h.hostId === hostId);
   const [name, setName] = useState(a.config.name);
   const [refs, setRefs] = useState<PaProjectRef[]>(() => assistantRefs(a));
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+  const { busy, run, note } = useAssistantSave(hostId, a.id);
   // Another writer changed it: take the stored values (the owner's edits would be against an old revision).
   const [base, setBase] = useState(a.revision);
   useEffect(() => {
@@ -267,27 +311,15 @@ export function AssistantSettings({ hostId, view, hosts, readOnly }: { hostId: s
   const scopeHost = !!host?.featureSet?.has(PA_PROJECT_SCOPE_FEATURE);
   const changed = name.trim() !== a.config.name || (!scopeHost && kept.map(refKey).join(",") !== stored.map(refKey).join(","));
   const ready = !readOnly && changed && !!name.trim() && name.trim().length <= PA_NAME_MAX && !busy;
-  const save = async () => {
-    setBusy(true);
-    setNote(null);
-    try {
-      const change: PaChange = scopeHost ? { kind: "name", name: name.trim() } : host?.features.qualifiedRefs ? { kind: "scopedSettings", name: name.trim(), projectRefs: kept } : { kind: "settings", name: name.trim(), projectIds };
-      await updateAssistant(hostId, a, change);
-      setNote({ tone: "ok", text: t("personal-assistants.form.saved") });
-    } catch (e) {
-      if (STALE_CODES.has(paErrorCode(e) ?? "")) {
-        await refreshAssistant(hostId, a.id).catch(() => {});
-        setNote({ tone: "warn", text: t("personal-assistants.form.stale") });
-      } else setNote({ tone: "error", text: paErrorText(e, t) });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const save = () => run(() => {
+    const change: PaChange = scopeHost ? { kind: "name", name: name.trim() } : host?.features.qualifiedRefs ? { kind: "scopedSettings", name: name.trim(), projectRefs: kept } : { kind: "settings", name: name.trim(), projectIds };
+    return updateAssistant(hostId, a, change);
+  }, t("personal-assistants.form.saved"));
   // Saved: the stored overlaps (cutex); while editing: what this app sees.
   const overlapRows = changed ? draft : view.overlaps;
   return (
     <div data-pa-settings="">
-      <Section title={t("personal-assistants.tab.settings")} actions={<Button primary disabled={!ready} onClick={() => void save()}>{t("personal-assistants.form.save")}</Button>}>
+      <Section pin title={t("personal-assistants.tab.settings")} actions={<Button primary disabled={!ready} onClick={() => void save()}>{t("personal-assistants.form.save")}</Button>}>
         {note && <div className={`mb-2 text-caption/[inherit] ${note.tone === "ok" ? "text-subtle" : note.tone === "warn" ? "text-warn" : "text-danger"}`} role="status" data-pa-settings-note={note.tone}>{note.text}</div>}
         <SettingRow agents="none" source="host" label={t("personal-assistants.form.name")} hint={t("personal-assistants.form.nameHint")}>
           <TextInput value={name} onChange={setName} disabled={readOnly || busy} maxLength={PA_NAME_MAX} label={t("personal-assistants.form.name")} />

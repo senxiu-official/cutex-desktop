@@ -43,7 +43,11 @@ describe("parsing CUTEX_DESKTOP_DEV_HOSTS", () => {
   it("is ignored entirely by a packaged app", () => {
     const value = JSON.stringify([entry()]);
     expect(devHostsFrom(value, true)).toEqual([]);
+    const renamed = { TETHYS_UNE_DESKTOP_DEV_HOSTS: value };
+    expect(loadDevHosts(renamed)).toEqual(loadDevHosts({ [DEV_HOSTS_ENV]: value }));
+    expect(loadDevHosts({ [DEV_HOSTS_ENV]: value, TETHYS_UNE_DESKTOP_DEV_HOSTS: "" })).toEqual([]);
     fake.packaged = true;
+    expect(loadDevHosts(renamed)).toEqual([]);
     expect(loadDevHosts({ [DEV_HOSTS_ENV]: value })).toEqual([]);
     // Unknown (a harness without electron's flag) counts as packaged.
     fake.packaged = undefined;

@@ -100,6 +100,8 @@ describe("a capable host's state replaces the local records", () => {
     expect(tu.getTurnMarks().b).toBeUndefined();
     tu.markSeen("a");
     tu.markSeenOn("local", "a");
+    tu.markSeenTogether([{ hostId: "local", sessionId: "a" }, { hostId: "ssh", sessionId: "q" }]);
+    expect(tu.turnMarksOn("ssh").q).toBeUndefined();
     expect(tu.getTurnMarks().a?.count).toBe(2);
     expect(env.reads).toEqual([]);
   });
@@ -115,6 +117,24 @@ describe("a capable host's state replaces the local records", () => {
     expect(tu.getTurnMarks().a?.turnId).toBe("old");
     const calls = env.calls;
     await vi.advanceTimersByTimeAsync(120_000);
+    expect(env.calls).toBe(calls);
+  });
+
+  // Owner 2026-12-26: once this desktop settles who it is (「是我」, 记住), the lasting refusal is read again at once.
+  it("an identity refusal is read again right after the identity is settled; other states are left alone", async () => {
+    env.refusal = "attention_owner_identity_unconfirmed";
+    ha.syncHostAttention("local", true, "e1");
+    await settle();
+    expect(ha.attentionOffOn("local")).toEqual({ code: "attention_owner_identity_unconfirmed" });
+    env.refusal = null;
+    ha.retryAttentionAfterIdentity("local");
+    await vi.advanceTimersByTimeAsync(10);
+    await settle();
+    expect(ha.attentionOffOn("local")).toBeNull();
+    expect(ha.attentionOn("local")).not.toBeNull();
+    const calls = env.calls;
+    ha.retryAttentionAfterIdentity("local");
+    await vi.advanceTimersByTimeAsync(500);
     expect(env.calls).toBe(calls);
   });
 

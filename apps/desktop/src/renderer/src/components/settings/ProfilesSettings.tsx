@@ -10,9 +10,11 @@
 // page `profiles` (Claude 账户, Kimi 账户, 从 CC Switch 导入, then 功能 Profile — app features' own endpoints,
 // never offered to agents); `openSettings("profiles", {anchor: <item id>})` scrolls to one.
 import { linkedAppearanceUndoNow } from "../../lib/profileLinkAppearance";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { DeleteProfileOptions } from "../../lib/profileRefs";
-import { useEffect, useState, type KeyboardEvent } from "react";
-import { Plus } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { readableInList, usePagedList } from "../../lib/listPages";
+import { ListPager } from "../ListPager";
 import type { CutexRefusal, ProfileItem, ProfilePatch } from "../../../../shared/ipc";
 import { bridge } from "../../bridge";
 import { useI18n, type MessageKey } from "../../i18n";
@@ -24,7 +26,7 @@ import { copyName } from "../../lib/profileCreate";
 import { defaultModelEditable, PROFILE_FEATURES, profileKind } from "../../lib/profileKind";
 import { defaultModelMenu } from "../../lib/profileDefaultModel";
 import { useModelName } from "../../lib/modelDisplay";
-import { cachedProfile, cachedProfileList, prefetchProfiles, rememberProfileList, updateCachedProfile } from "../../lib/profileSnapshot";
+import { cachedProfile, cachedProfileList, rememberProfileList, updateCachedProfile } from "../../lib/profileSnapshot";
 import { QUOTA_UPDATED_EVENT, quotaEventPlanChanged } from "../../lib/quota";
 import { requestSettingsReveal } from "../../lib/settingsSearchView";
 import { profileSearchAnchor } from "../../lib/settingsProfileSearch";
@@ -33,6 +35,9 @@ import { SettingsSections } from "../../modules/Outlet";
 import { KIMI_ACCOUNTS_ALL_SECTION } from "../../lib/kimiAccounts";
 import { FEATURE_PROFILES_ALL_SECTION } from "../../lib/featureProfilesNav";
 import { useScrollToSettingsAnchor } from "../../lib/settingsFocus";
+import { AccountRenameNotice } from "./AccountRenameNotice";
+import { SAME_SERVICE_FEATURE } from "../../../../shared/sameService";
+import { SwitchGroupsButton } from "./SwitchGroupsButton";
 
 /** Cards of the Profile page's sub-pages (not on the page itself). */
 const PROFILES_SUB_SECTIONS = [KIMI_ACCOUNTS_ALL_SECTION, FEATURE_PROFILES_ALL_SECTION];
@@ -48,12 +53,14 @@ export function FeatureProfilesSubPage() {
 }
 import { profilePageOf, useApp } from "../../store";
 import { useSettingsShelf } from "../../lib/settingsShelf";
-import { Button, Loading, SettingsGroup } from "./Form";
+import { Button, HintAction, Loading, SettingsGroup } from "./Form";
 import { NewProfileForm } from "./NewProfileForm";
 import { NewProfileVariantsForm } from "./NewProfileVariantsForm";
 import { variantsOn } from "@cutex-desktop/cutex-client/models";
 import { noteNewAgentProfile, useKeptNewAgentDraft } from "../../lib/newAgentReturn";
 import { ProfileCard } from "./ProfileCard";
+import { supportsAccountCleanup } from "../../lib/accountCleanup";
+import { AccountCleanupDialog, type CleanupDialogTarget } from "./AccountCleanupDialog";
 import { ProfileEditor } from "./ProfileEditor";
 import { useTargetApi, useTargetFeatures, useTargetHostId, useTargetLoadQuota } from "../../lib/targetHost";
 import { useTransferTargets } from "../../lib/useTransferTargets";
@@ -99,10 +106,17 @@ function Card({ item, isDefault, menu, onOpen, onDelete, onModelMenu }: {
 
 /** Settings → Profiles, with 「返回新建」 on top while a new-agent draft waits for this host. */
 export function ProfilesPage() {
+  const [cleanup, setCleanup] = useState<CleanupDialogTarget | null>(null);
+  const hostId = useTargetHostId();
+  useEffect(() => {
+    if (cleanup && cleanup.hostId !== hostId) setCleanup(null);
+  }, [cleanup, hostId]);
   return (
     <>
+      <AccountRenameNotice />
       <NewAgentReturnBar />
-      <ProfilesBody />
+      <ProfilesBody key={hostId} review={setCleanup} />
+      {cleanup && cleanup.hostId === hostId && <AccountCleanupDialog target={cleanup} onClose={() => setCleanup(null)} />}
     </>
   );
 }
@@ -124,7 +138,7 @@ function NewAgentReturnBar() {
   );
 }
 
-function ProfilesBody() {
+function ProfilesBody({ review }: { review(target: CleanupDialogTarget): void }) {
   const win = useOwnerWindow();
   const api = useTargetApi();
   const targetHost = useTargetHostId();
@@ -140,7 +154,10 @@ function ProfilesBody() {
   const focus = useApp((s) => s.settingsFocus);
   const detailAnchor = profileSearchAnchor(focus?.anchor);
   const [unavailableAnchor, setUnavailableAnchor] = useState<{ profile: string; anchor: string } | null>(null);
-  const [list, setList] = useState<ProfileList | null | undefined>(() => cachedProfileList(targetHost) ?? undefined);
+  const [lastList, setList] = useState<ProfileList | undefined>(() => cachedProfileList(targetHost) ?? undefined);
+  const [listFailed, setListFailed] = useState(false);
+  const list = listFailed ? null : lastList;
+  const listRequest = useRef(0);
   /** Last lifecycle result, in the overview's toolbar row (fixed spot: never shifts the cards). */
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
   const [newPreset, setNewPreset] = useState<string | undefined>();
@@ -174,14 +191,16 @@ function ProfilesBody() {
   }, [focus, detailAnchor, selectedProfile, targetHost]);
   const refresh = () => {
     const current = captureAccountProfileRead(targetHost);
+    const request = ++listRequest.current;
     return api.listProfiles().then(
       (r) => {
-        if (!current()) return;
+        if (!current() || request !== listRequest.current) return;
         rememberProfileList(r, targetHost, current);
-        if (r) prefetchProfiles(r.profiles, targetHost);
-        setList(r);
+        setListFailed(!r);
+        // A detail GET also reads the installation ID. Load only the opened account in ProfileEditor.
+        if (r) setList(r);
       },
-      () => { if (current()) setList(null); },
+      () => { if (current() && request === listRequest.current) setListFailed(true); },
     );
   };
   useEffect(() => {
@@ -202,15 +221,31 @@ function ProfilesBody() {
   }, [list, loadQuota]);
 
   const savedOrder = useProfileOrder(targetHost);
-  const profiles = list ? applyProfileOrder(orderProfiles(list), savedOrder) : null;
+  const directory = lastList ? applyProfileOrder(orderProfiles(lastList), savedOrder) : null;
+  const profiles = listFailed ? null : directory;
   /** Drag-to-reorder: the card being dragged and where it would land (line above / below a card). */
   const [dragged, setDragged] = useState<string | null>(null);
   const [dropAt, setDropAt] = useState<{ id: string; after: boolean } | null>(null);
   const shownIds = profiles ? profiles.map((p) => p.id) : [];
+  /** A card moved by keyboard or menu: its page is shown (owner 2026-12-19, docs/ui/long-list.md §3 rule 4). */
+  const [follow, setFollow] = useState<{ id: string; n: number } | null>(null);
+  /** The page is the list (long lists batch 2): 每页 20 / 50 / 100 / 全部. Dragging stays within the page (with 全部, the
+   *  whole list); moving by keyboard or menu works on the whole order and turns to the card's page. */
+  const paged = usePagedList(profiles ?? [], { id: "profiles.cards", text: (p) => [p.name],
+    reveal: (p) => p.id === follow?.id, revealKey: follow ? `${follow.id}#${follow.n}` : null });
   /** Save a new order of every listed profile (deleted ones drop out); focus follows the moved card. */
   const saveOrder = (ids: string[], focusId?: string) => {
     setProfileOrder(targetHost, ids);
-    if (focusId) win.requestAnimationFrame(() => win.document.querySelector<HTMLElement>(`[data-profile-card="${CSS.escape(focusId)}"] [role="button"]`)?.focus());
+    if (focusId) {
+      setFollow((f) => ({ id: focusId, n: (f?.n ?? 0) + 1 }));
+      // Focus alone does not scroll a card that already had it: the card is brought where it is read, above the pager
+      // (review e86a1cf04 P2-4).
+      win.requestAnimationFrame(() => {
+        const card = win.document.querySelector<HTMLElement>(`[data-profile-card="${CSS.escape(focusId)}"]`);
+        card?.querySelector<HTMLElement>('[role="button"]')?.focus({ preventScroll: true });
+        if (card && !readableInList(card)) card.scrollIntoView?.({ block: "center" });
+      });
+    }
   };
   const move = (p: ProfileItem, how: ProfileMove, focus = false) => saveOrder(moveProfile(shownIds, p.id, how), focus ? p.id : undefined);
   const resetOrder = () => setProfileOrder(targetHost, []);
@@ -227,7 +262,8 @@ function ProfilesBody() {
   const needsCutex = t("agent-config.profile.needsCutex");
   const canCreate = features.has(PROFILE_FEATURES.create);
   const canDuplicate = features.has(PROFILE_FEATURES.duplicate);
-  const canDelete = features.has(PROFILE_FEATURES.delete);
+  const cleanup = supportsAccountCleanup(features);
+  const canDelete = cleanup || features.has(PROFILE_FEATURES.delete);
   // 复制到其他主机 (profile-transfer): only while another connected host takes a copy.
   const transferTargets = useTransferTargets(targetHost);
   const [transferring, setTransferring] = useState<ProfileItem | null>(null);
@@ -250,6 +286,21 @@ function ProfilesBody() {
   };
   /** Delete; a refusal opens the profile's detail, whose overview card explains it (clickable agents). */
   const remove = async (name: string, options?: DeleteProfileOptions) => {
+    if (cleanup) {
+      const item = profiles?.find((p) => p.name === name);
+      if (!item) return;
+      review({
+        hostId: targetHost, profileId: item.id, name, profiles: profiles ?? [],
+        onRemoved: () => {
+          setRefusal(null);
+          if (savedOrder.length) setProfileOrder(targetHost, shownIds.filter((id) => id !== item.id));
+          setList((old) => old && { ...old, profiles: old.profiles.filter((p) => p.id !== item.id) });
+          void refresh();
+          toOverview();
+        },
+      });
+      return;
+    }
     try {
       const r = await api.deleteProfile(name, options);
       if (!r.ok) {
@@ -319,11 +370,11 @@ function ProfilesBody() {
       ...((u) => (u ? [{ label: t("settings.profile.link.appearance.undoMenu", { hosts: u.hosts.join(", ") }), hint: t("settings.profile.link.appearance.undo"), onSelect: () => void u.run() }] : []))(linkedAppearanceUndoNow(targetHost, p)),
     ] : []),
     {
-      label: t("agent-config.profile.delete"),
+      label: t(cleanup ? "accountCleanup.title" : "agent-config.profile.delete"),
       danger: true,
-      disabled: !canDelete || isDefault(p),
-      hint: canDelete ? (isDefault(p) ? t("agent-config.profile.deleteDefault") : undefined) : needsCutex,
-      onSelect: arm,
+      disabled: !canDelete || (!cleanup && isDefault(p)),
+      hint: canDelete ? (!cleanup && isDefault(p) ? t("agent-config.profile.deleteDefault") : undefined) : needsCutex,
+      onSelect: cleanup ? () => void remove(p.name) : arm,
     },
     "separator",
     moveEntry("up", t("profiles.order.up"), "Alt+↑"),
@@ -337,11 +388,17 @@ function ProfilesBody() {
   const kimiPreselect = page?.kind === "new" && newPreset === undefined ? focus?.kimiAccount : undefined;
   // 引导 → 添加第一个 Profile: openSettings("profiles", { create: true, createKind }) opens the form on that kind.
   const kindPreselect = page?.kind === "new" && newPreset === undefined && !kimiPreselect ? focus?.createKind : undefined;
+  // 开始使用 → API key → a provider: openSettings("profiles", { create: true, createPreset }) opens the form on that preset.
+  const presetPreselect = page?.kind === "new" && newPreset === undefined && !kimiPreselect ? focus?.createPreset : undefined;
+  const formPreset = newPreset ?? presetPreselect;
+  // 开始使用 → 继续 / 另建一个: the short form (`simple`; owner 2026-12-09).
+  const simpleForm = page?.kind === "new" && settingsParams?.simple === "1";
   if (page?.kind === "new" && variantsOn(features))
     return (
       <NewProfileVariantsForm
-        key={newPreset ?? (kimiPreselect ? `kimi:${kimiPreselect}` : kindPreselect ? `kind:${kindPreselect}` : "default")}
-        initialPreset={newPreset}
+        key={`${simpleForm ? "simple:" : ""}${formPreset ?? (kimiPreselect ? `kimi:${kimiPreselect}` : kindPreselect ? `kind:${kindPreselect}` : "default")}`}
+        simple={simpleForm}
+        initialPreset={formPreset}
         initialKimiAccount={kimiPreselect}
         initialKind={kindPreselect}
         existing={names}
@@ -357,8 +414,8 @@ function ProfilesBody() {
   if (page?.kind === "new")
     return (
       <NewProfileForm
-        key={newPreset ?? (kindPreselect ? `kind:${kindPreselect}` : "default")}
-        initialPreset={newPreset}
+        key={formPreset ?? (kindPreselect ? `kind:${kindPreselect}` : "default")}
+        initialPreset={formPreset}
         initialKind={kindPreselect}
         existing={names}
         haveKinds={profiles ? new Set(profiles.map(profileKind)) : null}
@@ -410,27 +467,39 @@ function ProfilesBody() {
   return (
     <div>
       {detailAnchor && <p role="status" className="mb-4 rounded-md border border-accent/40 bg-accent/10 px-4 py-3 text-sm">{t("settings.searchIa.pickProfile" as MessageKey)}</p>}
-      <div className="mb-4 flex min-h-7 items-center gap-3">
+      {/* The toolbar by use (owner 2026-12-23): 视为同一服务 (secondary), then 新建账号 (the main action, last); each
+          button's markers follow it. 恢复默认顺序 belongs to the list (it only reorders this desktop): above the list. */}
+      <div className="mb-4 flex min-h-7 flex-wrap items-center gap-x-4 gap-y-2" data-profiles-toolbar="">
         <p className={`min-w-0 flex-1 truncate text-xs ${notice?.error ? "text-danger" : "text-subtle"}`} title={notice?.text}>
           {notice?.text ?? (list === null ? t("agent-config.profiles.loadFailed") : "")}
         </p>
-        {savedOrder.length > 0 && profiles && profiles.length > 1 && (
-          <SettingsGroup agents="none" source="local"><Button title={t("profiles.order.resetHint")} onClick={resetOrder}>
-            {t("profiles.order.reset")}
-          </Button></SettingsGroup>
+        {/* The actions wrap as one group, right-aligned, so a narrow window keeps their order. */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2" data-profiles-actions="">
+        {features.has(SAME_SERVICE_FEATURE) && directory && (
+          <SwitchGroupsButton hostId={targetHost} profiles={directory} stale={listFailed} refresh={refresh} />
         )}
         {list !== null && (
-          <SettingsGroup agents="newAgents" source="host"><Button disabled={!canCreate} title={canCreate ? undefined : needsCutex} onClick={() => (setNotice(null), setNewPreset(undefined), openSettings("profiles", { create: true }))}>
+          <SettingsGroup agents="newAgents" source="host"><Button primary disabled={!canCreate} title={canCreate ? undefined : needsCutex} onClick={() => (setNotice(null), setNewPreset(undefined), openSettings("profiles", { create: true }))}>
             <span className="flex items-center gap-1">
-              <Plus size={13} />
+              <Icon name="add" />
               {t("agent-config.profiles.add")}
             </span>
           </Button></SettingsGroup>
         )}
+        </div>
       </div>
+      {profiles && profiles.length > 1 && (
+        // How to reorder, and (after a manual order) the way back — in the list's own row, so the toolbar never jumps.
+        <div className="mb-2 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle" data-profiles-order="">
+          <span className="min-w-0">{t("profiles.order.dragHint")}</span>
+          {savedOrder.length > 0 && (
+            <SettingsGroup agents="none" source="local"><HintAction title={t("profiles.order.resetHint")} onClick={resetOrder}>{t("profiles.order.reset")}</HintAction></SettingsGroup>
+          )}
+        </div>
+      )}
       {profiles?.length ? (
-        <div className="flex flex-col gap-3">
-          {profiles.map((p) => (
+        <div className="flex flex-col gap-3" data-list-top="">
+          {paged.rows.map((p) => (
             <div
               key={p.id}
               data-profile-card={p.id}
@@ -469,6 +538,7 @@ function ProfilesBody() {
               />
             </div>
           ))}
+          <ListPager list={paged} />
         </div>
       ) : profiles ? (
         <p className="text-sm text-subtle">{t("agent-config.profiles.none")}</p>

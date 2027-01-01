@@ -1,12 +1,4 @@
-// browser_claim policy helpers shared by main (the authority) and the renderer (display only).
-// Main decides every automatic grant from these; the renderer uses them to preselect a tab and to
-// word the card. Nothing here grants, opens or reads a page.
 import type { ApprovalRecord, BrowserClaimApprovalDetails } from "./ipc";
-
-/** How main treats a claim of a host without browser-identities-v1 (r308: fixed; the per-profile setting was removed):
- *  local pages without asking, everything else on the owner's card. */
-export type BrowserClaimMode = "ask" | "local" | "always";
-export const DEFAULT_BROWSER_CLAIM_MODE: BrowserClaimMode = "local";
 
 /** Why main granted a claim without the owner's click (shown on the tab's control banner and in the log). "session" /
  *  "profile" came from r307's removed settings and no longer occur. */
@@ -83,37 +75,12 @@ export function pickBrowserClaimTab<T extends Pick<BrowserClaimTab, "url">>(tabs
   return best;
 }
 
-export type BrowserClaimPlan =
-  | { action: "grant"; tab: BrowserClaimTab; reason: BrowserClaimAutoReason }
-  | { action: "open"; url: string; reason: "local" }
-  | { action: "ask"; tab?: BrowserClaimTab };
-
-/**
- * Main's decision for a pending claim. Local pages (mode local / always), tabs of an origin the owner
- * allowed for this agent until restart, and — mode always — any matching tab are granted; a local
- * urlHint without an open tab is opened first. Everything else waits for the owner's card.
- */
-export function planBrowserClaim(input: { mode: BrowserClaimMode; tabs: readonly BrowserClaimTab[]; hint?: string; ownedSlugs: readonly string[];
-  allowed(origin: string): boolean }): BrowserClaimPlan {
-  const tab = pickBrowserClaimTab(input.tabs, input.hint, input.ownedSlugs);
-  if (tab) {
-    if (input.mode !== "ask" && browserLocalPage(tab.url)) return { action: "grant", tab, reason: "local" };
-    const origin = browserClaimOrigin(tab.url);
-    if (origin && input.allowed(origin)) return { action: "grant", tab, reason: "session" };
-    if (input.mode === "always") return { action: "grant", tab, reason: "profile" };
-    return { action: "ask", tab };
-  }
-  const url = input.mode !== "ask" ? browserClaimOpenTarget(input.hint, input.ownedSlugs) : null;
-  return url ? { action: "open", url, reason: "local" } : { action: "ask" };
-}
-
 /** What to open for a claim without an open tab: its local urlHint, else the agent's only service. Null = none. */
 export function browserClaimOpenTarget(hint: string | undefined, ownedSlugs: readonly string[]): string | null {
   if (hint) return browserClaimOpenUrl(hint);
   return ownedSlugs.length === 1 && SLUG.test(ownedSlugs[0]!) ? `cutex:service/${ownedSlugs[0]}` : null;
 }
 
-/** The page main opens in a new owner tab for a claim: only a loopback or cutex service URL, never anything else. */
 export function browserClaimOpenUrl(hint: unknown): string | null {
   const target = browserClaimTarget(hint);
   if (!target?.local || typeof hint !== "string") return null;

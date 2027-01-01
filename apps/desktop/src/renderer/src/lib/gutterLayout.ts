@@ -11,9 +11,11 @@ export const TRIGGER_MIN = 44;
 /** The reference card opens in the left gutter when G ≥ this (★ 320, §13 D49). */
 export const PEEK_MIN = 320;
 export const PEEK_MAX = 560;
-/** A gutter popover (list) is clamp(G + 24 − 16, 240, 360) wide. */
-export const POPOVER_MIN = 240;
-export const POPOVER_MAX = 360;
+/** A gutter popover (list) is clamp(G + 24 − 16, 360, 440) wide until the owner resizes it (lib/gutterPopoverSize). */
+export const POPOVER_MIN = 360;
+export const POPOVER_MAX = 440;
+/** A popover's default height cap; a resized one may take the whole room to the viewport's edge. */
+export const POPOVER_HEIGHT_CAP = 470;
 /** The 总在左侧 overlay card: min(420, card − 48). */
 export const OVERLAY_PEEK_MAX = 420;
 /** A collapsed capsule at a window-edge corner (≈ 40 px + 8). */
@@ -97,17 +99,23 @@ export function gutterPopoverPosition(i: {
   anchorBottom: number;
   viewportWidth: number;
   viewportHeight: number;
-}): { width: number; maxHeight: number; left?: number; right?: number; top?: number; bottom?: number } {
+  /** The owner's height (a resized popover): fixed, within the room; omitted / null = the content's, up to the cap. */
+  height?: number | null;
+}): { width: number; maxHeight: number; height?: number; left?: number; right?: number; top?: number; bottom?: number } {
   const width = Math.max(0, Math.min(i.width, i.viewportWidth - 16));
   const edge = Math.max(8, Math.min(i.edge, i.viewportWidth - width - 8));
   const horizontal = i.side === "left" ? { left: edge } : { right: edge };
   const minTop = Math.min(Math.max(8, i.minTop), Math.max(8, i.viewportHeight - 8));
+  const fit = (room: number) => {
+    const r = Math.max(0, room);
+    return i.height ? { height: Math.min(i.height, r), maxHeight: r } : { maxHeight: Math.min(POPOVER_HEIGHT_CAP, r) };
+  };
   if (i.direction === "down") {
     const top = Math.min(Math.max(minTop, i.anchorBottom + 6), Math.max(8, i.viewportHeight - 8));
-    return { width, ...horizontal, top, maxHeight: Math.max(0, Math.min(470, i.viewportHeight - top - 8)) };
+    return { width, ...horizontal, top, ...fit(i.viewportHeight - top - 8) };
   }
   const end = Math.max(minTop, Math.min(i.anchorTop - 6, i.viewportHeight - 8));
-  return { width, ...horizontal, bottom: i.viewportHeight - end, maxHeight: Math.max(0, Math.min(470, end - minTop)) };
+  return { width, ...horizontal, bottom: i.viewportHeight - end, ...fit(end - minTop) };
 }
 
 /** 总在左侧 with a narrow gutter: the card floats over the column from the card's left edge. */
@@ -152,6 +160,40 @@ export function placeBelow(x0: number, x1: number, top: number, height: number, 
     y = Math.max(...hit.map((o) => o.bottom)) + gap;
   }
   return y;
+}
+
+/** The top of a box of `height` spanning x0..x1 whose bottom edge is at `bottom`, moved above every overlay box it would intersect. */
+export function placeAbove(x0: number, x1: number, bottom: number, height: number, obstacles: readonly CardRect[], gap = OVERLAY_GAP): number {
+  let y = bottom - height;
+  for (let n = 0; n <= obstacles.length; n++) {
+    const hit = obstacles.filter((o) => intersects(o, x0, x1, y, y + Math.max(1, height)));
+    if (!hit.length) return y;
+    y = Math.min(...hit.map((o) => o.top)) - gap - height;
+  }
+  return y;
+}
+
+/** Room a quick bar at the history's bottom keeps above itself for its popover (px). */
+export const BOTTOM_STRIP_MIN_ROOM = 240;
+
+/**
+ * 快捷栏 · 历史区左下 (owner 2026-12-17): the strip's top, 8 px above the history's bottom and above any overlay box
+ * there (the status capsule); null when the history leaves less than BOTTOM_STRIP_MIN_ROOM above it for a popover (an
+ * approval card filling the conversation, a short window) — the strip then stays at the history's top. Pure; tested.
+ */
+export function bottomStripTop(i: { x0: number; x1: number; scrollerBottom: number; topInset: number; height: number; overlays: readonly CardRect[]; minRoom?: number }): number | null {
+  const top = placeAbove(i.x0, i.x1, i.scrollerBottom - 8, i.height, i.overlays);
+  return top - (i.topInset + 8) >= (i.minRoom ?? BOTTOM_STRIP_MIN_ROOM) ? top : null;
+}
+
+/**
+ * Whether the quick bar stands at the history's bottom now: where it fits, but never moved while one of its popovers is
+ * open (review 2026-12-17: shrinking the window under an open editor moved the strip and dropped the unsaved draft) — the
+ * place it had when the popover opened is kept until it closes. Pure; tested.
+ */
+export function stripAtBottom(i: { want: boolean; fits: boolean; popoverOpen: boolean; previous: boolean }): boolean {
+  if (!i.want) return false;
+  return i.popoverOpen ? i.previous : i.fits;
 }
 
 /**

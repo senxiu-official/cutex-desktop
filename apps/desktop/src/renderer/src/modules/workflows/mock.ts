@@ -3,7 +3,7 @@
 // plan approval, whose decision the approvals mock reports through `cutex/approvals/changed`).
 // Collected by dev/mockModules.ts (dev/mockTypes.ts).
 import type { WorkflowLogLine, WorkflowPhaseMeta, WorkflowRunState, WorkflowRunSummary, WorkflowRunView, WorkflowStepView } from "../../../../shared/workflows";
-import type { MockCore, ModuleMock } from "../../dev/mockTypes";
+import type { MockCore, MockLongLists, ModuleMock } from "../../dev/mockTypes";
 
 const iso = (secondsAgo: number) => new Date(Date.now() - secondsAgo * 1000).toISOString();
 const LIMITS = { maxAgents: 30, maxConcurrency: 4, maxTokens: 2_000_000, hardStop: false };
@@ -127,6 +127,8 @@ function initialRuns(): MockRun[] {
       limits: { maxAgents: 24, maxConcurrency: 4, maxTokens: 1_500_000, hardStop: false }, stepProfiles: ["gamma", "Iota"], approvalId: "apr-wf000008",
       state: "pendingApproval", createdAt: iso(50), draftPath: "/home/sam/Projects/cutex-desktop/.cutex/workflow-drafts/audit-i18n-catalogs-1.js",
       warnings: ["line 14: agent() inside a while loop without a budget check"],
+      // cutex workflow-agent-proposal (the approval apr-wf000008 carries the same).
+      initiated: "agent_proposal", reason: "i18n 目录已经漂移三周：11 个语言里至少 4 个缺键，英文改过的 37 条中文和繁体还是旧说法。逐个语言开一个读者并行扫描，再按缺口各出一个补丁，比我一个个手查快得多，也不会漏；预算按每个语言 12 万 token 估，总上限 150 万，超了就停。",
     },
     [],
     [],
@@ -135,7 +137,7 @@ function initialRuns(): MockRun[] {
   const completed = view(
     {
       runId: doneId, seq: 6, name: "map-agent-bus", description: "Map the agent bus: one reader per module, then one summary", phases: [{ title: "Read" }, { title: "Summarize" }],
-      author: { kind: "owner" }, projectId: null, cwd: "/home/sam/Projects/cutex", limits: LIMITS, state: "completed", createdAt: iso(7600), startedAt: iso(7600), endedAt: iso(6900),
+      author: { kind: "owner" }, projectId: null, cwd: "/home/sam/Projects/cutex", limits: LIMITS, initiated: "owner_request", state: "completed", createdAt: iso(7600), startedAt: iso(7600), endedAt: iso(6900),
       hasResult: true, resultPreview: '"The agent bus has three layers: transport (mcp.rs), policy (tool_policy.rs) and delivery (asks)…"',
     },
     [step(doneId, 0, "Read", "mcp.rs", "done"), step(doneId, 1, "Read", "tool_policy.rs", "done"), step(doneId, 2, "Read", "asks", "done"), step(doneId, 3, "Summarize", "summary", "done", { resultPreview: '"The agent bus has three layers…"' })],
@@ -174,7 +176,43 @@ function initialRuns(): MockRun[] {
   return [running, pending, completed, stopped, unknown, rejected].map((v) => ({ view: v, script: REVIEW_SCRIPT, result: v.hasResult ? "The agent bus has three layers: transport (mcp.rs), policy (tool_policy.rs) and delivery (asks). Messages enter through …" : undefined }));
 }
 
+/**
+ * `?longLists=N` (MockCore.longLists): N runs in all — finished ones (completed / stopped / rejected) over two months,
+ * every fifth one still running (they do not advance), by the owner and the preview's agents.
+ */
+function longRuns(long: MockLongLists, existing: number): MockRun[] {
+  const tasks = ["review-diff", "audit-i18n", "map-module", "bench-profiles", "triage-issues", "summarize-logs", "check-links", "migrate-config", "scan-deps", "draft-release-notes"];
+  const authors: WorkflowRunSummary["author"][] = [{ kind: "owner" }, LEAD, { kind: "agent", cutex_session_id: "mika", name: "Mika" }, { kind: "agent", cutex_session_id: "alden", name: "Alden" }];
+  return Array.from({ length: long.extra(existing) }, (_, i) => {
+    const runId = `wr-${long.hex(37, i, 8)}-ll${i}`;
+    const secondsAgo = Math.round(long.agoMs(i) / 1000);
+    const state: WorkflowRunState = i % 5 === 0 ? "running" : i % 7 === 3 ? "stopped" : i % 9 === 5 ? "rejected" : "completed";
+    const open = state === "running";
+    const label = long.slug(i).split("-")[0]!;
+    const steps = state === "rejected" ? [] : [step(runId, 0, "Run", label, "done"), step(runId, 1, "Run", `${label}-2`, open ? "running" : state === "stopped" ? "failed" : "done")];
+    const v = view(
+      {
+        runId, seq: 100 + i, name: `${tasks[i % tasks.length]}-${label}`, description: `${tasks[i % tasks.length]} over ${label} (preview run ${i + 1})`, phases: [{ title: "Run" }],
+        author: authors[i % authors.length]!, projectId: i % 3 === 2 ? null : "desktop", cwd: "/home/sam/Projects/cutex-desktop", limits: LIMITS, state,
+        createdAt: iso(secondsAgo + 120), startedAt: state === "rejected" ? null : iso(secondsAgo + 100), endedAt: open ? null : iso(secondsAgo), currentPhase: open ? "Run" : null,
+        ...(state === "stopped" ? { stopReason: "user", error: { code: "stopped", message: "stopped by the owner" } } : {}),
+        ...(state === "completed" ? { hasResult: true, resultPreview: `"${label}: done"` } : {}),
+      },
+      steps,
+      open ? [[secondsAgo + 90, "Run: 2 steps"]] : [[secondsAgo + 90, "Run: 2 steps"], [secondsAgo + 5, state]],
+    );
+    return { view: v, script: REVIEW_SCRIPT, result: state === "completed" ? `${label}: done` : undefined };
+  });
+}
+
 const runs: MockRun[] = initialRuns();
+let grown = false;
+/** `?longLists`: the generated runs join on the first list read. */
+function growRuns(long: MockLongLists | undefined): void {
+  if (grown || !long) return;
+  grown = true;
+  runs.push(...longRuns(long, runs.length));
+}
 
 const summaryOf = (run: WorkflowRunView): WorkflowRunSummary => {
   const { steps: _steps, phaseProgress: _progress, log: _log, logTail: _tail, script: _script, result: _result, ...summary } = run;
@@ -237,6 +275,7 @@ export const mock: ModuleMock = {
   api: (core) => ({
     async workflowRuns(query) {
       if (core.legacy) return null;
+      growRuns(core.longLists);
       const state = query?.state ?? "open";
       const open = (s: WorkflowRunState) => s === "pendingApproval" || s === "running" || s === "stopping";
       const list = runs.filter((r) => state === "all" || (state === "open" ? open(r.view.state) : !open(r.view.state)));

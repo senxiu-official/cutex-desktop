@@ -6,7 +6,8 @@
 // `artifacts` capability; the core never imports this module. 项目 page: a 成果库 tab (`project.tab`,
 // §21) with the project's scope and a count for the overview. HTML artifacts render as pages in the
 // offline opaque frame (§10.2); an agent's live publish opens beside its conversation (live.ts).
-import { Copy, FileBox, FolderOpen, Library, PanelRight } from "lucide-react";
+import { FileBox, Library } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { ARTIFACTS_FEATURE, parseArtifactRef } from "../../../../shared/artifactStore";
 import { defineModule } from "../slots";
 import { copyArtifactLink, explainOpen } from "./actions";
@@ -18,6 +19,8 @@ import { startAutoOpen } from "./live";
 import { ArtifactToasts } from "./Toasts";
 import { useLibraryTab, useViewTab } from "./tabs";
 import { PublishToolRow } from "./ToolRow";
+import { ArtifactManagementToolRow } from "./ManagementToolRow";
+import { isArtifactManagementTool } from "../../lib/artifactManagementHistory";
 import { ViewActions } from "./ViewActions";
 import { isRunning } from "../../lib/workGroups";
 import { services } from "../app";
@@ -87,11 +90,12 @@ export default defineModule({
     // An agent's live publish: opened beside its conversation / a card with 查看 (live.ts, autoOpen.ts).
     "conversation.overlay": [{ id: "artifacts.toasts", order: 300, Overlay: ArtifactToasts }],
     "settings.section": [
-      { id: "artifacts.settings", page: "sides", order: 450, titleKey: "artifacts.settings", keywords: ["artifacts.autoOpen", "artifacts.autoOpenHint", "artifacts.autoOpen.open", "artifacts.autoOpen.notify", "artifacts.autoOpen.off"], Section: ArtifactSettings },
-      { id: "artifacts.pageData", page: "sides", order: 460, titleKey: "artifacts.pageData.title", keywords: ["artifacts.pageData.hint", "artifacts.pageData.clearOne"], Section: PageDataSettings },
+      { id: "artifacts.settings", page: "notifications", order: 450, titleKey: "artifacts.settings", keywords: ["artifacts.autoOpen", "artifacts.autoOpenHint", "artifacts.autoOpen.open", "artifacts.autoOpen.notify", "artifacts.autoOpen.off"], Section: ArtifactSettings },
+      { id: "artifacts.pageData", page: "storage", order: 460, titleKey: "artifacts.pageData.title", keywords: ["artifacts.pageData.hint", "artifacts.pageData.clearOne"], Section: PageDataSettings },
     ],
     "project.tab": [{ id: "artifacts.projectTab", tab: "artifacts", order: 310, titleKey: "artifacts.library", Body: ProjectLibraryTab, useSummary: useProjectArtifactsSummary }],
     "timeline.tool": [
+      { id: "artifacts.managementTool", order: 150, match: isArtifactManagementTool, Row: ArtifactManagementToolRow },
       {
         id: "artifacts.tool",
         order: 150,
@@ -108,7 +112,7 @@ export default defineModule({
         id: "artifacts.sourceFileActions",
         order: 105,
         kinds: [ARTIFACT_REF_KIND, VIEW],
-        icon: FolderOpen,
+        icon: ICONS.folderOpen,
         titleKey: "artifacts.sourceFileActions" as MessageKey,
         submenu: (ref) => loadArtifactSourceFileEntries(ref.hostId, ref.kind === VIEW ? (ref.params.ref ?? ref.key) : ref.key),
         run: (ref) => openArtifactSourceFileMenu(ref.hostId, ref.kind === VIEW ? (ref.params.ref ?? ref.key) : ref.key),
@@ -117,7 +121,7 @@ export default defineModule({
         id: "artifacts.copyLink",
         order: 100,
         kinds: [ARTIFACT_REF_KIND, VIEW],
-        icon: Copy,
+        icon: ICONS.copy,
         titleKey: "artifacts.copyLink",
         run: (ref) => {
           const key = ref.kind === VIEW ? (ref.params.ref ?? ref.key) : ref.key;
@@ -129,7 +133,7 @@ export default defineModule({
         id: "artifacts.copyFilePath",
         order: 101,
         kinds: [ARTIFACT_REF_KIND, VIEW],
-        icon: Copy,
+        icon: ICONS.copy,
         titleKey: "artifacts.copyFilePath" as MessageKey,
         useState: (ref) => {
           const host = useApp.getState().hosts?.hosts.find(item => item.id === ref.hostId);
@@ -142,7 +146,7 @@ export default defineModule({
         id: "artifacts.openRight",
         order: 110,
         kinds: [VIEW],
-        icon: PanelRight,
+        icon: ICONS.openSide,
         titleKey: "artifacts.openRight",
         run: async (ref) => explainOpen(await services.refs.open(ref, { how: "page" })),
       },

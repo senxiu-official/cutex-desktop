@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-// Old-task search, owner 2026-11-26: results newest first with their time (the turn's, when the host sends it — not in
-// session-search-v1, requested), a 发送方 filter greyed until a host can apply it, and 在页面中查找: the search page with
-// its own search (filters, flat / by agent, the selected result's turn previewed through history-turn-read, keys).
+// 消息搜索, owner 2026-11-26 (sidebar results moved to the page, owner 2026-12-14): results newest first with their time
+// (the turn's, when the host sends it — not in session-search-v1, requested), a 发送方 filter greyed until a host can apply
+// it, and the page's own search (filters, 只看当前智能体, flat / by agent, the selected result's turn previewed through
+// history-turn-read, keys).
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -198,37 +199,66 @@ describe("a search of its own", () => {
   });
 });
 
-describe("sidebar 查找旧任务", () => {
-  it("results newest first with their time (only a turn time a host sent); 发送方 greyed; 在页面中查找 opens the page", async () => {
-    setup();
+// Owner 2026-12-14 (search entries design A): the sidebar no longer lists message results; their order and time are the page's.
+describe("page results", () => {
+  it("newest first with their time (only a turn time a host sent); 发送方 greyed without v2", async () => {
     reply = () => page([row("l1", "old", { turnStartedAt: ago(300) }), row("l2", "new", { turnStartedAt: ago(4) }), row("l3", "mid", { turnStartedAt: ago(90) })]);
-    await act(async () => root.render(h(I18nProvider, null, h(Sidebar))));
-    await settle();
-    await type("[data-sidebar-search]", "flush");
-    // 发送方 is in 筛选's 消息记录 group (design A), greyed without v2.
-    await click("[data-search-filters-toggle]");
-    const sender = $("[data-search-filter-group=history] select") as HTMLSelectElement;
-    expect(sender.disabled).toBe(true);
-    expect($("[data-search-filter-group=history] [data-search-greyed=sender]")!.getAttribute("data-tip")).toBe(en["sidebar.sessionSearch.senderUnavailable"]);
-    expect([...sender.options].map((o) => o.text)).toEqual([en["sidebar.sessionSearch.sender.all"], en["sidebar.sessionSearch.sender.owner"], en["sidebar.sessionSearch.sender.agents"].replace("{{agents}}", "agents")]);
-    await click("[data-old-tasks-start]");
-    expect($$("[data-old-task]").map((b) => JSON.parse(b.getAttribute("data-old-task")!)[2])).toEqual(["new", "mid", "old"]);
-    const times = $$("[data-old-task] [data-search-hit-time]");
+    await openPage({ q: "flush" }, ["session-search-v1"]);
+    expect($$("[data-search-result]").map((b) => JSON.parse(b.getAttribute("data-search-result")!)[2])).toEqual(["new", "mid", "old"]);
+    const times = $$("[data-search-result] [data-search-hit-time]");
     expect(times.map((t) => t.textContent)).toEqual(["4 min ago", "1 h ago", "5 h ago"]);
     expect(times[0]!.getAttribute("data-tip")).toMatch(/2026/);
-    await click("[data-old-tasks-popout]");
-    expect(opened).toEqual([[SESSION_SEARCH_PAGE, { q: "flush" }]]);
+    // P1-9: a filter the host cannot apply is a read-only tag at what it stays at (no disabled select read as a label).
+    const sender = $("[data-search-greyed=sender]")!;
+    expect(sender.querySelector("select")).toBeNull();
+    expect(sender.hasAttribute("data-tag")).toBe(true);
+    expect(sender.textContent).toBe(en["sidebar.sessionSearch.sender.all"]);
+    expect(sender.getAttribute("aria-label")).toBe(`${en["sidebar.sessionSearch.sender"]}: ${en["sidebar.sessionSearch.sender.all"]}`);
+  });
+
+  it("查找 with nothing typed says why and searches nothing; it is the shared primary face (UI audit P1-7)", async () => {
+    calls.length = 0;
+    await openPage({}, ["session-search-v1"]);
+    const start = $("[data-search-start]") as HTMLButtonElement;
+    expect(start.disabled).toBe(false);
+    expect(start.getAttribute("aria-disabled")).toBe("true");
+    expect(start.getAttribute("data-tip")).toBe(en["session-search.needQuery"]);
+    expect(start.className).toContain("hover:brightness-110");
+    await act(async () => start.click());
+    expect(calls).toEqual([]);
   });
 
   it("no turn time from the host: no time shown, the agent's last update orders them", async () => {
-    setup();
     reply = () => page([row("l1", "a", { updatedAt: ago(500) }), row("l2", "b", { updatedAt: ago(3) })]);
-    await act(async () => root.render(h(I18nProvider, null, h(Sidebar))));
+    await openPage({ q: "flush" }, ["session-search-v1"]);
+    expect($$("[data-search-result]").map((b) => JSON.parse(b.getAttribute("data-search-result")!)[2])).toEqual(["b", "a"]);
+    expect($("[data-search-result] [data-search-hit-time]")).toBeNull();
+  });
+
+  it("只看当前智能体: the agent last opened narrows the search to it; pressed again, all agents", async () => {
+    reply = (_h, q) => page([row(q.sessionId ?? "l1", "t1")]);
+    await openPage({ q: "flush" });
+    // No agent selected: no chip.
+    expect($("[data-search-this-agent]")).toBeNull();
+    await act(async () => useApp.setState({ selectedId: "l2" }));
     await settle();
-    await type("[data-sidebar-search]", "flush");
-    await click("[data-old-tasks-start]");
-    expect($$("[data-old-task]").map((b) => JSON.parse(b.getAttribute("data-old-task")!)[2])).toEqual(["b", "a"]);
-    expect($("[data-old-task] [data-search-hit-time]")).toBeNull();
+    const chip = $("[data-search-this-agent]")!;
+    expect(chip.textContent).toBe("Only this agent");
+    expect(chip.getAttribute("data-tip")).toBe("Search only Lark's messages");
+    expect(chip.getAttribute("aria-pressed")).toBe("false");
+    await click("[data-search-this-agent]");
+    await settle();
+    expect(calls.at(-1)!.query).toEqual({ mode: "tasks", q: "flush", sessionId: "l2" });
+    expect($("[data-search-this-agent]")!.getAttribute("aria-pressed")).toBe("true");
+    await click("[data-search-this-agent]");
+    await settle();
+    expect(calls.at(-1)!.query).toEqual({ mode: "tasks", q: "flush" });
+  });
+
+  it("opened for one agent (lib/messageSearch `agent`): searches that agent only", async () => {
+    reply = (_h, q) => page([row(q.sessionId ?? "l1", "t1")]);
+    await openPage({ q: "flush", agent: JSON.stringify(["local", "l3"]) });
+    expect(calls.map((c) => c.query)).toEqual([{ mode: "tasks", q: "flush", sessionId: "l3" }]);
   });
 });
 
@@ -270,7 +300,7 @@ describe("the search page", () => {
     for (const [data, tip] of [["time", "session-search.timeUnavailable"], ["kind", "session-search.kindUnavailable"], ["sender", "sidebar.sessionSearch.senderUnavailable"]] as const) {
       const el = $(`[data-search-greyed=${data}]`)!;
       expect(el.getAttribute("data-tip")).toBe(en[tip].replace("{{agents}}", "agents"));
-      expect((el.querySelector("select") as HTMLSelectElement).disabled).toBe(true);
+      expect(el.querySelector("select")).toBeNull();
     }
     expect($("[data-search-order-note]")).not.toBeNull();
     await act(async () => [...container.querySelectorAll<HTMLButtonElement>("[data-session-search-page] button")].find((b) => b.textContent === "By agent")!.click());
@@ -355,7 +385,7 @@ describe("search v2: query and rows", () => {
   });
 });
 
-describe("search v2: sidebar and page", () => {
+describe("search v2: the page", () => {
   const pick = async (sel: string, value: string) => {
     const el = $(sel) as HTMLSelectElement;
     await act(async () => {
@@ -365,26 +395,23 @@ describe("search v2: sidebar and page", () => {
     await settle();
   };
 
-  it("sidebar: working 发送方 / 类型 / 时间; a change searches again; results say kind and sender", async () => {
-    setup(V2);
+  it("page: working 发送方 / 类型 / 时间; a change searches again; results say kind and sender", async () => {
     reply = (_h, q) => page(q.sender === "agent" ? [row("l2", "d1", { turnStartedAt: ago(20), kind: "results", sender: "agent", matchedIn: "delegationResult" })] : [row("l1", "m1", { turnStartedAt: ago(5), kind: "messages", sender: "owner" }), row("l2", "d1", { turnStartedAt: ago(20), kind: "results", sender: "agent" })]);
-    await act(async () => root.render(h(I18nProvider, null, h(Sidebar))));
-    await settle();
-    await type("[data-sidebar-search]", "flush");
-    await click("[data-search-filters-toggle]");
-    expect($("[data-search-filter-group=history] [data-search-greyed]")).toBeNull();
-    expect($$("[data-search-filter-group=history] select").map((x) => [x.getAttribute("data-search-filter"), (x as HTMLSelectElement).disabled])).toEqual([["sender", false], ["kind", false], ["time", false]]);
-    await click("[data-old-tasks-start]");
+    await openPage({ q: "flush" }, V2);
+    expect($$("[data-session-search-page] select[data-search-filter]").map((x) => [x.getAttribute("data-search-filter"), (x as HTMLSelectElement).disabled])).toEqual([["sender", false], ["kind", false], ["time", false]]);
     expect(calls.at(-1)!.query).toEqual({ mode: "tasks", q: "flush", version: 2, order: "newest" });
-    expect($$("[data-old-task] [data-search-hit-kind]").map((x) => x.textContent)).toEqual(["Results"]);
-    expect($$("[data-old-task] [data-search-hit-sender]").map((x) => x.textContent)).toEqual(["Sent by me", "Sent by agents"]);
-    await pick("[data-search-filter-group=history] [data-search-filter=sender]", "agents");
-    // Closed panel: the set condition stays as a chip, and the button counts it.
-    await click("[data-search-filters-done]");
-    expect($$("[data-search-chip]").map((x) => x.getAttribute("data-search-chip"))).toEqual(["sender"]);
-    expect($("[data-search-filters-count]")!.textContent).toBe("1");
+    expect($$("[data-search-result] [data-search-hit-kind]").map((x) => x.textContent)).toEqual(["Results"]);
+    expect($$("[data-search-result] [data-search-hit-sender]").map((x) => x.textContent)).toEqual(["Sent by me", "Sent by agents"]);
+    // A set filter stands out (accent); the ones at their default do not (review P1-9 P3).
+    expect($$("[data-session-search-page] [data-select-active]")).toHaveLength(0);
+    await pick("[data-session-search-page] [data-search-filter=sender]", "agents");
     expect(calls.at(-1)!.query).toEqual({ mode: "tasks", q: "flush", version: 2, order: "newest", sender: "agent" });
-    expect($$("[data-old-task]")).toHaveLength(1);
+    expect($$("[data-session-search-page] [data-select-active]").map((x) => x.getAttribute("data-search-filter"))).toEqual(["sender"]);
+    // Its border is the accent alone (beside border-border the built CSS kept the default colour; P1-9 P3).
+    const set = $$("[data-session-search-page] [data-select-active]")[0]!.classList;
+    expect([set.contains("border-accent/60"), set.contains("border-border")]).toEqual([true, false]);
+    expect($("[data-search-filter=sender]")!.className).toContain("text-accent");
+    expect($$("[data-search-result]")).toHaveLength(1);
   });
 
   it("page: filters work on v2 (none greyed), custom dates, where it matched", async () => {
@@ -423,3 +450,37 @@ async function openPage(params: Record<string, string>, features?: string[]) {
   await settle();
   await settle();
 }
+
+// Review P1-9 P2-1: the host picker shows where the search really goes. A chosen host that can no longer search (lost the
+// feature, or removed) falls back to all hosts in the query, the picker and its 「所有主机」 mark alike.
+describe("search page: the chosen host and where the query goes", () => {
+  const HOST = (id: string, label: string) => ({ id, kind: id === "local" ? "local" : "dev-direct", label, conn: { epoch: `e-${id}`, daemon: { kind: "connected" } } });
+  const slice = (features: string[]) => ({ daemon: { kind: "connected" }, sidebar: { ...LOCAL, active: [], hostRows: {} }, features: new Set(features) });
+  function setupHosts(beta: "capable" | "notCapable" | "gone") {
+    setup();
+    useApp.setState({
+      hosts: { active: "local", scope: { kind: "all" }, hosts: [HOST("local", "This PC"), HOST("alpha", "Alpha"), ...(beta === "gone" ? [] : [HOST("beta", "Beta")])] } as never,
+      byHost: { alpha: slice(["session-search-v1"]), ...(beta === "gone" ? {} : { beta: slice(beta === "capable" ? ["session-search-v1"] : []) }) } as never,
+    });
+  }
+  const render = async (q: string) => {
+    calls.length = 0;
+    await act(async () => root.render(h(I18nProvider, null, h(SessionSearchPage, { params: { q, host: "beta" } }))));
+    await settle();
+    await settle();
+    return { asked: [...new Set(calls.map((c) => c.hostId))].sort(), shown: $("[data-search-host]")?.getAttribute("data-search-host"), face: $("[data-search-host] button")?.textContent ?? null };
+  };
+  it("beta chosen, then beta can no longer search, then beta is removed", async () => {
+    setupHosts("capable");
+    expect(await render("one")).toMatchObject({ asked: ["beta"], shown: "beta" });
+    expect((await render("one")).face).toContain("Beta");
+    setupHosts("notCapable");
+    const lost = await render("two");
+    expect(lost).toMatchObject({ asked: ["alpha", "local"], shown: "" });
+    expect(lost.face).toContain(en["session-search.allHosts"]);
+    setupHosts("gone");
+    const gone = await render("three");
+    expect(gone).toMatchObject({ asked: ["alpha", "local"], shown: "" });
+    expect(gone.face).toContain(en["session-search.allHosts"]);
+  });
+});

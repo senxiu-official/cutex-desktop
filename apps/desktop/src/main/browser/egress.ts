@@ -15,7 +15,10 @@ export function createBrowserEgress(options: { isEnabled: () => boolean; load?: 
    * these while websites are off; it then dials only them, never a public target. */
   lanAllowed?: (hostname: string, port: number) => boolean; hasLan?: () => boolean;
   /** 「浏览器通过系统代理上网」: the upstream for a public target (egressProxy BrowserEgressPolicy.upstreamProxy). */
-  upstreamProxy?: BrowserEgressPolicy["upstreamProxy"] }) {
+  upstreamProxy?: BrowserEgressPolicy["upstreamProxy"];
+  fixedExitDns?: BrowserEgressPolicy["fixedExitDns"];
+  connectionBudget?: BrowserEgressPolicy["connectionBudget"];
+  onUpstreamUnavailable?: BrowserEgressPolicy["onUpstreamUnavailable"] }) {
   const on = () => { try { return options.isEnabled() === true; } catch { return false; } };
   const lan = () => { try { return options.hasLan?.() === true; } catch { return false; } };
   /** Proxy wanted at all: websites on, or at least one admitted LAN target. */
@@ -52,7 +55,8 @@ export function createBrowserEgress(options: { isEnabled: () => boolean; load?: 
       let proxy: Proxy | undefined;
       proxy = await module.startBrowserEgressProxy({ onClosed() { if (proxy && current === proxy) stop(); },
         publicAllowed: on, lanAllowed: (hostname, port) => options.lanAllowed?.(hostname, port) === true,
-        protectedAddress: options.protectedAddress, upstreamProxy: options.upstreamProxy });
+        protectedAddress: options.protectedAddress, upstreamProxy: options.upstreamProxy, onUpstreamUnavailable: options.onUpstreamUnavailable,
+        fixedExitDns: options.fixedExitDns, connectionBudget: options.connectionBudget });
       if (admitted !== generation) { await proxy.close(); throw new Error("browser_egress_revoked"); }
       current = proxy; return proxy;
     })();

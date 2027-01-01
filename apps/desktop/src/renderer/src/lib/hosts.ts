@@ -3,6 +3,16 @@
 import { LOCAL_HOST_ID, REMOTE_FEATURES, displaySshTarget, type HostsState, type HostView, type SshErrorCode, type SshRouteKind, type TunnelView } from "../../../shared/hosts";
 import type { DaemonState } from "../../../shared/ipc";
 import type { SettingsSource } from "./settingsNav";
+import { byName } from "./longList";
+
+/**
+ * Settings → 主机's list (长列表 B, docs/ui/long-list.md): this device first, the others by name as a person reads them
+ * (「host 2」 before 「host 10」). hosts.json keeps them in the order they were added, which no one can see.
+ */
+export function hostListOrder<T>(view: (item: T) => Pick<HostView, "kind" | "label">, locale?: string): (a: T, b: T) => number {
+  const named = byName((item: T) => view(item).label, locale);
+  return (a, b) => Number(view(b).kind === "local") - Number(view(a).kind === "local") || named(a, b);
+}
 
 export function activeHost(hosts: HostsState | null): HostView | null {
   return hosts?.hosts.find((h) => h.id === hosts.active) ?? null;

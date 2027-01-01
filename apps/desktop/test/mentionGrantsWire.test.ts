@@ -79,6 +79,31 @@ describe("paste", () => {
     const block = `> quote [plan v2](cutex:artifact/${AF}@2)\n\`\`\`\ncutex:agent/${OTHER.sessionId}\n\`\`\``;
     expect(pastedLinks(block).map(l => l.kind)).toEqual(["artifact", "agent"]);
   });
+  // 2026-12-14 (Ctrl+K / right-click reuse this): a bare link in prose ends at CJK punctuation, curly quotes or an
+  // ellipsis, and trailing ASCII sentence punctuation is not part of it.
+  it("a bare link in prose ends where the sentence does", () => {
+    for (const text of [`复测单 cutex:artifact/${AF}@4。`, `“cutex:artifact/${AF}@4”`, `见cutex:artifact/${AF}@4…`, `see cutex:artifact/${AF}@4.`, `(cutex:artifact/${AF}@4), next`, `「cutex:artifact/${AF}@4」`]) {
+      const [link, ...rest] = pastedLinks(text);
+      expect(rest, text).toEqual([]);
+      expect(link, text).toMatchObject({ kind: "artifact", artifactId: AF, version: 4, raw: `cutex:artifact/${AF}@4` });
+      expect(text.slice(link!.start, link!.end)).toBe(link!.raw);
+    }
+    expect(standaloneLink(`cutex:artifact/${AF}@4.`)).toBeNull();
+  });
+  // Review 0810850a P2·3: an agent link keeps its host name as written (host names may end in punctuation or hold CJK).
+  it("a bare agent link keeps a host name ending in punctuation", () => {
+    for (const host of ["H.", "Mac!", "box,", "主机。", "eva:", "a…"]) {
+      const raw = `cutex:agent/${OTHER.sessionId}@${host}`;
+      expect(standaloneLink(raw), host).toMatchObject({ kind: "agent", id: OTHER.sessionId, host, raw });
+      expect(pastedLinks(`see ${raw}`)[0], host).toMatchObject({ host, raw });
+    }
+    expect(standaloneLink(`[@other@H.](cutex:agent/${OTHER.sessionId}@H.)`)).toMatchObject({ host: "H.", name: "other" });
+    // Linear on a long punctuation run.
+    const long = `cutex:artifact/${AF}@4${".".repeat(200000)}x`;
+    const t0 = performance.now();
+    pastedLinks(long);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
 });
 
 describe("answers", () => {

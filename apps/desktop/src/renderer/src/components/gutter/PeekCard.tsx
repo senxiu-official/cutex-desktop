@@ -6,7 +6,8 @@
 // title is a drag handle (lib/sideDnd externalDragHandle): onto a page button = pinned into that page,
 // onto a "new page" target = a new page (RFC §3.7 last row).
 import { useEffect, useRef } from "react";
-import { Maximize2, PanelRight, Scan, X } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
+import { Maximize2, PanelRight, X } from "lucide-react";
 import { translate, useI18n } from "../../i18n";
 import { COLUMN_PADDING, overlayPeekWidth, PEEK_MIN, peekPlacement, peekWidth, type GutterGeometry } from "../../lib/gutterLayout";
 import { useGutter } from "../../lib/gutterStore";
@@ -120,10 +121,10 @@ function Card({ entry, peek, style, overlay }: { entry: SideComponentEntry; peek
           </ItemBoundary>
         </div>
         <HeaderButton title={t("gutter.maximise")} onClick={() => peekToRight("maximised")}>
-          <Maximize2 size={13} />
+          <Maximize2 size={14} />
         </HeaderButton>
         <HeaderButton title={t("gutter.fullscreen")} onClick={() => peekToRight("fullscreen")}>
-          <Scan size={13} />
+          <ICONS.fullscreen size={14} />
         </HeaderButton>
         <HeaderButton title={t("gutter.close")} onClick={() => closePeek()}>
           <X size={14} />
@@ -143,7 +144,7 @@ function Card({ entry, peek, style, overlay }: { entry: SideComponentEntry; peek
           title={t("gutter.openRightHint")}
           className="flex h-7 items-center gap-1 rounded-md border border-border px-2 text-xs text-muted hover:bg-hover hover:text-foreground"
         >
-          <PanelRight size={13} />
+          <PanelRight size={14} />
           {t("gutter.openRight")}
         </button>
         <span className="ml-auto truncate text-caption/[inherit] text-subtle">{t("gutter.readOnly")}</span>

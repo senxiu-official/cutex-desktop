@@ -4,15 +4,18 @@
 import type { AskCommandMethod, AskSummary } from "../../../shared/ipc";
 import type { MessageKey } from "../i18n";
 import type { MenuEntry } from "./contextMenu";
+import { providerLimitWait } from "./continuationWait";
 import { delegationActions, delegationCanResume, NO_DELEGATION_ACTIONS, requesterSession } from "./delegations";
 import { delegationCommand, endDelegationFollowUp } from "./delegationStore";
 import { OWNER_DISPOSITION_FEATURES, OWNER_DISPOSITION_UNSUPPORTED } from "../../../shared/ownerDispositions";
 import { featuresOf } from "../store";
 import { focusDelegation, focusTurn } from "./focusRequest";
 import { copyText } from "./menus";
-import { isShortId } from "./shortIds";
+import { delegationDisplayId, isShortId } from "./shortIds";
 import { p2AccessNow } from "./p2Access";
 import { useApp } from "../store";
+import { openInZoneEntry } from "./publicZone";
+import { openDelegationDetail } from "./delegationOpen";
 import { isOwnerFeatures } from "../../../shared/users";
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -69,10 +72,13 @@ export function delegationMenu(d: AskSummary, t: T, nameOf: (id: string) => stri
   // users-p2-access: a non-owner runs these only with send (and an older host: the owner only).
   const can = isShortId(d.askId) || !p2AccessNow(host).delegations ? NO_DELEGATION_ACTIONS : delegationActions(d);
   const followUpOk = canEndDelegationFollowUp(featuresOf(useApp.getState(), host));
+  const quota = providerLimitWait(d.continuationWait);
   const resume = !isShortId(d.askId) && p2AccessNow(host).delegations && delegationCanResume(d);
   const turnId = opts.views ? (d.attempt?.turnId ?? null) : null;
   const error = d.attempt?.lastError ?? null;
   return [
+    // 公共区 (owner 2026-12-05): the delegation's detail pane, in the 公共区.
+    !isShortId(d.askId) && openInZoneEntry(() => openDelegationDetail(host, d.askId)),
     requester && { label: t("delegation.openRequester", { name: nameOf(requester) }), onSelect: () => void select(requester) },
     !!d.target && { label: t("delegation.openTarget", { name: d.targetName ?? nameOf(d.target) }), onSelect: () => void select(d.target) },
     requester && opts.here !== requester && { label: t("delegation.jumpCard"), onSelect: () => focusDelegation(requester, d.askId, host) },
@@ -80,7 +86,7 @@ export function delegationMenu(d: AskSummary, t: T, nameOf: (id: string) => stri
     (resume || can.stop || can.retry || can.accept || can.abandon || can.endFollowUp) && "separator",
     // Confirm by risk: 结束等待并继续 only lets work the owner delegated go on (one click); 停止 / 放弃 arm in
     // place, like the card's own buttons (components/DelegationCard).
-    resume && { label: t("delegation.resumeWait"), info: t("delegation.resumeWaitHint"), onSelect: () => runDelegationCommand(host, d, "cutex/ask/resume", t) },
+    resume && { label: t(quota ? "delegation.cont.retryNow" : "delegation.resumeWait"), info: t(quota ? "delegation.cont.retryHint" : "delegation.resumeWaitHint"), onSelect: () => runDelegationCommand(host, d, "cutex/ask/resume", t) },
     can.stop && { label: t("delegation.stop"), danger: true, armed: t("delegation.stopArmed"), onSelect: () => runDelegationCommand(host, d, "cutex/ask/stop", t) },
     can.retry && { label: t("delegation.retry"), onSelect: () => runDelegationCommand(host, d, "cutex/ask/retry", t) },
     can.accept && { label: t("delegation.accept"), onSelect: () => runDelegationCommand(host, d, "cutex/ask/close", t, "accepted") },
@@ -89,7 +95,7 @@ export function delegationMenu(d: AskSummary, t: T, nameOf: (id: string) => stri
       ? { label: t("followUp.end"), info: t("followUp.confirm"), armed: t("followUp.confirmButton"), onSelect: () => runEndFollowUp(host, d, t) }
       : { label: t("followUp.end"), disabled: true, title: t("followUp.oldHost"), onSelect: () => {} }),
     "separator",
-    { label: t("delegation.copyId"), onSelect: () => copyText(d.askId) },
+    { label: t("delegation.copyId"), onSelect: () => copyText(delegationDisplayId(d.askId)) },
     error && { label: t("delegation.copyError"), onSelect: () => copyText(error) },
   ];
 }

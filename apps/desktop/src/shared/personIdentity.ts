@@ -87,6 +87,26 @@ export interface ClaimRecord {
   personUserId: string | null;
   /** The name sent with the claim (a pending device is claimed again when it changes). */
   displayName: string | null;
+  /**
+   * Set (to OWNER_RECLAIM_VERSION) when the claim was made on a host advertising
+   * OWNER_ADDITIONAL_KEYS_FEATURE: such a record is never claimed again for that reason.
+   */
+  ownerReclaim?: number;
+}
+
+/**
+ * cutex R8 (owner-ssh-identity): a claim through the owner's own SSH token adds the key to owner (and
+ * as an owner alias). Older cutex answered `recorded` (userId owner, personUserId null) and the desktop
+ * remembered that as done; on a host advertising this feature such a record is claimed once more.
+ */
+export const OWNER_ADDITIONAL_KEYS_FEATURE = "personClaimOwnerAdditionalKeys";
+/** Written to `ClaimRecord.ownerReclaim` by every claim made on a host with the feature. */
+export const OWNER_RECLAIM_VERSION = 1;
+
+/** A remembered owner claim an older cutex only recorded (and not yet claimed again on a host with the feature). */
+export function ownerReclaimCandidate(record: ClaimRecord | undefined): boolean {
+  return !!record && record.outcome === "recorded" && record.userId === "owner" && record.personUserId === null && !record.pending
+    && (record.ownerReclaim ?? 0) < OWNER_RECLAIM_VERSION;
 }
 
 export type ClaimDecision = "unsupported" | "noKey" | "done" | "claim";
@@ -95,13 +115,21 @@ export type ClaimDecision = "unsupported" | "noKey" | "done" | "claim";
  * Whether to present the key on one host now. `features`: the host's featureList (null = not read
  * yet: decide what can be decided without it). A new credential (re-pairing) or a new key (import)
  * makes a remembered claim stale, so each successful pairing and each upgrade claims exactly once; a
- * still-pending device is claimed again when the name 「你」 sends changed (its pending card shows it).
+ * still-pending device is claimed again when the name 「你」 sends changed (its pending card shows it);
+ * an owner claim an older cutex only recorded is claimed once more on a host advertising
+ * OWNER_ADDITIONAL_KEYS_FEATURE (never without it, and never twice: `ownerReclaim`).
  */
 export function claimDecision(input: { features: ReadonlySet<string> | null; credential: string | null | undefined; publicKey: string | null; record: ClaimRecord | undefined; displayName?: string | null }): ClaimDecision {
   const { features, credential, publicKey, record } = input;
   if (!credential || !publicKey) return "noKey";
   const nameChanged = !!record?.pending && (record.displayName ?? null) !== (input.displayName ?? null);
-  if (record && record.publicKey === publicKey && record.credential === credential && !nameChanged) return "done";
+  if (record && record.publicKey === publicKey && record.credential === credential && !nameChanged) {
+    if (!ownerReclaimCandidate(record)) return "done";
+    // An owner claim an older cutex only recorded: claim once more, only where the host says it now
+    // adds owner keys (unknown features: "claim" = read the capabilities first, then decide again).
+    if (!features) return "claim";
+    return features.has(PERSON_IDENTITY_FEATURE) && features.has(OWNER_ADDITIONAL_KEYS_FEATURE) ? "claim" : "done";
+  }
   if (features && !features.has(PERSON_IDENTITY_FEATURE)) return "unsupported";
   return "claim";
 }

@@ -55,6 +55,9 @@ export interface ArchivedProject {
   name: string;
   /** CAS for the project `restore` mutation. */
   expected: { authorityEpoch: number; projectRevision: number };
+  /** Its archived presentation (the sidebar's live list no longer has it): the badge and colour it is drawn with. */
+  badge: string;
+  color: string;
 }
 
 /** cutex annotates archived sessions with their project (`projectId`, `projectName`; absent = unknown). */
@@ -69,5 +72,6 @@ export function archivedProjectOf(session: SessionResource, projects: ProjectsRe
   if (!own) return null;
   const p = (projects?.archived_projects ?? []).find((x) => x.project_id === own.id);
   if (!p) return null;
-  return { id: p.project_id, name: p.presentation.display_name || own.name || p.project_id, expected: { authorityEpoch: p.authority_epoch, projectRevision: p.project_revision ?? 0 } };
+  const name = p.presentation.display_name || own.name || p.project_id;
+  return { id: p.project_id, name, expected: { authorityEpoch: p.authority_epoch, projectRevision: p.project_revision ?? 0 }, badge: p.presentation.badge_label || name.slice(0, 1), color: p.presentation.color };
 }

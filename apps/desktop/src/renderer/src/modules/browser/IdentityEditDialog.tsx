@@ -10,6 +10,8 @@ import { useI18n, type MessageKey } from "../../i18n";
 import { useOwnerDocument } from "../../lib/ownerContext";
 import { isImeComposing } from "../../lib/ime";
 import { btn } from "../../components/Button";
+import { InlineGuide } from "../../components/InlineGuide";
+import { getGuides, markGuideSeen } from "../../lib/guides";
 import { InfoTip, Segmented, SettingsGroup } from "../../components/settings/Form";
 import { browserIdentityCss, browserIdentityIcon } from "../../lib/browserIdentityLook";
 import { searchFolderIcons } from "../../lib/folderIcons";
@@ -20,6 +22,7 @@ import {
 import { identityBridge, identityById, identityRequest } from "./identities";
 import { IdentityBadge } from "./IdentityBadge";
 import { customIdentityColor, identityImageError, lookChange, sameLook } from "./identityLook";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 const code = (e: unknown): string => {
   const raw = e instanceof Error ? e.message : String(e);
@@ -94,6 +97,8 @@ export function IdentityEditDialog({ editing, onClose, onCreated }: { editing?: 
         const initialChoice = mark === "initial" && initial.trim() ? shownInitial : undefined;
         const view = await identityRequest((ids) => ids.create(trimmed, color ?? BROWSER_IDENTITY_COLORS[0], initialChoice, nextLook && nextLook.kind !== "initial" ? nextLook : undefined));
         onCreated?.(view);
+        // Its note has been read once an identity is made with it on screen (not while it still asked 「要看引导和提示吗？」).
+        if (getGuides().asked) markGuideSeen("inline.browser.identity");
       }
       onClose();
     } catch (e) {
@@ -111,16 +116,18 @@ export function IdentityEditDialog({ editing, onClose, onCreated }: { editing?: 
   const swatch = (selected: boolean) => `flex h-7 w-7 items-center justify-center rounded-full border-2 ${selected ? "border-foreground" : "border-transparent hover:border-border"}`;
   const tint = browserIdentityCss(color);
   return createPortal(
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+    <div {...dialogScrim({ onDismiss: () => void (!busy && onClose()) })}>
       <div role="dialog" aria-modal="true" aria-label={title} data-identity-dialog={editing ? "edit" : "new"}
-        className="max-h-[80vh] w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-surface p-4 shadow-2xl"
+        className={dialogPanel({ width: null, className: "w-[26rem] p-4" })}
         onKeyDown={(e) => { if (e.key === "Escape" && !busy) onClose(); }}>
         <div className="flex items-center gap-2">
           <IdentityBadge view={{ name: trimmed, color, initial: shownInitial, look }} size={24} />
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h2>
           <button type="button" title={t("browser.identity.page.cancel")} aria-label={t("browser.identity.page.cancel")} disabled={busy} onClick={onClose}
-            className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50"><X size={15} /></button>
+            className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50"><X size={16} /></button>
         </div>
+        {/* What an identity keeps apart, the first time one is made (lib/guides `inline.browser.identity`). */}
+        {!editing && <div className="mt-3 empty:hidden"><InlineGuide id="inline.browser.identity" /></div>}
         <SettingsGroup agents="none" source="local">
         <label className="mt-3 block text-xs text-muted">{t("browser.identity.edit.name")}
           <input ref={input} value={name} maxLength={40} placeholder={t("browser.identity.edit.namePlaceholder")} data-identity-name
@@ -142,7 +149,7 @@ export function IdentityEditDialog({ editing, onClose, onCreated }: { editing?: 
             onClick={() => { setCustomOpen(true); if (!hexDraft) setHexDraft((custom ?? "#3B82F6").toUpperCase()); if (!custom) setColor(customIdentityColor(hexDraft) ?? "#3b82f6"); }}
             className={swatch(!!custom)}>
             <span className="flex h-5 w-5 items-center justify-center rounded-full text-foreground" style={custom ? { background: browserIdentityCss(custom) } : { background: "conic-gradient(from 0deg, #ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444)" }}>
-              {!custom && <Palette size={11} className="text-white drop-shadow" />}
+              {!custom && <Palette size={12} className="text-white drop-shadow" />}
             </span>
           </button>
         </div>
@@ -207,7 +214,7 @@ export function IdentityEditDialog({ editing, onClose, onCreated }: { editing?: 
         {mark === "image" && (
           <div className="mt-2 flex items-center gap-3" data-identity-image={picture ? (picture.token ? "picked" : "saved") : "none"}>
             {picture ? <img src={picture.src} alt="" className="h-12 w-12 rounded-full object-cover ring-1 ring-border" />
-              : <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-subtle"><ImagePlus size={18} /></span>}
+              : <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-subtle"><ImagePlus size={20} /></span>}
             <div className="min-w-0">
               <button type="button" className={btn({ variant: "secondary", size: "sm" })} disabled={!canPick || picking || busy} onClick={() => void pick()} data-identity-pick-image>
                 {t(picture ? "browser.identity.image.change" : "browser.identity.image.pick")}

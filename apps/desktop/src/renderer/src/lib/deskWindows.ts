@@ -6,9 +6,11 @@
 //
 // Behind the 多窗口 setting (Settings → 通用 → 窗口, default off): main-owned, mirrored by lib/multiWindowPref; main also
 // refuses tickets while it is off.
+import { APP_NAME } from "../../../shared/brand";
 import type { DeskBridge } from "../../../shared/ipc";
 import { mirrorDocument } from "./deskDocument";
 import { multiWindowOn } from "./multiWindowPref";
+import { trackDialogFocus } from "./dialogShell";
 
 /** Multi-window is on for this device (main's 多窗口 setting, default off). */
 export function desksEnabled(): boolean {
@@ -40,7 +42,10 @@ export async function openDeskWindow(desk: DeskBridge | undefined, opener: Windo
 /** Set up a fresh desk document: title, mirrored look, the portal root. */
 export function prepareDeskDocument(deskId: string, win: Window, from: Document): DeskHandle {
   const doc = win.document;
-  doc.title = from.title || "Cutex";
+  if (doc.defaultView) from.defaultView?.dispatchEvent(new UIEvent("cutex-desk-ready", { view: doc.defaultView }));
+  doc.title = from.title || APP_NAME;
+  // Dialogs opened in this window give the focus back to their opener, also the first one (lib/dialogShell).
+  trackDialogFocus(doc);
   const stop = mirrorDocument(from, doc);
   let root = doc.getElementById("root");
   if (!root) {

@@ -6,7 +6,7 @@ import { completedViewerPaths, viewerPath, ViewerRefresh } from "../src/renderer
 
 const fx = vi.hoisted(() => ({ enabled: true, listeners: new Set<(event: any) => void>(), read: vi.fn(), hostRead: vi.fn(), cwd: "/repo/sub" }));
 vi.mock("../src/renderer/src/bridge", () => ({ bridge: { on: (_: string, fn: (e: any) => void) => { fx.listeners.add(fn); return () => fx.listeners.delete(fn); } } }));
-vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((fn: (state: unknown) => unknown) => fn({}), { getState: () => ({}) }), sidebarOf: () => ({ active: [{ cutexSessionId: "agent", cwd: fx.cwd }], retired: [], projects: { projects: [] } }) }));
+vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign((fn: (state: unknown) => unknown) => fn({}), { getState: () => ({}) }), featuresOf: () => new Set<string>(), sidebarOf: () => ({ active: [{ cutexSessionId: "agent", cwd: fx.cwd }], retired: [], projects: { projects: [] } }) }));
 vi.mock("../src/renderer/src/lib/prefs", () => ({ useUiPrefs: () => ({ viewerAutoRefresh: fx.enabled }) }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 vi.mock("../src/renderer/src/lib/workspaceView", () => ({ workspaceError: String }));

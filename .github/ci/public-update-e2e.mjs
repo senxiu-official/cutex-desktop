@@ -109,7 +109,7 @@ async function shot(name) {
   } catch {}
 }
 try {
-  run('gh', ['release', 'download', `v${from}`, '-R', 'senxiu-official/cutex-desktop', '-D', dirs.assets,
+  run('gh', ['release', 'download', `v${from}`, '-R', 'senxiu-official/tethys-une', '-D', dirs.assets,
     '-p', archiveName, '-p', archiveName + '.minisig', '-p', 'SHA256SUMS', '-p', 'SHA256SUMS.minisig']);
   result.archiveSignature = await verify(join(dirs.assets, archiveName));
   result.sumsSignature = await verify(join(dirs.assets, 'SHA256SUMS'));

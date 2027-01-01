@@ -21,6 +21,12 @@ describe("replyBars", () => {
     expect([...bars.keys()]).toEqual(["a1"]);
     expect(bars.get("a1")).toMatchObject({ latest: true, nextTurnId: "t2", laterTurns: 1 });
   });
+  it("an empty final message keeps the row; its copy text is the turn's last message with words (owner 12-31)", () => {
+    const bars = replyBars([turn("t1"), turn("t2")], [agent("a1", "t1", "我会只读检查"), agent("f1", "t1", ""), user("u2", "t2"), agent("f2", "t2", " \n ")]);
+    expect([...bars.keys()]).toEqual(["f1", "f2"]);
+    expect(bars.get("f1")!.text).toBe("我会只读检查");
+    expect(bars.get("f2")!.text).toBe("");
+  });
   it("turns without an agent reply get no row (and don't steal latest)", () => {
     const bars = replyBars([turn("t1"), turn("t2", "interrupted")], [agent("a1", "t1"), user("u2", "t2")]);
     expect([...bars.keys()]).toEqual(["a1"]);

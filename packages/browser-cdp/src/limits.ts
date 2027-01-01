@@ -20,7 +20,7 @@ export function truncateCodePoints(value: string, limit: number): { text: string
   return { text: value, truncated: false };
 }
 
-export interface SnapshotNode { ref: string; role: string; name: string; value?: string; truncated?: true; url?: string }
+export type SnapshotNode = import('@cutex-desktop/browser-protocol').BrowserPageNode;
 
 /** A link's target / an image's source as Chromium's AX reports it (raw: the host redacts it). */
 function nodeUrl(role: string, node: Record<string, any>): string | undefined {
@@ -37,7 +37,7 @@ export function snapshotNode(ref: string, node: Record<string, any>): SnapshotNo
   const name = truncateCodePoints(String(node.name?.value ?? ''), MAX_NODE_TEXT_CODE_POINTS);
   const protectedValue = /password/i.test(originalRole) || node.protected === true ||
     (Array.isArray(node.properties) && node.properties.some(property =>
-      property.name === 'protected' && property.value?.value === true));
+      property?.name === 'protected' && property.value?.value === true));
   const value = !protectedValue && node.value?.value !== undefined
     ? truncateCodePoints(String(node.value.value), MAX_NODE_TEXT_CODE_POINTS) : undefined;
   const url = nodeUrl(originalRole, node);

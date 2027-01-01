@@ -200,7 +200,8 @@ export function describeTarget(el: Element | null): string {
   const control = el.closest("button, a, [role='button'], [role='tab'], [role='menuitem'], [role='option'], [data-row-selectable], summary, label");
   const hit = control ?? el;
   // A control's short text names it; any other element's text is just content.
-  const label = hit.getAttribute("aria-label") ?? hit.getAttribute("title") ?? (control ? (control.textContent ?? "").replace(/\s+/g, " ").trim() : "");
+  // While hovered its title is borrowed for the app tip (lib/tips): `data-tip-title`.
+  const label = hit.getAttribute("aria-label") ?? hit.getAttribute("title") ?? hit.getAttribute("data-tip-title") ?? (control ? (control.textContent ?? "").replace(/\s+/g, " ").trim() : "");
   const data = [...hit.attributes]
     .filter((a) => a.name.startsWith("data-") && a.value.length < 40)
     .slice(0, 3)

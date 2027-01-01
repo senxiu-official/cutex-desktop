@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProfileAccountView, ProfileLogin } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
+import { credentialFailureText } from "../../lib/credentialFailure";
 import { ARMED_FORM_BUTTON, useArmed } from "../../lib/armedConfirm";
 import { updateCachedProfile } from "../../lib/profileSnapshot";
 import { Button, SettingRow, TextInput } from "./Form";
@@ -115,7 +116,7 @@ export function AccountRows({ profile, initial, onChanged }: { profile: string; 
       setLogin(l);
       await refresh();
     } catch (e) {
-      setError(errorText(e));
+      setError(credentialFailureText(e, t) ?? errorText(e));
     }
   };
   const logout = async () => {

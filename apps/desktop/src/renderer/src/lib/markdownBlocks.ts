@@ -13,6 +13,19 @@ import { parseMarkdownIntoBlocks } from "streamdown";
 const FOOTNOTE = /\[\^[\w-]{1,200}\]/;
 const REFERENCE_DEFINITION = /^ {0,3}\[[^\]]+\]:/m;
 
+// Only trust a simple top-level fence already split as the exact last block. Any possible
+// closer (even inside a literal), repaired prefix or non-local syntax goes back to streamdown.
+interface OpenFence { offset: number; marker: string }
+function openFence(input: string, blocks: readonly string[]): OpenFence | null {
+  const tail = blocks.at(-1);
+  if (!tail || tail.length < 4096 || !input.endsWith(tail)) return null;
+  const opening = /^ {0,3}(`{3}|~{3})[\w.+#-]*[ \t]*\n/.exec(tail);
+  if (!opening || tail.includes(opening[1]!, opening[0].length)) return null;
+  const offset = input.length - tail.length;
+  if (input.slice(0, offset) !== blocks.slice(0, -1).join("")) return null;
+  return { offset, marker: opening[1]! };
+}
+
 /** How many leading blocks are settled: up to the last block ending in a blank line, two from the end. */
 export function settledCount(blocks: readonly string[]): number {
   for (let i = blocks.length - 3; i >= 0; i -= 1) if (blocks[i]!.endsWith("\n\n")) return i + 1;
@@ -21,11 +34,19 @@ export function settledCount(blocks: readonly string[]): number {
 
 export function createBlockParser(splitBlocks: (markdown: string) => string[] = parseMarkdownIntoBlocks): (markdown: string) => string[] {
   const split = (markdown: string) => mergeOpenDisplayMath(splitBlocks(markdown));
-  let last: { input: string; blocks: string[] } | null = null;
+  let last: { input: string; blocks: string[]; fence: OpenFence | null } | null = null;
   return (markdown) => {
     if (last?.input === markdown) return last.blocks;
     let blocks: string[] | null = null;
-    if (last && !FOOTNOTE.test(markdown) && !REFERENCE_DEFINITION.test(markdown) && !markdown.includes("\r")) {
+    const local = !FOOTNOTE.test(markdown) && !REFERENCE_DEFINITION.test(markdown) && !markdown.includes("\r");
+    if (last && local) {
+      const fence = last.fence;
+      // Look back two characters in case the close was split across updates.
+      if (fence && markdown.startsWith(last.input) && !markdown.includes(fence.marker, last.input.length - 2)) {
+        blocks = [...last.blocks.slice(0, -1), markdown.slice(fence.offset)];
+        last = { input: markdown, blocks, fence };
+        return blocks;
+      }
       const keep = settledCount(last.blocks);
       let offset = 0;
       let n = 0;
@@ -33,7 +54,7 @@ export function createBlockParser(splitBlocks: (markdown: string) => string[] = 
       if (n === keep && keep > 0 && offset < markdown.length) blocks = last.blocks.slice(0, keep).concat(split(markdown.slice(offset)));
     }
     blocks ??= split(markdown);
-    last = { input: markdown, blocks };
+    last = { input: markdown, blocks, fence: local ? openFence(markdown, blocks) : null };
     return blocks;
   };
 }

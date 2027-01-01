@@ -49,9 +49,13 @@ export function controlOutcome(result: DelegationOperationResult, actionId: stri
   return { outcome: "unknown" };
 }
 
-/** A project-wide pause / resume as the table sends it (the run control was just read: its epoch and pause id). */
+/**
+ * A project pause / resume as the table and the project menu's 运行 › send it (the run control was just read: its epoch
+ * and pause id). The table pauses everyone after the current 回合; the menu also pauses members only (not the
+ * Director and operators) and offers 中断并暂停 (mode interrupt), each after its own confirmation.
+ */
 export type RunControlWrite =
-  | { kind: "pause"; actionId: string; expectedEpoch: number; mode: "afterTurn"; scope: "all" }
+  | { kind: "pause"; actionId: string; expectedEpoch: number; mode: "afterTurn" | "interrupt"; scope: "members" | "all" }
   | { kind: "resume"; actionId: string; expectedEpoch: number; pauseId: string };
 
 const ID = /^(?!\.+$)[A-Za-z0-9_.:-]{1,256}$/;
@@ -68,8 +72,9 @@ export function checkLifecycleRequest(projectId: unknown, expected: unknown, kin
 }
 
 /**
- * Main's check of a table pause / resume, and the one request it builds: a pause is always after the current 回合 and
- * for every member; a resume lifts the pause just read. Anything else (another control, mode, scope, extra field) throws.
+ * Main's check of a table / menu pause or resume, and the one request it builds: a pause names its mode (after the
+ * current 回合 or interrupt) and scope (members or all); a resume lifts the pause just read. Anything else (another
+ * control, an unknown mode or scope, an extra field) throws. cutex decides who may use which scope (allowedActions).
  */
 export function runControlRequest(projectId: unknown, action: unknown): DelegationControlRequest {
   if (typeof projectId !== "string" || !ID.test(projectId)) bad("project");
@@ -80,8 +85,8 @@ export function runControlRequest(projectId: unknown, action: unknown): Delegati
   const only = (keys: string[]) => { if (Object.keys(a).some((k) => !keys.includes(k))) bad("fields"); };
   if (a.kind === "pause") {
     only(["kind", "actionId", "expectedEpoch", "mode", "scope"]);
-    if (a.mode !== "afterTurn" || a.scope !== "all") bad("pause");
-    return { kind: "pause", projectId: id, body: { actionId, expectedEpoch, mode: "afterTurn", scope: "all" } };
+    if ((a.mode !== "afterTurn" && a.mode !== "interrupt") || (a.scope !== "members" && a.scope !== "all")) bad("pause");
+    return { kind: "pause", projectId: id, body: { actionId, expectedEpoch, mode: a.mode as "afterTurn" | "interrupt", scope: a.scope as "members" | "all" } };
   }
   if (a.kind === "resume") {
     only(["kind", "actionId", "expectedEpoch", "pauseId"]);

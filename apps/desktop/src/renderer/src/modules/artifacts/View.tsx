@@ -10,7 +10,8 @@ import { TriangleAlert, ArrowLeftRight, Copy, ExternalLink, History, LoaderCircl
 import { artifactRef, parseArtifactRef, type ArtifactContent, type ArtifactDetail, type ArtifactDiff, type ArtifactVersion } from "../../../../shared/artifactStore";
 import { ARTIFACT_PAGE_MAX_BYTES, ARTIFACT_PAGE_PROMPT_BYTES } from "../../../../shared/frames";
 import { DocumentPreview } from "../../components/DocumentPreview";
-import { Markdown } from "../../components/Markdown";
+import { AuthoredFileLink, Markdown } from "../../components/Markdown";
+import { AgentMarkdownScope } from "../../components/AgentMarkdownScope";
 import { UnifiedDiff } from "../../components/UnifiedDiff";
 import { useI18n, type MessageKey } from "../../i18n";
 import { contextMenu } from "../../lib/contextMenu";
@@ -18,6 +19,9 @@ import { docKindOf, loadWindowedDoc } from "../../lib/docPreview";
 import { extensionOf } from "../../lib/fileKinds";
 import { IMAGE_PREVIEW_PROMPT_BYTES } from "../../lib/windowedImage";
 import { ArtifactImage } from "./ArtifactImage";
+import { Readers } from "./Readers";
+import { ARTIFACT_VERSION_NOTICES_FEATURE } from "./readerLog";
+import { featuresOf, useApp } from "../../store";
 import { copyText } from "../../lib/menus";
 import { DIFF_COMPONENT } from "../../lib/sideKinds";
 import { useModelName } from "../../lib/modelDisplay";
@@ -27,13 +31,16 @@ import { services } from "../app";
 import type { SideBodyProps, SideOpen } from "../slots";
 import { artifactMenu, explainOpen, openDelegation, openVersion, useDelegationTitle } from "./actions";
 import { attributionText, currentTab, diffGap, externalGone, fence, formatBytes, isOldVersion, jsonRecordOf, parseDelimited, previewKind, previousVersion, producerLabel, resolveVersion, sessionName, typePath, viewTabs, withTab, type ViewState, type ViewTab } from "./model";
+import { profileLookOf, useProfileLooksVersion } from "../../lib/profileLooks";
 import { JsonRecord } from "./JsonRecord";
 import { PageFrame, type PageProblem } from "./PageFrame";
 import { TextPreview } from "./TextPreview";
+import { artifactAuthor } from "./fileActions";
 import { KIND_ICON } from "./refTarget";
-import { loadContent, loadDiff, useDetail } from "./store";
+import { loadContent, loadDiff, useDetail, useReads } from "./store";
 import { artifactRenderIdentity, largeRenderChoices } from "../../lib/largeRenderChoices";
 import { EntityMention } from "../../components/EntityIcon";
+import { delegationDisplayId } from "../../lib/shortIds";
 
 const CSV_ROWS = 300;
 const TEXT_BYTES = 256 * 1024;
@@ -114,6 +121,7 @@ const PAGE_PROBLEM_KEY: Record<PageProblem, MessageKey> = {
 /** `code`: the 源代码 tab (hasCodeView kinds; the caller remounts on a switch, so a page problem is retried). */
 function Preview({ hostId, name, version, code = false }: { hostId: string; name: string; version: ArtifactVersion; code?: boolean }) {
   const { t } = useI18n();
+  const author = artifactAuthor(version);
   const typed = typePath(name, version.sourcePath) || version.sourcePath;
   const kind = previewKind(version.mediaType, name, version.sourcePath);
   const maxBytes = kind === "csv" || kind === "tsv" ? TABLE_BYTES : TEXT_BYTES;
@@ -210,7 +218,9 @@ function Preview({ hostId, name, version, code = false }: { hostId: string; name
         <PageToggle code={rawJson} setCode={setRawJson} labels={["artifacts.json.record", "artifacts.json.raw"]} />
         {rawJson ? (
           <div className="px-3 py-1">
-            <Markdown text={fence(JSON.stringify(record, null, 2), "json")} uncappedCode />
+            <AgentMarkdownScope paneId={`artifact:${hostId}:${key}`} hostId={hostId} sessionId={author}>
+              <Markdown text={fence(JSON.stringify(record, null, 2), "json")} relativeFiles={!!author} uncappedCode />
+            </AgentMarkdownScope>
           </div>
         ) : (
           <JsonRecord value={record} />
@@ -221,7 +231,9 @@ function Preview({ hostId, name, version, code = false }: { hostId: string; name
     <>
       {warnings}
       <div className="px-3 py-1">
-        <TextPreview kind={kind} text={c.content} code={code} lang={kind === "html" ? "html" : languageFor(typed)} />
+        <AgentMarkdownScope paneId={`artifact:${hostId}:${key}`} hostId={hostId} sessionId={author}>
+          <TextPreview kind={kind} text={c.content} code={code} relativeFiles={!!author} lang={kind === "html" ? "html" : languageFor(typed)} />
+        </AgentMarkdownScope>
       </div>
     </>
   );
@@ -264,12 +276,24 @@ function Source({ hostId, version }: { hostId: string; version: ArtifactVersion 
   const delegation = useDelegationTitle(hostId, p.askId);
   const attribution = attributionText(p, t);
   const modelName = useModelName();
-  const runtime = [p.profile, p.model ? modelName(p.model, null, p.profile) : null].filter(Boolean).join(" · ");
+  const model = p.model ? modelName(p.model, null, p.profile) : null;
+  // A Profile this host knows carries its avatar; the model stays words (docs/ui/identity.md C3).
+  useProfileLooksVersion();
+  const profileKnown = !!p.profile && !!profileLookOf(hostId, p.profile);
   return (
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 px-3 py-2">
       <Field label={t("artifacts.src.producer")}>
-        <span className={p.kind === "auto" && p.attribution === "ambiguous" ? "text-warn" : ""}>{producerLabel(p, t)}</span>
-        {runtime && <span className="ml-1.5 text-caption/[inherit] text-subtle">{runtime}</span>}
+        {/* The publisher as the library shows it (Library Meta): an agent with its avatar; owner, auto and raw ids as words. */}
+        <span className={p.kind === "auto" && p.attribution === "ambiguous" ? "text-warn" : ""}>
+          <EntityMention entity={p.kind === "agent" && p.sessionId ? { kind: "agent", id: p.sessionId, name: producerLabel(p, t) } : null} hostId={hostId}>{producerLabel(p, t)}</EntityMention>
+        </span>
+        {(p.profile || model) && (
+          <span className="ml-1.5 text-caption/[inherit] text-subtle" data-artifact-runtime="">
+            {p.profile && <EntityMention plain link={false} entity={profileKnown ? { kind: "profile", ref: p.profile, hostId } : null}>{p.profile}</EntityMention>}
+            {p.profile && model && " · "}
+            {model}
+          </span>
+        )}
         {p.runtimeGeneration !== null && <span className="ml-1.5 text-caption/[inherit] text-subtle">gen {p.runtimeGeneration}</span>}
       </Field>
       {p.sessionId && p.turnId && (
@@ -279,8 +303,8 @@ function Source({ hostId, version }: { hostId: string; version: ArtifactVersion 
       )}
       {p.askId && (
         <Field label={t("artifacts.src.delegation")}>
-          <button className={`${LINK} inline-flex items-center gap-1`} title={p.askId} onClick={() => void openDelegation(hostId, p.askId!, p.sessionId)}>
-            <ArrowLeftRight size={11} />
+          <button className={`${LINK} inline-flex items-center gap-1`} title={p.askId ? delegationDisplayId(p.askId) : undefined} onClick={() => void openDelegation(hostId, p.askId!, p.sessionId)}>
+            <ArrowLeftRight size={12} />
             {delegation ?? t("artifacts.src.openDelegation")}
           </button>
         </Field>
@@ -292,7 +316,7 @@ function Source({ hostId, version }: { hostId: string; version: ArtifactVersion 
             <ul className="mt-0.5 flex flex-col gap-0.5">
               {p.candidates.map((c) => (
                 <li key={`${c.sessionId}:${c.turnId ?? ""}`} className="flex items-center gap-1.5">
-                  <span><EntityMention entity={c.sessionId ? { kind: "agent", id: c.sessionId, name: sessionName(c) } : null}>{sessionName(c)}</EntityMention></span>
+                  <span><EntityMention entity={c.sessionId ? { kind: "agent", id: c.sessionId, name: sessionName(c) } : null} hostId={hostId}>{sessionName(c)}</EntityMention></span>
                   {c.turnId && <TurnLink hostId={hostId} sessionId={c.sessionId} turnId={c.turnId} label={t("artifacts.src.jumpTurn")} />}
                 </li>
               ))}
@@ -314,9 +338,13 @@ function Source({ hostId, version }: { hostId: string; version: ArtifactVersion 
       </Field>
       <Field label={t("artifacts.src.path")}>
         <span className="inline-flex max-w-full items-start gap-1">
-          <code className="min-w-0 font-mono break-all">{version.sourcePath}</code>
+          <code className="min-w-0 font-mono break-all" data-artifact-source-path="">
+            <AgentMarkdownScope paneId={`artifact-source:${hostId}:${version.artifactId}`} hostId={hostId} sessionId={artifactAuthor(version)}>
+              <AuthoredFileLink path={version.sourcePath} />
+            </AgentMarkdownScope>
+          </code>
           <button title={t("artifacts.src.copy")} aria-label={t("artifacts.src.copy")} onClick={() => copyText(version.sourcePath)} className="press-icon shrink-0 rounded-sm text-subtle hover:text-foreground">
-            <Copy size={11} />
+            <Copy size={12} />
           </button>
         </span>
       </Field>
@@ -380,7 +408,7 @@ function Compare({ hostId, detail, version, open }: { hostId: string; detail: Ar
         {pick(to, setTo, t("artifacts.cmp.to"))}
         {text && (
           <button onClick={openCard} className="press ml-auto inline-flex items-center gap-1 rounded-sm text-caption/[inherit] text-accent hover:underline">
-            <ExternalLink size={11} />
+            <ExternalLink size={12} />
             {t("artifacts.cmp.openCard")}
           </button>
         )}
@@ -411,7 +439,7 @@ function Compare({ hostId, detail, version, open }: { hostId: string; detail: Ar
 
 // ── the card ─────────────────────────────────────────────────────────────────────────────────────
 
-const TAB_LABEL: Record<ViewTab, MessageKey> = { preview: "artifacts.pane.preview", code: "artifacts.page.code", origin: "artifacts.pane.origin", compare: "artifacts.pane.compare" };
+const TAB_LABEL: Record<ViewTab, MessageKey> = { preview: "artifacts.pane.preview", code: "artifacts.page.code", origin: "artifacts.pane.origin", compare: "artifacts.pane.compare", readers: "artifacts.pane.readers" };
 
 export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<ViewState>) {
   const { t, locale } = useI18n();
@@ -419,6 +447,9 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
   const state = instance.state;
   const parts = parseArtifactRef(state.ref);
   const { detail, error } = useDetail(hostId, parts?.artifactId ?? null);
+  // 读者 (readerLog.ts): only on a host with artifact-version-notices; re-read with the detail.
+  const notices = useApp((s) => !!hostId && featuresOf(s, hostId).has(ARTIFACT_VERSION_NOTICES_FEATURE));
+  const reads = useReads(hostId, parts?.artifactId ?? null, notices, detail);
   if (!parts || !hostId) return <Note tone="danger">{t("gutter.reason.bad-ref")}</Note>;
   if (error && detail === undefined) return <Note tone="danger">{t("artifacts.loadFailed", { error })}</Note>;
   if (detail === undefined)
@@ -433,7 +464,10 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
   const version = resolveVersion(detail, parts.version);
   const Icon = KIND_ICON[a.kind];
   const kind = version ? previewKind(version.mediaType, a.name, version.sourcePath) : "binary";
-  const selected = currentTab(state, kind);
+  // A saved 读者 tab on a host without the reader log shows the preview.
+  const log = notices && reads ? reads : null;
+  const picked = currentTab(state, kind);
+  const selected = picked === "readers" && !log ? "preview" : picked;
   const pickVersion = (value: string) => openVersion(open, artifactRef(a.artifactId, value === "latest" ? "latest" : Number(value)), a.name);
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -444,7 +478,7 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
         </span>
         {parts.version === "latest" && (
           <span title={t("artifacts.followsLatest")} className="shrink-0 text-subtle">
-            <RefreshCw size={11} />
+            <RefreshCw size={12} />
           </span>
         )}
         <select
@@ -465,21 +499,21 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
       {isOldVersion(parts.version, a.latestVersion) && (
         <div className="flex shrink-0 items-center gap-1.5 border-b border-warn/30 bg-warn/10 px-2 py-1 text-caption/[inherit] text-warn-text">
           <History size={12} className="shrink-0" />
-          <span className="min-w-0 flex-1">{t("artifacts.oldBanner", { n: parts.version as number, latest: a.latestVersion })}</span>
-          <button onClick={() => pickVersion("latest")} className="press shrink-0 rounded-sm font-medium hover:underline">
+          <span className="min-w-0 flex-1" data-artifact-old-notice="">{t("artifacts.oldBanner", { n: parts.version as number, latest: a.latestVersion })}</span>
+          <button onClick={() => pickVersion("latest")} className="press shrink-0 rounded-sm font-medium hover:underline" data-artifact-open-latest="">
             {t("artifacts.showLatest")}
           </button>
         </div>
       )}
       {!version ? (
         <div className="flex items-start gap-1.5 p-3 text-xs text-danger">
-          <TriangleAlert size={13} className="mt-0.5 shrink-0" />
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" />
           {t("artifacts.versionGone", { n: parts.version === "latest" ? a.latestVersion : parts.version })}
         </div>
       ) : (
         <>
           <div role="tablist" className="flex shrink-0 gap-0.5 px-2 pt-1">
-            {viewTabs(kind).map((tab) => (
+            {viewTabs(kind, !!log).map((tab) => (
               <button
                 key={tab}
                 role="tab"
@@ -497,7 +531,9 @@ export function ViewBody({ instance, hostId, setState, open }: SideBodyProps<Vie
             </span>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-auto pb-2">
-            {state.pane === "source" ? (
+            {selected === "readers" && log ? (
+              <Readers hostId={hostId} detail={detail} reads={log.reads} more={log.more} />
+            ) : state.pane === "source" ? (
               <Source hostId={hostId} version={version} />
             ) : state.pane === "compare" ? (
               <Compare key={version.version} hostId={hostId} detail={detail} version={version} open={open} />

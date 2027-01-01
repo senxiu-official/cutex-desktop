@@ -46,8 +46,10 @@ describe("openPage routing", () => {
     expect(useApp.getState().settingsFocus).toEqual({ anchor: "host-groups" });
   });
 
-  it("接入 / 互联 / 用户 links land on the host page (owner 2026-11-07)", () => {
-    for (const tab of ["remote", "peers", "users"]) expect(settingsTab({ tab })).toBe("access");
+  it("接入 / 用户 links land on the host page (owner 2026-11-07); 互联 on 协作 (owner 2026-12-16)", () => {
+    for (const tab of ["remote", "users"]) expect(settingsTab({ tab })).toBe("access");
+    expect(settingsTab({ tab: "peers" })).toBe("collab");
+    expect(settingsTab({ tab: "access", sub: "peers" })).toBe("collab");
     expect(settingsTab({ tab: "access" })).toBe("access");
     expect(settingsTab({ tab: "hosts" })).toBe("hosts");
   });

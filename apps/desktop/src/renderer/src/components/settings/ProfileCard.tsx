@@ -12,7 +12,6 @@
 // `group-data-[…]/profile:`), not from a CSS size container: a quota refresh re-renders every card
 // in one commit, the pattern that left Chromium size containers' children without layout boxes.
 import type { KeyboardEvent, MouseEvent } from "react";
-import { MoreHorizontal, Users } from "lucide-react";
 import type { ProfileItem, QuotaGauge } from "../../../../shared/ipc";
 import { useI18n, type MessageKey } from "../../i18n";
 import { ARMED_BUTTON, ARMED_FRAME } from "../../lib/armedConfirm";
@@ -23,7 +22,13 @@ import { cachedProfile } from "../../lib/profileSnapshot";
 import { useProfilePresets } from "../../lib/useProfilePresets";
 import { sessionsUsingProfile } from "../../lib/profileKind";
 import { formatBalance, gaugeShortLabel, observedClock, quotaFill, quotaTextKey, resetsInCompact, type QuotaView } from "../../lib/quota";
-import { quotaAge, useCardQuota, type CardQuotaView, type LocalQuotaReason } from "../../lib/quotaPeer";
+import { quotaAge, useCardQuota, type CardQuota, type LocalQuotaReason, type PeerSource } from "../../lib/quotaPeer";
+import { openClaudeAccountLogin } from "../../lib/claudeAccountNav";
+import { claudeTokenHintKey } from "../../lib/claudeTokenHint";
+import { knownLoggedIn, storedClaudeAccount } from "../../lib/claudeAccounts";
+import { useClaudeAccountList } from "../../lib/useClaudeAccountList";
+import { CLAUDE_ACCOUNTS_FEATURE } from "../../../../shared/claudeAccounts";
+import { featuresOf, useApp } from "../../store";
 import { profileColor } from "../../lib/profileLook";
 import { dataFlags, useSizeFlags, widthAtLeast } from "../../lib/sizeFlags";
 import { Avatar } from "../Avatar";
@@ -35,7 +40,7 @@ import { Tag } from "../../components/Tag";
 import { ProfileAccountBadge } from "../ProfileAccountBadge";
 import { ProfileLinkedAppearance } from "../ProfileLinkedAppearance";
 import { ProfileAgentsButton } from "./ProfileAgentsButton";
-import { Icon } from "@cutex-desktop/ui-icons";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
 
 /** Agent pictures shown before the count. */
 const STACK = 4;
@@ -43,12 +48,12 @@ const STACK = 4;
 /** Card widths (content box): gauges two a row (28rem), reset times (32rem), the middle 模型 / 行为 column (34rem). */
 const CARD_SIZES = { md: widthAtLeast(28), lg: widthAtLeast(32), wide: widthAtLeast(34) } as const;
 
-function CardGauge({ gauge: g, view }: { gauge: QuotaGauge; view: QuotaView }) {
+function CardGauge({ gauge: g, view, from }: { gauge: QuotaGauge; view: QuotaView; from?: PeerSource }) {
   const { t } = useI18n();
   const fill = quotaFill(g, view);
   const reset = resetsInCompact(g.resetAt);
   return (
-    <span className={`flex h-5 min-w-0 items-center gap-2 tabular-nums ${g.stale ? "opacity-60" : ""}`} title={g.error ?? undefined}>
+    <span data-quota-borrowed={from?.hostId} className={`flex h-5 min-w-0 items-center gap-2 tabular-nums ${g.stale ? "opacity-60" : ""}`} title={from ? peerText(t, from, null) : (g.error ?? undefined)}>
       <span className="w-14 shrink-0 truncate text-subtle" title={gaugeShortLabel(g)}>{gaugeShortLabel(g)}</span>
       {g.kind === "balance" ? (
         <span className="text-foreground">{formatBalance(g.balance)}</span>
@@ -56,7 +61,7 @@ function CardGauge({ gauge: g, view }: { gauge: QuotaGauge; view: QuotaView }) {
         <span className="text-muted">—</span>
       ) : (
         <>
-          <GaugeBar ratio={fill} view={view} className="h-1.5 min-w-10 flex-1" />
+          <GaugeBar ratio={fill} view={view} gauge={g} className="h-1.5 min-w-10 flex-1" />
           <span className="min-w-9 shrink-0 text-right text-foreground">{t(quotaTextKey(view), { percent: Math.round(fill * 100) })}</span>
           <span className="hidden w-[6.5ch] shrink-0 whitespace-nowrap text-subtle group-data-[lg]/profile:inline">{reset}</span>
         </>
@@ -68,23 +73,80 @@ function CardGauge({ gauge: g, view }: { gauge: QuotaGauge; view: QuotaView }) {
 
 function localReasonText(t: ReturnType<typeof useI18n>["t"], reason: LocalQuotaReason): string {
   switch (reason.kind) {
-    case "expiredLogin": return t("settings.profile.quota.local.expiredLogin");
+    // The access token (owner 2026-12-17): the same explanation as everywhere else (lib/claudeTokenHint).
+    case "expiredLogin":
+    case "loginRequired": return t(claudeTokenHintKey(null));
     case "error": return t("settings.profile.quota.local.error", { reason: reason.text });
     case "stale": return reason.observedAt ? t("settings.profile.quota.local.stale", { time: observedClock(reason.observedAt) }) : t("settings.profile.quota.local.none");
     case "pastReset": return t("settings.profile.quota.local.pastReset");
+    case "missing": return t("settings.profile.quota.local.missing", { windows: reason.windows.join(" · ") });
     case "none": return t("settings.profile.quota.local.none");
   }
 }
 
-/** Another host's reading of the same account: its host and age, and this host's own reason beside it. */
-function PeerQuotaLine({ quota }: { quota: CardQuotaView }) {
+/** 「刚刚」 only when the reading is known to be under a minute old. */
+function ageText(t: ReturnType<typeof useI18n>["t"], observedAt: number): string {
+  const age = quotaAge(observedAt, Date.now());
+  const n = age.slice(0, -1);
+  if (age === "<1m") return t("settings.profile.quota.age.now");
+  return age.endsWith("d") ? t("settings.profile.quota.age.d", { n }) : age.endsWith("h") ? t("settings.profile.quota.age.h", { n }) : t("settings.profile.quota.age.m", { n });
+}
+
+/** 「来自 Remote · 3 分钟前」, with the windows when only some are borrowed. */
+function peerText(t: ReturnType<typeof useI18n>["t"], from: PeerSource, windows: string[] | null): string {
+  const age = ageText(t, from.observedAt);
+  return windows ? t("settings.profile.quota.peerFromWindows", { windows: windows.join(" · "), host: from.hostName, age }) : t("settings.profile.quota.peerFrom", { host: from.hostName, age });
+}
+
+/** Other hosts' readings of the same account (host and age), and this host's own reason beside them. */
+function PeerQuotaLine({ quota }: { quota: CardQuota }) {
   const { t } = useI18n();
-  if (!quota.peer) return null;
-  const age = quotaAge(quota.peer.observedAt, Date.now());
+  // The login problem has its own line.
+  const reason = quota.localReason && quota.localReason.kind !== "loginRequired" && quota.localReason.kind !== "expiredLogin" && !(quota.localReason.kind === "error" && !quota.localReason.text) ? quota.localReason : null;
+  if (!quota.peers.length && !reason) return null;
+  const stop = (e: MouseEvent) => e.stopPropagation();
   return (
-    <span data-quota-peer={quota.peer.hostId} className="col-span-full flex min-w-0 flex-wrap gap-x-3 text-subtle">
-      <span>{age && age !== "<1m" ? t("settings.profile.quota.peer", { host: quota.peer.hostName, age }) : t("settings.profile.quota.peerNow", { host: quota.peer.hostName })}</span>
-      {quota.localReason && <span data-quota-local-reason="" className="min-w-0 truncate text-warn" title={localReasonText(t, quota.localReason)}>{localReasonText(t, quota.localReason)}</span>}
+    <span className="col-span-full flex min-w-0 flex-wrap items-center gap-x-3 text-subtle">
+      {quota.peers.map((p) => <span key={p.hostId} data-quota-peer={p.hostId}>{peerText(t, p, p.windows)}</span>)}
+      {reason && <span data-quota-local-reason="" className="min-w-0 truncate text-warn" title={localReasonText(t, reason)}>{localReasonText(t, reason)}</span>}
+      {quota.retry && (
+        <button type="button" data-quota-retry="" onClick={(e) => (stop(e), quota.retry!())} onKeyDown={(e) => e.stopPropagation()} className="rounded px-1 -mx-1 text-muted hover:bg-surface-2 hover:text-foreground">
+          {t("settings.profile.quota.retry")}
+        </button>
+      )}
+    </span>
+  );
+}
+
+/** This host's Claude login problem, on the card's front even when another host's reading fills the gauges. */
+function ClaudeLoginLine({ quota, item }: { quota: CardQuota; item: ProfileItem }) {
+  const { t } = useI18n();
+  const targetHost = useTargetHostId();
+  const managed = useApp((s) => featuresOf(s, targetHost).has(CLAUDE_ACCOUNTS_FEATURE));
+  // This host's last login check of the bound account, read only while the line shows (the 账户 select's list).
+  const { list } = useClaudeAccountList(managed && !!quota.login);
+  if (!quota.login) return null;
+  const account = list?.find((a) => a.id === storedClaudeAccount(item));
+  // The access token is missing or expired (owner 2026-12-17): the shared explanation; cutex's words on hover, and
+  // 检查登录 for an account that really is logged out (then no refresh promise: r49 review).
+  const text = t(claudeTokenHintKey(account ? knownLoggedIn(account) : null));
+  const hint = t("settings.profile.quota.login.checkHint");
+  const raw = quota.loginRaw ? `\n${t("claudeQuota.tokenRaw", { raw: quota.loginRaw })}` : "";
+  return (
+    <span data-quota-login={quota.login} data-claude-token-hint={quota.login === "required" ? "missing" : "expired"} className="col-span-full flex min-w-0 items-start gap-2 text-subtle">
+      <Icon name="info" size="xs" inline className="mt-px shrink-0" />
+      <span className="min-w-0" title={`${text}${raw}`}>{text}</span>
+      <button
+        type="button"
+        data-quota-check-login=""
+        disabled={!managed}
+        title={managed ? hint : t("settings.profile.quota.login.unmanaged")}
+        onClick={(e) => (e.stopPropagation(), openClaudeAccountLogin(storedClaudeAccount(item)))}
+        onKeyDown={(e) => e.stopPropagation()}
+        className="ml-auto shrink-0 rounded px-1.5 text-muted hover:bg-surface-2 hover:text-foreground disabled:text-subtle disabled:hover:bg-transparent"
+      >
+        {t("settings.profile.quota.login.check")}
+      </button>
     </span>
   );
 }
@@ -137,7 +199,7 @@ export function ProfileCard({ item, isDefault, armed, deleting, onOpen, onMenu, 
       onClick={onOpen}
       onKeyDown={onKey}
       onContextMenu={(e) => (e.preventDefault(), onMenu({ x: e.clientX, y: e.clientY }))}
-      className={`group/profile cursor-pointer rounded-xl border outline-none focus-visible:border-accent ${armed ? ARMED_FRAME : "border-border bg-surface hover:border-foreground/20"}`}
+      className={`group/profile cursor-pointer rounded-card border outline-none focus-visible:border-accent ${armed ? ARMED_FRAME : "border-border bg-surface hover:border-foreground/20"}`}
     >
       <div className="flex items-center gap-3.5 px-4 pt-4 pb-3.5">
         <ProfileAvatar profile={item} size={44} badge />
@@ -198,7 +260,7 @@ export function ProfileCard({ item, isDefault, armed, deleting, onOpen, onMenu, 
                 className="flex items-center gap-1.5 rounded-full py-0.5 pr-2 pl-0.5 text-xs text-muted tabular-nums hover:bg-surface-2 hover:text-foreground disabled:text-subtle disabled:hover:bg-transparent"
               >
                 {agents.length === 0 ? (
-                  <Users size={13} strokeWidth={1.75} />
+                  <ICONS.members size={14} strokeWidth={1.75} />
                 ) : (
                   <span className="mr-0.5 flex">
                     {agents.slice(0, STACK).map((a) => (
@@ -211,7 +273,7 @@ export function ProfileCard({ item, isDefault, armed, deleting, onOpen, onMenu, 
                 {agents.length}
               </ProfileAgentsButton>
               <button title={t("agent-config.profile.more")} onClick={(e) => (stop(e), onMenu({ el: e.currentTarget }))} className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-foreground">
-                <MoreHorizontal size={16} />
+                <Icon name="more" size="md" />
               </button>
             </>
           )}
@@ -220,9 +282,10 @@ export function ProfileCard({ item, isDefault, armed, deleting, onOpen, onMenu, 
       {/* Two gauges a row (Claude can have 5h / 7d / Opus 7d / credits: two rows). */}
       <ProfileLinkedAppearance hostId={targetHost} profile={item} />
       <div className="grid min-h-10 grid-cols-1 content-center gap-x-8 gap-y-2 border-t border-border px-4 py-2.5 text-xs group-data-[md]/profile:grid-cols-2">
+        <ClaudeLoginLine quota={quota} item={item} />
         <PeerQuotaLine quota={quota} />
         {gauges === undefined ? null : gauges.length ? (
-          gauges.map((g) => <CardGauge key={g.id} gauge={g} view={view} />)
+          gauges.map((g) => <CardGauge key={g.id} gauge={g} view={view} from={quota.borrowed[g.id]} />)
         ) : (
           <span className="col-span-full text-subtle">{t("settings.profile.noQuota")}</span>
         )}

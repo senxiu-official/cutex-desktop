@@ -131,9 +131,11 @@ describe("pending: a button whose click starts a request", () => {
     await act(async () => d.resolve());
   });
 
-  it("the composer quota ↻, the board ↻ and the approval rules 刷新 use it", () => {
-    expect(src("components/Composer.tsx")).toMatch(/onClick=\{\(\) => refresh\.run\(\(\) => loadQuota\(profile, true\)\)\}/);
-    expect(src("board/BoardApp.tsx")).toMatch(/data-board-refresh="" onClick=\{\(\) => refreshing\.run\(\(\) => bridge\.refresh\(\)\)\}/);
+  it("the composer quota ↻ and the approval rules 刷新 use it", () => {
+    // Direction A (2026-12-18): the ↻ lives in QuotaPanel; Composer hands it the pending-wrapped request.
+    expect(src("components/Composer.tsx")).toMatch(/onRefresh=\{profile \? \(\) => refresh\.run\(\(\) => loadQuota\(profile, true\)\) : undefined\}/);
+    expect(src("components/Composer.tsx")).toContain("refreshing={refresh.pending}");
+    expect(src("components/QuotaPanel.tsx")).toContain('onClick={p.onRefresh} aria-busy={p.refreshing || undefined} data-pending={p.refreshing ? "" : undefined}');
     expect(src("modules/approvals/ApprovalRules.tsx")).toContain("onClick={() => reloading.run(refresh)}");
     // Profile quota cards hand their request to RefreshButton (no `void`: the promise drives the pending state).
     expect(src("components/settings/ProfileQuota.tsx")).toContain("onClick={() => loadQuota(profile, true)}");

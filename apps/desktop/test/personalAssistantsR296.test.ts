@@ -102,6 +102,17 @@ describe("main: compatible routes", () => {
     await expect(api.paNotes("pa-1", { q: "汉".repeat(90) })).rejects.toThrow(/note query/);
   });
 
+  it("a memory entry is deleted on DELETE …/notes with its key and revision in the body (owner 2026-12-31)", async () => {
+    const { client, calls } = fakeClient(() => ({ key: "a/b", revision: 4, deleted: true }));
+    const api = personalAssistantsApi(client);
+    expect(await api.paNoteDelete("pa-1", { actionId: "n1", key: "a/b", expectedRevision: 4 })).toEqual({ key: "a/b", revision: 4, deleted: true });
+    expect(calls.map((c) => [c.method, c.path, c.opts.body])).toEqual([["DELETE", "/v2/personal-assistants/pa-1/notes", { actionId: "n1", key: "a/b", expectedRevision: 4 }]]);
+    await expect(api.paNoteDelete("pa-1", { actionId: "n2", key: "", expectedRevision: 4 })).rejects.toThrow(/memory key/);
+    await expect(api.paNoteDelete("pa-1", { actionId: "n3", key: "k".repeat(161), expectedRevision: 4 })).rejects.toThrow(/memory key/);
+    await expect(api.paNoteDelete("pa-1", { actionId: "n4", key: "k", expectedRevision: -1 })).rejects.toThrow(/revision/);
+    expect(calls).toHaveLength(1);
+  });
+
   it("calendar limits: 1000 events, byte limits, end after start, unique ids, 1 MiB", () => {
     const ev = (i: number, over: Record<string, string> = {}) => ({ id: `e${i}`, title: "t", startsAt: "2026-11-25T01:00:00Z", endsAt: "2026-11-25T02:00:00Z", ...over });
     const snap = (events: unknown[], over: Record<string, unknown> = {}) => ({ source: "Outlook", observedAt: "2026-11-25T00:00:00Z", events, ...over });

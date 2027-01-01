@@ -3,7 +3,7 @@
 // scrolls, plus one at the end. The clip is CSS only (max-height in `lh`), so heights are final at
 // first layout; the overlay button takes no space. Focus landing in the hidden part unfolds it.
 import type { ReactNode } from "react";
-import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../i18n";
 import { FOLD_SLACK } from "../lib/messageFold";
 import type { MessageFold } from "../lib/foldView";
@@ -27,7 +27,7 @@ export function Foldable({ fold, className = "", stickyLeft = false, children }:
           <div className={`flex ${stickyLeft ? "justify-start" : "justify-end"}`}>
             {/* Left: just outside the bubble (its px-4 padding + a gap), clear of the text. */}
             <button onClick={() => fold.setFolded(true)} className={`${PILL} ${stickyLeft ? "-translate-x-[calc(100%+1.5rem)]" : ""}`}>
-              <ChevronsDownUp size={12} />
+              <Icon name="collapseAll" size="xs" />
               {t("fold.collapse")}
             </button>
           </div>
@@ -55,14 +55,14 @@ export function Foldable({ fold, className = "", stickyLeft = false, children }:
       {fold.overflowing && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center">
           <button onClick={() => fold.setFolded(false)} className={`pointer-events-auto ${PILL}`}>
-            <ChevronsUpDown size={12} />
+            <Icon name="expandAll" size="xs" />
             {t("fold.expandAll", { n: fold.lines })}
           </button>
         </div>
       )}
       {fold.collapsible && (
         <button onClick={() => fold.setFolded(true)} className="mt-1 flex items-center gap-1 text-xs text-subtle hover:text-foreground">
-          <ChevronsDownUp size={12} />
+          <Icon name="collapseAll" size="xs" />
           {t("fold.collapse")}
         </button>
       )}

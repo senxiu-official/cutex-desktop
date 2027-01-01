@@ -8,7 +8,7 @@ import { act, createElement as h, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../src/renderer/src/modules/app", () => ({ appModules: () => ({ snapshot: () => [] }) }));
+vi.mock("../src/renderer/src/modules/app", () => ({ appModules: () => ({ snapshot: () => [] }), startedAppModules: () => null }));
 vi.mock("../src/renderer/src/bridge", () => ({ api: {}, apiFor: () => ({}), bridge: { on: () => () => {} }, onEvent: () => () => {}, cleanIpcMessage: (m: string) => m }));
 vi.mock("../src/renderer/src/i18n", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -228,7 +228,7 @@ describe("Shelf Rail page buttons drag their page", () => {
     const s = twoShelves();
     render(null);
     const st = dragPage(s.r1, button(s.r2), 125);
-    expect(st.target).toEqual({ kind: "movePage", pageId: s.r1, shelfId: s.right, before: null });
+    expect(st.target).toEqual({ kind: "movePage", pageId: s.r1, shelfId: s.right, before: null, shared: false });
     drop(125);
     render(null);
     expect(rail(s.right)).toEqual([s.r2, s.r1]);
@@ -252,7 +252,7 @@ describe("Shelf Rail page buttons drag their page", () => {
     const s = twoShelves();
     render(null);
     const st = dragPage(s.r2, button(s.browser), 105);
-    expect(st.target).toEqual({ kind: "movePage", pageId: s.r2, shelfId: s.left, before: s.browser });
+    expect(st.target).toEqual({ kind: "movePage", pageId: s.r2, shelfId: s.left, before: s.browser, shared: false });
     drop(105);
     render(null);
     expect(rail(s.left)).toEqual([s.r2, s.browser]);
@@ -266,7 +266,7 @@ describe("Shelf Rail page buttons drag their page", () => {
     render(null);
     const add = q(`[data-shelf-add="${s.left}"]`)!;
     const st = dragPage(s.r1, add, 110);
-    expect(st.target).toEqual({ kind: "movePage", pageId: s.r1, shelfId: s.left, before: null });
+    expect(st.target).toEqual({ kind: "movePage", pageId: s.r1, shelfId: s.left, before: null, shared: false });
     drop(110);
     render(null);
     expect(rail(s.left)).toEqual([s.browser, s.r1]);

@@ -19,9 +19,11 @@ describe("font rule", () => {
   });
 
   it("the avatar badge uses the fixed font; keycaps use mono", () => {
-    expect(src("components/Avatar.tsx")).toMatch(/data-avatar-badge[\s\S]{0,200}font-fixed/);
-    expect(src("components/TitleBar.tsx")).toMatch(/<kbd className="[^"]*\bfont-mono\b/);
-    expect(src("modules/quick-switch/Palette.tsx")).toMatch(/function Kbd[\s\S]{0,200}\bfont-mono\b/);
+    expect(src("components/Avatar.tsx")).toMatch(/data-avatar-badge[\s\S]{0,400}font-fixed/);
+    // One key cap (components/MenuParts Kbd, UI audit P0-3): mono; the title bar and ⌘K use it.
+    expect(src("components/MenuParts.tsx")).toMatch(/export function Kbd[\s\S]{0,400}\bfont-mono\b/);
+    expect(src("components/TitleBar.tsx")).toMatch(/<Kbd>/);
+    expect(src("modules/quick-switch/Palette.tsx")).toMatch(/<Kbd className="mr-1">/);
     expect(src("styles.css")).toMatch(/\.fullscreen-hint kbd \{[^}]*font-family: var\(--font-mono\)/);
   });
 

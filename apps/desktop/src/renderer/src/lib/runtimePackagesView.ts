@@ -17,7 +17,7 @@ export function useHostRuntimePackages(): HostRuntimePackages | null {
   const enabled = data?.daemon.kind === "connected" && data.features.has(RUNTIME_PACKAGES_FEATURE);
   const host = useRuntimePackages((s) => s.byHost[hostId]);
   if (!enabled) return null;
-  return host ?? { view: null, error: null, loading: false, actionError: null, starting: false, claudeBatch: null };
+  return host ?? { view: null, error: null, loading: false, actionError: null, starting: false, claudeBatch: null, outcome: null };
 }
 
 /** Outdated Claude pins on the target host, derived from the same session list that drives the sidebar. */

@@ -8,6 +8,7 @@ import type { CutexBuild } from "@cutex-desktop/cutex-client";
 import type { DaemonState } from "./ipc";
 
 export const LOCAL_HOST_ID = "local";
+export const HOST_EVENT_SESSION_ID = "cutex.host";
 /** cutex Management v2 default port on every host. */
 export const DEFAULT_REMOTE_PORT = 24270;
 export const DEFAULT_CUTEX_PATH = "cutex";
@@ -354,7 +355,7 @@ export interface HostsState {
   groups: HostGroup[];
   /** The focus host's tunnel (= its `conn.tunnel`); null for the local host. */
   tunnel: TunnelView | null;
-  /** Linux without a keyring: safeStorage falls back to a weak obfuscation. */
+  /** Linux without an available system keyring for host tokens. */
   weakSecretStorage: boolean;
 }
 
@@ -591,8 +592,12 @@ export function initialScope(file: HostsFile): ViewScope {
  * The focus host of a scope: the host itself; a group's first member; for every host, this machine
  * (RFC §6.2 refines this with the selected agent in P1).
  */
-export function focusHostOf(scope: ViewScope, file: Pick<HostsFile, "hosts" | "groups">): string {
-  const known = (id: string) => id === LOCAL_HOST_ID || file.hosts.some((h) => h.id === id);
+export function focusHostOf(
+  scope: ViewScope,
+  file: Pick<HostsFile, "hosts" | "groups">,
+  hasSshHost = (id: string) => file.hosts.some((host) => host.id === id),
+): string {
+  const known = (id: string) => id === LOCAL_HOST_ID || hasSshHost(id);
   if (scope.kind === "host") return known(scope.id) ? scope.id : LOCAL_HOST_ID;
   if (scope.kind === "group") return file.groups.find((g) => g.id === scope.id)?.hosts.find(known) ?? LOCAL_HOST_ID;
   return LOCAL_HOST_ID;
@@ -871,13 +876,27 @@ export function isValidTokenId(id: unknown): id is string {
  * Where to look when the configured cutex path fails with "command not found": non-interactive ssh
  * commands get a minimal PATH, so a cutex that a login shell finds (profile-added dirs such as
  * a Linux host's ~/Resources/Shortcuts) is not found. In order; labels are shown as "tried".
- * `{name}` is the configured command name. The last one is a Windows host (OpenSSH Server runs
- * commands in cmd.exe or PowerShell, never a POSIX sh): the managed install's `bin` (`cutex service
- * install`), probed by `cutexWindowsDiscoveryCommand` when the POSIX probe found nothing.
+ * `{name}` is the configured command name. A managed install (`service install`) is looked for under
+ * TethysUNE Core's install base first (0.3.0 and later: `tethys-une-core`, backend `upgrade/layout.rs`
+ * `candidate_base`), then under the base of an install from before 0.3.0 (`cutex`): on Linux and macOS
+ * its CLI entries in ~/.local/bin, then the release's main program in `<base>/current` under `$XDG_DATA_HOME`
+ * (absolute) or ~/.local/share (the entries are skipped when ~/.local/bin is a symlink or a name is taken). From
+ * 0.3.2 that program is `tethys-une-core` (backend `upgrade/program_pair.rs`, FIRST_RENAMED), before it `cutex`;
+ * Windows keeps `bin\\cutex.exe` next to the renamed one. The last two are a Windows
+ * host (OpenSSH Server runs commands in cmd.exe or PowerShell, never a POSIX sh): the install's fixed
+ * `bin`, probed one after the other by `cutexWindowsDiscoveryCommands` when the POSIX probe found nothing.
  */
-export const CUTEX_CANDIDATES = ["{configured}", "$SHELL -lc 'command -v {name}'", "bash -lc 'command -v {name}'", "~/Resources/Shortcuts/cutex", "~/.local/bin/cutex", "~/.cargo/bin/cutex", "%LOCALAPPDATA%\\cutex\\bin\\cutex.exe"] as const;
-/** Index of the Windows candidate in `CUTEX_CANDIDATES`. */
-const WINDOWS_CANDIDATE = 6;
+/** The data directory label of the install-base candidates; the script reports another one it used (`data <path>`). */
+const DEFAULT_DATA = "~/.local/share";
+export const CUTEX_CANDIDATES = [
+  "{configured}", "$SHELL -lc 'command -v {name}'", "bash -lc 'command -v {name}'", "~/Resources/Shortcuts/cutex",
+  "~/.local/bin/cutex", "~/.local/bin/tethys-une-core",
+  `${DEFAULT_DATA}/tethys-une-core/current/tethys-une-core`, `${DEFAULT_DATA}/tethys-une-core/current/cutex`,
+  `${DEFAULT_DATA}/cutex/current/tethys-une-core`, `${DEFAULT_DATA}/cutex/current/cutex`,
+  "~/.cargo/bin/cutex", "%LOCALAPPDATA%\\tethys-une-core\\bin\\cutex.exe", "%LOCALAPPDATA%\\cutex\\bin\\cutex.exe",
+] as const;
+/** Indexes of the Windows candidates in `CUTEX_CANDIDATES`, in probe order (0.3.0 install base, then the older one). */
+const WINDOWS_CANDIDATES = [11, 12] as const;
 
 /** Display labels of `CUTEX_CANDIDATES` for this configured path. */
 export function cutexCandidateLabels(configured: string): string[] {
@@ -903,21 +922,31 @@ export function cutexDiscoveryCommand(configured: string): string {
     `if command -v bash >/dev/null 2>&1; then look 2 "$(bash -lc "command -v ${name}" 2>/dev/null </dev/null | tail -n 1)"; fi`,
     `check 3 "$HOME/Resources/Shortcuts/cutex"`,
     `check 4 "$HOME/.local/bin/cutex"`,
-    `check 5 "$HOME/.cargo/bin/cutex"`,
+    `check 5 "$HOME/.local/bin/tethys-une-core"`,
+    // The backend takes $XDG_DATA_HOME only when it is absolute.
+    `data="\${XDG_DATA_HOME:-}"; case "$data" in /*) printf "data %s\\n" "$data";; *) data="$HOME/.local/share";; esac`,
+    `check 6 "$data/tethys-une-core/current/tethys-une-core"`,
+    `check 7 "$data/tethys-une-core/current/cutex"`,
+    `check 8 "$data/cutex/current/tethys-une-core"`,
+    `check 9 "$data/cutex/current/cutex"`,
+    `check 10 "$HOME/.cargo/bin/cutex"`,
     "exit 3",
   ].join("\n");
   return `sh -c '${script}'`;
 }
 
 /**
- * The Windows probe (one ssh round trip): prints `found 6 <path>` when the managed install's
- * `%LOCALAPPDATA%\\cutex\\bin\\cutex.exe` exists. Written for cmd.exe (OpenSSH Server's default shell)
- * and started through `cmd /d /c`, so it runs the same when the server's DefaultShell is PowerShell
- * (no parentheses, `&` or `$` that PowerShell would read). Fixed text: nothing user-supplied.
+ * The Windows probes, one ssh round trip each, in order until one answers: each prints `found <i> <path>` when
+ * that install's `bin\\cutex.exe` exists (0.3.0's `%LOCALAPPDATA%\\tethys-une-core`, then an older
+ * `%LOCALAPPDATA%\\cutex`). Written for cmd.exe (OpenSSH Server's default shell) and started through
+ * `cmd /d /c`, so they run the same when the server's DefaultShell is PowerShell (no parentheses, `&` or `$` that
+ * PowerShell would read, hence one probe per command). Fixed text: nothing user-supplied.
  */
-export function cutexWindowsDiscoveryCommand(): string {
-  const path = "%LOCALAPPDATA%\\cutex\\bin\\cutex.exe";
-  return `cmd /d /c if exist "${path}" echo found ${WINDOWS_CANDIDATE} ${path}`;
+export function cutexWindowsDiscoveryCommands(): { command: string; candidate: number }[] {
+  return WINDOWS_CANDIDATES.map((candidate) => {
+    const path = CUTEX_CANDIDATES[candidate];
+    return { command: `cmd /d /c if exist "${path}" echo found ${candidate} ${path}`, candidate };
+  });
 }
 
 /** What the discovery script reported: the first hit (absolute path) and the labels it tried. */
@@ -925,10 +954,15 @@ export function parseCutexDiscovery(stdout: string, configured: string): { path:
   const labels = cutexCandidateLabels(configured);
   const tried: string[] = [];
   let path: string | null = null;
+  let data: string | null = null;
   for (const line of stdout.split(/\r?\n/)) {
+    // An absolute $XDG_DATA_HOME on the host: the install-base labels name the directory actually looked in.
+    const d = /^data (\/.*)$/.exec(line.trim());
+    if (d) data = d[1]!;
     const m = /^(try|found) (\d+)(?: (\/.*|[A-Za-z]:\\.*))?$/.exec(line.trim());
     if (!m) continue;
-    const label = labels[Number(m[2])];
+    const base = labels[Number(m[2])];
+    const label = base && data && base.startsWith(`${DEFAULT_DATA}/`) ? data + base.slice(DEFAULT_DATA.length) : base;
     if (!label) continue;
     if (m[1] === "try" && !tried.includes(label)) tried.push(label);
     if (m[1] === "found" && m[3] && isValidCutexPath(m[3])) {
@@ -973,11 +1007,12 @@ export async function issueTokenFindingCutex(
     const r = await run(cutexDiscoveryCommand(cutexPath));
     const parsed = parseCutexDiscovery(r.stdout, cutexPath);
     found = { path: parsed.path, tried: parsed.tried.length ? parsed.tried : found.tried };
-    if (!parsed.path) {
-      // A Windows host: OpenSSH Server has no sh (or Git's sh, which does not see the managed install).
-      // On a POSIX host `cmd` is simply not found.
-      const w = await run(cutexWindowsDiscoveryCommand());
-      found = { path: parseCutexDiscovery(w.stdout, cutexPath).path, tried: [...found.tried, cutexCandidateLabels(cutexPath)[WINDOWS_CANDIDATE]!] };
+    // A Windows host: OpenSSH Server has no sh (or Git's sh, which does not see the managed install).
+    // On a POSIX host `cmd` is simply not found.
+    for (const probe of parsed.path ? [] : cutexWindowsDiscoveryCommands()) {
+      const w = await run(probe.command);
+      found = { path: parseCutexDiscovery(w.stdout, cutexPath).path, tried: [...found.tried, cutexCandidateLabels(cutexPath)[probe.candidate]!] };
+      if (found.path) break;
     }
   } catch {
     // ssh failed now: report the original not-found (and what was tried so far)

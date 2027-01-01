@@ -82,7 +82,8 @@ describe("the project creation card", () => {
     const edit = div.querySelector('[data-pa-create-row="name"]')!.nextElementSibling!.querySelector("button")!;
     await act(async () => edit.click());
     await act(async () => type(div.querySelector('[data-pa-create-row="name"] input') as HTMLInputElement, " "));
-    expect(button("paCreate.approveEdited").disabled).toBe(true);
+    expect(button("paCreate.approveEdited").getAttribute("aria-disabled")).toBe("true");
+    expect(button("paCreate.approveEdited").getAttribute("data-disabled-reason")).toBe("paCreate.reason.name");
   });
 
   it("removes the proposed first task with null, and can restore it", async () => {

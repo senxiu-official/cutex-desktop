@@ -118,15 +118,23 @@ export function pickReason(pick: ProfilePick, t: T): string {
   return t(pick.rule === "all_near_wall_soonest_reset" ? "autoPick.reason.nearWall" : "autoPick.reason.wall", vars);
 }
 
-/** One line per candidate and per excluded profile (the ⓘ details). */
-export function pickDetails(pick: ProfilePick, t: T): string[] {
+/** Exclusions a missing / expired Claude access token can cause (the pick does not say which; lib/claudeTokenHint knows). */
+export const QUOTA_EXCLUSIONS: ReadonlySet<string> = new Set(["quota_stale", "quota_read_failed"]);
+
+/**
+ * One line per candidate and per excluded profile (the ⓘ details). `tokenHint(profile)`: the access-token explanation of
+ * an excluded Claude profile (owner 2026-12-17), on the line after its exclusion.
+ */
+export function pickDetails(pick: ProfilePick, t: T, tokenHint?: (profile: string) => string | null): string[] {
   const reasonKey = (reason: string) => `autoPick.excluded.${reason}` as MessageKey;
   return [
     ...pick.candidates.map((c) => t("autoPick.detail.candidate", { name: c.profile, hours: c.hours >= 24 ? "24+" : c.hours.toFixed(1), window: c.bindingWindow ?? "—", percent: Math.round(c.remainingPercent ?? 0), agents: c.activeAgents })),
     ...pick.excluded.map((e) => {
       const key = reasonKey(e.reason);
       const why = t(key);
-      return t("autoPick.detail.excluded", { name: e.profile, reason: why === key ? e.reason : why });
-    }),
+      const line = t("autoPick.detail.excluded", { name: e.profile, reason: why === key ? e.reason : why });
+      const hint = QUOTA_EXCLUSIONS.has(e.reason) ? tokenHint?.(e.profile) : null;
+      return hint ? [line, hint] : [line];
+    }).flat(),
   ];
 }

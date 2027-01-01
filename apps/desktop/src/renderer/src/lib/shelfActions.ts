@@ -15,8 +15,14 @@ export interface ShelfAction {
   id: string;
   titleKey: MessageKey;
   Icon: ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" }>;
-  /** The empty Shelf's section, as `side.component` launchers declare it. */
-  category: "content" | "tool";
+  /** The empty Shelf's section, as `side.component` launchers declare it; "page" = among the 页面 tiles. */
+  category: "content" | "tool" | "page";
+  /**
+   * Launcher kinds this tile stands in for (owner 2026-12-04, trimming the empty Shelf): while the action shows they are
+   * left out of the launchers (e.g. 项目 opens the 项目页, so the projects list's page tile goes; the list stays reachable
+   * from the 项目页's picker and ⌘K).
+   */
+  replaces?: readonly string[];
   /** Among the section's launchers (`launcher.order`). */
   order: number;
   /** False = no tile now (e.g. this desktop has no WhatsApp watcher). Read when the launch page draws. */

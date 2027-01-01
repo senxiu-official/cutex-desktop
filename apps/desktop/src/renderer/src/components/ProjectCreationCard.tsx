@@ -4,7 +4,8 @@
 // or with the edits (the approve body carries only what changed, bound to the card's digest: lib/paProjectCreation).
 // The Director's name and runtime are cutex's (generated / from the Profile): shown, not edited.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { FolderOpen, FolderPlus, Pencil, RotateCcw } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { FolderPlus } from "lucide-react";
 import type { ApprovalDecision, ApprovalRecord, CatalogModel, ProfileItem } from "../../../shared/ipc";
 import type { PaWorkspaceChoice } from "../../../shared/personalAssistants";
 import { PA_FIRST_TASK_MAX_BYTES } from "../../../shared/personalAssistants";
@@ -21,10 +22,14 @@ import { formatAbsolute, formatWhen, useClock } from "../lib/time";
 import { usePa } from "../lib/personalAssistantStore";
 import { noteCreationApproved } from "../lib/paCreationApproved";
 import { Button, InfoTip, Segmented, Select } from "./settings/Form";
+import { rawIdTitle, useModelName } from "../lib/modelDisplay";
 import { ModelPicker } from "./ModelPicker";
 import { EffortPicker } from "./ConversationModelControls";
 import { Who } from "./Parties";
 import { Tag } from "./Tag";
+import { InfoMark } from "./InfoMark";
+import { ReasonButton } from "./ReasonButton";
+import { btn } from "./Button";
 
 type Row = "name" | "folder" | "director" | "task";
 const FIELD = "min-w-0 w-full rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent";
@@ -75,6 +80,9 @@ function CreationCardView({ card, record, hostId, variant, stale, mark }: { card
   const emptyName = !draft.name.trim();
   const emptyFolder = draft.workspace.kind === "existing" ? !draft.workspace.path : !draft.workspace.directoryName.trim();
   const blocked = stale || !!busy || card.state !== "pending";
+  // Why 拒绝 / 批准 cannot act now (ReasonButton, docs/ui/button.md): said on the button, never a silent grey.
+  const closedReason = stale ? t("approvals.staleReason") : card.state !== "pending" ? t("approvals.alreadyDecided") : null;
+  const approveReason = closedReason ?? (emptyName ? t("paCreate.reason.name") : emptyFolder ? t("paCreate.reason.folder") : tooLong ? t("paCreate.reason.firstTask") : null);
   const assistant = usePa((s) => s.byHost[hostId]?.assistants.find((a) => a.id === card.assistantId) ?? null);
   const toggle = (row: Row) => setOpen((cur) => { const next = new Set(cur); if (next.has(row)) next.delete(row); else next.add(row); return next; });
   const patch = (p: Partial<CreationDraft>) => setDraft((d) => ({ ...d, ...p }));
@@ -112,10 +120,12 @@ function CreationCardView({ card, record, hostId, variant, stale, mark }: { card
   const profileChanged = draft.profile !== p.director.profile;
 
   return (
-    <section data-pa-create-card={variant} data-approval-card={variant === "page" ? "page" : variant === "inline" ? "inline" : undefined} className={variant === "inline" ? `pr-5 ${stale ? "opacity-60" : ""}` : `rounded-xl border border-border bg-surface px-4 py-3 ${variant === "page" ? "mb-3" : ""} ${stale ? "opacity-60" : ""}`}>
+    <section data-pa-create-card={variant} data-approval-card={variant === "page" ? "page" : variant === "inline" ? "inline" : undefined} data-approval-stale={stale ? "" : undefined} className={variant === "inline" ? "pr-5" : `rounded-xl border border-border bg-surface px-4 py-3 ${variant === "page" ? "mb-3" : ""}`}>
       <div className="flex min-w-0 items-center gap-2">
         {mark}
         <Tag tone="attention" fit><FolderPlus size={12} strokeWidth={1.75} className="mr-1 inline-block align-[-2px]" />{t("paCreate.kind")}</Tag>
+        {/* A stale host says so here and on each action, like the other cards on 审批 (audit P1-8). */}
+        {stale && <span className="flex shrink-0 items-center gap-1" data-card-stale=""><Tag tone="attention">{t("approvals.stale")}</Tag><InfoMark text={t("approvals.staleHint")} /></span>}
         <span className="min-w-0 truncate text-xs text-muted">
           <Who id={record.requesterCutexSessionId} name={record.requesterName ?? null} label={assistant?.config.name ?? null} hostId={hostId} quiet />
         </span>
@@ -148,7 +158,7 @@ function CreationCardView({ card, record, hostId, variant, stale, mark }: { card
               ) : (
                 <div className="flex min-w-0 items-center gap-1.5">
                   <input aria-label={t("paCreate.folder.path")} value={draft.workspace.path} onChange={(e) => patch({ workspace: { kind: "existing", path: e.target.value } })} className={`${FIELD} font-mono`} />
-                  <Button onClick={() => void pickFolder()} title={t("paCreate.folder.pickHint")}><FolderOpen size={12} className="mr-1 inline-block align-[-2px]" />{t("paCreate.folder.pick")}</Button>
+                  <Button onClick={() => void pickFolder()} title={t("paCreate.folder.pickHint")}><Icon name="folderOpen" size="xs" className="mr-1 inline-block align-[-2px]" />{t("paCreate.folder.pick")}</Button>
                 </div>
               )}
               {assistant?.projectCreation && assistant.projectCreation.allowedWorkspaceRoots.length > 0 && (
@@ -188,13 +198,13 @@ function CreationCardView({ card, record, hostId, variant, stale, mark }: { card
         <input value={note} disabled={blocked} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder={t("paCreate.note")} className="min-w-0 flex-1 basis-40 rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent" />
         {changed && (
           <button type="button" disabled={blocked} onClick={() => { setDraft(draftOf(card)); setOpen(new Set()); }} className="flex shrink-0 items-center gap-1 rounded px-1 text-xs text-muted hover:text-foreground disabled:opacity-50" data-pa-create-reset="">
-            <RotateCcw size={12} />{t("paCreate.reset")}
+            <Icon name="retry" size="xs" />{t("paCreate.reset")}
           </button>
         )}
-        <Button disabled={blocked} onClick={(e) => void run("deny", e)}>{t("paCreate.deny")}</Button>
-        <Button primary disabled={blocked || tooLong || emptyName || emptyFolder} onClick={(e) => void run("approve", e)} title={t(changed ? "paCreate.approveEditedHint" : "paCreate.approveHint")}>
+        <ReasonButton className={btn({ size: "sm" })} reason={closedReason} disabled={!!busy} onClick={(e) => void run("deny", e)}>{t("paCreate.deny")}</ReasonButton>
+        <ReasonButton className={btn({ variant: "primary", size: "sm" })} reason={approveReason} disabled={!!busy} onClick={(e) => void run("approve", e)} title={t(changed ? "paCreate.approveEditedHint" : "paCreate.approveHint")}>
           {t(changed ? "paCreate.approveEdited" : "paCreate.approve")}
-        </Button>
+        </ReasonButton>
       </div>
       {/* One reserved line: an error appearing never moves the next card. */}
       <p className="mt-1 min-h-4 text-xs text-danger break-words" data-pa-create-error="">{error}</p>
@@ -214,7 +224,7 @@ function Field({ label, row, open, changed, disabled, onToggle, value, editor }:
       <dd className="min-w-0" data-pa-create-row={row}>{open ? editor : value}</dd>
       <dd className="pt-0.5">
         <button type="button" disabled={disabled} onClick={() => onToggle(row)} aria-expanded={open} title={t(open ? "paCreate.done" : "paCreate.edit")} className="flex items-center gap-0.5 rounded px-1 text-accent hover:underline disabled:opacity-40">
-          {open ? t("paCreate.done") : <><Pencil size={11} />{t("paCreate.edit")}</>}
+          {open ? t("paCreate.done") : <><Icon name="edit" size="xs" />{t("paCreate.edit")}</>}
         </button>
       </dd>
     </>
@@ -225,7 +235,9 @@ function DirectorLine({ draft, card }: { draft: CreationDraft; card: CreationCar
   const { t } = useI18n();
   const p = card.proposal.director;
   const changed = draft.profile !== p.profile;
-  const model = draft.model ?? (changed ? t("paCreate.director.profileDefault") : p.model);
+  const modelName = useModelName();
+  const id = draft.model ?? (changed ? null : p.model);
+  const model = id ? modelName(id, null, draft.profile) : t("paCreate.director.profileDefault");
   const reasoning = draft.reasoning ?? (changed ? null : p.reasoning);
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
@@ -233,7 +245,7 @@ function DirectorLine({ draft, card }: { draft: CreationDraft; card: CreationCar
       <span className="text-subtle">·</span>
       <span>{draft.profile}</span>
       <span className="text-subtle">·</span>
-      <span className="font-mono">{model}</span>
+      <span className="font-mono" title={rawIdTitle(id, model)}>{model}</span>
       {reasoning && <><span className="text-subtle">·</span><span>{reasoning}</span></>}
       <Tag>{changed ? t("paCreate.director.runtimeFollows") : t(runtimeKey(p.runtime))}</Tag>
     </span>
@@ -245,6 +257,8 @@ function DirectorEditor({ hostId, draft, onChange }: { hostId: string; draft: Cr
   const profiles = useProfiles(hostId);
   const models = useProfileModels(hostId, draft.profile, true);
   const row = models?.find((m) => m.id === draft.model) ?? null;
+  const modelName = useModelName();
+  const shown = row?.entryDisplayName || modelName(draft.model, row?.displayName, draft.profile);
   const items = (models ?? []).map((m) => ({ model: m.id, displayName: m.entryDisplayName || m.displayName || m.id, description: "", hidden: rowHidden(m) }));
   const options = (profiles ?? []).map((p) => ({ value: p.name, label: p.name }));
   if (!options.some((o) => o.value === draft.profile)) options.unshift({ value: draft.profile, label: draft.profile });
@@ -254,7 +268,7 @@ function DirectorEditor({ hostId, draft, onChange }: { hostId: string; draft: Cr
       <TargetHostContext.Provider value={hostId}>
         <ModelPicker profile={draft.profile} models={items} current={draft.model} label={t("paCreate.director.model")}
           note={models === null ? t("paCreate.director.loadingModels") : undefined}
-          trigger={<span className="font-mono text-xs">{draft.model ?? t("paCreate.director.profileDefault")}</span>}
+          trigger={<span className="font-mono text-xs" title={rawIdTitle(draft.model, shown)}>{shown || t("paCreate.director.profileDefault")}</span>}
           onOpen={() => {}} onSelect={(model) => onChange({ model, reasoning: null })} />
         <EffortPicker effort={draft.reasoning ?? row?.defaultReasoningEffort ?? null} efforts={row?.supportedReasoningEfforts ?? []}
           empty={t(draft.model ? "paCreate.director.noEfforts" : "paCreate.director.pickModelFirst")} onChange={(reasoning) => onChange({ reasoning })} />

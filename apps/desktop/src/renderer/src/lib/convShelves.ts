@@ -11,7 +11,7 @@
 // conversation's own Shelf, and puts them into the next one's (`mergeShared`), whose page in view / collapsed
 // state come back as they were (`ShelfMeta`). Ids stay unique across all conversations of a scope (one id
 // counter, `seq`), so a shared page never clashes with a page of the conversation it moves into. Pure.
-import { emptyLayout, findPage, removePage, restoreRemoved, shelvesOf, withShelves, type RemovedShelfPart, type Shelf, type SideCard, type SideInstance, type SideLayout, type SidePage } from "./sideLayout";
+import { emptyLayout, findPage, removePage, restoreRemoved, shelvesOf, withShelves, zoneOrder, type RemovedShelfPart, type Shelf, type SideCard, type SideInstance, type SideLayout, type SidePage } from "./sideLayout";
 
 /** A conversation's key (host + session; the same session id on two hosts is two agents). */
 export const convKey = (hostId: string, sessionId: string): string => `${hostId}|${sessionId}`;
@@ -130,8 +130,27 @@ export function mergeShared(own: SideLayout, shared: SideLayout, meta: ShelfMeta
     const taken = ids(base, false);
     if ([...ids(shared, false)].some((id) => taken.has(id))) src = renumber(shared, base.seq).layout;
     base = { ...base, seq: Math.max(base.seq, maxSeq(src)) };
-    const { parts } = takePages(src, sharedPages(src).map((p) => p.id));
+    const order = sharedPages(src).map((p) => p.id);
+    const { parts } = takePages(src, order);
     base = putParts(base, parts);
+    // 公共区 (owner 2026-12-05): its pages after the conversation's own, in their own order — switching
+    // conversations never moves them (they used to come back at their old index among the own pages).
+    // Pages already in the 公共区 of `own` (a migration folding hosts together) stay first.
+    const before = own.pages.filter((p) => p.shared).map((p) => p.id);
+    const rank = new Map([...before.map((id, k) => [id, k - before.length] as const), ...order.map((id, k) => [id, k] as const)]);
+    base = zoneOrder(base);
+    const mine = base.pages.filter((p) => !p.shared);
+    const pub = base.pages.filter((p) => p.shared).sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
+    // One fixed page per home (as sanitizeLayout keeps it): a later page with a home already taken (the
+    // migration's second host's 「我的浏览器」) is an ordinary 公共区 page.
+    const homes = new Set<string>();
+    const unique = [...mine, ...pub].map((p) => {
+      if (!p.fixedHome) return p;
+      if (!homes.has(p.fixedHome)) return homes.add(p.fixedHome), p;
+      const { fixedHome: _taken, ...rest } = p;
+      return rest;
+    });
+    base = { ...base, pages: unique };
   }
   return applyMeta(base, meta, own);
 }

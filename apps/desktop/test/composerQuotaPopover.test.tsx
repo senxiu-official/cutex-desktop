@@ -40,6 +40,11 @@ const openPopover = async () => {
   const trigger = [...host.querySelectorAll<HTMLElement>("button")].find((b) => (b.dataset.tip ?? "").includes("composer.quota.title"))!;
   await act(async () => void trigger.click());
 };
+/** The display settings sit behind 设置 (owner 2026-12-18: 「设置早就该隐藏了」), not on the popover's face. */
+const openSettings = async () => {
+  expect(document.querySelector("[data-popover] [data-quota-ring-toggle]")).toBeNull();
+  await act(async () => void document.querySelector<HTMLElement>("[data-popover] [data-quota-settings-open]")!.click());
+};
 
 beforeEach(() => {
   loadQuota.mockReset().mockResolvedValue(undefined);
@@ -70,7 +75,7 @@ describe("composer quota popover", () => {
       await openPopover();
       const popover = document.querySelector("[data-popover]");
       expect(popover).not.toBeNull();
-      expect(popover!.querySelectorAll("[data-quota-ring-toggle]")).toHaveLength(3);
+      expect(popover!.querySelectorAll("[data-quota-row]")).toHaveLength(3);
       expect(loadQuota).toHaveBeenCalledExactlyOnceWith("claude");
       const originalArc = chipRings()[0]!.querySelector("[stroke-dasharray]")!.getAttribute("stroke-dasharray");
 
@@ -107,7 +112,7 @@ describe("composer quota popover", () => {
     await render();
     const trigger = host.querySelector("button");
     await openPopover();
-    expect(document.querySelector("[data-quota-ring-toggle]")).not.toBeNull();
+    expect(document.querySelector("[data-quota-row]")).not.toBeNull();
     await act(async () => {
       if (action === "outside click") document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -143,19 +148,24 @@ describe("composer quota popover", () => {
     expect(weekly.dataset.tip).toContain("Claude · Fable 7d");
   });
 
-  it("one row per gauge with its own ring / countdown switches; the old global switch is gone", async () => {
+  it("one row per gauge with its own ring / countdown switches (behind 设置); the old global switch is gone", async () => {
     await render();
     await openPopover();
+    await openSettings();
     const rows = [...document.querySelectorAll<HTMLElement>("[data-quota-ring-toggle]")];
     expect(rows.map((b) => b.dataset.quotaRingToggle)).toEqual(["claude-0", "claude-1", "claude-2"]);
     expect([...document.querySelectorAll<HTMLElement>("[data-quota-reset-toggle]")]).toHaveLength(3);
     expect(document.querySelector("[data-popover]")!.textContent).not.toContain("composer.quota.showReset");
-    expect([...document.querySelectorAll("input[type=checkbox]")].some((i) => i.closest("label")?.textContent?.includes("composer.quota.merge"))).toBe(true);
+    expect(document.querySelector('[data-quota-merge-toggle][role="switch"]')).not.toBeNull();
+    // 返回 brings the quota back.
+    await act(async () => void document.querySelector<HTMLElement>("[data-quota-settings-back]")!.click());
+    expect(document.querySelectorAll("[data-popover] [data-quota-row]")).toHaveLength(3);
   });
 
   it("turning a gauge's ring off hides it (remembered by name, all Profiles)", async () => {
     await render();
     await openPopover();
+    await openSettings();
     await act(async () => void document.querySelector<HTMLElement>('[data-quota-ring-toggle="claude-0"]')!.click());
     expect(chipRings().map((r) => r.dataset.quotaRing)).toEqual(["claude-1"]);
     expect(getUiPrefs().quotaGauges["Claude 5h"]).toEqual({ ring: false });
@@ -177,9 +187,36 @@ describe("composer quota popover", () => {
     await render();
     expect(countdowns()).toHaveLength(0);
     await openPopover();
+    await openSettings();
     await act(async () => void document.querySelector<HTMLElement>('[data-quota-reset-toggle="claude-1"]')!.click());
     expect(countdowns()).toHaveLength(1); // the merged ring's one countdown (a member said yes)
     expect(getUiPrefs().quotaGauges["Claude 7d"]).toEqual({ reset: true });
+  });
+
+  // Owner 2026-12-12 (DESIGN.md): every window bar carries the even-pace triangle and short ticks cutting the window into
+  // its units (5h: 6, 7d: 8). Owner 2026-12-18, picking direction A: 「别把刻度线又删掉了」 — the redesign must keep both.
+  it("every window bar in the popover keeps the even-pace triangle and the window ticks", async () => {
+    await render();
+    await openPopover();
+    const rows = [...document.querySelectorAll<HTMLElement>("[data-popover] [data-quota-row]")];
+    expect(rows.map((r) => r.dataset.quotaRow)).toEqual(["claude-0", "claude-1", "claude-2"]);
+    const ticks = rows.map((r) => r.querySelector<HTMLElement>('[role="meter"] [data-quota-ticks]'));
+    expect(ticks.map((t) => t?.querySelectorAll("[data-quota-tick]").length)).toEqual([6, 8, 8]);
+    for (const r of rows) expect(r.querySelector('[role="meter"] [data-quota-even-pace]')).not.toBeNull();
+    // …and readable on the quiet bar in dark too (review dc9763c7c P3: at 45 % the inner ticks were 1.4:1 on #2c2c2e).
+    for (const t of ticks) for (const tick of t!.querySelectorAll<HTMLElement>("[data-quota-tick]")) expect(tick.className).toMatch(/\bopacity-70\b/);
+  });
+
+  // Owner 2026-12-21: the bars have colour again (direction A's neutral grey is gone) — accent when nothing warns.
+  it("the popover's bars are coloured, never the neutral grey", async () => {
+    await render();
+    await openPopover();
+    const fills = [...document.querySelectorAll<HTMLElement>("[data-popover] [data-quota-row] [data-gauge-fill]")].map((f) => f.style.background);
+    expect(fills.length).toBeGreaterThan(0);
+    for (const fill of fills) {
+      expect(fill).not.toMatch(/color-mix\(in oklab, var\(--fg\)/);
+      expect(["var(--accent)", "var(--warn)", "var(--danger)"]).toContain(fill);
+    }
   });
 
   it("gauge names stay whole: the popover widens to its rows (capped), labels wrap instead of truncating", async () => {
@@ -194,12 +231,38 @@ describe("composer quota popover", () => {
     expect(popover.className).toMatch(/\bw-max\b/);
     expect(popover.className).toContain("max-w-[min(28rem,calc(100vw-2rem))]");
     expect(popover.className).not.toMatch(/(^|\s)w-72(\s|$)/);
+    // Popover's fitViewport writes an inline min / max width that beats these classes: the panel holds both bounds
+    // itself (review dc9763c7c P3: a long account or gauge name reached ~860 px).
+    const panel = popover.querySelector<HTMLElement>("[data-quota-panel]")!;
+    expect(panel.className).toContain("min-w-[min(344px,calc(100vw-40px))]");
+    expect(panel.className).toContain("max-w-[min(calc(28rem-0.5rem),calc(100vw-40px))]");
   });
 
-  it("the popover's bottom switch turns merging off", async () => {
+  it("the merged-reset caption sits above its first row with a gap, not over it (review dc9763c7c P2)", async () => {
     await render();
     await openPopover();
-    const merge = [...document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")].find((i) => i.closest("label")?.textContent?.includes("composer.quota.merge"))!;
+    const caption = document.querySelector<HTMLElement>("[data-popover] [data-quota-merged] [data-quota-merged-caption]")!;
+    expect(caption.className).toMatch(/(^|\s)mb-1(\s|$)/);
+    expect(caption.className).not.toMatch(/(^|\s)-m[by]?-/);
+    // The rows' own 12 px rhythm is a sibling layer, so it does not add to (or fight) the caption's gap.
+    expect(caption.parentElement!.className).not.toMatch(/\bspace-y-/);
+    expect(caption.nextElementSibling!.className).toMatch(/\bspace-y-3\b/);
+  });
+
+  it("an error code with no spaces wraps inside the row instead of widening the popover (review dc9763c7c P3)", async () => {
+    gauges = [{ ...gauges[0]!, error: "upstream_quota_endpoint_returned_unexpected_status_code_503_service_unavailable_retry_later" }, gauges[1]!, gauges[2]!];
+    await render();
+    await openPopover();
+    const error = document.querySelector<HTMLElement>('[data-popover] [data-quota-row="claude-0"] [data-quota-error]')!;
+    expect(error.textContent).toContain("upstream_quota_endpoint");
+    expect(error.className).toContain("[overflow-wrap:anywhere]");
+  });
+
+  it("the merge switch under 设置 turns merging off", async () => {
+    await render();
+    await openPopover();
+    await openSettings();
+    const merge = document.querySelector<HTMLElement>("[data-quota-merge-toggle]")!;
     await act(async () => void merge.click());
     expect(chipRings().map((r) => r.dataset.quotaRing)).toEqual(["claude-0", "claude-1", "claude-2"]);
     expect(chipRings()[1]!.dataset.merged).toBeUndefined();

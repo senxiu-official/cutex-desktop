@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import { familyOfModel, packFromFiles, parsePackManifest, portraitAvatarOf, portraitRefOf, safePackPath } from "../src/shared/portraitPacks";
 import {
   BUNDLED_PORTRAIT_PACKS,
+  availablePortraitPacks,
+  missingOfficialPortrait,
   fallenBack,
   familyMismatched,
   indexPacks,
@@ -25,6 +27,20 @@ import {
 } from "../src/renderer/src/lib/portraitPacks";
 
 const MODELS = ["claude", "gpt", "deepseek", "kimi", "glm", "gemini"];
+
+it("starts without pictures, restores official themes by ID and keeps owner overrides first", () => {
+  const id = "kit-20261029";
+  const state = { packs: [], dir: "", skipped: 0 };
+  const empty = indexPacks(availablePortraitPacks([], state));
+  expect(pickForNewAgent(empty, [`${id}/great-ming`], "openai", "agent", new Set())).toBeNull();
+  expect(missingOfficialPortrait(empty, { pack: id, theme: "great-ming", stem: "gpt/02" })).toBe("great-ming");
+  const official = [{ id, ...parsePackManifest(manifest(["great-ming"], 1))! }];
+  const restored = availablePortraitPacks([], { ...state, official });
+  expect(restored[0]?.themes[0]?.pictures[0]?.source).toBe("user");
+  expect(pickForNewAgent(indexPacks(restored), [`${id}/great-ming`], "openai", "agent", new Set())).not.toBeNull();
+  const custom = { id, ...parsePackManifest(manifest(["custom"], 1))! };
+  expect(availablePortraitPacks([], { ...state, packs: [custom], official })[0]?.themes.map(theme => theme.id)).toEqual(["custom"]);
+});
 
 /** A pack like the generator writes: themes × 6 models × `variants`. */
 function manifest(themes: string[], variants = 4, models = MODELS) {

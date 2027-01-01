@@ -2,9 +2,9 @@
 // link chips), artifact details, immutable version contents / diffs. `cutex/artifact/published` and
 // `cutex/artifact/updated` invalidate what they touch (startArtifactSync), so open lists, tabs and
 // chips refresh live.
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { create } from "zustand";
-import { ARTIFACT_PUBLISHED_EVENT, ARTIFACT_RESOLVE_MAX, ARTIFACT_UPDATED_EVENT, type ArtifactContent, type ArtifactDetail, type ArtifactDiff, type ArtifactResolveItem } from "../../../../shared/artifactStore";
+import { ARTIFACT_PUBLISHED_EVENT, ARTIFACT_RESOLVE_MAX, ARTIFACT_UPDATED_EVENT, type ArtifactContent, type ArtifactDetail, type ArtifactDiff, type ArtifactNotifyReadersResult, type ArtifactRead, type ArtifactReadersPage, type ArtifactResolveItem } from "../../../../shared/artifactStore";
 import { bridge } from "../../bridge";
 import { services } from "../app";
 import type { ModuleContext } from "../slots";
@@ -189,4 +189,45 @@ export function startArtifactSync(ctx: ModuleContext): void {
     invalidateArtifact(hostId, typeof params?.artifactId === "string" ? params.artifactId : null);
   });
   ctx.signal.addEventListener("abort", () => off?.());
+}
+
+// ── readers (capability artifact-version-notices) ───────────────────────────────────────────────
+
+/** Pages of reads the 读者 tab reads at most (200 each, newest first). */
+const READER_PAGES = 5;
+
+/** All reads of an artifact up to READER_PAGES pages (null: the host has no reader route / log). */
+export async function loadReads(hostId: string, artifactId: string): Promise<{ reads: ArtifactRead[]; more: boolean } | null> {
+  const api = services.daemonFor(hostId);
+  const reads: ArtifactRead[] = [];
+  let cursor: number | null = null;
+  for (let page = 0; page < READER_PAGES; page++) {
+    const r: ArtifactReadersPage | null = await api.artifactStoreReaders(artifactId, cursor);
+    if (!r) return page ? { reads, more: false } : null;
+    reads.push(...r.readers);
+    cursor = r.nextCursor;
+    if (cursor === null) return { reads, more: false };
+  }
+  return { reads, more: true };
+}
+
+/** The reads of an artifact, re-read whenever its detail changes (undefined while loading, null: none / failed). */
+export function useReads(hostId: string | null, artifactId: string | null, enabled: boolean, detail: unknown): { reads: ArtifactRead[]; more: boolean } | null | undefined {
+  const [value, setValue] = useState<{ reads: ArtifactRead[]; more: boolean } | null | undefined>(undefined);
+  useEffect(() => {
+    if (!enabled || !hostId || !artifactId) return setValue(null);
+    let live = true;
+    loadReads(hostId, artifactId).then((r) => live && setValue(r), () => live && setValue(null));
+    return () => {
+      live = false;
+    };
+  }, [enabled, hostId, artifactId, detail]);
+  return value;
+}
+
+/** 「通知读过的人」 for `version`; the detail is re-read so its `notifiedAt` shows once cutex processed it. */
+export async function notifyReaders(hostId: string, artifactId: string, version: number): Promise<ArtifactNotifyReadersResult> {
+  const r = await services.daemonFor(hostId).artifactStoreNotifyReaders(artifactId, version);
+  if (r.ok) void loadDetail(hostId, artifactId);
+  return r;
 }

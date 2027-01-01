@@ -2,6 +2,7 @@
 // The detail's 「结束经过」 (cutex r295 terminal notices): one sequence — the failed attempt, then the closure with who and
 // why — a retry that has not started said apart, an unknown actor said as unknown, the requester's own stop muted;
 // nothing on an older host or for a normal answer.
+import { catalogText } from "./catalogText";
 import { act, createElement as h } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,10 +15,7 @@ import { parseTerminalNotice } from "../src/renderer/src/lib/delegationTerminal"
 import { resetEndingLoader } from "../src/renderer/src/lib/endingLoader";
 import { en } from "../src/renderer/src/i18n/en";
 
-vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "zh-CN", t: (key: keyof typeof zhCN, vars?: Record<string, string | number>) => {
-  const template = zhCN[key] ?? String(key);
-  return vars ? template.replace(/\{(\w+)\}/g, (_, name) => String(vars[name] ?? `{${name}}`)) : template;
-} }) }));
+vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ locale: "zh-CN", t: catalogText(zhCN, "zh-CN") }) }));
 vi.mock("../src/renderer/src/lib/delegationsView", () => ({ useAgentNames: () => (id: string) => ({ lead: "Lead", helper: "Helper" })[id] ?? id }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -86,8 +84,8 @@ describe("由 X beside a status word", () => {
   it("names the actor; the hover lists the sequence", async () => {
     const stop = parseTerminalNotice(notice("terminal@9", "2026-11-25T05:02:00Z", { closed: "stopped", actor: { kind: "system", component: "scheduler" }, reason: "Mika was archived" }))!;
     const text = await render(h(EndingBy, { notice: stop, targetName: "Helper" }));
-    expect(text).toBe("· 由 cutex 调度");
-    expect(host.querySelector("[data-delegation-ending-by]")?.getAttribute("title")).toContain("已停止 · 由 cutex 调度 · 第 2 次尝试 原因：Mika was archived");
+    expect(text).toBe("· 由 TethysUNE Core 调度");
+    expect(host.querySelector("[data-delegation-ending-by]")?.getAttribute("title")).toContain("已停止 · 由 TethysUNE Core 调度 · 第 2 次尝试 原因：Mika was archived");
   });
 });
 

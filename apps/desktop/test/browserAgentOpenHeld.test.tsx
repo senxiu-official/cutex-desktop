@@ -26,6 +26,7 @@ vi.mock("../src/renderer/src/store", () => ({
 import { browserCache } from "../src/renderer/src/modules/browser/browserCache";
 import { browserActivation } from "../src/renderer/src/modules/browser/activation";
 import { BrowserBody } from "../src/renderer/src/modules/browser/BrowserBody";
+import { useBrowserIdentities } from "../src/renderer/src/modules/browser/identities";
 import { BROWSER_TAB, SERVICE_TAB, type BrowserState } from "../src/renderer/src/modules/browser/browserState";
 import type { SideBodyProps } from "../src/renderer/src/modules/slots";
 
@@ -56,6 +57,37 @@ function agentOpenProps(kind: string, url: string, visible: boolean, keepMounted
 }
 
 describe("a held agent-open card", () => {
+  it.each(["[data-browser-front]", "[data-browser-background-picture]"])("%s preserves the shortened address without covering the front webview", async selector => {
+    useBrowserIdentities.setState({ supported: true });
+    const state: BrowserState = { url: "about:blank", title: "Choose an account", tabKey: TAB_KEY, carried: true };
+    const base = agentOpenProps(BROWSER_TAB, state.url, true, hold => hold);
+    const row = { hostId: "local", tabKey: TAB_KEY, guestId: "guest", pageGeneration: 1, status: "attached" as const,
+      pool: "owner" as const, url: state.url, title: state.title, loading: false, canGoBack: false, canGoForward: false };
+    fakes.hostApi.open.mockResolvedValueOnce({ tabKey: TAB_KEY, guestId: "guest", partition: "persist:browser-local", src: "", carrier: "background", pool: "owner" } as never);
+    fakes.hostApi.open.mockResolvedValueOnce({ tabKey: TAB_KEY, guestId: "guest", partition: "persist:browser-local", src: "about:blank#cutex-browser-attach=" + "a".repeat(64), pool: "owner" } as never);
+    const render = (next: BrowserState) => root.render(h(BrowserBody, { ...base, instance: { ...base.instance, state: next }, setState: render }));
+    const text = "https://login.example.test/select-account…";
+    const address = { kind: "shortened" as const, text };
+    act(() => { browserCache.update({ ...row, carrier: "background", address }); render(state); });
+    await flush();
+    expect(container.querySelector("[data-browser-new-tab]")).toBeNull();
+    const button = container.querySelector<HTMLElement>(selector)!;
+    expect(button.tagName).toBe("BUTTON");
+    act(() => button.click());
+    await flush();
+    act(() => { browserCache.update({ ...row, pageGeneration: 2, address }); });
+    await flush();
+    expect(container.querySelector("webview[data-browser-guest]")).not.toBeNull();
+    expect(container.querySelector("[data-browser-new-tab]")).toBeNull();
+    expect(container.querySelector<HTMLInputElement>("[data-browser-address-row] input")?.value).toBe(text);
+    act(() => container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(fakes.hostApi.navigate).not.toHaveBeenCalled();
+    act(() => { browserCache.update({ ...row, pageGeneration: 3, address: { kind: "blank" } }); });
+    await flush();
+    expect(container.querySelector("[data-browser-new-tab]")?.textContent).toContain("browser.newTab.topSites");
+    expect(fakes.hostApi.close).not.toHaveBeenCalled();
+    useBrowserIdentities.setState({ supported: false });
+  });
   it.each([
     ["web, off screen", BROWSER_TAB, "https://example.com/", false],
     ["cutex:service/, off screen", SERVICE_TAB, "cutex:service/demo-app/", false],

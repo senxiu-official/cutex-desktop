@@ -131,8 +131,8 @@ export function featureProfilePatchBody(input: unknown): FeatureProfilePatch {
 
 // 测试连接 (cutex feature-profile-test-v1, features.featureProfileTestV1): `POST /v2/feature-profiles/test` sends one
 // inference request (15 s) with a saved row (`{profileId}`, its stored key) or an unsaved draft (`{draft}`, the key
-// typed in the form; nothing is saved). HTTP 200 for every completed test; the result names an error class and a short
-// sanitized message, never provider text or the key. Hosts without the capability hide the button.
+// typed in the form; nothing is saved). HTTP 200 for every completed test. The desktop retains the error class for
+// localized display. Hosts without the capability hide the button.
 export const FEATURE_PROFILE_TEST_FEATURE = "feature-profile-test-v1";
 
 export const FEATURE_PROFILE_TEST_ERROR_CLASSES = ["auth", "modelNotFound", "quotaOrRateLimit", "network", "tls", "timeout", "badEndpoint", "other"] as const;
@@ -186,8 +186,8 @@ export function parseFeatureProfileTestResult(value: unknown): FeatureProfileTes
   let error: FeatureProfileTestResult["error"] = null;
   if (!v.ok || (e && typeof e === "object")) {
     const cls = typeof e?.class === "string" && (FEATURE_PROFILE_TEST_ERROR_CLASSES as readonly string[]).includes(e.class) ? (e.class as FeatureProfileTestErrorClass) : "other";
-    const message = typeof e?.message === "string" ? e.message.replace(/\s+/g, " ").trim().slice(0, 300) : "";
-    error = { class: cls, message };
+    // A compatible host may repeat draft or saved credentials in the provider's message.
+    error = { class: cls, message: "" };
   }
   return { ok: v.ok && !error, latencyMs: latency, model: v.ok && !error ? model : null, error };
 }

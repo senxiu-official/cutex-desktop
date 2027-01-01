@@ -1,6 +1,7 @@
-import { lstatSync, readdirSync, type Stats } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { randomBytes } from "node:crypto";
+import { lstatSync, mkdirSync, readdirSync, renameSync, type Stats } from "node:fs";
+import { lstat, readdir, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { browserIdentityPartition, DEFAULT_BROWSER_IDENTITY_ID, isBrowserIdentityId } from "../../../shared/browserIdentity";
 
 export function browserIdentityHostId(value: unknown): value is string {
@@ -25,6 +26,40 @@ export function diskEntry(path: string): Stats | undefined {
     return entry;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+const RETIRED = ".cutex-retired";
+
+/** Before opening sessions, detach a validated partition on the same filesystem. The renamed
+ * directory is itself the durable cleanup record, even if we exit before updating the side file. */
+export function retirePartition(sessionData: string, directory: string): void {
+  const root = join(sessionData, "Partitions");
+  if (dirname(directory) !== root) throw Error("browser_identity_storage_unavailable");
+  for (const path of [sessionData, root, directory]) {
+    const info = diskEntry(path);
+    if (!info) return;
+    if (!info.isDirectory()) throw Error("browser_identity_storage_unavailable");
+  }
+  const retired = join(root, RETIRED);
+  const info = diskEntry(retired);
+  if (!info) mkdirSync(retired, { mode: 0o700 });
+  else if (!info.isDirectory()) throw Error("browser_identity_storage_unavailable");
+  const target = join(retired, randomBytes(16).toString("hex"));
+  if (diskEntry(target)) throw Error("browser_identity_storage_unavailable");
+  renameSync(directory, target);
+}
+
+/** After window creation, drain one detached tree at a time. Never revisit a live partition path. */
+export async function drainRetiredPartitions(sessionData: string): Promise<void> {
+  const root = join(sessionData, "Partitions");
+  const retired = join(root, RETIRED);
+  for (const path of [sessionData, root, retired]) {
+    if (!(await lstat(path).catch(() => undefined))?.isDirectory()) return;
+  }
+  for (const entry of await readdir(retired, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !/^[a-f0-9]{32}$/.test(entry.name)) continue;
+    await rm(join(retired, entry.name), { recursive: true }).catch(() => { /* Retry next start. */ });
   }
 }
 

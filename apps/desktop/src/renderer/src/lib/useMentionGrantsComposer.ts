@@ -4,7 +4,7 @@
 // before — on a host without `mention-grants-v1`.
 import { createElement, useCallback, useEffect, useMemo, useState, type ClipboardEvent, type ReactNode } from "react";
 import { useApp, featuresOf, sidebarOf } from "../store";
-import { agentIndex } from "./agentLook";
+import { mentionSessionOn, mentionTargetHost } from "./mentionIdentity";
 import { hostApi } from "./hostLists";
 import { realAgentName, artifactLinkMarkdown, chipMarkdown, citedKeys, pastedLinks, standaloneLink, type PastedLink, draftKeyOf, type GrantSendPlan, type ComposerMentionToken, type AgentMentionCandidate, grantResourceKey, MENTION_GRANTS_FEATURE, type GrantAgent, type GrantResource } from "@cutex-desktop/cutex-client/mentions";
 import { addChip, clearDraftGrants, planGrantSend, pruneChips, setOffers, useMentionGrants } from "./mentionGrantStore";import { openGrantMenu } from "./mentionGrantMenu";
@@ -20,20 +20,19 @@ export function useMentionGrantsComposer({ hostId, sessionId, text }: { hostId: 
   const draft = draftKeyOf(hostId, sessionId);
   const recipient: GrantAgent = useMemo(() => ({ hostId, sessionId }), [hostId, sessionId]);
   const recipientName = useApp(s => {
-    const entry = agentIndex(s).get(sessionId);
-    return entry?.session.displayName || entry?.session.formalAgentName || sessionId;
+    const session = mentionSessionOn(s, hostId, sessionId);
+    return session?.displayName || session?.formalAgentName || sessionId;
   });
-  const hostOf = useCallback((id: string, linkHost: string | null): string | null => {
-    const state = useApp.getState();
-    const entry = agentIndex(state).get(id);
-    if (entry) return entry.hostId;
-    if (!linkHost) return hostId;
-    return state.hosts?.hosts.find(h => h.label === linkHost || h.id === linkHost)?.id ?? null;
-  }, [hostId]);
+  const hosts = useApp(state => state.hosts);
+  const snapshots = useApp(state => state.byHost);
+  const sidebar = useApp(state => state.sidebar);
+  const hostOf = useCallback((id: string, linkHost: string | null, instanceId?: string | null) =>
+    mentionTargetHost(useApp.getState(), hostId, id, linkHost, instanceId), [hostId]);
   // An artifact link stands for the host it was found on (lib/artifactOrigins), not always the conversation's.
   const origins = useArtifactOrigins(s => s.byId);
   const artifactHost = useCallback((artifactId: string) => artifactHostFor(artifactId, hostId), [hostId, origins]); // eslint-disable-line react-hooks/exhaustive-deps -- origins: re-key when a lookup lands
-  const cited = useMemo(() => (on ? citedKeys(text, hostOf, artifactHost) : new Set<string>()), [on, text, hostOf, artifactHost]);
+  const readCited = useCallback(() => citedKeys(text, hostOf, artifactHost), [text, hostOf, artifactHost]);
+  const cited = useMemo(() => on ? readCited() : new Set<string>(), [on, readCited, hosts, snapshots, sidebar]);
   // A chip deleted from the text takes its access with it.
   useEffect(() => { if (on) pruneChips(draft, cited); }, [on, draft, cited]);
   const offers = useMentionGrants(s => (on ? s.offers[draft] : undefined));
@@ -43,7 +42,7 @@ export function useMentionGrantsComposer({ hostId, sessionId, text }: { hostId: 
   }, [offers, text, draft]);
 
   const tokenKey = useCallback((token: ComposerMentionToken): string | null => {
-    if (token.kind === "agent") { const host = hostOf(token.id, token.host); return host ? grantResourceKey({ kind: "agent", agent: { hostId: host, sessionId: token.id } }) : null; }
+    if (token.kind === "agent") { const host = hostOf(token.id, token.host, token.instanceId); return host ? grantResourceKey({ kind: "agent", agent: { hostId: host, sessionId: token.id } }) : null; }
     if (token.kind === "artifact") return grantResourceKey({ kind: "artifact", hostId: artifactHost(token.artifactId), artifactId: token.artifactId, version: token.version });
     return null;
   }, [hostOf, artifactHost]);
@@ -58,10 +57,11 @@ export function useMentionGrantsComposer({ hostId, sessionId, text }: { hostId: 
   }, [on, tokenKey, draft, recipient, recipientName]);
 
   /** A picked agent: the chip carries read-only access (checked; existing reach makes it a plain reference). */
-  const pickedAgent = useCallback((agent: Pick<AgentMentionCandidate, "id" | "hostId" | "label">) => {
+  const pickedAgent = useCallback((agent: Pick<AgentMentionCandidate, "id" | "hostId" | "label" | "hostLabel" | "hostInstanceId">) => {
     if (!on || (agent.hostId === hostId && agent.id === sessionId)) return;
+    if (agent.hostId !== hostId && hostOf(agent.id, agent.hostLabel, agent.hostInstanceId) !== agent.hostId) return;
     addChip(draft, recipient, { kind: "agent", agent: { hostId: agent.hostId, sessionId: agent.id } }, agent.label);
-  }, [on, hostId, sessionId, draft, recipient]);
+  }, [on, hostId, sessionId, draft, recipient, hostOf]);
 
   /** A picked artifact: its pinned chip text, carrying read access to that version. */
   const pickedArtifact = useCallback((artifact: ArtifactCandidate): string => {
@@ -76,11 +76,11 @@ export function useMentionGrantsComposer({ hostId, sessionId, text }: { hostId: 
   const share = useCallback(async (link: PastedLink): Promise<string | null> => {
     if (link.kind === "agent") {
       const state = useApp.getState();
-      const entry = agentIndex(state).get(link.id);
-      const host = entry?.hostId ?? hostOf(link.id, link.host);
+      const host = mentionTargetHost(state, hostId, link.id, link.host, link.instanceId);
       if (!host) return null;
-      const label = entry ? (entry.session.displayName || realAgentName(entry.session)) : link.name ?? link.id;
-      const md = chipMarkdown(link, { agent: entry ? realAgentName(entry.session) || undefined : undefined, host: host === hostId ? null : state.hosts?.hosts.find(h => h.id === host)?.label ?? host });
+      const session = mentionSessionOn(state, host, link.id);
+      const label = session ? session.displayName || realAgentName(session) : link.name ?? link.id;
+      const md = chipMarkdown(link, { agent: session ? realAgentName(session) || undefined : undefined });
       if (md && !(host === hostId && link.id === sessionId)) addChip(draft, recipient, { kind: "agent", agent: { hostId: host, sessionId: link.id } }, label);
       return md;
     }
@@ -92,7 +92,7 @@ export function useMentionGrantsComposer({ hostId, sessionId, text }: { hostId: 
     const md = chipMarkdown(link, { artifact: name ?? undefined, version });
     if (md) addChip(draft, recipient, { kind: "artifact", hostId: located.hostId, artifactId: link.artifactId, version }, `${name ?? link.artifactId.slice(0, 11)} v${version}`);
     return md;
-  }, [hostOf, hostId, sessionId, draft, recipient]);
+  }, [hostId, sessionId, draft, recipient]);
 
   /**
    * The owner's paste: one canonical link on its own becomes a sharing chip (replacing the selection); a block with
@@ -104,14 +104,15 @@ export function useMentionGrantsComposer({ hostId, sessionId, text }: { hostId: 
     if (!plain) return false;
     const link = standaloneLink(plain);
     if (link) {
+      if (link.kind === "agent" && !hostOf(link.id, link.host, link.instanceId)) return false;
       e.preventDefault();
       void share(link).then(md => insert(md ? `${md} ` : plain));
       return true;
     }
-    const links = pastedLinks(plain);
+    const links = pastedLinks(plain).filter(item => item.kind !== "agent" || hostOf(item.id, item.host, item.instanceId));
     if (links.length) setOffers(draft, links.slice(0, 8));
     return false;
-  }, [on, share, draft]);
+  }, [on, share, draft, hostOf]);
 
   /** 「共享 X」 on an offered link: that occurrence becomes a chip. */
   const shareOffered = useCallback(async (link: PastedLink, current: () => string, apply: (next: string, caret: number) => void) => {
@@ -136,7 +137,8 @@ export function useMentionGrantsComposer({ hostId, sessionId, text }: { hostId: 
     return true;
   }, [on, tokenKey, draft]);
 
-  const plan = useCallback((): Promise<GrantSendPlan> => (on ? planGrantSend(draft, recipient, cited) : Promise.resolve({ kind: "none" })), [on, draft, recipient, cited]);
+  const plan = useCallback((): Promise<GrantSendPlan> => on
+    ? planGrantSend(draft, recipient, readCited(), readCited) : Promise.resolve({ kind: "none" }), [on, draft, recipient, readCited]);
   const hasChips = useMentionGrants(s => on && !!s.drafts[draft] && Object.keys(s.drafts[draft]!).length > 0);
   return { on, draft, recipient, recipientName, cited, offers: offers ?? [], chipExtra, pickedAgent, pickedArtifact, paste, shareOffered, menuAtCaret, plan, hasChips, clear: () => clearDraftGrants(draft) };
 }

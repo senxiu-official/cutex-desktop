@@ -5,6 +5,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { MODULE_API_VERSION } from "@cutex-desktop/plugin-sdk";
 import { readHostTable } from "../scripts/module-packs/build.mjs";
+import { HOST_SPECIFIER_RE, isPublicHostSpecifier } from "../src/shared/modulePacks";
 
 const exportsJson = JSON.parse(readFileSync(join(__dirname, "../../../packages/module-api/exports.json"), "utf8")) as { moduleApi: string; shared: string[]; entries: Record<string, string[]> };
 
@@ -29,6 +30,9 @@ describe("the host table", () => {
     const imports = { "@cutex-desktop/app/store": ["useApp"] };
     expect(checkHostImports(imports)).toEqual([]);
     expect(checkPublicHostImports(imports)).toEqual(["@cutex-desktop/app/store"]);
+    const failureHelper = { "@cutex-desktop/app/lib/uiFailure": ["uiFailure"] };
+    expect(checkHostImports(failureHelper)).toEqual([]);
+    expect(checkPublicHostImports(failureHelper)).toEqual(["@cutex-desktop/app/lib/uiFailure"]);
     expect(checkPublicHostImports({ react: ["useState"], "@cutex-desktop/module-api": ["defineModule"], "@cutex-desktop/module-api/ui": ["Page"] })).toEqual([]);
     expect(checkPublicHostImports({ "@cutex-desktop/module-api": ["nothingLikeThis"] })).toEqual(["@cutex-desktop/module-api#nothingLikeThis"]);
     expect(usesExperimentalApi({ "@cutex-desktop/module-api/experimental": ["daemonFor"] })).toBe(true);
@@ -43,6 +47,27 @@ describe("the host table", () => {
     expect(open.ui).toBe(services.ui);
     expect(open.agents).toBe(services.agents);
     expect(Object.isFrozen(stable)).toBe(true);
+  });
+
+  it("shares the three frozen API namespaces across both names", () => {
+    const { PUBLIC_HOST_MODULES, checkPublicHostImports, usesExperimentalApi } = packHost;
+    for (const suffix of ["", "/ui", "/experimental"]) {
+      const old = `@cutex-desktop/module-api${suffix}`;
+      const alias = `@tethysune/module-api${suffix}`;
+      expect(PUBLIC_HOST_MODULES[alias]).toBe(PUBLIC_HOST_MODULES[old]);
+      expect(Object.isFrozen(PUBLIC_HOST_MODULES[alias])).toBe(true);
+      expect(HOST_SPECIFIER_RE.test(alias)).toBe(true);
+      expect(isPublicHostSpecifier(alias)).toBe(true);
+      expect(checkPublicHostImports({ [alias]: ["*"] })).toEqual([]);
+    }
+    expect(usesExperimentalApi({ "@tethysune/module-api/experimental": ["daemonFor"] })).toBe(true);
+    expect(usesExperimentalApi({ "@tethysune/module-api": ["defineModule"] })).toBe(false);
+    expect(checkPublicHostImports({ "@tethysune/module-api": ["daemonFor"] })).toEqual(["@tethysune/module-api#daemonFor"]);
+    for (const spec of ["@tethysune/module-api/private", "@tethysune/module-api/ui/internal", "@tethysune/app/store", "@cutex-desktop/module-api/private"]) {
+      expect(HOST_SPECIFIER_RE.test(spec)).toBe(false);
+      expect(isPublicHostSpecifier(spec)).toBe(false);
+      expect(checkPublicHostImports({ [spec]: ["*"] })).toEqual([spec]);
+    }
   });
 });
 

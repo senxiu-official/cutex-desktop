@@ -55,6 +55,7 @@ export function ProjectRequestsTab({ hostId, projectId }: ProjectTabProps) {
           key={`${scope}\n${directorId ?? ""}`}
           hostId={hostId}
           host={host}
+          hosts={hosts}
           load={load}
           assistantFor={assistantFor}
           refreshKey={tick}
@@ -82,7 +83,7 @@ export function ProjectRequestsTab({ hostId, projectId }: ProjectTabProps) {
       {rows.length === 0 && data?.loadedAt != null ? (
         <div className="py-3 text-ui/[inherit] text-subtle">{t("personal-assistants.projectTab.none")}</div>
       ) : (
-        <RequestList rows={rows} hosts={hosts} showAssistant showHost={false} readOnlyHosts={new Set(host?.online ? [] : [hostId])} />
+        <RequestList rows={rows} hosts={hosts} showAssistant showHost={false} readOnlyHosts={new Set(host?.online ? [] : [hostId])} loadedOnly={Object.values(data?.moreRequests ?? {}).some(Boolean)} />
       )}
     </div>
   );

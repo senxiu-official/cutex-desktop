@@ -3,14 +3,16 @@
 // revision-guarded to the job's host (`POST /v2/job-service/mark-external`); a conflict means the job
 // moved meanwhile (the list refreshes either way).
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { JobRow } from "../../../../shared/ipc";
 import { Button, Segmented } from "../../components/settings/Form";
 import { useI18n, type MessageKey } from "../../i18n";
 import { jobTitle } from "../../lib/jobs";
+import { markFailure } from "./markFailure";
 import { markExternalJob } from "../../lib/jobStore";
 import { markInput, sourceLabel, type MarkChoice } from "../../lib/remoteJobs";
 import { useOwnerWindow } from "../../lib/ownerContext";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 const CHOICES: MarkChoice[] = ["succeeded", "exitCode", "failed", "cancelled"];
 
@@ -37,17 +39,17 @@ export function MarkExternalDialog({ job, hostId, onClose }: { job: JobRow; host
     try {
       const res = await markExternalJob(job, r.input, hostId);
       if (res.ok) return onClose();
-      setError(t(res.code === "job_conflict" ? "jobs.mark.conflict" : "jobs.mark.failed", { error: res.message || res.code }));
+      setError(markFailure(t, res));
     } catch (e) {
-      setError(t("jobs.mark.failed", { error: e instanceof Error ? e.message : String(e) }));
+      setError(markFailure(t, e));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal aria-label={t("jobs.mark.title")} className="w-[30rem] max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-surface shadow-2xl">
+    <div {...dialogScrim({ onDismiss: () => void (!busy && onClose()) })}>
+      <div role="dialog" aria-modal aria-label={t("jobs.mark.title")} className={dialogPanel({ width: "md" })}>
         <div className="flex items-start gap-3 border-b border-border px-4 py-2.5">
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold">{t("jobs.mark.title")}</div>
@@ -56,7 +58,7 @@ export function MarkExternalDialog({ job, hostId, onClose }: { job: JobRow; host
             </div>
           </div>
           <button title={t("jobs.output.close")} onClick={onClose} className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground">
-            <X size={16} />
+            <Icon name="close" size="md" />
           </button>
         </div>
         <div className="space-y-3 px-4 py-3 text-sm">
@@ -70,7 +72,7 @@ export function MarkExternalDialog({ job, hostId, onClose }: { job: JobRow; host
           )}
           <label className="block text-xs">
             <span className="text-muted">{t("jobs.mark.note")}</span>
-            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={2048} placeholder={t("jobs.mark.notePlaceholder")} className="mt-1 w-full resize-none rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent" />
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder={t("jobs.mark.notePlaceholder")} className="mt-1 w-full resize-none rounded-md border border-border bg-background px-2 py-1 text-xs outline-none focus:border-accent" />
           </label>
           {error && <p className="text-xs text-danger">{error}</p>}
         </div>

@@ -2,6 +2,7 @@
 // in `/v2/settings.proxy` (follow system detects an environment proxy) and each Profile's proxy. URLs
 // are stored with their login like cutex and always shown without it.
 import type { HostProxyPatch, HostProxyView, ProfileProxyPatch, ProfileProxyView } from "../../../../shared/proxy";
+import type { ProfileRuntimeVariant } from "../../../../shared/profileVariants";
 import type { ModuleMock } from "../../dev/mockTypes";
 
 interface Stored {
@@ -83,6 +84,7 @@ export const mock: ModuleMock = {
   }),
   profile: {
     fields: (p, core) => (core.legacy ? {} : { proxy: profileView(p.name) }),
+    variantDetail: (v) => v.runtime === "codex" ? mockCodexFingerprint(new URLSearchParams(location.search).get("fingerprint")) : {},
     patch(p, body, core) {
       if (!("proxy" in body)) return [];
       if (core.legacy) throw new Error("400 invalid_request: unsupported field: proxy");
@@ -92,3 +94,22 @@ export const mock: ModuleMock = {
     },
   },
 };
+
+// ?variants&isolation&fingerprint=own|shared|pending|legacy. Only a detail GET carries these fields.
+function mockCodexFingerprint(scene: string | null): Pick<ProfileRuntimeVariant, "device" | "fingerprint"> {
+  if (!scene || scene === "legacy") return {};
+  const shared = scene === "shared";
+  return {
+    device: shared ? "nativeHome" : "account",
+    fingerprint: {
+      installationId: scene === "pending" ? "notGeneratedYet" : shared ? "2bf3d890-0b53-4219-b52a-4d31c2861ba3" : "a4711acf-c573-44a3-912d-9eb62cba8731",
+      installationIdSource: shared ? "nativeHome" : "profile",
+      shared,
+      telemetry: shared ? "unknown" : "off",
+      telemetryScope: shared ? "unknown" : "managed",
+      disabledChannels: shared ? [] : ["analytics", "statsig", "otel", "feedback", "startupUpdateCheck"],
+      runtimeVersion: shared ? "0.118.0" : "0.119.0",
+      userAgent: null,
+    },
+  };
+}

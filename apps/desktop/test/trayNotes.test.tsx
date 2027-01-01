@@ -50,7 +50,11 @@ vi.mock("../src/renderer/src/lib/scopedSidebarView", () => ({
   useScopedAttention: () => ({ rows: rows.list, signals: new Map(), needs: new Map() }),
 }));
 const meta = vi.hoisted(() => ({ setAgentNote: vi.fn(async (..._a: unknown[]) => {}) }));
-vi.mock("../src/renderer/src/lib/menus", () => ({ setAgentNote: (...a: unknown[]) => meta.setAgentNote(...a) }));
+vi.mock("../src/renderer/src/lib/menus", () => ({
+  setAgentNote: (...args: unknown[]) => meta.setAgentNote(...args),
+  agentMenu: (session: { cutexSessionId: string }, _translate: unknown, host: string, options: { inTray: boolean }) =>
+    [{ label: `agentMenu:${host}:${session.cutexSessionId}:${options.inTray}` }],
+}));
 const menus = vi.hoisted(() => ({ last: [] as { label?: string; onSelect?: () => void }[] }));
 vi.mock("../src/renderer/src/lib/trayMenu", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -188,7 +192,9 @@ describe("HomeDock: notes on the items and 「备注…」", () => {
   });
 
   it("「备注…」 on an agent: an editor beside it (280 chars, 「托盘只显示第一行」); Enter saves the cutex session note", async () => {
-    act(() => menuOf("E").find((m) => m.label === "tray.note.menu")!.onSelect!());
+    const menu = menuOf("E");
+    expect(menu.map((item) => item.label)).toContain("agentMenu:local:e:true");
+    act(() => menu.find((item) => item.label === "tray.note.menu")!.onSelect!());
     expect(editor()).not.toBeNull();
     expect(field().value).toBe("盯 r253 部署包\n别碰运行中的服务");
     expect(field().maxLength).toBe(280);

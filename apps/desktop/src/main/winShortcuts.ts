@@ -3,12 +3,15 @@
 // running window joins the pinned "Cutex" entry instead of showing up as a separate one, and showing the
 // 外观 → 应用图标 style (owner 2026-11-28). Only shortcuts that launch this install are touched; cutex.exe's own
 // resource icon stays the build default. Idempotent and never throws (failures go to the error log).
-import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { app, shell, type BrowserWindow } from "electron";
 import { DEFAULT_APP_ICON, appIconDir, isAppIconId } from "../shared/appIcons";
+import { iconResources } from "./iconResources";
 import { installLayout, type InstallLayout } from "../shared/update";
-import { appUserModelId, launcherSpec, shortcutNeedsUpdate, startMenuShortcutPath, targetsInstall, taskbarPinDir, type ShortcutSpec } from "../shared/winShortcuts";
+import { isSideInstance } from "../shared/loginItem";
+import { desktopEnv } from "../shared/productEnv";
+import { appUserModelId, launcherSpec, shortcutNeedsUpdate, startMenuShortcutPath, managedShortcut, taskbarPinDir, type ShortcutSpec } from "../shared/winShortcuts";
 import { errorFields, logError } from "./errorLog";
 import { realExecPath } from "./updater";
 
@@ -20,7 +23,10 @@ export function setWindowsAppId(): void {
 function portableLayout(): InstallLayout | null {
   if (process.platform !== "win32" || !app.isPackaged) return null;
   const layout = installLayout(realExecPath(), "\\");
-  return "reason" in layout ? null : layout;
+  if ("reason" in layout || !/^(cutex|tethys-une)\.exe$/i.test(layout.launcher.join("/"))) return null;
+  try {
+    return realpathSync(launcherSpec(layout).target).toLowerCase() === realExecPath().toLowerCase() ? layout : null;
+  } catch { return null; }
 }
 
 /**
@@ -30,7 +36,9 @@ function portableLayout(): InstallLayout | null {
  */
 export function styleIcoPath(style: string): string | null {
   if (style === DEFAULT_APP_ICON || !isAppIconId(style)) return null;
-  const source = join(app.getAppPath(), "resources", appIconDir(style), "icon.ico");
+  const root = iconResources(style);
+  if (!root) return null;
+  const source = join(root, appIconDir(style), "icon.ico");
   const dir = join(app.getPath("userData"), "app-icons");
   const dest = join(dir, `${style}.ico`);
   try {
@@ -62,11 +70,12 @@ export interface ShortcutIo {
   /** .lnk file names in a folder ([] when it is missing). */
   links(dir: string): string[];
   exists(path: string): boolean;
+  remove(path: string): void;
   log(entry: Record<string, unknown>): void;
 }
 
 /**
- * Bring this install's shortcuts in line with `spec`: create the Start-menu "Cutex" when missing (repoint it only when
+ * Bring this install's shortcuts in line with `spec`: create the Start-menu "TethysUNE" when missing (repoint it only when
  * it launches this install — never steal a Cutex.lnk aimed at another install), and update desktop shortcuts and
  * taskbar pins that launch this install (any name; never create those). Returns how many of them now match.
  */
@@ -83,9 +92,20 @@ export function syncShortcutsIn(io: ShortcutIo, where: { appData: string; deskto
   };
 
   const startMenu = startMenuShortcutPath(where.appData);
-  const existing = io.exists(startMenu) ? io.read(startMenu) : null;
-  if (!existing) write(startMenu, "create", null);
-  else if (targetsInstall(existing.target, layout)) write(startMenu, "update", existing);
+  const legacy = startMenuShortcutPath(where.appData, true);
+  const exists = io.exists(startMenu);
+  const existing = exists ? io.read(startMenu) : null;
+  if (!exists) write(startMenu, "create", null);
+  else if (existing && managedShortcut(existing, layout)) write(startMenu, "update", existing);
+  // A failed write, an unreadable link or a name collision must never retire the working launcher.
+  if (matching && io.exists(legacy)) {
+    const previous = io.read(legacy);
+    const verified = io.read(startMenu);
+    if (previous && managedShortcut(previous, layout) && verified && managedShortcut(verified, layout) && !shortcutNeedsUpdate(verified, spec)) {
+      try { io.remove(legacy); }
+      catch (error) { io.log({ source: "shortcuts", method: "retire", path: legacy, ...errorFields(error) }); }
+    }
+  }
 
   // Taskbar pins and desktop shortcuts that launch this install. Explorer picks up a new AUMID on its next start; a
   // pin it keeps ungrouped has to be unpinned and re-pinned once from the running window.
@@ -94,16 +114,16 @@ export function syncShortcutsIn(io: ShortcutIo, where: { appData: string; deskto
     for (const name of io.links(dir)) {
       const path = join(dir, name);
       const link = io.read(path);
-      if (link && targetsInstall(link.target, layout)) write(path, "update", link);
+      if (link && managedShortcut(link, layout)) write(path, "update", link);
     }
   }
   return matching;
 }
 
-const electronIo: ShortcutIo = {
+export const electronIo: ShortcutIo = {
   read(path) {
     try {
-      return shell.readShortcutLink(path);
+      return lstatSync(path).isFile() ? shell.readShortcutLink(path) : null;
     } catch {
       return null;
     }
@@ -116,7 +136,11 @@ const electronIo: ShortcutIo = {
       return [];
     }
   },
-  exists: existsSync,
+  exists(path) {
+    try { lstatSync(path); return true; }
+    catch (error) { return (error as NodeJS.ErrnoException).code !== "ENOENT"; }
+  },
+  remove: unlinkSync,
   log: (entry) => logError(entry as Parameters<typeof logError>[0]),
 };
 
@@ -129,8 +153,8 @@ const electronIo: ShortcutIo = {
  */
 export function syncWindowsShortcuts(icon: string | null = null): number | null {
   const layout = portableLayout();
-  const scratch = process.env.CUTEX_DESKTOP_SHORTCUT_ROOT;
-  const root = scratch || (process.env.CUTEX_DESKTOP_USER_DATA ? "" : process.env.APPDATA);
+  const scratch = desktopEnv(process.env, "SHORTCUT_ROOT");
+  const root = scratch || (isSideInstance(process.env) ? "" : process.env.APPDATA);
   if (!layout || !root) return null;
   const spec = launcherSpec(layout, icon ?? undefined);
   // The target lives in every release; skip if `current` is missing (nothing valid to point at).

@@ -47,8 +47,8 @@ export function usePaHosts(): PaHost[] {
       const d = byId.get(look.id);
       const sidebar = d?.sidebar ?? null;
       const names = new Map<string, string>();
-      for (const s of sidebar?.active ?? []) names.set(s.cutexSessionId, s.displayName);
-      for (const s of sidebar?.retired ?? []) if (!names.has(s.cutexSessionId)) names.set(s.cutexSessionId, s.displayName);
+      for (const s of sidebar?.active ?? []) if (s.visible !== false) names.set(s.cutexSessionId, s.displayName);
+      for (const s of sidebar?.retired ?? []) if (s.visible !== false && !names.has(s.cutexSessionId)) names.set(s.cutexSessionId, s.displayName);
       const daemon = d?.daemon;
       return {
         hostId: look.id,
@@ -134,13 +134,20 @@ export interface PaRequestCaps {
   followup: boolean;
 }
 const REQUEST_CAPS = ["requestAcceptanceEvidence", "requestReportOutcomes", "requestVerification", "requestStopReceipts", "requestFollowup"] as const;
+function capBits(byHost: Readonly<Record<string, HostPa | undefined>>, hostId: string, assistantId: string): number {
+  const v = byHost[hostId]?.views[assistantId];
+  return REQUEST_CAPS.reduce((n, key, i) => n | (capabilityOn(v?.capabilities, key, v?.fromList ?? false) ? 1 << i : 0), 0);
+}
+const capsOfBits = (bits: number): PaRequestCaps => ({ evidence: !!(bits & 1), outcomes: !!(bits & 2), verification: !!(bits & 4), stops: !!(bits & 8), followup: !!(bits & 16) });
 export function usePaRequestCaps(hostId: string, assistantId: string): PaRequestCaps {
   // One number from the store (a fresh object per read would re-render every row).
-  const bits = usePa((s) => {
-    const v = s.byHost[hostId]?.views[assistantId];
-    return REQUEST_CAPS.reduce((n, key, i) => n | (capabilityOn(v?.capabilities, key, v?.fromList ?? false) ? 1 << i : 0), 0);
-  });
-  return useMemo(() => ({ evidence: !!(bits & 1), outcomes: !!(bits & 2), verification: !!(bits & 4), stops: !!(bits & 8), followup: !!(bits & 16) }), [bits]);
+  const bits = usePa((s) => capBits(s.byHost, hostId, assistantId));
+  return useMemo(() => capsOfBits(bits), [bits]);
+}
+/** usePaRequestCaps for any row of a list (its filter matches the words each row shows). */
+export function usePaRequestCapsOf(): (hostId: string, assistantId: string) => PaRequestCaps {
+  const byHost = usePa((s) => s.byHost);
+  return useMemo(() => (hostId: string, assistantId: string) => capsOfBits(capBits(byHost, hostId, assistantId)), [byHost]);
 }
 
 /** Moves when the store's ticks of these areas of this assistant move (open cards read again). */
@@ -168,6 +175,8 @@ export interface PaRow {
   assistant: PaAssistant;
   view: PaView | null;
   requests: PaRequest[];
+  /** Older requests than those read exist (r296 pages). */
+  more?: boolean;
 }
 
 /** All assistants read so far, host order then name. */
@@ -177,7 +186,7 @@ export function paRows(hosts: readonly PaHost[], byHost: Record<string, HostPa>,
     const data = byHost[h.hostId];
     if (!data) continue;
     const rows = [...data.assistants].sort((a, b) => a.config.name.localeCompare(b.config.name, locale) || a.id.localeCompare(b.id));
-    for (const a of rows) out.push({ hostId: h.hostId, assistant: a, view: data.views[a.id] ?? null, requests: data.requests[a.id] ?? [] });
+    for (const a of rows) out.push({ hostId: h.hostId, assistant: a, view: data.views[a.id] ?? null, requests: data.requests[a.id] ?? [], more: !!data.moreRequests?.[a.id] });
   }
   return out;
 }
@@ -238,8 +247,11 @@ const PLAIN: Readonly<Record<string, import("../../i18n").MessageKey>> = {
   body_too_large: "personal-assistants.error.bodyTooLarge",
   calendar_changed: "personal-assistants.error.calendarChanged",
   template_not_found: "personal-assistants.error.templateNotFound",
+  revision_conflict: "personal-assistants.error.revisionConflict",
+  note_not_found: "personal-assistants.error.noteNotFound",
   director_missing: "personal-assistants.error.directorMissing",
   director_changed: "personal-assistants.error.directorChanged",
+  owner_start_locked: "personal-assistants.error.ownerStartLocked",
   confirmation_stale: "personal-assistants.error.confirmationStale",
   provisioning_in_progress: "personal-assistants.error.provisioning",
   invalid_timezone: "personal-assistants.error.timezone",
@@ -307,13 +319,7 @@ export function usePaRequestRecord(hostId: string, assistantId: string, requestI
   });
 }
 
-/** The assistant's configured name (Settings of the assistant, any host read here), or null when not read here. */
-export function usePaAssistantName(assistantId: string): string | null {
-  return usePa((s) => {
-    for (const h of Object.values(s.byHost)) {
-      const a = h.assistants.find((x) => x.id === assistantId);
-      if (a?.config.name) return a.config.name;
-    }
-    return null;
-  });
+/** The assistant's configured name on this conversation's host. */
+export function usePaAssistantName(hostId: string, assistantId: string): string | null {
+  return usePa(s => s.byHost[hostId]?.assistants.find(a => a.id === assistantId)?.config.name ?? null);
 }

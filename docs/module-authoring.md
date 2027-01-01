@@ -1,13 +1,15 @@
-# Writing a Cutex desktop module
+# Writing a TethysUNE desktop module
 
-A module adds something to the Cutex desktop app: a button in the tray, a page, a card in Settings, an action on a code block. This guide is everything you need to write one. You do not need to read the app's source.
+A module adds a button, a page, a Settings card or another extension to TethysUNE.
 
 ## What you are writing
 
 A module is one JavaScript file, built from your folder, that the app loads into its main window. It imports two things:
 
 - `react`, `react/jsx-runtime` and `react-dom`, which are the app's own copies
-- `@cutex-desktop/module-api`, which has three entries: the stable API, `/ui` for components that look like the app, and `/experimental` for things that may change
+- `@tethysune/module-api` for the stable API, `/ui` for app components, and `/experimental` for features that may change
+
+The new name is available in module API 1.42. `@cutex-desktop/module-api` and its two subpaths still work. Existing packs keep their imports.
 
 It may also bundle ordinary libraries (`lucide-react` for icons, for example). It may not import anything else of the app's, and the build stops if it tries.
 
@@ -15,7 +17,7 @@ It may also bundle ordinary libraries (`lucide-react` for icons, for example). I
 
 ## Quick start
 
-You need Node 24 and a checkout of the cutex-desktop repository, with its dependencies installed (`pnpm install` in the checkout). There is no npm package yet: the template points at your checkout. The commands below call that checkout `<repo>`.
+You need Node 24 and a checkout of the TethysUNE repository with its dependencies installed. The commands below call that checkout `<repo>`. The template uses a `file:` dependency under the new import name.
 
 ```sh
 node <repo>/packages/module-api/bin/cutex-module.mjs new my-thing
@@ -62,7 +64,7 @@ my-thing/
 `pack.json` has only these fields:
 
 ```json
-{ "id": "my-thing", "version": "0.1.0", "moduleApi": "^1.33", "author": "you" }
+{ "id": "my-thing", "version": "0.1.0", "moduleApi": "^1.42", "author": "you" }
 ```
 
 - `id` is the same as the `id` in `defineModule`. Never change it after you publish: the owner's settings for your module are stored under it. It cannot be the id of a module built into the app.
@@ -74,7 +76,7 @@ my-thing/
 
 ```tsx
 import { Timer } from "lucide-react";
-import { defineModule, pageTitle } from "@cutex-desktop/module-api";
+import { defineModule, pageTitle } from "@tethysune/module-api";
 
 export default defineModule({
   id: "my-thing",
@@ -109,13 +111,14 @@ export default defineModule({
 - **`nav.primary`**: the window bar shows only pinned entries. A new entry starts in the bar's **⋯ More** (更多) menu, and the owner pins it from there. You cannot pin it for them. An entry whose `useBadge` returns `attention: true` shows in the bar until that clears.
 - **`main.page`**: where a page opens is the owner's setting, **Where pages open** (页面打开位置). By default it is its own pane in the conversation's Shelf (the column beside the conversation), otherwise over the conversation. Draw it to work at a column's width. To ask for a place, use `services.panes.open("page:<your page id>", params, { beside: true })`.
 - **`timeline.codeBlockAction`**: see [Trying a code block action](#trying-a-code-block-action).
+- **`project.page`** and **`project.overviewCard`** (1.35): a page of each project, as a tab after the app's own pages, and a card on its Overview page under the app's sections. The app draws the card's title; you draw what is inside. Both components get only a read-only summary of the project (`ProjectSlotProps`: name, badge, colour, member counts, the Director's name, the host id) plus `narrow` and `openPage`. There is no way from them to the host or the app's state. Draw for a narrow column too: the Overview can be a Shelf pane.
 
 ## Services
 
 Use `ctx.services` in `activate`. Its calls end when the module stops. In components, import `services` from the API. The full shapes are in the [reference](#services-and-the-module-definition).
 
 ```ts
-import { services } from "@cutex-desktop/module-api";
+import { services } from "@tethysune/module-api";
 services.ui.toast("Time is up");                   // at the bottom of the window, on any screen
 services.ui.notice("Saved");                       // a line above the input; nobody sees it with no conversation open
 await services.ui.confirm("Delete this?", true);   // a modal; true = a dangerous action
@@ -186,7 +189,7 @@ setNotes((previous) => [...previous, note]);                                // o
 Two services work with files: `data`, a folder of your module's own, and `files`, the system's open and save dialogs. They are only in `ctx.services`, not in the `services` you import, because they need to know which module asks. To use them in a component, keep them at the top of the file from `activate`:
 
 ```tsx
-import type { ModuleContextServices } from "@cutex-desktop/module-api";
+import type { ModuleContextServices } from "@tethysune/module-api";
 
 let io: Pick<ModuleContextServices, "data" | "files"> | null = null;
 
@@ -223,7 +226,7 @@ async function importNotes(): Promise<Note[] | null> {
 
 ## Looking like the app
 
-Build with `@cutex-desktop/module-api/ui`: `Page`, `Section`, `SettingRow`, `Button`, `Toggle` and the rest, listed in the [reference](#components-cutex-desktopmodule-apiui). Their props are frozen, so they keep working when the app's look changes.
+Build with `@tethysune/module-api/ui`. The [component reference](#components-tethysunemodule-apiui) lists `Page`, `Section`, `SettingRow`, `Button`, `Toggle` and their props. Their props stay stable when the app's look changes.
 
 ```tsx
 <Page>
@@ -303,7 +306,7 @@ These are not there today, so do not spend time looking for them:
 | You see | Meaning |
 |---|---|
 | Build: `imports @cutex-desktop/app/…: a module may import only …` | Use the public API instead. If it lacks what you need, that is a request for the API, not something to work around |
-| Build: `@cutex-desktop/module-api has no X` | The name is wrong or newer than your package. Check the reference |
+| Build: `@tethysune/module-api has no X` | The name is wrong or newer than your package. Check the reference |
 | Build: `imports react-dom/client: only react, react/jsx-runtime, react-dom are shared` | A second React breaks hooks. Render through slots |
 | Build: `key "x.y" must start with "my-thing."` | Message keys are per module |
 | Build: `pack.json says the id is "a", but defineModule … says "b"` | The two ids must be the same. Change one |
@@ -327,6 +330,13 @@ The `/experimental` entry has no such promise. Settings marks a module that impo
 ### Added to the stable entry
 
 - 1.31: `ctx.services.data` and `ctx.services.files` ([Files](#files)). A module that uses them needs `"moduleApi": "^1.31"`.
+- 1.33: `infoKey` on a `ref.action` item: one sentence about what it does, shown as the small ⓘ on its menu row. An older app ignores the field.
+- 1.35: the slots `project.page` and `project.overviewCard` ([Where items show up](#where-items-show-up)). A module that uses them needs `"moduleApi": "^1.35"`.
+- 1.37: `useShown` on a `project.overviewCard` item: return false to hide the card, title included, for that project. An older app ignores the field.
+- 1.40: `shelfRail` on a `tray.entry` item: while the tray is turned off, the button is drawn at the bottom of a Shelf Rail instead. An older app ignores the field.
+- 1.42 adds `@tethysune/module-api` and its `/ui` and `/experimental` subpaths. Use `"moduleApi": "^1.42"` for modules built with these imports.
+
+The other minor versions since 1.31 changed nothing in this package; they changed only slots that modules built into the app use.
 
 ### Changes to the experimental entry
 
@@ -338,7 +348,9 @@ The `/experimental` entry has no such promise. Settings marks a module that impo
 
 Everything below is generated from the package's source, so it matches what you are building against.
 
-### The stable entry: `@cutex-desktop/module-api`
+<a id="the-stable-entry-cutex-desktopmodule-api"></a>
+
+### The stable entry `@tethysune/module-api`
 
 <!-- generated:stable -->
 
@@ -639,7 +651,9 @@ interface ModuleDefinition {
 
 <!-- /generated:services -->
 
-### Components: `@cutex-desktop/module-api/ui`
+<a id="components-cutex-desktopmodule-apiui"></a>
+
+### Components `@tethysune/module-api/ui`
 
 <!-- generated:ui -->
 
@@ -830,6 +844,8 @@ interface RefActionItem extends SlotItemBase {
   excludeKinds?: readonly string[];
   icon: Icon;
   titleKey: MessageKey;
+  /** v1.33. What the item does, in a sentence: a menu row's small ⓘ. Menus only. */
+  infoKey?: MessageKey;
   /** Hook. Live state for this ref, such as "already bookmarked". */
   useState?(ref: CutexRef): { active?: boolean; titleKey?: MessageKey; tooltip?: string; disabledReason?: string } | null;
   /** Always an icon on a message's hover bar. Otherwise a row of its menu. */
@@ -862,6 +878,8 @@ A button at the far end of the tray. The component decides when it shows: return
 ```ts
 interface TrayEntryItem extends SlotItemBase {
   Button: ComponentType;
+  /** v1.40: while the tray is turned off, the button is drawn at the bottom of one Shelf Rail of the window instead (the tray keeps it when no rail is on screen). Never in both places. */
+  shelfRail?: boolean;
 }
 ```
 
@@ -895,6 +913,40 @@ interface DesktopWidgetItem extends SlotItemBase {
   /** Re-render cadence through the shared ticker. Default: never. */
   refresh?: "minute" | "second";
   Widget: ComponentType<DesktopWidgetProps>;
+}
+```
+
+### `project.page`
+
+v1.35. A page of a project: a tab after the app's own pages in the project's title bar. While its requirements are not met it is `hide` unless the item says otherwise.
+
+```ts
+interface ProjectPageItem extends SlotItemBase {
+  /** The page's name in links. Use your module id: unique across modules, never one of the app's pages. */
+  page: string;
+  /** Ascending, among the other modules' pages (the app's own pages always come first). */
+  order: number;
+  titleKey: MessageKey;
+  /** In the folded page menu and the project menu. */
+  icon?: Icon;
+  Body: ComponentType<ProjectSlotProps>;
+}
+```
+
+### `project.overviewCard`
+
+v1.35. A card on a project's Overview page, after the app's own sections. The app draws your title above the card. While its requirements are not met it is `hide` unless the item says otherwise.
+
+```ts
+interface ProjectOverviewCardItem extends SlotItemBase {
+  /** Ascending, among the other modules' cards. */
+  order: number;
+  titleKey: MessageKey;
+  /** A link at the right of the title that opens a page of this project (often your own `project.page`). Default text: "Open". */
+  link?: { page: string; titleKey?: MessageKey };
+  Body: ComponentType<ProjectSlotProps>;
+  /** v1.37: whether the card shows for this project (default: shown); false hides it, title included. A hook called on every render of the Overview: keep it cheap and never throw. */
+  useShown?(props: ProjectSlotProps): boolean;
 }
 ```
 
@@ -1057,11 +1109,39 @@ interface WidgetUnitSizes {
   default: readonly [w: number, h: number];
   presets?: Readonly<Record<string, readonly [w: number, h: number]>>;
 }
+
+/** v1.35. What the app tells a project item about its project: plain data, read only, the same for every item. */
+interface ProjectSummaryView {
+  /** The host the project lives on. */
+  readonly hostId: string;
+  readonly projectId: string;
+  readonly name: string;
+  /** The short text on the project's badge. */
+  readonly badge: string;
+  /** The project's colour, as the app stores it. */
+  readonly color: string;
+  /** Members, not counting retired ones. */
+  readonly memberCount: number;
+  /** Members online now. */
+  readonly online: number;
+  /** null: the project has no Director. */
+  readonly directorName: string | null;
+}
+
+/** v1.35. What a `project.page` or `project.overviewCard` component is given. Nothing else: no host calls, no app state. */
+interface ProjectSlotProps extends ProjectSummaryView {
+  /** The page is narrow (a narrow Shelf): lay out in one column. */
+  readonly narrow: boolean;
+  /** Opens another page of this project: one of the app's (`overview`, `members`, …) or a `project.page` item's `page`. */
+  openPage(page: string): void;
+}
 ```
 
 <!-- /generated:slots -->
 
-## The experimental entry: `@cutex-desktop/module-api/experimental`
+<a id="the-experimental-entry-cutex-desktopmodule-apiexperimental"></a>
+
+## The experimental entry `@tethysune/module-api/experimental`
 
 <!-- generated:experimental -->
 

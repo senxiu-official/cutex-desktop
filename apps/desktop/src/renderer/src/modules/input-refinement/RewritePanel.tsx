@@ -7,7 +7,6 @@
 // Layout (owner 2026-11-28): the title row and the 采用 / 取消 row stay put; only the middle (the comparison, the
 // numbered changes, 还可以补充) scrolls, within the float's capped height.
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, LoaderCircle, Sparkles, X } from "lucide-react";
 import { useI18n, type MessageKey } from "../../i18n";
 import type { ProfileItem } from "../../../../shared/ipc";
 import { cachedProfileList, loadProfileList } from "../../lib/profileSnapshot";
@@ -15,6 +14,7 @@ import { useFeatureProfiles } from "../../lib/featureProfiles";
 import { useSizeFlags, dataFlags, type SizeTest } from "../../lib/sizeFlags";
 import { EntityMention } from "../../components/EntityIcon";
 import { tNodes } from "../../lib/textNodes";
+import { rawIdTitle, useModelName } from "../../lib/modelDisplay";
 import { correctionEdits, diffTexts, type CorrectionEdit, type DiffPart } from "./rewrite";
 import { shownVersion, versionText, type EnhanceState, type RewriteVersion } from "./useRewrite";
 import { Icon } from "@cutex-desktop/ui-icons";
@@ -142,7 +142,7 @@ function Suggestions({ version, picks, setPicks, regroup, running, onAppend, onR
   return (
     <details open className="group pt-1.5" data-testid="prompt-enhance-missing">
       <summary className="flex cursor-pointer list-none items-center gap-0.5 text-caption/[inherit] text-subtle select-none [&::-webkit-details-marker]:hidden">
-        <ChevronRight size={12} className="shrink-0 transition-transform group-open:rotate-90" aria-hidden />
+        <Icon name="collapsed" size="xs" className="shrink-0 transition-transform group-open:rotate-90" />
         {t("input-refinement.suggestions", { n: version.suggestions.length })}
       </summary>
       <ul className="flex flex-col gap-0.5 pt-0.5">
@@ -192,6 +192,10 @@ export function PromptEnhancePanel({ state, hostId, templateLabel, adoptKey, onA
   const version = shownVersion(state);
   const used = version?.used ?? null;
   const names = useProfileNames(hostId, !!used || state.phase === "failed");
+  // 「由 Amber · Opus 5.5 改写」: the model's shown name (the raw id in the hover when it differs).
+  const modelName = useModelName();
+  const usedModel = used ? (used.model ?? used.requestedModel ?? null) : null;
+  const usedModelShown = usedModel ? modelName(usedModel, null, used?.profileId) || usedModel : null;
   const shownIndex = state.phase === "idle" ? 0 : state.shown;
   const [picks, setPicks] = useState<Record<string, Pick>>({});
   // A new version shown: its own checkboxes.
@@ -220,27 +224,27 @@ export function PromptEnhancePanel({ state, hostId, templateLabel, adoptKey, onA
       onKeyDown={(e) => { if (e.key === "Escape" && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); onCancel(); } }}
       className="flex min-h-0 flex-col">
       <div className="flex min-w-0 shrink-0 items-center gap-1.5 px-3 pt-2 pb-1 text-caption/[inherit]" data-prompt-enhance-head="">
-        <Sparkles size={12} className="shrink-0 text-accent" aria-hidden />
+        <Icon name="toolSkill" size="xs" className="shrink-0 text-accent" />
         <span className="font-medium text-foreground">{t("input-refinement.title")}</span>
         <span className="min-w-0 truncate text-muted" data-testid="input-refinement-template">{templateLabel}</span>
         {scope && <span className="truncate text-subtle">· {scope}</span>}
         <span className="flex-1" />
         {count > 1 && (
           <span className="flex shrink-0 items-center gap-0.5 text-subtle" data-testid="input-refinement-versions">
-            <button type="button" disabled={shownIndex === 0} onClick={() => onShow(shownIndex - 1)} aria-label={t("input-refinement.versionPrev")} className="press-solid rounded p-0.5 hover:text-foreground disabled:opacity-40"><ChevronLeft size={12} /></button>
+            <button type="button" disabled={shownIndex === 0} onClick={() => onShow(shownIndex - 1)} aria-label={t("input-refinement.versionPrev")} className="press-solid rounded p-0.5 hover:text-foreground disabled:opacity-40"><Icon name="back" size="xs" /></button>
             <span>{t("input-refinement.version", { n: shownIndex + 1, total: count })}</span>
-            <button type="button" disabled={shownIndex >= count - 1} onClick={() => onShow(shownIndex + 1)} aria-label={t("input-refinement.versionNext")} className="press-solid rounded p-0.5 hover:text-foreground disabled:opacity-40"><ChevronRight size={12} /></button>
+            <button type="button" disabled={shownIndex >= count - 1} onClick={() => onShow(shownIndex + 1)} aria-label={t("input-refinement.versionNext")} className="press-solid rounded p-0.5 hover:text-foreground disabled:opacity-40"><Icon name="collapsed" size="xs" /></button>
           </span>
         )}
         <button type="button" onClick={onCancel} aria-label={t("input-refinement.close")} data-tip={`${t("input-refinement.close")} · Esc`} className="press-solid rounded p-0.5 text-subtle hover:text-foreground">
-          <X size={12} />
+          <Icon name="close" size="xs" />
         </button>
       </div>
 
       <div className="float-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-1" data-prompt-enhance-body="">
       {running && (
         <div role="status" className="flex items-center gap-1.5 pt-1 text-sm text-muted" data-testid="prompt-enhance-running">
-          <LoaderCircle size={13} className="animate-spin text-accent" aria-hidden />
+          <Icon name="loading" className="animate-spin text-accent" />
           <span>{t(count ? "input-refinement.regrouping" : "input-refinement.running")}</span>
           <span className="text-caption/[inherit] text-subtle">· {t("input-refinement.escCancel")}</span>
         </div>
@@ -283,9 +287,9 @@ export function PromptEnhancePanel({ state, hostId, templateLabel, adoptKey, onA
 
       {version && state.target && (
           <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-border px-3 pt-1.5 pb-2" data-prompt-enhance-foot="">
-            <span className="min-w-0 flex-1 truncate text-caption/[inherit] text-subtle" data-testid="prompt-enhance-used">
+            <span className="min-w-0 flex-1 truncate text-caption/[inherit] text-subtle" data-testid="prompt-enhance-used" title={usedModel && usedModelShown ? rawIdTitle(usedModel, usedModelShown) : undefined}>
               {used
-                ? <>{tNodes(t, "input-refinement.used", { profile: profileMention(used.profileId), model: used.model ?? used.requestedModel })}{used.fallbackUsed && <span className="text-warn-text"> · {t("input-refinement.fallbackUsed")}</span>}</>
+                ? <>{tNodes(t, "input-refinement.used", { profile: profileMention(used.profileId), model: usedModelShown })}{used.fallbackUsed && <span className="text-warn-text"> · {t("input-refinement.fallbackUsed")}</span>}</>
                 : t("input-refinement.usedNone")}
             </span>
             <button type="button" onClick={onCancel} className={QUIET}>{t("input-refinement.cancel")} <kbd className="font-mono text-subtle">Esc</kbd></button>

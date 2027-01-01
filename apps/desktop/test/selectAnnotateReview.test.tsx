@@ -149,7 +149,7 @@ function renderCard(state: Record<string, unknown>, setState = vi.fn()) {
   return act(async () => root.render(h(SideChatCard, props as never)));
 }
 
-describe("「从 … 重开」 carries the quote and the note (P2-1)", () => {
+describe("「改为从 … 另开」 carries the quote and the note (P2-1)", () => {
   beforeEach(() => {
     sideModuleActive(true);
     for (const fn of Object.values(fx.api)) fn.mockReset();
@@ -165,10 +165,9 @@ describe("「从 … 重开」 carries the quote and the note (P2-1)", () => {
     const setState = vi.fn();
     await renderCard(request, setState);
     expect(view().quote).toEqual({ text: "later passage", turnId: "turn-9" });
-    // The offer to reopen at turn-9 (two clicks: armed, then confirm).
-    const offer = () => [...node.querySelectorAll("button")].find((b) => /side-chat\.reopen/.test(b.textContent ?? ""))!;
-    await act(async () => offer().click());
-    await act(async () => offer().click());
+    // Direction B (owner 2026-12-22): the line says the passage went in; 另开 there is one click, no confirm.
+    expect(node.querySelector("[data-side-moved]")?.textContent).toContain("side-chat.placed");
+    await act(async () => node.querySelector<HTMLButtonElement>("[data-side-open-apart]")!.click());
     expect(fx.api.sideClose).toHaveBeenCalledWith("agent-1", "side-1");
     const next = setState.mock.calls.at(-1)![0] as { start: string };
     expect(sideStart(next.start)).toMatchObject({ turnId: "turn-9", quote: "later passage", quoteTurnId: "turn-9", draft: "my note" });

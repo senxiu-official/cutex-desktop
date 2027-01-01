@@ -1,8 +1,9 @@
 // Per-module preview mocks (dev/mockTypes.ts): every modules/<id>/mock.ts is collected, merges into
 // the core mock bridge without clashes, and stays out of non-dev code (production bundles).
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, posix, relative } from "node:path";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { type AstNode, parseSource, walk } from "./helpers/jsxTitles";
 import { STATIC_SCAN } from "./staticScan";
 import type { PreloadBridge } from "../src/shared/ipc";
 import { accountState, claudeAccountOptions } from "../src/renderer/src/lib/claudeAccounts";
@@ -44,6 +45,91 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const mockSource = /^modules\/[^/]+\/mock(?:\.[A-Za-z][A-Za-z0-9]*)?\.ts$/;
+const mockFiles = readdirSync(MODULES_DIR, { withFileTypes: true }).filter((d) => d.isDirectory())
+  .flatMap((d) => readdirSync(join(MODULES_DIR, d.name)).map((name) => `modules/${d.name}/${name}`)).filter((f) => mockSource.test(f));
+
+const mockTargets = new Map<string, string>();
+for (const file of mockFiles) {
+  const stem = file.slice(0, -3);
+  for (const ref of [file, stem, stem + ".js"]) mockTargets.set(ref.toLowerCase(), file);
+}
+
+function rendererPath(rel: string, spec: string): string {
+  const path = spec.replaceAll("\\", "/");
+  if (path.startsWith("@/") || path.startsWith("/src/")) return posix.normalize(path.replace(/^(@|\/src)\//, ""));
+  return posix.join(posix.dirname(rel), path);
+}
+
+function importPattern(node: AstNode): string | undefined {
+  if (!node) return;
+  if (node.type === "StringLiteral") return node.value;
+  if (node.type === "TemplateLiteral") return node.quasis.map((q: AstNode) => q.value.cooked).join("*");
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    return (importPattern(node.left) ?? "*") + (importPattern(node.right) ?? "*");
+  }
+}
+
+// A Vite glob can reach a preview even when its pattern never spells "mock".
+function matchesPreview(rel: string, patterns: string[]): boolean {
+  const include: string[] = [], exclude: string[] = [];
+  for (const p of patterns) {
+    const group = p.startsWith("!") ? exclude : include;
+    group.push(rendererPath(rel, p.replace(/^!/, "")).toLowerCase());
+  }
+  return mockFiles.some((f) => {
+    if (rel.startsWith("dev/") && f.endsWith("/mock.ts")) return false;
+    const matches = (g: string) => posix.matchesGlob(f.toLowerCase(), g);
+    return include.some(matches) && !exclude.some(matches);
+  });
+}
+
+function forbiddenImports(rel: string, code: string): string[] {
+  const isMock = mockSource.test(rel);
+  if (!isMock && !/\bmock(?:Pages|\b)|dev[/\\]|\\[ux]|import\s*[(.]|require\s*\(/i.test(code)) return [];
+  const forbidden: string[] = [];
+  for (const node of walk(parseSource(code, rel.endsWith(".tsx")))) {
+    const call = node.type === "CallExpression";
+    const glob = call && node.callee.object?.type === "MetaProperty" && node.callee.property?.name === "glob";
+    const asset = node.type === "NewExpression" && node.callee.name === "URL"
+      && node.arguments[1]?.object?.type === "MetaProperty" && node.arguments[1]?.property?.name === "url";
+    const source = glob || asset || (call && node.callee.name === "require") ? node.arguments[0]
+      : node.type === "TSImportType" ? node.argument
+      : node.type === "TSExternalModuleReference" ? node.expression : node.source;
+    if (!source) continue;
+    if (glob) {
+      const patterns = (source.type === "ArrayExpression" ? source.elements : [source]).map(importPattern);
+      if (isMock || patterns.includes(undefined) || matchesPreview(rel, patterns)) forbidden.push("import.meta.glob");
+      continue;
+    }
+    const spec = importPattern(source);
+    if (!spec) {
+      if (isMock) forbidden.push("nonliteral import");
+      continue;
+    }
+    const path = spec.split(/[?#]/, 1)[0]!;
+    const target = rendererPath(rel, path);
+    if (isMock) {
+      // Only extensionless references to an actual sibling piece, never back to the entry.
+      if (!asset && /^\.\/mock\.[A-Za-z][A-Za-z0-9]*$/.test(spec) && spec !== "./mock.ts"
+        && spec !== "./mock.js" && mockFiles.includes(target + ".ts")) continue;
+      const shared = ["../../../../shared/", "@cutex-desktop/"].find((prefix) => spec.startsWith(prefix));
+      if (!asset && !spec.includes("*") && shared && !spec.slice(shared.length).split("/").includes("..")) continue;
+      if (!asset && !spec.includes("*") && (spec === "../../dev/mockTypes" || /^\.\/mockPages\/[^/]+\?raw$/.test(spec))) continue;
+      forbidden.push(spec);
+      continue;
+    }
+    // Vite resolves .js imports against .ts files, including aliased re-exports.
+    const mock = mockTargets.get(target.toLowerCase());
+    const preview = mock || /(^|\/)mockPages\//.test(target) || (!asset && /(^|\/)dev\//.test(target));
+    const bridge = rel === "bridge.ts" && spec === "./dev/mockBridge";
+    if (target.includes("*") && matchesPreview(rel, [path])) forbidden.push(spec);
+    else if (mock && !mock.endsWith("/mock.ts")) forbidden.push(spec);
+    else if (!rel.startsWith("dev/") && preview && !bridge) forbidden.push(spec);
+  }
+  return forbidden;
+}
+
 describe("module mocks", () => {
   it("every modules/<id>/mock.ts is collected and exports `mock`", async () => {
     const dirs = readdirSync(MODULES_DIR).filter((d) => statSync(join(MODULES_DIR, d)).isDirectory() && readdirSync(join(MODULES_DIR, d)).includes("mock.ts"));
@@ -59,21 +145,59 @@ describe("module mocks", () => {
     });
     for (const file of files(SRC)) {
       const rel = relative(SRC, file).replaceAll("\\", "/");
-      if (rel.startsWith("dev/")) continue;
-      const code = readFileSync(file, "utf8");
-      const isMock = /^modules\/[^/]+\/mock\.ts$/.test(rel);
-      for (const m of code.matchAll(/(?:from|import)\s*\(?\s*"([^"]+)"/g)) {
-        const spec = m[1]!;
-        if (isMock) {
-          // A module mock reaches the core only through MockCore: shared types / helpers and dev/mockTypes;
-          // its own raw fixtures (./mockPages/*?raw, e.g. a demo HTML page) are plain data.
-          expect(spec.startsWith("../../../../shared/") || spec.startsWith("@cutex-desktop/") || spec === "../../dev/mockTypes" || /^\.\/mockPages\/[^/]+\?raw$/.test(spec), `${rel} imports ${spec}`).toBe(true);
-        } else {
-          const devOrMock = /(^|\/)mock$/.test(spec) || /(^|\/)dev\//.test(spec) || /(^|\/)mockPages\//.test(spec);
-          expect(devOrMock, `${rel} imports ${spec}`).toBe(rel === "bridge.ts" && spec === "./dev/mockBridge");
-        }
-      }
+      expect(forbiddenImports(rel, readFileSync(file, "utf8")), rel).toEqual([]);
     }
+  });
+
+  it("limits mock pieces to their own module's preview", () => {
+    const entry = "modules/personal-assistants/mock.ts";
+    const piece = "modules/personal-assistants/mock.state.ts";
+    expect(forbiddenImports(entry, 'import { localState } from "./mock.state";')).toEqual([]);
+    expect(forbiddenImports(piece, 'export { MODE } from "./mock.config";')).toEqual([]);
+    expect(forbiddenImports(piece, 'import type { mock } from "./mock.ts";')).toEqual(["./mock.ts"]);
+    expect(forbiddenImports(piece, 'import "./mock.js";')).toEqual(["./mock.js"]);
+    expect(forbiddenImports(piece, 'import "./mock.svg";')).toEqual(["./mock.svg"]);
+    expect(forbiddenImports(piece, 'import { page } from "../b/Page";')).toEqual(["../b/Page"]);
+    expect(forbiddenImports(piece, 'import("../b/mock.other");')).toEqual(["../b/mock.other"]);
+    expect(forbiddenImports(piece, 'import.meta.glob("../b/mock.*.ts");')).toEqual(["import.meta.glob"]);
+    expect(forbiddenImports("modules/b/mock.ts", 'export * from "../personal-assistants/mock.state";')).toEqual(["../personal-assistants/mock.state"]);
+    expect(forbiddenImports("dev/mockBridge.ts", 'import("../modules/personal-assistants/mock.state");')).toEqual(["../modules/personal-assistants/mock.state"]);
+    expect(forbiddenImports("dev/mockModules.ts", 'import.meta.glob("../modules/*/mock.ts");')).toEqual([]);
+  });
+
+  it("catches Vite paths to preview modules without rejecting ordinary assets", () => {
+    const page = "modules/personal-assistants/Page.tsx";
+    for (const code of [
+      "import './mock.state';",
+      'import { localState } from "./mock.state.js";',
+      'export * from "@/modules/personal-assistants/mock.state.js";',
+      'import("/src/modules/personal-assistants/mock.state.ts?raw");',
+      'import.meta.glob("./mock.*.ts", { eager: true });',
+      'import.meta.glob("./mock.*.ts");',
+      'import.meta.glob("./mock.?????.ts");',
+      'import.meta.glob("@/modules/*/mock.*.ts");',
+      'import.meta.glob(["./*.ts", "!./mock.ts"]);',
+      'import(`./mock.${p}.ts`);',
+      'import(`./${p}.ts`);',
+      'new URL("./mock.state.ts", import.meta.url);',
+      'new URL("./mock.state.ts?inline", import.meta.url);',
+      'new URL(`./mock.${p}.ts`, import.meta.url);',
+    ]) expect(forbiddenImports(page, code), code).toHaveLength(1);
+    expect(forbiddenImports(page, 'import icon from "../../components/mock.svg"; import "./mock.css";')).toEqual([]);
+    expect(forbiddenImports(page, 'import.meta.glob(["./*.ts", "!./mock*.ts"]);')).toEqual([]);
+  });
+
+  it("?revertInbox=committing: confirms without a receipt, then closes without retrying history", async () => {
+    const { api } = await install("?revertInbox=committing");
+    const id = "review-a";
+    const review = await api.prepareRevert(id, { actionId: "prep", expectedRevision: 1, beforeTurnId: "turn-59" });
+    const before = await api.incomingReview(id);
+    await expect(api.confirmRevert(id, { actionId: "confirm", expectedRevision: before.review!.revision, revertReviewId: review.revertReviewId, retainInputIds: [] })).rejects.toThrow("revert_review_outcome_unknown");
+    const page = await api.incomingReview(id);
+    expect(page.review).toMatchObject({ phase: "committing", ownsPause: true });
+    const req = { actionId: "close", expectedRevision: page.review!.revision, revertReviewId: review.revertReviewId };
+    await expect(api.closeRevertReview(id, req)).resolves.toMatchObject({ resumed: true, agentPause: null, outcomeUnknown: true });
+    expect((await api.incomingReview(id)).review).toBeNull();
   });
 
   it("new cutex: module api methods, threads, bootstrap state and settings merge into the bridge", async () => {

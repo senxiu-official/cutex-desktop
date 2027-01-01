@@ -4,8 +4,8 @@
 // on the panel these settings are about). And the other way round (Q9): hovering a setting in the Settings Shelf
 // outlines, after FORETELL_DELAY_MS, the panel(s) it affects in the real UI beside it (`settingsAffects`).
 // Shell code: names no feature (only panel kinds and the shell's own settings anchors).
-import { Settings as SettingsIcon } from "lucide-react";
 import { translate, type MessageKey } from "../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useApp } from "../store";
 import type { SettingsTab } from "../store";
 import type { MenuAction } from "./contextMenu";
@@ -109,7 +109,7 @@ export function openPanelSettings(page: PanelPage, anchor?: string): void {
 export function panelSettingsItem(page: PanelPage, opts: { panel?: string | null; anchor?: string } = {}): MenuAction {
   return {
     label: translate(MENU_LABEL[page]),
-    icon: <SettingsIcon size={14} />,
+    icon: <Icon name="settings" />,
     foretell: () => panelSettingsForetell(page, opts.panel ?? null),
     onSelect: () => openPanelSettings(page, opts.anchor),
   };
@@ -127,7 +127,6 @@ const ANCHOR_AFFECTS: Readonly<Record<string, readonly PanelTarget[]>> = {
   fonts: ["window"],
   layout: ["window"],
   "work-surface": ["window"],
-  launchArt: [],
   // 会话
   "shell.composer": ["composer"],
   send: ["composer"],

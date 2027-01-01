@@ -1,15 +1,17 @@
 // 批量换模型 (owner 2026-11-18): one dialog — scope, the model in use (per Profile, with agent counts), the target from
-// that Profile's own catalog, the reasoning effort (kept by default), a preview with ticks, one in-place confirm, then a
+// that Profile's own catalog, the reasoning effort (kept by default), a preview with ticks, 应用 (one click), then a
 // result per agent. Rules and routes: lib/batchModel. Mounted once (components/Overlays).
 import { useEffect, useMemo } from "react";
-import { Check, LoaderCircle, Replace, X } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
+import { isGptFamilyId, useModelName } from "../lib/modelDisplay";
 import { isImeComposing } from "../lib/ime";
 import { useOwnerWindow } from "../lib/ownerContext";
 import {
   applyBatch, batchRows, batchSources, chooseEffort, chooseSource, chooseTarget, closeBatchModel, runningOn, scopeAgents, setBatchScope, tickedRows, toggleBatchRow, useBatchModel,
   type BatchModelScope, type BatchRow,
 } from "../lib/batchModel";
+import { batchApplyBlock, type BatchApplyBlock } from "../lib/batchApplyBlock";
 import { EntitySelect } from "./EntitySelect";
 import { EntityMention } from "./EntityIcon";
 import { tNodes } from "../lib/textNodes";
@@ -17,8 +19,9 @@ import { sidebarOf, useApp } from "../store";
 import { claudeAliasLabels, claudeCatalogChoices, looksClaude } from "@cutex-desktop/cutex-client/models";
 import { effortAppliesNextTurn } from "../lib/effortNextTurn";
 import { Checkbox } from "./settings/Form";
-import { ArmedButton } from "./ArmedButton";
 import { btn } from "./Button";
+import { ReasonButton } from "./ReasonButton";
+import { dialogPanel, dialogScrim } from "../lib/dialogShell";
 
 const SELECT = "min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm disabled:opacity-60";
 
@@ -47,6 +50,11 @@ function Row({ row, checked, disabled }: { row: BatchRow; checked: boolean; disa
 }
 
 /** Renders nothing until opened. */
+const APPLY_BLOCK: Record<BatchApplyBlock, MessageKey> = {
+  noSources: "batchModel.noSources", pickFirst: "batchModel.pickFirst", catalogFailed: "batchModel.catalogUnreadRetry", noTargets: "batchModel.noTargets",
+  noneToChange: "batchModel.noneToChange", allBlocked: "batchModel.allBlocked", tickFirst: "batchModel.tickFirst",
+};
+
 export function BatchModelDialog() {
   const open = useBatchModel((s) => !!s.scope);
   return open ? <OpenBatchModelDialog /> : null;
@@ -55,6 +63,8 @@ export function BatchModelDialog() {
 function OpenBatchModelDialog() {
   const win = useOwnerWindow();
   const { t } = useI18n();
+  // The model in use reads as everywhere else ("Opus 5.5", the profile's own names first).
+  const modelName = useModelName();
   const s = useBatchModel();
   const scope = s.scope!;
   const sidebar = useApp((app) => sidebarOf(app, scope.hostId));
@@ -72,6 +82,8 @@ function OpenBatchModelDialog() {
   useEffect(() => (watched && watchInputs ? watchInputs(watched.split("\n"), scope.hostId) : undefined), [watched, scope.hostId, watchInputs]);
   const target = s.catalog?.find((m) => m.id === s.target);
   const busy = s.phase === "applying";
+  // Why 应用 cannot act, by the step the dialog is at (review P1-7: it said 「先勾选」 with nothing to tick).
+  const applyBlock = batchApplyBlock({ sources: sources.length, source: !!source, catalogFailed: !!s.catalogError, targets: s.catalog ? s.catalog.filter((m) => !source || m.id !== source.model).length : null, target: !!s.target, rows, ticked: ticked.length });
   const done = s.phase === "done";
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => !isImeComposing(e) && e.key === "Escape" && !busy && closeBatchModel();
@@ -100,7 +112,14 @@ function OpenBatchModelDialog() {
       claudeNames.set(id, targets.some((m) => m.id !== id && shown(m) === name) ? `${name} · ${t("claudeModels.latestTag")}` : name);
     }
   }
-  const targetName = (m: (typeof targets)[number]) => m.entryDisplayName || claudeNames?.get(m.id) || m.displayName;
+  const targetOption = (m: (typeof targets)[number]) => {
+    if (isGptFamilyId(m.id)) {
+      const label = m.entryDisplayName?.trim() || modelName(m.id, m.displayName, source?.profile);
+      return { value: m.id, label, title: m.id, searchText: m.id };
+    }
+    const name = m.entryDisplayName || claudeNames?.get(m.id) || m.displayName;
+    return { value: m.id, label: name ? `${name} (${m.id})` : m.id };
+  };
   // Claude r56: a ticked running Claude agent that gets an effort keeps its current one until its next turn. `busy` is
   // the same running rule as the row's 「正在运行：本轮结束后生效」 (lib/batchModel runningOn), so the two agree.
   const effortNextTurn = ticked.some((r) => !r.block && !!r.effortSent && effortAppliesNextTurn(r.runtime, r.busy));
@@ -108,13 +127,13 @@ function OpenBatchModelDialog() {
   const failed = s.results.filter((r) => !r.ok);
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/30 pt-[10vh]" onMouseDown={(e) => e.target === e.currentTarget && !busy && closeBatchModel()}>
-      <div role="dialog" aria-modal="true" aria-label={t("batchModel.title")} className="flex max-h-[80vh] w-[38rem] max-w-[calc(100vw-2rem)] flex-col rounded-xl border border-border bg-surface p-4 shadow-2xl" data-testid="batch-model-dialog">
+    <div {...dialogScrim({ onDismiss: () => void (!busy && closeBatchModel()) })}>
+      <div role="dialog" aria-modal="true" aria-label={t("batchModel.title")} className={dialogPanel({ width: null, className: "flex w-[38rem] flex-col p-4" })} data-testid="batch-model-dialog">
         <div className="flex items-center gap-2">
-          <Replace size={15} className="shrink-0 text-muted" />
+          <Icon name="changeModel" size="md" className="shrink-0 text-muted" />
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{t("batchModel.title")}</h2>
           <button title={t("batchModel.close")} disabled={busy} onClick={closeBatchModel} className="shrink-0 rounded-md p-1 text-subtle hover:bg-surface-2 hover:text-foreground disabled:opacity-50">
-            <X size={15} />
+            <Icon name="close" size="md" />
           </button>
         </div>
         {!done && (
@@ -127,25 +146,33 @@ function OpenBatchModelDialog() {
             <EntitySelect className={`flex w-full items-center justify-between gap-2 ${SELECT}`} value={s.sourceKey ?? ""} disabled={busy || sources.length === 0} testId="batch-model-source" label={t("batchModel.from")}
               onChange={(value) => void chooseSource(sources.find((x) => x.key === value) ?? null, agents)}
               options={[{ value: "", label: sources.length ? t("batchModel.pickSource") : t("batchModel.noSources") },
-                ...sources.map((x) => ({ value: x.key, label: t("batchModel.sourceOption", { model: x.model, profile: x.profile, n: x.count }), entity: { kind: "profile" as const, ref: x.profile, hostId: scope.hostId } }))]} />
+                ...sources.map((x) => ({ value: x.key, title: isGptFamilyId(x.model) ? x.model : undefined, searchText: x.model, label: t("batchModel.sourceOption", { model: modelName(x.model, null, x.profile) || x.model, profile: x.profile, n: x.count }), entity: { kind: "profile" as const, ref: x.profile, hostId: scope.hostId } }))]} />
             <span className="text-xs text-muted">{t("batchModel.to")}</span>
-            <select className={SELECT} value={s.target ?? ""} disabled={busy || !source || !s.catalog} data-testid="batch-model-target"
-              onChange={(e) => chooseTarget(e.target.value || null)}>
-              <option value="">{!source ? "—" : !s.catalog ? t("batchModel.loadingCatalog") : targets.length ? t("batchModel.pickTarget") : t("batchModel.noTargets")}</option>
-              {targets.map((m) => <option key={m.id} value={m.id}>{targetName(m) ? `${targetName(m)} (${m.id})` : m.id}</option>)}
-            </select>
+            {/* One kind of control in the group (UI audit P1-9; identity §2): the same picker as 范围 and 来源. */}
+            <EntitySelect className={`flex w-full items-center justify-between gap-2 ${SELECT}`} value={s.target ?? ""} disabled={busy || !source || !s.catalog} testId="batch-model-target" label={t("batchModel.to")}
+              onChange={(value) => chooseTarget(value || null)}
+              options={[{ value: "", label: !source ? "—" : !s.catalog ? t("batchModel.loadingCatalog") : s.catalogError ? t("batchModel.catalogUnread") : targets.length ? t("batchModel.pickTarget") : t("batchModel.noTargets") },
+                ...targets.map(targetOption)]} />
             <span className="text-xs text-muted">{t("batchModel.effort")}</span>
-            <select className={SELECT} value={s.effort} disabled={busy || !target} data-testid="batch-model-effort" onChange={(e) => chooseEffort(e.target.value)}>
-              <option value="keep">{t("batchModel.effortKeep")}</option>
-              {(target?.supportedReasoningEfforts ?? []).map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
+            <EntitySelect className={`flex w-full items-center justify-between gap-2 ${SELECT}`} value={s.effort} disabled={busy || !target} testId="batch-model-effort" label={t("batchModel.effort")}
+              onChange={(value) => chooseEffort(value)}
+              options={[{ value: "keep", label: t("batchModel.effortKeep") }, ...(target?.supportedReasoningEfforts ?? []).map((x) => ({ value: x, label: x }))]} />
             {effortNextTurn && <p className="col-start-2 text-xs text-warn-text" data-batch-effort-next-turn="">{t("composer.effort.nextTurn")}</p>}
             {source && <p className="col-start-2 text-xs text-subtle">{tNodes(t, "batchModel.sameProfile", { profile: <EntityMention entity={{ kind: "profile", ref: source.profile, hostId: scope.hostId }}>{source.profile}</EntityMention> })}</p>}
-            {s.catalogError && <p className="col-start-2 text-xs text-danger">{t("batchModel.catalogFailed", { error: s.catalogError })}</p>}
+            {/* Only with a source still chosen: a late failure after the source was cleared or the dialog reopened has nothing to retry (review 6f641f42f). */}
+            {source && s.catalogError && (
+              <div className="col-start-2 flex items-center gap-2" data-batch-catalog-failed="">
+                <p className="min-w-0 flex-1 text-xs text-danger">{t("batchModel.catalogFailed", { error: s.catalogError })}</p>
+                {/* Choosing the same source again reads nothing (review 083af0269), so the failure offers its own retry. */}
+                <button type="button" disabled={busy} onClick={() => void chooseSource(source, agents)} className={btn({ size: "sm" })} data-testid="batch-model-catalog-retry">
+                  {t("batchModel.catalogRetry")}
+                </button>
+              </div>
+            )}
           </div>
         )}
         <div className="mt-3 min-h-16 flex-1 overflow-y-auto border-y border-border py-1" data-testid="batch-model-list">
-          {!done && (!source || !s.target) && <p className="px-1 py-3 text-sm text-muted">{t("batchModel.pickFirst")}</p>}
+          {!done && (!source || !s.target) && <p className="px-1 py-3 text-sm text-muted" data-batch-list-empty="">{t(applyBlock === "catalogFailed" ? "batchModel.catalogUnreadRetry" : "batchModel.pickFirst")}</p>}
           {!done && source && s.target && rows.length === 0 && <p className="px-1 py-3 text-sm text-muted">{t("batchModel.noneToChange")}</p>}
           {!done && rows.length > 0 && (
             <ul>
@@ -156,7 +183,7 @@ function OpenBatchModelDialog() {
             <ul className="mt-1 space-y-0.5 px-1 text-sm" data-testid="batch-model-results">
               {s.results.map((r) => (
                 <li key={r.id} className="flex items-center gap-2" data-ok={r.ok ? "" : undefined}>
-                  {r.ok ? <Check size={13} className="shrink-0 text-ok" /> : <X size={13} className="shrink-0 text-danger" />}
+                  {r.ok ? <Icon name="checked" className="shrink-0 text-ok" /> : <Icon name="close" className="shrink-0 text-danger" />}
                   <span className="min-w-0 truncate">{nameOf(r.id)}</span>
                   <span className={`ml-auto min-w-0 truncate text-xs ${r.ok ? "text-subtle" : "text-danger"}`} title={r.ok ? undefined : r.error}>
                     {r.ok ? t(`batchModel.done.${r.when}` as MessageKey) : r.error}
@@ -169,24 +196,24 @@ function OpenBatchModelDialog() {
         {done && <p className="mt-2 text-sm" data-testid="batch-model-summary">{t("batchModel.summary", { ok: succeeded.length, failed: failed.length, model: s.target ?? "" })}</p>}
         <div className="mt-3 flex items-center justify-end gap-2">
           {done ? (
-            <button onClick={closeBatchModel} className={btn({ variant: "primary" })}>{t("batchModel.close")}</button>
+            <button type="button" onClick={closeBatchModel} className={btn({ variant: "primary" })}>{t("batchModel.close")}</button>
           ) : (
             <>
-              <button onClick={closeBatchModel} disabled={busy} className="rounded-md px-3 py-1 text-sm text-muted hover:bg-surface-2 hover:text-foreground disabled:opacity-50">
+              <button type="button" onClick={closeBatchModel} disabled={busy} className={btn({ variant: "ghost" })}>
                 {t("batchModel.cancel")}
               </button>
-              <ArmedButton
-                shape="flex items-center gap-1.5 rounded-md px-3 py-1 text-sm disabled:opacity-40"
-                idle="bg-accent text-on-accent"
-                hint={t("batchModel.armed", { n: ticked.length, model: s.target ?? "" })}
-                resetKey={`${s.sourceKey}|${s.target}|${s.effort}|${ticked.map((r) => r.id).join(",")}`}
-                disabled={busy || ticked.length === 0 || s.pendingReads > 0}
-                testId="batch-model-apply"
-                onConfirm={() => void applyBatch(ticked)}
+              {/* owner 2026-12-05 (「二次确认太过分」): one click — the dialog with its ticked preview is the confirmation, and a
+                  change applies from the agent's next turn (never interrupts one). */}
+              <ReasonButton
+                className={btn({ variant: "primary" })}
+                disabled={busy || s.pendingReads > 0}
+                reason={applyBlock && t(APPLY_BLOCK[applyBlock])}
+                data-testid="batch-model-apply"
+                onClick={() => void applyBatch(ticked)}
               >
-                {(busy || s.pendingReads > 0) && <LoaderCircle size={13} className="animate-spin" />}
+                {(busy || s.pendingReads > 0) && <Icon name="loading" className="animate-spin" />}
                 {s.pendingReads > 0 ? t("batchModel.readingRuntimes") : t("batchModel.apply", { n: ticked.length })}
-              </ArmedButton>
+              </ReasonButton>
             </>
           )}
         </div>

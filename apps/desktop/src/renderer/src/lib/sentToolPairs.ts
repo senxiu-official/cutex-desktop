@@ -8,16 +8,25 @@
 // Order: the bus event lands between item/started and item/completed, so until the result arrives both rows show;
 // then the call's row goes and the sent row, kept in place under the same key, changes only its preview.
 import { toolResultObject } from "./taskRows";
-import type { TimelineEntry } from "./timeline";
+import type { RawItem, TimelineEntry } from "./timeline";
 
 type Sent = Extract<TimelineEntry, { kind: "sent" }>;
 
 const str = (value: unknown): string | null => (typeof value === "string" && value ? value : null);
 
+// Completed items are immutable snapshots. Cache misses too: in a conversation with one sent
+// message most of the receipts belong to other tools. Retain only the id, never the parsed body.
+const messageIds = new WeakMap<RawItem, string | null>();
+
 /** The bus message id a cutex tool call's result names, if any. */
 function sentMessageId(entry: TimelineEntry): string | null {
   if (entry.kind !== "tool" || entry.item.type !== "mcpToolCall" || entry.item.server !== "cutex") return null;
-  return str(toolResultObject(entry.item)?.messageId);
+  const { item } = entry;
+  const known = messageIds.get(item);
+  if (known !== undefined) return known;
+  const id = str(toolResultObject(item)?.messageId);
+  if (item.status === "completed") messageIds.set(item, id);
+  return id;
 }
 
 const shown = new WeakMap<Sent, { preview: string | undefined; entry: Sent }>();

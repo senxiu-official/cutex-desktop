@@ -22,6 +22,17 @@ describe("adaptRuntimes (GET /v2/runtimes, assumed shape)", () => {
     expect(view.claude.map((r) => r.release)).toEqual(["claude-r4", "claude-r5"]);
   });
 
+  it("keeps only host-reported managed telemetry codes, never infers from a version", () => {
+    const native = [{ release: "r86", version: "0.177.3-r86", selected: true }];
+    expect(adaptRuntimes({ native })?.managedTelemetry).toBeUndefined();
+    expect(adaptRuntimes({ native, managedTelemetry: {
+      native: "off", claude: "unknown", antigravity: "unknown", kimi: "unknown", dsh: "unknown",
+    } })?.managedTelemetry).toEqual({
+      native: "off", claude: "unknown", antigravity: "unknown", kimi: "unknown", dsh: "unknown",
+    });
+    expect(adaptRuntimes({ managedTelemetry: { native: true, claude: "anonymous", other: "off" } })?.managedTelemetry).toEqual({});
+  });
+
   it("passes verificationPending only when cutex sends it as true", () => {
     const view = adaptRuntimes({ native: [{ release: "a", verificationPending: true }, { release: "b", verificationPending: false }, { release: "c", verificationPending: "yes" } as never, { release: "d" }] })!;
     expect(view.native.map((r) => r.verificationPending)).toEqual([true, undefined, undefined, undefined]);

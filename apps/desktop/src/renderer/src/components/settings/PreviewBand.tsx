@@ -3,7 +3,7 @@
 // head with a rule under it (not a box: a box read like part of the sample); the sample below in one
 // line that wraps, inert (no pointer, no selection, hidden from the accessibility tree).
 import { useContext, type ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import { PreviewMarkContext } from "../../lib/previewMark";
 import type { TermId } from "../../lib/terms";
@@ -19,11 +19,11 @@ export function PreviewBand({ note, control, label, inline, alone, collapsible, 
   const { t } = useI18n();
   const open = !collapsible || collapsible.open;
   return (
-    <div data-settings-preview role="group" aria-label={label ?? t("settings.preview")} className={`-mx-4 bg-win px-4 pb-3 ${alone ? "-my-1 rounded-xl" : `-mt-px border-t border-border/70 ${inline ? "border-b" : "-mb-1 rounded-b-xl"}`}`} style={DOTS}>
+    <div data-settings-preview role="group" aria-label={label ?? t("settings.preview")} className={`-mx-4 bg-win px-4 pb-3 ${alone ? "-my-1 rounded-card" : `-mt-px border-t border-border/70 ${inline ? "border-b" : "-mb-1 rounded-b-card"}`}`} style={DOTS}>
       <div className={`-mx-4 flex min-h-8 items-center gap-2 bg-win px-4 py-1.5 text-caption/[inherit] text-subtle ${open ? "mb-3 border-b border-border/50" : "-mb-3 rounded-b-xl"} ${alone ? "rounded-t-xl" : ""}`}>
         {collapsible ? (
           <button type="button" aria-expanded={open} onClick={collapsible.onToggle} className="inline-flex items-center gap-1.5 font-medium tracking-wider text-muted hover:text-foreground">
-            <ChevronRight size={12} aria-hidden className={`transition-transform ${open ? "rotate-90" : ""}`} />
+            <Icon name="collapsed" size="xs" className={`transition-transform ${open ? "rotate-90" : ""}`} />
             <span className={`h-1.5 w-1.5 rounded-full ${open ? "bg-ok" : "bg-subtle"}`} aria-hidden />
             {t("settings.preview")}
           </button>

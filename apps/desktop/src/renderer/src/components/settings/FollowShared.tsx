@@ -1,7 +1,4 @@
-// 「{{agent}}跟随共享配置」 (cutex settings `codexConfigFollowShared`): one switch for the shared codex
-// config of 插件 / MCP / 技能 / 钩子, so it heads all four pages (settings audit 2026-10-15, lead
-// decision 4). The value lives in cutex: each page reads it on open, so a change on one page is what
-// the other three show.
+// The host-wide Codex switch lives on MCP › 主机服务器. Plugins, skills and hooks link to the same setting.
 import { useEffect, useState } from "react";
 import type { GlobalSettings } from "../../../../shared/ipc";
 import { useI18n } from "../../i18n";
@@ -44,10 +41,7 @@ export function FollowSharedSection() {
   );
 }
 
-/**
- * 「Codex 跟随主机共享配置」 is set once, on 运行时配置 (FollowSharedSection; owner 2026-11-28, was on 插件); 插件 / MCP /
- * 技能 / 钩子 show its state and a link there (settings audit 2026-10-15 #29). Hidden on a cutex whose settings lack the field.
- */
+/** Show the current state only if the host supports it. */
 export function FollowSharedLink() {
   const api = useTargetApi();
   const { t } = useI18n();
@@ -63,7 +57,7 @@ export function FollowSharedLink() {
         label={t("codex-config.plugins.follow")}
         hint={t(follow ? "codex-config.plugins.followOn" : "codex-config.plugins.followOff")}
         link={t("codex-config.plugins.followLink")}
-        onClick={() => openSettings("runtime-config", { anchor: "sync" })}
+        onClick={() => openSettings("mcp", { anchor: "sync" })}
       />
     </Section>
   );

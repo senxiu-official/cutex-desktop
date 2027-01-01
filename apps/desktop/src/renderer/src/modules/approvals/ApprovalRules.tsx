@@ -1,7 +1,8 @@
 // Host-owned auto-approval rules (design 047). The composer control lives in
 // components/CutexRulesChip; this module owns the complete Settings view.
 import { useEffect, useMemo, useState } from "react";
-import { CircleHelp, LoaderCircle } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { knownOr } from "../../lib/unknownCode";
 import { usePending } from "../../lib/usePending";
 import type { ApprovalKind, ApprovalRule, ApprovalRuleAudit, ApprovalRuleAuditPage, ApprovalRuleDraft, ApprovalRulesView, DaemonApi } from "../../../../shared/ipc";
 import { Button } from "../../components/Button";
@@ -16,7 +17,7 @@ import { useApp } from "../../store";
 import { EntityMention } from "../../components/EntityIcon";
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
-const kindLabel = (t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: ApprovalKind) => t(`approvals.kind.${kind}` as MessageKey);
+const kindLabel = (t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: ApprovalKind) => knownOr(t, "approvals.kind", kind, "approvals.kind.other");
 const kindHint = (t: (key: MessageKey, params?: Record<string, string | number>) => string, kind: ApprovalKind) => t(`approvals.rules.kindHint.${kind}` as MessageKey);
 
 function expiryText(rule: Pick<ApprovalRuleDraft, "expiry">, t: (key: MessageKey, params?: Record<string, string | number>) => string, locale: string): string {
@@ -65,7 +66,7 @@ const AUDIT_ON_PAGE = 5;
 
 function AuditRow({ row }: { row: ApprovalRuleAudit }) {
   const { t, locale } = useI18n();
-  return <li className="flex gap-3 border-t border-border py-2 text-meta first:border-0"><span className="w-36 shrink-0 text-subtle">{new Date(row.at).toLocaleString(locale)}</span><span className="min-w-0 flex-1"><span className="font-medium">{t(`approvals.rules.audit.${row.action}` as MessageKey)}</span>{row.kind && <span> · {kindLabel(t, row.kind)}</span>}<span className="block text-subtle">{row.result}{row.ruleId ? ` · ${row.ruleId}` : ""}</span></span></li>;
+  return <li className="flex gap-3 border-t border-border py-2 text-meta first:border-0"><span className="w-36 shrink-0 text-subtle">{new Date(row.at).toLocaleString(locale)}</span><span className="min-w-0 flex-1"><span className="font-medium">{knownOr(t, "approvals.rules.audit", row.action, "approvals.rules.audit.other")}</span>{row.kind && <span> · {kindLabel(t, row.kind)}</span>}<span className="block text-subtle">{row.result}{row.ruleId ? ` · ${row.ruleId}` : ""}</span></span></li>;
 }
 
 /** 协作 → 规则审计: what one read returns (the newest 100), with a filter. */
@@ -82,7 +83,7 @@ export function ApprovalRuleAuditAll() {
     return () => { live = false; };
   }, [api]);
   const rows = log?.audit ?? [];
-  const shown = rows.filter((row) => matchesFilter(filter, t(`approvals.rules.audit.${row.action}` as MessageKey), row.kind && kindLabel(t, row.kind), row.result, row.ruleId));
+  const shown = rows.filter((row) => matchesFilter(filter, knownOr(t, "approvals.rules.audit", row.action, "approvals.rules.audit.other"), row.kind && kindLabel(t, row.kind), row.result, row.ruleId));
   return <Section title={log ? t(log.nextCursor !== null ? "approvals.rules.audit.latest" : "approvals.rules.audit.all", { n: rows.length }) : undefined}>
     {error && <ErrorNote>{error}</ErrorNote>}
     {!log && !error && <Loading rows={2} />}
@@ -176,7 +177,7 @@ export function ApprovalRulesSettings() {
   const reloading = usePending(useTargetHostId());
   const longest = Math.max(view?.rules.filter(isDirectorRoleRule).length ?? 0, view?.rules.filter((rule) => !isDirectorRoleRule(rule)).length ?? 0);
   return <div data-approval-rules-settings="">
-    <Section title={t("approvals.rules.settings")} hint={t("approvals.rules.settings.hint")} actions={<div className="flex items-center gap-2"><span title={t("approvals.rules.explainer")} aria-label={t("approvals.rules.explainer")} className="text-subtle"><CircleHelp size={15} aria-hidden /></span><SettingsGroup agents="none" source="host" navigation><Button size="sm" aria-busy={reloading.pending || undefined} data-pending={reloading.pending ? "" : undefined} onClick={() => reloading.run(refresh)}>{reloading.pending && <LoaderCircle size={12} aria-hidden className="animate-spin" />}{t("approvals.rules.refresh")}</Button></SettingsGroup></div>}>
+    <Section title={t("approvals.rules.settings")} hint={t("approvals.rules.settings.hint")} actions={<div className="flex items-center gap-2"><span title={t("approvals.rules.explainer")} aria-label={t("approvals.rules.explainer")} className="text-subtle"><Icon name="help" size="md" /></span><SettingsGroup agents="none" source="host" navigation><Button size="sm" aria-busy={reloading.pending || undefined} data-pending={reloading.pending ? "" : undefined} onClick={() => reloading.run(refresh)}>{reloading.pending && <Icon name="loading" size="xs" className="animate-spin" />}{t("approvals.rules.refresh")}</Button></SettingsGroup></div>}>
       {error && <ErrorNote>{error}</ErrorNote>}
       {!view && !error && <Loading rows={2} />}
       {view && !view.rules.length && <EmptyState>{t("approvals.rules.none")}</EmptyState>}

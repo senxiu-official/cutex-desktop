@@ -1,4 +1,4 @@
-// Pieces the sidebar's 查找旧任务 (components/SidebarSessionSearch) and the search page (modules/session-search) share:
+// Pieces the sidebar's 在消息记录里搜 (components/SidebarSessionSearch) and the 消息搜索 page (modules/session-search) share:
 // a result's time, the searched words marked in plain text, and a filter the host's search cannot apply yet (greyed,
 // with why). Helpers live in lib/sessionSearchView (Fast Refresh).
 import { useI18n, type MessageKey } from "../i18n";
@@ -6,6 +6,8 @@ import { formatAbsolute, useClock } from "../lib/time";
 import { rowAge } from "../lib/queueRowTime";
 import { matchRuns, SENDER_FILTERS, TIME_PRESETS, type SearchFilterChoice, type SenderFilter } from "../lib/sessionSearchView";
 import { SEARCH_KINDS, type SearchKind } from "../../../shared/sessionSearch";
+import { Tag } from "./Tag";
+import { Select } from "./settings/Form";
 
 /** Plain text with the searched words marked (never markup from the host). */
 export function Marked({ text, q }: { text: string; q: string }) {
@@ -26,21 +28,19 @@ export function HitTime({ ms, className = "" }: { ms: number; className?: string
 }
 
 /**
- * A filter the host's search cannot apply yet: shown greyed at its first choice, the reason in the tip (the wrapper
- * takes the hover: a disabled control gets no pointer events).
+ * A filter the host's search cannot apply yet: a read-only tag with what it stays at (its first choice), why in the
+ * tip (docs/ui: a disabled select read as a label is a tag). `options`: the choices it would offer, for screen readers.
  */
-export function GreyedFilter({ label, options, tip, data, className = "" }: { label: string; options: readonly string[]; tip: string; data: string; className?: string }) {
+export function GreyedFilter({ label, options, tip, data }: { label: string; options: readonly string[]; tip: string; data: string }) {
   return (
-    <span data-tip={tip} data-search-greyed={data} className={`inline-flex min-w-0 ${className}`}>
-      <select disabled aria-label={label} aria-description={tip} className="pointer-events-none min-w-0 truncate rounded-ctl border border-border bg-background px-1 text-caption text-subtle opacity-60">
-        {options.map((o) => <option key={o}>{o}</option>)}
-      </select>
-    </span>
+    <Tag data-search-greyed={data} data-tip={tip} role="note" aria-label={`${label}: ${options[0] ?? ""}`} aria-description={tip}>
+      {options[0]}
+    </Tag>
   );
 }
 
 /** 发送方: all / sent by me / sent by agents (owner 2026-11-26). Greyed: session-search-v1 has no sender filter. */
-export function SenderFilterSelect({ className = "" }: { className?: string }) {
+export function SenderFilterSelect() {
   const { t } = useI18n();
   return (
     <GreyedFilter
@@ -48,30 +48,24 @@ export function SenderFilterSelect({ className = "" }: { className?: string }) {
       label={t("sidebar.sessionSearch.sender")}
       tip={t("sidebar.sessionSearch.senderUnavailable")}
       options={SENDER_FILTERS.map((v) => t(`sidebar.sessionSearch.sender.${v}` as MessageKey))}
-      className={className}
     />
   );
 }
 
 /**
- * 发送方 / 类型 / 时间 as working filters (cutex session-search-v2 hosts; the others keep GreyedFilter). `custom` (the
- * page): 时间 offers 自定义… (the page draws the two dates).
+ * 发送方 / 类型 / 时间 as working filters (cutex session-search-v2 hosts; the others keep GreyedFilter): the shared
+ * Select at toolbar size. `custom`: 时间 offers 自定义… (the page draws the two dates).
  */
-export function SearchFilterSelects({ choice, onChange, custom = false, selectClass = "" }: { choice: SearchFilterChoice; onChange(next: SearchFilterChoice): void; custom?: boolean; selectClass?: string }) {
+export function SearchFilterSelects({ choice, onChange, custom = false }: { choice: SearchFilterChoice; onChange(next: SearchFilterChoice): void; custom?: boolean }) {
   const { t } = useI18n();
-  const cls = `min-w-0 truncate rounded-ctl border border-border bg-background px-1 text-caption outline-none focus:border-accent ${selectClass}`;
-  const on = (v: string, base: string) => (v === base ? "text-subtle" : "text-accent");
   return (
     <>
-      <select data-search-filter="sender" aria-label={t("sidebar.sessionSearch.sender")} value={choice.sender} onChange={(e) => onChange({ ...choice, sender: e.target.value as SenderFilter })} className={`${cls} ${on(choice.sender, "all")}`}>
-        {SENDER_FILTERS.map((v) => <option key={v} value={v}>{t(`sidebar.sessionSearch.sender.${v}` as MessageKey)}</option>)}
-      </select>
-      <select data-search-filter="kind" aria-label={t("sidebar.sessionSearch.kind")} value={choice.kind} onChange={(e) => onChange({ ...choice, kind: e.target.value as SearchFilterChoice["kind"] })} className={`${cls} ${on(choice.kind, "all")}`}>
-        {(["all", ...SEARCH_KINDS] as const).map((v) => <option key={v} value={v}>{t(`sidebar.sessionSearch.kind.${v}` as MessageKey)}</option>)}
-      </select>
-      <select data-search-filter="time" aria-label={t("sidebar.sessionSearch.time")} value={choice.time} onChange={(e) => onChange({ ...choice, time: e.target.value as SearchFilterChoice["time"] })} className={`${cls} ${on(choice.time, "any")}`}>
-        {[...TIME_PRESETS, ...(custom ? (["custom"] as const) : [])].map((v) => <option key={v} value={v}>{t(`sidebar.sessionSearch.time.${v}` as MessageKey)}</option>)}
-      </select>
+      <Select size="sm" width="w-auto max-w-44" data-search-filter="sender" active={choice.sender !== "all"} label={t("sidebar.sessionSearch.sender")} value={choice.sender} onChange={(sender) => onChange({ ...choice, sender })}
+        options={SENDER_FILTERS.map((v) => ({ value: v, label: t(`sidebar.sessionSearch.sender.${v}` as MessageKey) }))} />
+      <Select size="sm" width="w-auto max-w-44" data-search-filter="kind" active={choice.kind !== "all"} label={t("sidebar.sessionSearch.kind")} value={choice.kind} onChange={(kind) => onChange({ ...choice, kind })}
+        options={(["all", ...SEARCH_KINDS] as const).map((v) => ({ value: v, label: t(`sidebar.sessionSearch.kind.${v}` as MessageKey) }))} />
+      <Select size="sm" width="w-auto max-w-44" data-search-filter="time" active={choice.time !== "any"} label={t("sidebar.sessionSearch.time")} value={choice.time} onChange={(time) => onChange({ ...choice, time })}
+        options={[...TIME_PRESETS, ...(custom ? (["custom"] as const) : [])].map((v) => ({ value: v, label: t(`sidebar.sessionSearch.time.${v}` as MessageKey) }))} />
     </>
   );
 }
@@ -81,7 +75,7 @@ export function HitBadges({ hit }: { hit: { kind?: SearchKind; sender?: "owner" 
   const { t } = useI18n();
   return (
     <>
-      {hit.kind && hit.kind !== "messages" && <span data-search-hit-kind={hit.kind} className="shrink-0 rounded px-1 ring-1 ring-border">{t(`sidebar.sessionSearch.kind.${hit.kind}` as MessageKey)}</span>}
+      {hit.kind && hit.kind !== "messages" && <Tag data-search-hit-kind={hit.kind}>{t(`sidebar.sessionSearch.kind.${hit.kind}` as MessageKey)}</Tag>}
       {(hit.sender === "owner" || hit.sender === "agent") && <span data-search-hit-sender={hit.sender} className="shrink-0">{t(hit.sender === "owner" ? "sidebar.sessionSearch.sender.owner" : "sidebar.sessionSearch.sender.agents")}</span>}
     </>
   );

@@ -78,6 +78,8 @@ describe("a module project", { timeout: 60_000 }, () => {
   const refused: [string, Record<string, string>, RegExp][] = [
     ["an app file by name", { "src/index.tsx": `import { useApp } from "@cutex-desktop/app/store";\nexport default useApp;` }, /imports @cutex-desktop\/app\/store: a module may import only/],
     ["another private package", { "src/index.tsx": `import { MODULE_API_VERSION } from "@cutex-desktop/plugin-sdk";\nexport default MODULE_API_VERSION;` }, /imports @cutex-desktop\/plugin-sdk: a module may import only/],
+    ["an unknown subpath of the API alias", { "src/index.tsx": `import item from "@tethysune/module-api/private";\nexport default item;` }, /imports @tethysune\/module-api\/private: a module may import only/],
+    ["a private app file under the new scope", { "src/index.tsx": `import item from "@tethysune/app/store";\nexport default item;` }, /imports @tethysune\/app\/store: a module may import only/],
     ["a file outside the folder", { "src/index.tsx": `import x from "../../outside";\nexport default x;`, "../outside.ts": "export default 1;" }, /outside this module's folder/],
     ["a part of React that is not shared", { "src/index.tsx": `import { createRoot } from "react-dom/client";\nexport default createRoot;` }, /only react, react\/jsx-runtime, react-dom are shared/],
     ["a name the API does not have", { "src/index.tsx": `import { nothingLikeThis } from "@cutex-desktop/module-api";\nexport default nothingLikeThis;` }, /@cutex-desktop\/module-api has no nothingLikeThis/],

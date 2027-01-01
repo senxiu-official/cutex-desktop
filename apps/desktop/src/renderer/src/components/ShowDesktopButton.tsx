@@ -1,8 +1,8 @@
 // 「显示桌面」 (Ctrl+Shift+D; lib/paneActions showDesktop — press again to put the layout back). Owner 2026-10-23: its
 // place is the window bar's left group, last before ⋯ (components/SidebarNav TitleBarEntries; the narrow bar folds it
 // into the ⋯ list) — no longer the right-hand group. Shell code: names no feature.
-import { Monitor } from "lucide-react";
 import { useI18n } from "../i18n";
+import { Icon } from "@cutex-desktop/ui-icons";
 import type { MenuAction } from "../lib/contextMenu";
 import { showDesktop, useDesktop, useDesktopShown } from "../lib/paneActions";
 import { keyVar } from "../lib/keybindings";
@@ -28,7 +28,7 @@ export function ShowDesktopButton({ className }: { className: string }) {
   const { shown, tip } = useTip();
   return (
     <button onClick={(e) => showDesktopFromBar(e.currentTarget)} data-tip={tip} aria-label={tip} aria-pressed={shown} data-show-desktop="" data-titlebar-entry="show-desktop" className={`${className} relative shrink-0 ${shown ? "bg-surface-2 text-foreground" : ""}`}>
-      <Monitor size={16} />
+      <Icon name="desktop" size="md" />
     </button>
   );
 }
@@ -36,5 +36,5 @@ export function ShowDesktopButton({ className }: { className: string }) {
 /** Its row in the narrow bar's ⋯ list: its name only (no row there shows a shortcut; the button's tooltip has it). */
 export function useShowDesktopRow(): MenuAction {
   const { name } = useTip();
-  return { label: name, icon: <Monitor size={14} />, onSelect: () => showDesktopFromBar() };
+  return { label: name, icon: <Icon name="desktop" />, onSelect: () => showDesktopFromBar() };
 }

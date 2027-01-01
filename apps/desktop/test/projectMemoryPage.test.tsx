@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 项目 → 记忆 on cutex project-memory-index-v2 (modules/projects/MemoryPage, owner 2026-12-01): the four kinds as groups,
+// 项目 → 记忆 on cutex project-memory-index-v2 (components/projectMemory/MemoryPage, owner 2026-12-01): the four kinds as groups,
 // the area filter (several at once, 未加标签), search over names, descriptions and text, 需要处理 with cutex's checks
 // (a click opens that memory), the editor's 区域 / 复查日期 written under `metadata:`, and MEMORY.md never written (it is
 // generated). Against the projects module's mock (v2 store).
@@ -11,7 +11,7 @@ const fx = vi.hoisted(() => ({ api: null as any }));
 vi.mock("../src/renderer/src/i18n", () => ({ useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key} ${JSON.stringify(vars)}` : key) }) }));
 vi.mock("../src/renderer/src/store", () => ({ useApp: (select: (s: any) => unknown) => select({ hosts: { active: "local" } }), hostApi: () => fx.api }));
 vi.mock("../src/renderer/src/components/Markdown", () => ({ Markdown: ({ text }: { text: string }) => h("pre", { "data-md": "" }, text) }));
-import { ProjectMemoryPage } from "../src/renderer/src/modules/projects/MemoryPage";
+import { ProjectMemoryPage } from "../src/renderer/src/components/projectMemory/MemoryPage";
 import { memoryApi } from "../src/renderer/src/modules/projects/mock";
 import type { ProjectMemoryView } from "../src/shared/ipc";
 
@@ -46,6 +46,29 @@ beforeEach(async () => {
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
 describe("记忆页 (project-memory-index-v2)", () => {
+  it("keeps failed reads out of Markdown and lets the owner retry", async () => {
+    fx.api.projectMemoryFile.mockRejectedValueOnce(new Error("memory_not_found: [private](https://example.invalid)"));
+    const row = '[data-memory-file="feedback-test-slot.md"]';
+    await click(q(row + " button"));
+    expect(q(row + " [role=alert]")?.textContent).toContain("projects.memoryGone");
+    expect(q(row + " [data-md]")).toBeNull();
+    expect(host.innerHTML).not.toContain("example.invalid");
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const read = fx.api.projectMemoryFile.getMockImplementation();
+    fx.api.projectMemoryFile.mockImplementationOnce(async (...args: unknown[]) => {
+      await pending;
+      return read(...args);
+    });
+    await click(q(row + " [data-error-retry]"));
+    expect(q(row + " [role=alert]")).toBeNull();
+    expect(q(row + " [data-md]")).toBeNull();
+    await act(async () => finish());
+    await flush();
+    expect(q(row + " [role=alert]")).toBeNull();
+    expect(q(row + " [data-md]")).not.toBeNull();
+  });
+
   it("groups by kind in order, with tags, dates and the generated index", () => {
     expect([...host.querySelectorAll("[data-memory-group]")].map((g) => g.getAttribute("data-memory-group"))).toEqual(["user", "feedback", "project", "reference", "other"]);
     const row = q('[data-memory-file="project-browser-identity-simplify.md"]')!;

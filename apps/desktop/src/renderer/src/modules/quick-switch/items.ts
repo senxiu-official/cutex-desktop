@@ -1,16 +1,19 @@
 // Quick-switch items from the data the app already holds (built once per data change, never per
 // keystroke): the merged sidebar rows of the view scope, each host's service list, the artifact lists
 // fetched when the palette opens (artifacts.ts), the `nav.primary` pages and the Shelf pages. Pure.
-import { BarChart3, ClipboardList, Database, FileBox, FileText, Server, Plus, Send, Table2 } from "lucide-react";
+import { pageBinding } from "../../lib/iconPacks";
+import { FileBox } from "lucide-react";
 import type { ArtifactKind, ArtifactSummary } from "../../../../shared/artifactStore";
+import { LOCAL_HOST_ID } from "../../../../shared/hosts";
 import type { ServiceView } from "../../../../shared/ipc";
 import type { MessageKey } from "../../i18n";
 import type { AgentSignal } from "../../lib/agentAttention";
 import type { AgentRow, ProjectGroup, SidebarGroup } from "../../lib/sidebar";
 import type { ItemId } from "../types";
 import { ICONS } from "@cutex-desktop/ui-icons";
-import { PROJECT_PAGE_META, tabIcon, tabId, tabTitleKey, type ProjectPageTab } from "../../lib/projectPages";
+import { PROJECT_PAGE_META, tabId, tabTitleKey, type ProjectPageTab } from "../../lib/projectPages";
 import { hostKey } from "../../lib/hostKeys";
+import { DEFAULT_TERMS, FRONT_PAGE_FORMER_NAMES, type TermLocale } from "../../lib/terms";
 import type { Icon, NavItem } from "../slots";
 import type { QsBadge, QsItem } from "./model";
 import type { ShelfPageInfo } from "./shelfPages";
@@ -53,10 +56,10 @@ export interface AgentSource {
 
 /** Every agent of the scope: attention first (需要你, running, new result), then the latest activity. */
 export function agentItems(src: AgentSource, t: T): QsItem[] {
-  const rows: { row: AgentRow; group: string | null }[] = [];
-  for (const g of src.groups) for (const row of [...g.online, ...g.offline]) rows.push({ row, group: g.kind === "project" ? g.name : null });
-  for (const row of src.chats) rows.push({ row, group: t("quick-switch.chats") });
-  const items = rows.map(({ row, group }) => {
+  const rows: { row: AgentRow; group: string | null; project: ProjectGroup | null }[] = [];
+  for (const g of src.groups) for (const row of [...g.online, ...g.offline]) rows.push({ row, group: g.kind === "project" ? g.name : null, project: g.kind === "project" ? g : null });
+  for (const row of src.chats) rows.push({ row, group: t("quick-switch.chats"), project: null });
+  const items = rows.map(({ row, group, project }) => {
     const hostId = row.hostId ?? src.focus;
     const key = row.key ?? row.id;
     const signal = src.signals.get(key);
@@ -68,6 +71,8 @@ export function agentItems(src: AgentSource, t: T): QsItem[] {
       kind: "agent",
       title: row.name,
       subtitle: group ?? t("quick-switch.noProject"),
+      // The project beside the agent keeps its own icon (docs/ui/identity.md, 已定 12-16); 快速对话 / 无项目 stay words.
+      ...(project ? { subtitleEntity: { kind: "project", id: project.id, hostId: project.hostId ?? src.focus, badge: project.badge, color: project.color } as const } : {}),
       terms: [row.id, ...(own && own !== row.name ? [own] : []), ...(row.profile ? [row.profile] : []), ...(row.subtitle ? [row.subtitle] : [])],
       hostId,
       rank: 0,
@@ -103,7 +108,7 @@ export function serviceItems(hosts: readonly ServiceSource[], t: T): QsItem[] {
         hostId: h.hostId,
         rank: 0,
         ...(h.state === "offline" ? { disabled: true, badge: { text: t("quick-switch.status.hostOffline"), tone: "muted" as const } } : stopped ? { badge: { text: t("quick-switch.status.stopped"), tone: "muted" as const } } : {}),
-        lead: { kind: "icon", icon: Server, tone: "service" },
+        lead: { kind: "icon", icon: ICONS.service, tone: "service" },
         // A background service (cutex `worker`) has no page for a browser tab: the 服务 page, searched to it
         // (lib/serviceWorker showWorker; "services.page" is that page's nav item).
         target: s.runtime === "worker" ? { kind: "page", page: "services.page", params: { q: s.slug } } : { kind: "service", hostId: h.hostId, slug: s.slug },
@@ -115,7 +120,7 @@ export function serviceItems(hosts: readonly ServiceSource[], t: T): QsItem[] {
   return out.map((item, i) => ({ ...item, rank: i }));
 }
 
-export const ARTIFACT_ICON: Record<ArtifactKind, Icon> = { report: FileText, figure: BarChart3, table: Table2, data: Database, plan: ClipboardList, handoff: Send, other: FileBox };
+export const ARTIFACT_ICON: Record<ArtifactKind, Icon> = { report: ICONS.artifact, figure: ICONS.artifactFigure, table: ICONS.artifactTable, data: ICONS.artifactData, plan: ICONS.request, handoff: ICONS.artifactHandoff, other: FileBox };
 
 export interface ArtifactSource {
   hostId: string;
@@ -182,7 +187,7 @@ export function pageItems(entries: readonly PageSource[], t: T): QsItem[] {
  * on a query (they rank last in the empty list, past its cap).
  */
 /** The core pages only (no module data): the default of `pagesOf`. */
-const CORE_PAGES = (): readonly ProjectPageTab[] => PROJECT_PAGE_META.map((meta) => ({ kind: "page" as const, meta }));
+const CORE_PAGES = (host: string): readonly ProjectPageTab[] => PROJECT_PAGE_META.filter((p) => p.id !== "communications" || host === LOCAL_HOST_ID).map((meta) => ({ kind: "page" as const, meta }));
 
 /**
  * `pagesOf(hostId)`: that host's page list as the project's title bar has it (lib/projectPages projectPageTabs: the core
@@ -196,6 +201,8 @@ export function projectItems(groups: readonly SidebarGroup[], focus: string, t: 
     const hostId = g.hostId ?? focus;
     const params = { project: g.id, ...(hostId === focus ? {} : { host: hostId }) };
     const key = `project:${hostId}:${g.id}`;
+    // The project's own icon on its row and its pages' rows (the page name follows in the title).
+    const lead = { kind: "project", hostId, id: g.id, badge: g.badge, color: g.color } as const;
     out.push({
       id: key,
       kind: "page",
@@ -204,7 +211,7 @@ export function projectItems(groups: readonly SidebarGroup[], focus: string, t: 
       terms: [g.id],
       hostId,
       rank: 1000 + i,
-      lead: { kind: "icon", icon: ICONS.project, tone: "page" },
+      lead,
       target: { kind: "page", page: "projects.page" as ItemId, params },
     });
     pagesOf(hostId).forEach((p, k) => {
@@ -217,12 +224,29 @@ export function projectItems(groups: readonly SidebarGroup[], focus: string, t: 
         terms: [g.id, page],
         hostId,
         rank: 100000 + i * 100 + k,
-        lead: { kind: "icon", icon: tabIcon(p) ?? ICONS.project, tone: "page" },
+        lead,
         target: { kind: "page", page: "projects.page" as ItemId, params: { ...params, tab: page } },
       });
     });
   });
   return out;
+}
+
+/**
+ * 「个人助理 › 要闻」, as a project's pages are listed: the 个人助理 page on its first tab. Its name is the owner's term
+ * (Settings → 通用 → 术语); the default names and the former 「À LA UNE」 find it too. Ranked with the project pages.
+ */
+export function frontPageItem(t: T, locale: TermLocale, run: () => void): QsItem {
+  return {
+    id: "page:personal-assistants.page:today",
+    kind: "page",
+    title: `${t("personal-assistants.nav")} › ${t("personal-assistants.todayView.title")}`,
+    subtitle: t("quick-switch.sub.page"),
+    terms: [...new Set([DEFAULT_TERMS[locale].frontpage.one, DEFAULT_TERMS.en.frontpage.one, ...FRONT_PAGE_FORMER_NAMES])],
+    rank: 99999,
+    lead: { kind: "icon", icon: ICONS.today, tone: "page" },
+    target: { kind: "run", run },
+  };
 }
 
 /** 新建空页 at the end of the Shelf pages (lib/sideActions newPage: also the first page, when there is none). */
@@ -234,13 +258,13 @@ export function newShelfPageItem(t: T, run: () => void, rank: number): QsItem {
     subtitle: withKey(t("quick-switch.sub.newShelfPage"), bindingLabel("sideNewPage")),
     terms: ["new page", "empty page"],
     rank,
-    lead: { kind: "icon", icon: Plus, tone: "shelf" },
+    lead: { kind: "icon", icon: ICONS.add, tone: "shelf" },
     target: { kind: "run", run },
   };
 }
 
 /** The Shelves' pages (lib/shelves order: left Shelf first, rail order); the one in view is marked. */
-export function shelfPageItems(pages: readonly ShelfPageInfo[], t: T): QsItem[] {
+export function shelfPageItems(pages: readonly ShelfPageInfo[], t: T, scope?: string | null): QsItem[] {
   return pages.map((p, i) => ({
     id: `shelf:${p.shelfId}:${p.pageId}`,
     kind: "shelfPage" as const,
@@ -249,7 +273,7 @@ export function shelfPageItems(pages: readonly ShelfPageInfo[], t: T): QsItem[] 
     terms: [p.pageId],
     rank: i,
     ...(p.current ? { badge: { text: t("quick-switch.status.showing"), tone: "muted" as const } } : {}),
-    lead: { kind: "icon" as const, icon: p.icon, tone: "shelf" },
+    lead: { kind: "icon" as const, icon: p.icon, tone: "shelf", ...(scope && { iconBinding: pageBinding(scope, p.pageId) }) },
     target: { kind: "shelfPage" as const, shelfId: p.shelfId, pageId: p.pageId },
   }));
 }

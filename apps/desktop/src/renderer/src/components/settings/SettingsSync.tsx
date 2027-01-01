@@ -3,10 +3,12 @@
 // 同步设置 side by side with 「用同步设置」 / 「把本机设置同步上去」. A read-only summary, not a second copy of the
 // settings pages. Also the once-asked 「保留哪一份？」 (App) and 「已同步」 on a settings page header (Form).
 import { useEffect, useRef, useState } from "react";
-import { Cloud, CloudOff } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
+import { CloudOff } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useOwnerDocument } from "../../lib/ownerContext";
 import { settingsAnchorId } from "../../lib/settingsNav";
+import { useHostAccess } from "../../lib/hostAccess";
 import { chooseMemoryHost, useLayoutView } from "../../lib/userLayoutSync";
 import { useSyncCategories, type SyncCategory } from "../../lib/settingsSync/registry";
 import { settingsSync, useSettingsSync } from "../../lib/settingsSync/run";
@@ -15,6 +17,7 @@ import { dismissSyncAsk, useSyncAskDismissed, syncStatusLine } from "../../lib/s
 import type { SyncValues } from "../../lib/settingsSync/model";
 import { useApp } from "../../store";
 import { Button, ListRow, Notice, Section, SettingRow, SettingsGroup, Toggle } from "./Form";
+import { dialogPanel, dialogScrim } from "../../lib/dialogShell";
 
 export function SettingsSyncSection() {
   const { t, locale } = useI18n();
@@ -24,24 +27,35 @@ export function SettingsSyncSection() {
   const [busy, setBusy] = useState(false);
   const ready = s.status !== "noHost" && s.status !== "unsupported";
   const status = syncStatusLine(s, locale);
-  const value = layout.hosts.find((h) => h.instanceId === layout.memoryHost?.instanceId)?.id ?? "";
+  const [chooseError, setChooseError] = useState<string | null>(null);
+  const candidates = layout.hosts.filter((h) => h.online && h.supported && h.eligible && h.instanceId);
+  // An unpaired host can also lack an instance id. Selecting its missing option
+  // makes a native select fall back to the first eligible host without saving it.
+  const selected = layout.memoryHost && candidates.find((h) => h.instanceId === layout.memoryHost?.instanceId);
+  const access = useHostAccess(selected?.id);
   const choose = async (id: string) => {
-    const host = layout.hosts.find((h) => h.id === id);
+    const host = candidates.find((h) => h.id === id);
     if (!host?.instanceId) return;
     setBusy(true);
-    try { await chooseMemoryHost({ instanceId: host.instanceId, label: host.label }); } finally { setBusy(false); }
+    setChooseError(null);
+    try { await chooseMemoryHost({ instanceId: host.instanceId, label: host.label }); }
+    catch (error) { setChooseError(String(error)); }
+    finally { setBusy(false); }
   };
   return (
     <Section id={settingsAnchorId("settings-sync")} title={t("settingsSync.title")} hint={t("settingsSync.hint")}>
       <SettingRow agents="none" source="person" label={t("settingsSync.memoryHost")} hint={<span data-sync-status={s.status}>{t(status.key, status.vars)}</span>}>
         <span className="inline-flex items-center gap-2">
-          {s.status === "synced" ? <Cloud size={14} className="text-ok" aria-hidden /> : s.memoryHost ? <CloudOff size={14} className="text-subtle" aria-hidden /> : null}
-          <select aria-label={t("settingsSync.memoryHost")} disabled={busy} value={value} onChange={(e) => void choose(e.target.value)} className="max-w-full rounded-md border border-border bg-surface px-2 py-1.5 text-xs">
-            <option value="" disabled>{layout.memoryHost?.label ?? t("settingsSync.memoryHost.none")}</option>
-            {layout.hosts.filter((h) => h.online && h.supported && h.eligible && h.instanceId).map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
+          {s.status === "synced" ? <Icon name="synced" className="text-ok" /> : s.memoryHost ? <CloudOff size={14} className="text-subtle" aria-hidden /> : null}
+          <select aria-label={t("settingsSync.memoryHost")} disabled={busy} value={selected?.id ?? ""} onChange={(e) => void choose(e.target.value)} className="max-w-full rounded-md border border-border bg-surface px-2 py-1.5 text-xs">
+            {!selected && <option value="" disabled>{layout.memoryHost?.label ?? t("settingsSync.memoryHost.none")}</option>}
+            {candidates.map((h) => <option key={h.id} value={h.id}>{h.label}</option>)}
           </select>
         </span>
       </SettingRow>
+      {selected && access.known && access.isOwner && !layout.ownerPersonConfirmed && <Notice>{t("layoutMemory.shared")}</Notice>}
+      {chooseError && <Notice>{chooseError}</Notice>}
+      {layout.error && layout.error !== s.error && <Notice>{layout.error}</Notice>}
       {s.error && <Notice>{s.error}</Notice>}
       <div data-sync-categories="" aria-disabled={!ready || undefined}>
         {categories.map((c) => <CategoryRow key={c.id} category={c} ready={ready} />)}
@@ -118,7 +132,7 @@ export function SettingsSyncAsk() {
     if (!keep) dismissSyncAsk(open);
   };
   return (
-    <div className="fixed inset-0 z-[154] flex items-center justify-center bg-black/30 p-5" onKeyDown={(e) => {
+    <div {...dialogScrim({ layer: 154 })} onKeyDown={(e) => {
       if (e.key === "Escape") { e.preventDefault(); resolve(null); }
       if (e.key === "Tab") {
         const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
@@ -126,7 +140,7 @@ export function SettingsSyncAsk() {
         e.preventDefault(); buttons[(at + (e.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus();
       }
     }}>
-      <div role="dialog" aria-modal="true" aria-labelledby="settings-sync-ask-title" className="w-full max-w-md rounded-xl border border-border bg-raised p-5 shadow-xl" data-settings-sync-ask="">
+      <div role="dialog" aria-modal="true" aria-labelledby="settings-sync-ask-title" className={dialogPanel({ width: null, className: "w-[28rem] p-5" })} data-settings-sync-ask="">
         <p id="settings-sync-ask-title" className="mb-2 text-sm leading-relaxed">{t("settingsSync.ask.title")}</p>
         <p className="mb-5 text-xs text-muted">{names.join("、")}</p>
         <div className="flex flex-wrap justify-end gap-2">

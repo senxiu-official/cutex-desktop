@@ -29,7 +29,7 @@ import { refsOpen } from "./refServices";
 import { PROJECTION_COMPONENT, type ProjectionParams } from "./sideKinds";
 import { COLLAPSED_SHELF_WIDTH, CARD_GAP, RAIL_WIDTH, closeInstances, locate, moveToNewPage, pagesOnScreen, pagesOfShelf, shelfOfPage, MAX_SHELF_PAGES } from "./sideLayout";
 import { liveConversation, updateLayout, useSide } from "./sideLayoutStore";
-import { sideOpen } from "./sideServices";
+import { sideOpen, sideShowsHost } from "./sideServices";
 import { openShelfPage } from "./shelves";
 import { useFullscreen } from "./panelFull";
 import { foldHeld } from "./foldHysteresis";
@@ -335,8 +335,26 @@ export function promoteProjection(instanceId: string, hostId: string, sessionId:
 export type OpenRefFailure = string | null;
 
 /** A service / artifact / page into the workspace's Shelf (default the focused one); `pageParams`: a page item's params. */
+/** Resolves once the Shelf shows `hostId` (the focused workspace's agent switched there), or after `ms`. */
+function untilHostShown(hostId: string, ms = 1500): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      stop();
+      resolve();
+    };
+    const stop = useApp.subscribe(() => {
+      if (sideShowsHost(hostId)) done();
+    });
+    const timer = setTimeout(done, ms);
+    if (sideShowsHost(hostId)) done();
+  });
+}
+
 async function openIntoShelf(ref: WorkspaceRef, paneId?: string, pageParams: Record<string, string> = {}): Promise<OpenRefFailure> {
   focusWorkspace(paneOrFocused(paneId));
+  // That workspace's agent may be on a host outside the scope: selecting it lands a moment later.
+  if (paneId && ref.hostId && !sideShowsHost(ref.hostId)) await untilHostShown(ref.hostId);
   if (ref.kind === "page") {
     if (/^p\d+$/.test(ref.key)) return openShelfPage(ref.key) ? null : "gone";
     if (!/^[^.]+\..+$/.test(ref.key)) return "bad-ref";

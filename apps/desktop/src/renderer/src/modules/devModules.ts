@@ -40,6 +40,8 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
   /** Folders whose running build another owner replaced, until someone holds the id (then: waiting). */
   const lost = new Map<string, Running>();
   let last: ModuleDevView | null = null;
+  // sync runs serially, but a new view can withdraw this import while it is awaiting the entry.
+  let importing: DevModuleView | null = null;
   let chain: Promise<void> = Promise.resolve();
 
   const stateOf = (id: string) => deps.host.statuses().get(id)?.state;
@@ -51,12 +53,18 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
   const holderOf = (id: string) => deps.host.modules.find((d) => d.id === id);
   const taken = (id: string, holder: AppModule) => new IdTaken(translate("modules.dev.err.idTaken", { id, name: holder.displayName ?? translate(holder.titleKey) }));
 
+  function wantedBy(view: ModuleDevView | null, row: DevModuleView): boolean {
+    return !!view && view.enabled && !view.skipped && view.modules.some(m =>
+      m.folder === row.folder && m.id === row.id && m.rev === row.rev && m.entry === row.entry
+    );
+  }
+
   /**
    * Puts `to` in place of `expected` under `id` (`expected` null: the id must be free). Other loaders (packs, the
    * bundled copy) work on the same host concurrently, so who holds the id is checked again after every await: when
    * anyone else holds it, this throws IdTaken and leaves their module, and their messages, alone.
    */
-  async function register(id: string, expected: AppModule | null, to: Running | null): Promise<void> {
+  async function register(id: string, expected: AppModule | null, to: Running | null, row?: DevModuleView): Promise<boolean> {
     own++;
     try {
       const now = holderOf(id);
@@ -69,12 +77,15 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
       const between = holderOf(id);
       if (between) throw taken(id, between);
       unregisterModuleMessages(id);
-      if (!to) return;
+      if (!to) return true;
+      // Removal can yield to a newer view after the import has already completed.
+      if (row && !wantedBy(last, row)) return false;
       registerModuleMessages(id, to.messages);
       await deps.host.addModules([to.module]);
       await deps.host.idle();
       const after = holderOf(id);
       if (after && after !== to.module) throw taken(id, after);
+      return true;
     } finally {
       own--;
     }
@@ -119,7 +130,7 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
     });
   }
 
-  async function load(m: DevModuleView & { id: string; entry: string }): Promise<void> {
+  async function load(m: DevModuleView & { id: string; entry: string }): Promise<boolean> {
     const before = running.get(m.folder) ?? null;
     const holder = before ? null : holderOf(m.id);
     if (holder) throw taken(m.id, holder);
@@ -128,11 +139,28 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
     if (missing.length) throw new Error(translate("modules.dev.err.publicApi", { list: missing.join(", ") }));
     installPackHost();
     const pack = { id: m.id, moduleApi: m.moduleApi } as InstalledPackView;
-    const { module, messages } = validatePackEntry(await deps.importEntry(m.entry), pack);
+    importing = m;
+    let entry: unknown;
+    try {
+      entry = await deps.importEntry(m.entry);
+      if (!importing) return false;
+    } catch (error) {
+      if (!importing) return false;
+      throw error;
+    } finally {
+      importing = null;
+    }
+    const { module, messages } = validatePackEntry(entry, pack);
     const next: Running = { id: m.id, rev: m.rev, version: m.version, host: m.host, module, messages, styles: m.styles };
     // The import was async: register() checks again that the id is still ours (`before`) or still free.
     try {
-      await register(m.id, before?.module ?? null, next);
+      if (!await register(m.id, before?.module ?? null, next, m)) {
+        if (running.delete(m.folder)) {
+          deps.onRunning?.(m.id, null);
+          deps.setStyles?.(m.folder, []);
+        }
+        return false;
+      }
       const state = stateOf(m.id);
       if (state?.kind === "failed") throw new Error(state.error);
     } catch (error) {
@@ -149,13 +177,15 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
     running.set(m.folder, next);
     deps.onRunning?.(m.id, { folder: m.folder, rev: m.rev, version: m.version, host: m.host, module: next.module });
     deps.setStyles?.(m.folder, m.styles);
+    return true;
   }
 
   async function sync(view: ModuleDevView): Promise<void> {
     // Drop claims another owner took meanwhile (notifications during this loader's own swaps were skipped): never
     // remove or replace a module this loader no longer owns.
     reconcile();
-    const wanted = new Map(view.modules.filter((m) => m.entry && m.id).map((m) => [m.folder, m as DevModuleView & { id: string; entry: string }]));
+    const rows = view.enabled && !view.skipped ? view.modules : [];
+    const wanted = new Map(rows.filter((m) => m.entry && m.id).map((m) => [m.folder, m as DevModuleView & { id: string; entry: string }]));
     for (const [folder, now] of [...running]) {
       const m = wanted.get(folder);
       if (m && m.id === now.id) continue;
@@ -170,9 +200,10 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
     }
     for (const folder of [...lost.keys()]) if (wanted.get(folder)?.rev !== lost.get(folder)!.rev) lost.delete(folder);
     for (const m of wanted.values()) {
+      if (view !== last) break; // the newer pass will import any remaining builds it still wants
       if (running.get(m.folder)?.rev === m.rev || refused.get(m.folder) === m.rev) continue;
       try {
-        await load(m);
+        if (!(await load(m))) continue;
         refused.delete(m.folder);
         waiting.delete(m.folder);
         deps.log?.(`loaded ${m.id} from ${m.folder}`);
@@ -190,6 +221,9 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
   }
 
   const queue = (view: ModuleDevView) => {
+    // Invalidate immediately, even if the same revision is enabled again before the import settles.
+    const pending = importing;
+    if (pending && !wantedBy(view, pending)) importing = null;
     publish(view);
     last = view;
     chain = chain.then(() => sync(view)).catch((error) => deps.log?.(String(error)));
@@ -216,6 +250,8 @@ export function createDevModuleLoader(deps: DevLoaderDeps) {
     apply: queue,
     idle: () => chain,
     dispose: () => {
+      importing = null;
+      last = null;
       offBridge();
       offHost();
     },

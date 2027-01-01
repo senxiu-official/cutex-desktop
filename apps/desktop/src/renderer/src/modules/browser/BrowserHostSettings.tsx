@@ -43,6 +43,13 @@ function useHostSetting() {
 }
 
 export function BrowserHostSettings() {
+  const hostId = useTargetHostId();
+  const epoch = useBrowserHostEpoch(hostId);
+  // A destructive choice or pending confirmation must never follow a host switch.
+  return <HostSettings key={JSON.stringify([hostId, epoch])} />;
+}
+
+function HostSettings() {
   const { t } = useI18n(), state = useHostSetting();
   const hostId = useTargetHostId();
   const canClear = useTargetFeatures().has("browser-idempotency-clear");
@@ -52,7 +59,7 @@ export function BrowserHostSettings() {
   // r308: with browser identities agents open pages in the identities they may use; 自开页面审批 is gone there.
   const identitiesV1 = useBrowserIdentitiesV1(hostId);
   const [agents, setAgents] = useState<{ sessionId: string; name: string }[]>([]);
-  const [clearTarget, setClearTarget] = useState("all"), [confirming, setConfirming] = useState(false);
+  const [clearTarget, setClearTarget] = useState(""), [confirming, setConfirming] = useState(false);
   const sidebar = useTargetSidebar(), labels = useAgentPickerLabels(), { projectOrder } = useUiPrefs();
   const targetOptions = useMemo(() => [{ value: "all", label: t("browser.idempotency.all"), group: "" },
     ...agentPickerOptions(listPickerRows(agents.map(agent => ({ id: agent.sessionId, name: agent.name })), sidebar), labels, { rank: pickerProjectRank(sidebar, projectOrder ?? [], hostId) })],
@@ -65,12 +72,13 @@ export function BrowserHostSettings() {
     if (state.available && canClear && bridge.browser) void bridge.browser.forHost(hostId).agents().then(items => { if (live) setAgents(items); }).catch(() => { if (live) setAgents([]); });
     return () => { live = false; };
   }, [hostId, state.available, canClear]);
+  const canSubmit = canClear && state.available && !clearing && !!clearTarget && targetOptions.some(item => item.value === clearTarget);
   async function clear() {
-    if (!bridge.browser || clearing) return;
+    if (!bridge.browser || !confirming || !canSubmit) return;
     setClearing(true); setCleared(null); setClearFailed(null);
     try {
       const result = await bridge.browser.forHost(hostId).clearIdempotency(clearTarget === "all" ? undefined : clearTarget);
-      setCleared({ outcomeUnknown: result.outcomeUnknown, abandonedForwarded: result.abandonedForwarded }); setConfirming(false);
+      setCleared({ outcomeUnknown: result.outcomeUnknown, abandonedForwarded: result.abandonedForwarded }); setConfirming(false); setClearTarget("");
     } catch (error) {
       setClearFailed(browserErrorKey(error)); setConfirming(false);
     } finally { setClearing(false); }
@@ -83,9 +91,9 @@ export function BrowserHostSettings() {
     </SettingRow>}
     {canClear && <SettingRow agents="now" source="host" label={t("browser.idempotency.clear")} hint={t("browser.idempotency.clearHint")}>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <SearchableSelect value={clearTarget} disabled={!state.available || clearing} options={targetOptions} placeholder={labels.search} emptyLabel={labels.empty} hiddenNote={labels.hiddenNote}
+        <SearchableSelect value={clearTarget} disabled={!state.available || clearing} options={targetOptions} placeholder={labels.search} triggerText={t("browser.idempotency.target")} emptyLabel={labels.empty} hiddenNote={labels.hiddenNote}
           onChange={value => { setClearTarget(value); setConfirming(false); setCleared(null); setClearFailed(null); }} label={t("browser.idempotency.target")} />
-        <button type="button" disabled={!state.available || clearing} onClick={() => setConfirming(true)}
+        <button type="button" disabled={!canSubmit} title={!clearTarget ? t("browser.idempotency.target") : undefined} onClick={() => setConfirming(true)}
           className="rounded-md border border-danger/40 px-3 py-1.5 text-xs text-danger disabled:opacity-40">{t("browser.idempotency.clear")}</button>
       </div>
     </SettingRow>}
@@ -93,7 +101,7 @@ export function BrowserHostSettings() {
       <p>{t("browser.idempotency.confirm")}</p>
       <div className="mt-2 flex justify-end gap-2">
         <button type="button" onClick={() => setConfirming(false)} className="rounded-md px-3 py-1.5">{t("browser.idempotency.cancel")}</button>
-        <button type="button" disabled={clearing} onClick={() => void clear()} className="rounded-md bg-danger-solid px-3 py-1.5 text-white disabled:opacity-40">{t("browser.idempotency.confirmAction")}</button>
+        <button type="button" disabled={!canSubmit} onClick={() => void clear()} className="rounded-md bg-danger-solid px-3 py-1.5 text-white disabled:opacity-40">{t("browser.idempotency.confirmAction")}</button>
       </div>
     </div>}
     {canClear && cleared && <p role="status" className="py-2 text-xs text-subtle">{t("browser.idempotency.done", cleared)}</p>}

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // 设置 → 归档 → 整理不常用的智能体 (owner 2026-11-26): active agents filtered by days unused / project / Profile / online;
 // busy, open delegations, Directors, 副主管, cutex's allowedActions without archive and service owners are never archived;
-// pinned / owner-paused start unticked; 归档所选 is an in-place second click; each agent is read again and archived with
-// cutex/session/retire; failures stay listed and selected.
+// pinned / owner-paused start unticked; 归档所选 acts at once and offers 撤销 (restores those archived; owner 2026-12-05);
+// each agent is read again and archived with cutex/session/retire; failures stay listed and selected.
 import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,9 +16,17 @@ const fx = vi.hoisted(() => ({
   paused: new Set<string>(),
   sessionAction: vi.fn(),
   api: { storageItems: vi.fn() },
+  offerUndo: vi.fn(),
+  restoreArchived: vi.fn(),
 }));
+vi.mock("../src/renderer/src/lib/undoToast", () => ({ offerUndo: fx.offerUndo }));
+vi.mock("../src/renderer/src/lib/menus", () => ({ restoreArchived: fx.restoreArchived }));
 vi.mock("../src/renderer/src/lib/sidebarView", () => ({ useSidebarModel: () => ({ groups: fx.groups, chats: [], archived: [] }) }));
-vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetHostId: () => "local", useTargetFeatures: () => new Set(["host-storage"]), useTargetSelect: () => async () => {} }));
+vi.mock("../src/renderer/src/lib/targetHost", () => ({ useTargetHostId: () => "local", useTargetFeatures: () => new Set(["host-storage"]), useTargetSelect: () => async () => {}, useTargetSidebar: () => null }));
+// Projects, Profiles and agents with their icons (docs/ui/identity.md): the stubs record what each names.
+vi.mock("../src/renderer/src/components/EntityIcon", () => import("./helpers/entityIconStub"));
+vi.mock("../src/renderer/src/components/Parties", () => ({ Who: ({ id, name }: { id: string; name: string }) => h("span", { "data-who": id }, name) }));
+
 vi.mock("../src/renderer/src/lib/hostLists", () => ({ hostApi: () => fx.api }));
 vi.mock("../src/renderer/src/lib/delegationStore", () => ({ useHostRecords: () => fx.records }));
 vi.mock("../src/renderer/src/lib/agentPause", () => ({ useAgentPauses: (select: (s: unknown) => unknown) => select({ byKey: {} }), agentPauseNow: (_h: string, id: string) => (fx.paused.has(id) ? { phase: "paused" } : null) }));
@@ -40,13 +48,9 @@ vi.mock("../src/renderer/src/components/settings/Form", () => ({
   TextLink: ({ children, onClick }: { children: React.ReactNode; onClick(): void }) => h("button", { "data-link": "", onClick }, children),
   ListRow: ({ leading, title, detail, actions, below }: Record<string, React.ReactNode>) => h("div", { "data-row": "" }, leading, h("span", null, title), h("span", { "data-detail": "" }, detail), actions, below),
   TextInput: ({ value, onChange, label }: { value: string; onChange(v: string): void; label?: string }) => h("input", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }),
-  Select: ({ value, options, onChange, label }: { value: string; options: { value: string; label: string }[]; onChange(v: string): void; label?: string }) =>
-    h("select", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }, options.map((o) => h("option", { key: o.value, value: o.value }, o.label))),
+  Select: ({ value, options, onChange, label }: { value: string; options: { value: string; label: string; entity?: { kind: string; id?: string; ref?: string } | null }[]; onChange(v: string): void; label?: string }) =>
+    h("select", { "aria-label": label, value, onChange: (e: { target: { value: string } }) => onChange(e.target.value) }, options.map((o) => h("option", { key: o.value, value: o.value, "data-entity": o.entity ? `${o.entity.kind}:${o.entity.id ?? o.entity.ref}` : "" }, o.label))),
 }));
-vi.mock("../src/renderer/src/lib/armedConfirm", async () => {
-  const { useState } = await import("react");
-  return { ARMED_FORM_BUTTON: "armed", useArmed: () => useState(false) };
-});
 
 const { IdleAgents } = await import("../src/renderer/src/modules/archive/IdleAgents");
 const { idleExclusion, matchesIdle, sortIdle, defaultPicks, parseDays, DEFAULT_IDLE_FILTER, NO_PROJECT } = await import("../src/renderer/src/modules/archive/idleFilter");
@@ -77,6 +81,8 @@ beforeEach(() => {
   fx.services = [{ ownerCutexSessionId: "svc" }];
   fx.paused = new Set(["paused"]);
   fx.sessionAction.mockReset().mockResolvedValue({});
+  fx.offerUndo.mockReset();
+  fx.restoreArchived.mockReset().mockResolvedValue(undefined);
   fx.api.storageItems.mockReset().mockResolvedValue({ store: "light-homes", nextCursor: null, items: [{ id: "h-old", cutexSessionId: "old", state: "active", bytes: 3 * 1024 ** 2, files: 1 }] });
 });
 afterEach(() => { unmount(); document.body.innerHTML = ""; });
@@ -125,6 +131,17 @@ describe("idleFilter", () => {
 });
 
 describe("整理不常用的智能体 page", () => {
+  it("names projects and Profiles with their icons: filter options (not 全部 / 无项目) and each row's detail (docs/ui/identity.md)", async () => {
+    await mount();
+    const opts = (label: string) => [...node.querySelectorAll<HTMLOptionElement>(`select[aria-label="${label}"] option`)].map((o) => [o.value, o.dataset.entity]);
+    expect(opts("项目")).toEqual([["", ""], ["__none__", ""], ["p1", "project:p1"]].map(([v, e]) => [v === "__none__" ? NO_PROJECT : v, e]));
+    expect(opts("账号").slice(1)).toEqual([["gamma", "profile:gamma"], ["omega", "profile:omega"]]);
+    const old = node.querySelector('[data-idle-row="old"]')!.closest("[data-row]")!.querySelector("[data-detail]")!;
+    expect([...old.querySelectorAll("[data-entity-icon]")].map((i) => `${i.getAttribute("data-entity-icon")}:${i.getAttribute("data-entity-id")}`)).toEqual(["project:p1", "profile:omega"]);
+    const other = node.querySelector('[data-idle-row="other"]')!.closest("[data-row]")!.querySelector("[data-detail]")!;
+    expect(other.querySelector('[data-entity-icon="project"]')).toBeNull();
+  });
+
   it("lists agents unused for 14+ days with the reasons; 全选 ticks only the archivable, not pinned / paused ones", async () => {
     await mount();
     const shown = rows();
@@ -140,21 +157,39 @@ describe("整理不常用的智能体 page", () => {
     expect(rows()).not.toContain("other");
   });
 
-  it("archives the picked ones after a second click; a refusal stays listed and selected", async () => {
+  it("archives the picked ones at once and offers 撤销 for those archived; a refusal stays listed and selected", async () => {
     fx.sessionAction.mockImplementation(async (id: string) => { if (id === "mid") throw new Error("revision_conflict"); return {}; });
     await mount();
     await click(node.querySelector("[data-idle-batch] [role=checkbox]")!);
     await click(button("归档所选"));
-    expect(fx.sessionAction).not.toHaveBeenCalled();
-    expect(node.textContent).toContain("归档后可以在「已归档的{}」里恢复。");
-    await click(node.querySelector("[data-idle-archive-armed]")!);
     await flush();
+    expect(node.querySelector("[data-idle-archive-armed]")).toBeNull();
     expect(fx.sessionAction.mock.calls.map((c) => [c[0], c[1], c[2], c[3]]).sort()).toEqual([
-      ["mid", "cutex/session/retire", { reason: "desktop" }, "local"], ["old", "cutex/session/retire", { reason: "desktop" }, "local"], ["other", "cutex/session/retire", { reason: "desktop" }, "local"],
+      ["mid", "cutex/session/retire", { reason: "desktop", expectedRevision: 2, expectedRuntimeGeneration: 1 }, "local"], ["old", "cutex/session/retire", { reason: "desktop", expectedRevision: 2, expectedRuntimeGeneration: 1 }, "local"], ["other", "cutex/session/retire", { reason: "desktop", expectedRevision: 2, expectedRuntimeGeneration: 1 }, "local"],
     ]);
     expect(node.querySelector("[data-idle-progress]")!.textContent).toContain("已归档 2 / 3 个");
     expect(node.querySelector("[data-idle-failures]")!.textContent).toContain("mid：revision_conflict");
+    expect(node.querySelector("[data-idle-failures] [data-who]")?.getAttribute("data-who")).toBe("mid");
     expect(node.querySelector("[data-idle-count]")!.textContent).toContain("已选 1 个");
+    // 撤销: the two archived (not the refused one) restored the way 已归档 restores them, on this host.
+    expect(fx.offerUndo).toHaveBeenCalledOnce();
+    const [text, undo] = fx.offerUndo.mock.calls[0]! as [string, () => Promise<void>];
+    expect(text).toBe("undoToast.archivedN");
+    expect(fx.restoreArchived).not.toHaveBeenCalled();
+    await act(async () => { await undo(); });
+    expect(fx.restoreArchived.mock.calls.map((c) => [(c[0] as SessionResource).cutexSessionId, c[1], c[2]]).sort()).toEqual([["old", true, "local"], ["other", true, "local"]]);
+  });
+
+  it("counts deleted rows separately and never tries to restore them", async () => {
+    fx.sessionAction.mockImplementation(async (id: string) => ({ deleted: id === "old" }));
+    await mount();
+    await click(node.querySelector("[data-idle-batch] [role=checkbox]")!);
+    await click(button("归档所选"));
+    await flush();
+    expect(node.querySelector("[data-idle-progress]")!.textContent).toContain("已归档 2 / 3 个");
+    expect(node.querySelector("[data-idle-progress]")!.textContent).toContain("agents.deletedEmptyN");
+    await act(async () => fx.offerUndo.mock.calls[0]![1]());
+    expect(fx.restoreArchived.mock.calls.map(([s]) => s.cutexSessionId).sort()).toEqual(["mid", "other"]);
   });
 
   it("reads the agent again before its call: one that started working meanwhile is not archived", async () => {
@@ -162,9 +197,22 @@ describe("整理不常用的智能体 page", () => {
     await click(node.querySelector("[data-idle-batch] [role=checkbox]")!);
     fx.active = fx.active.map((s) => (s.cutexSessionId === "old" ? { ...s, runtime: { ...s.runtime, activeTurnId: "t9" } } as SessionResource : s));
     await click(button("归档所选"));
-    await click(node.querySelector("[data-idle-archive-armed]")!);
     await flush();
     expect(fx.sessionAction.mock.calls.map((c) => c[0]).sort()).toEqual(["mid", "other"]);
     expect(node.querySelector("[data-idle-failures]")!.textContent).toContain("old：正在工作");
   });
+});
+
+// Long lists batch 2 (owner 2026-12-19): the page is the list — 20 rows a page under its own filters.
+it("25 idle agents: 20 on the first page, the other five on page 2", async () => {
+  const many = Array.from({ length: 25 }, (_, i) => session(`idle${String(i + 1).padStart(2, "0")}`, 30 + i));
+  fx.active = many;
+  fx.groups = [{ kind: "independent", id: "__independent__", online: [], offline: many.map((s) => row(s)) }];
+  fx.records = {};
+  fx.services = [];
+  fx.paused = new Set();
+  await mount();
+  expect(rows()).toHaveLength(20);
+  act(() => node.querySelector<HTMLButtonElement>("[data-list-page-next]")!.click());
+  expect(rows()).toHaveLength(5);
 });

@@ -173,8 +173,8 @@ describe("wire sanitizing (main)", () => {
   });
   it("shell notification / event alert: checked key, capped text", () => {
     expect(() => sanitizeShellNotification({ key: "has space" })).toThrow();
-    expect(sanitizeShellNotification({ key: "turn:eva:t1", title: "", body: "x".repeat(2000) })).toMatchObject({ title: "Cutex", body: "x".repeat(1000) });
-    expect(sanitizeEventAlert({ key: "req:eva:1", agentId: 5, agentName: " ", title: "Q", text: "t", sound: 1 })).toEqual({ key: "req:eva:1", agentId: null, agentName: "Cutex", title: "Q", text: "t", sound: false });
+    expect(sanitizeShellNotification({ key: "turn:eva:t1", title: "", body: "x".repeat(2000) })).toMatchObject({ title: "TethysUNE", body: "x".repeat(1000) });
+    expect(sanitizeEventAlert({ key: "req:eva:1", agentId: 5, agentName: " ", title: "Q", text: "t", sound: 1 })).toEqual({ key: "req:eva:1", agentId: null, agentName: "TethysUNE", title: "Q", text: "t", sound: false });
   });
 });
 

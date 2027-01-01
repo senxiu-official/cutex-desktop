@@ -5,15 +5,14 @@
 // with 创建. 项目: the union of the assistants' projects by host, each saying who covers it. 请求: every request (the
 // former page's 全部请求). The header and the tabs stay; only the tab's body scrolls.
 import { useMemo } from "react";
-import { CircleCheck, Plus } from "lucide-react";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../../i18n";
-import { Avatar } from "../../components/Avatar";
+import { PaFace } from "./PaMentions";
 import { CountBadge, Tag } from "../../components/Tag";
 import { InfoTip } from "../../components/settings/Form";
 import { assistantRefs, availabilityKey, refKey, requestGroup } from "../../lib/personalAssistants";
 import { usePa } from "../../lib/personalAssistantStore";
 import { dataFlags, widthAtLeast, useSizeFlags } from "../../lib/sizeFlags";
-import { useAgentAvatar } from "../../lib/agentAvatar";
 import { services } from "../app";
 import type { PaProjectRef } from "../../../../shared/personalAssistants";
 import { AssistantPicker } from "./AssistantPicker";
@@ -21,7 +20,7 @@ import { HostNotes } from "./HostNotes";
 import { paRows, rowKey, usePaHosts, usePaRefresh, type PaHost, type PaRow } from "./paHooks";
 import { hhmm, useBrief, useTodayTimeline } from "./shelfData";
 import { AssistantTag, DecideList, InFlightList, Section, type PaItem } from "./ShelfToday";
-import { HostGroup } from "./ShelfProjects";
+import { HostGroup, ProjectSearchBar, useProjectSearch } from "./ShelfProjects";
 import { RequestList } from "./RequestList";
 import { pickScope, setAlaUneScope, setDecideGrouping, useAlaUnePlace, useDecideGrouping } from "./alauneScope";
 import { useSetShelf, useShelf } from "./shelfModel";
@@ -82,7 +81,7 @@ export function AllShelf() {
           : tab === "projects" ? <AllProjects rows={rows} hosts={hosts} wide={size.wide} />
           : (
             <div className="h-full overflow-y-auto px-3 pt-2.5 pb-2" data-pa-scroll="" data-pa-shelf-requests="all">
-              <RequestList rows={rows.flatMap((r) => r.requests.map((request) => ({ hostId: r.hostId, assistant: r.assistant, request })))} hosts={hosts} showAssistant showHost={hostCount > 1} readOnlyHosts={new Set(hosts.filter((h) => !h.online).map((h) => h.hostId))} />
+              <RequestList rows={rows.flatMap((r) => r.requests.map((request) => ({ hostId: r.hostId, assistant: r.assistant, request })))} hosts={hosts} showAssistant showHost={hostCount > 1} readOnlyHosts={new Set(hosts.filter((h) => !h.online).map((h) => h.hostId))} loadedOnly={rows.some((r) => r.more)} />
             </div>
           )}
       </div>
@@ -118,7 +117,7 @@ function AllToday({ rows, hosts, wide, onPick }: { rows: readonly PaRow[]; hosts
     <>
       {decide.length + open.length === 0 && (
         <div className="mx-3 mt-2.5 mb-1 flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-ui/[inherit] text-muted" data-pa-shelf-quiet="">
-          <CircleCheck size={14} className="shrink-0 text-ok" aria-hidden />
+          <Icon name="ok" className="shrink-0 text-ok" />
           {t("personal-assistants.shelf.quiet")}
         </div>
       )}
@@ -152,7 +151,7 @@ function AllToday({ rows, hosts, wide, onPick }: { rows: readonly PaRow[]; hosts
       <div className="grid gap-2 px-3 pb-3">
         {rows.map((r) => <AssistantCard key={rowKey(r.hostId, r.assistant.id)} row={r} host={hosts.find((h) => h.hostId === r.hostId)} multi={multi} onPick={() => onPick(r)} />)}
         <button type="button" className="press flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-border px-3 py-2 text-meta/[inherit] text-muted hover:bg-hover" onClick={() => services.ui.openPage("personal-assistants.page", { view: "new" })} data-pa-all-create="">
-          <Plus size={13} aria-hidden />
+          <Icon name="add" />
           {t("personal-assistants.create")}
         </button>
       </div>
@@ -172,8 +171,6 @@ function AllToday({ rows, hosts, wide, onPick }: { rows: readonly PaRow[]; hosts
 function AssistantCard({ row, host, multi, onPick }: { row: PaRow; host: PaHost | undefined; multi: boolean; onPick(): void }) {
   const { t } = useI18n();
   const a = row.assistant;
-  // Its face from the one source (lib/agentAvatar): any host, archived too, live after 头像….
-  const avatar = useAgentAvatar(a.sessionId);
   const { brief } = useBrief(row.hostId, host, a);
   const { items } = useTodayTimeline(row.hostId, host, a);
   const now = Date.now();
@@ -186,7 +183,7 @@ function AssistantCard({ row, host, multi, onPick }: { row: PaRow; host: PaHost 
   return (
     <button type="button" className="press flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-surface px-3 py-2 text-left hover:bg-hover" onClick={onPick} data-pa-all-card={a.id}>
       <span className="flex min-w-0 items-center gap-2">
-        <Avatar name={a.config.name} avatar={avatar} seed={a.sessionId ?? a.id} size={20} />
+        <PaFace hostId={row.hostId} name={a.config.name} sessionId={a.sessionId} size={20} />
         <span className="min-w-0 truncate text-ui/[inherit] font-semibold">{a.config.name}</span>
         {multi && host && <span className="truncate text-caption/[inherit] text-subtle">{host.label}</span>}
         {state && <Tag tone="attention">{state}</Tag>}
@@ -205,26 +202,31 @@ function AssistantCard({ row, host, multi, onPick }: { row: PaRow; host: PaHost 
 /** The assistants' projects together, by host; each says which assistants cover it (their avatars). */
 function AllProjects({ rows, hosts, wide }: { rows: readonly PaRow[]; hosts: readonly PaHost[]; wide: boolean }) {
   const { t } = useI18n();
-  const byHost = new Map<string, { where: PaHost | undefined; refs: PaProjectRef[] }>();
   const who = new Map<string, PaRow[]>();
+  const unique: PaProjectRef[] = [];
   for (const r of rows) {
     for (const ref of assistantRefs(r.assistant)) {
       const k = refKey(ref);
-      if (!who.has(k)) {
-        const where = hosts.find((h) => h.instanceId === ref.instanceId);
-        const key = where?.hostId ?? ref.instanceId;
-        const g = byHost.get(key) ?? { where, refs: [] };
-        g.refs.push(ref);
-        byHost.set(key, g);
-      }
+      if (!who.has(k)) unique.push(ref);
       who.set(k, [...(who.get(k) ?? []), r]);
     }
+  }
+  const whereOf = (ref: PaProjectRef) => hosts.find((h) => h.instanceId === ref.instanceId);
+  const search = useProjectSearch(unique, whereOf);
+  const byHost = new Map<string, { where: PaHost | undefined; refs: PaProjectRef[] }>();
+  for (const ref of search.matched) {
+    const where = whereOf(ref);
+    const key = where?.hostId ?? ref.instanceId;
+    const g = byHost.get(key) ?? { where, refs: [] };
+    g.refs.push(ref);
+    byHost.set(key, g);
   }
   const covered = new Map([...who].map(([k, list]) => [k, list.map((r) => ({ hostId: r.hostId, assistant: r.assistant }))]));
   const requests = rows.flatMap((r) => r.requests);
   return (
     <div className="h-full overflow-y-auto pb-2" data-pa-scroll="" data-pa-shelf-projects="all">
       <div className="px-3 pt-2.5 pb-1.5 text-meta/[inherit] text-muted">{t("personal-assistants.shelf.projects.count", { n: who.size })}</div>
+      <ProjectSearchBar search={search} />
       {[...byHost].map(([key, g]) => <HostGroup key={key} hostKey={key} where={g.where} refs={g.refs} requests={requests} showHost={byHost.size > 1} roles={null} why={null} wide={wide} covered={covered} />)}
     </div>
   );

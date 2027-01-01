@@ -1,6 +1,8 @@
+import { openInZoneEntry } from "../lib/publicZone";
 import { usesInputLedger } from "../lib/deliveryMode";
 import { agentState, featuresOf } from "../store";
 import { TurnErrorBanner } from "./TurnErrorSurface";
+import { HeaderMemberScope } from "./MemberScope";
 import { SessionDeliveryStatus } from "./PendingSends";
 import { setAppearance, useAppearance } from "../lib/appearance";
 import { usePortraitOn } from "../lib/portrait";
@@ -12,15 +14,16 @@ import { usePortraitOn } from "../lib/portrait";
 import { AgentPauseTag } from "./AgentPauseParts";
 import { AgentSpendChip } from "./AgentSpendChip";
 import { ProjectPauseTag } from "./ProjectPauseParts";
-import { agentPauseSupported } from "../lib/agentPause";
-import { agentPauseItem } from "../lib/menus";
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CalendarCheck, AppWindow, ArrowLeftToLine, ArrowRightToLine, Bell, BellOff, BellRing, Check, ChevronDown, ChevronLeft, ChevronRight, Columns2, Expand, GitBranch, LoaderCircle, Maximize2, Minimize2, Minus, MoreHorizontal, PanelRight, PanelRightClose, PanelRightOpen, Plus, Shrink, Star, X } from "lucide-react";
+import { ICONS, Icon } from "@cutex-desktop/ui-icons";
+import { isManagedWorktreeBranch, worktreeRecord } from "../lib/managedWorktrees";
+import { MANAGED_WORKTREES_OWNERSHIP_FEATURE, availabilityWords, ownershipWords, useWorktreeRows } from "../lib/worktreeOwnership";
+import { shortObjectId } from "@cutex-desktop/cutex-client/worktrees";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { GitStatus, NotificationLevel, WorkspaceScope } from "../../../shared/ipc";
 import { INDEPENDENT_PROJECT } from "../../../shared/notificationLevels";
 import { useI18n } from "../i18n";
-import { openMenuAt, openMenuFrom, runAction, type MenuEntry } from "../lib/contextMenu";
+import { contextMenu, openMenuAt, openMenuFrom, runAction, type MenuEntry } from "../lib/contextMenu";
 import { useDeskId } from "../lib/deskContext";
 import { desksEnabled } from "../lib/deskWindows";
 import { moveToDesk, moveToMain } from "../lib/deskActions";
@@ -43,7 +46,8 @@ import { toggleProjectMuted, useProjectMuted, useProjectMuteSupported } from "..
 import { notifyHidden, notifyLook, notifyMenu, notifyTooltip, type NotifyState } from "../lib/notifyControl";
 import { openChanges } from "../lib/sideOpen";
 import { scopeFor, scopeKey, shortenHome } from "../lib/workspace";
-import { diffTotals, WorkspaceContext } from "../lib/workspaceView";
+import { diffTotals, gitChipTip, WorkspaceContext } from "../lib/workspaceView";
+import { GitChipCounts } from "./GitChipCounts";
 import { convHeaderInfo, useHeaderLayout, type ConvHeaderFold, type ConvHeaderInfo } from "../lib/convHeader";
 import { toggleExclusive, toggleFullscreenPanel, toggleMaximize } from "../lib/paneActions";
 import { useGrow } from "../lib/panelGrow";
@@ -67,6 +71,8 @@ import { realNameTip } from "../lib/agentAlias";import { paAgentOf, usePaAgentsV
 import { resolveSidebarRoleLabel, useTermOverrides } from "../lib/terms";
 import { agentHost, hostApi, sidebarOf, useApp, viewOf } from "../store";
 import { Avatar } from "./Avatar";
+import { connectionProblem } from "../lib/runtimeConnection";
+import { workShownRunning, sessionBusy } from "../lib/workState";
 import type { AvatarPresence } from "../lib/avatarStatus";
 import { formatAutoRetryWait } from "../lib/modelOverloadRetry";
 import { useModelOverloadRetry } from "../lib/modelOverloadRetryView";
@@ -79,11 +85,12 @@ import { panelSettingsItem } from "../lib/panelSettings";
 import { panelGuideItem, panelGuideTail } from "../lib/panelGuideMenu";
 import { useAgentServiceList } from "../lib/serviceLinkView";
 import { Tag } from "./Tag";
-import { RuntimeTag } from "./RuntimeTag";
+import { RuntimeMark } from "./RuntimeMark";
 import { bindingLabel, keyVar } from "../lib/keybindings";
 import { InfoMark } from "./InfoMark";
 import { isElement } from "../lib/ownerWindow";
-import { PANE_ICON, PRESS_ICON } from "./Button";
+import { PRESS_ICON } from "./Button";
+import { StatusDot } from "./StatusDot";
 import { EntityIcon } from "./EntityIcon";
 import { openPaSurface } from "../lib/paOpen";
 import { useAgentAvatar } from "../lib/agentAvatar";
@@ -154,14 +161,17 @@ function useNotify(session: SessionResource | null, hostId: string, info: ConvHe
     notifyMenu(state, t, {
       setAgent: (level) => threadId && void hostApi(hostId).setNotificationLevel(threadId, level).then(setAgent, () => {}),
       toggleProject: () => toggleProjectMuted(groupId),
-      check: <Check size={14} />,
-      muteIcon: <BellOff size={14} />,
-      unmuteIcon: <Bell size={14} />,
+      check: <Icon name="checked" />,
+      muteIcon: <Icon name="muted" />,
+      unmuteIcon: <Icon name="notification" />,
     });
   return { state, menu, hidden: notifyHidden(state) };
 }
 
-/** Online / offline; the click starts / stops the runtime (停止 is click-twice, lib/armedConfirm). */
+/**
+ * Online / offline; the click starts / stops the runtime. owner 2026-12-05: 停止 of a working agent is click-twice
+ * (lib/armedConfirm, the item's `armed`); an idle one stops at once and offers 撤销 (lib/menus runtimeItem).
+ */
 function OnlineState({ session, hostId, info, compact = false }: { session: SessionResource; hostId: string; info: ConvHeaderInfo; compact?: boolean }) {
   const { t } = useI18n();
   const { runtimeButton } = useUiPrefs();
@@ -170,7 +180,7 @@ function OnlineState({ session, hostId, info, compact = false }: { session: Sess
   const starting = useRuntimeStartSince(hostId, session.cutexSessionId) !== null;
   const online = session.runtime.status === "online";
   const label = t(online ? "convHeader.online" : "convHeader.offline");
-  const dot = <span className={`size-[7px] shrink-0 rounded-full ${online ? "bg-ok" : "bg-subtle/50"}`} />;
+  const dot = <StatusDot tone={online ? "ok" : "off"} />;
   const row = useApp((s) => sidebarOf(s, hostId)?.hostRows[session.cutexSessionId]);
   const offered = runtimeButton === "all" || (runtimeButton === "independent" && !info.project?.id && !isQuickChat(session, row));
   const item = offered ? runtimeItem(session, t, hostId) : null;
@@ -178,6 +188,7 @@ function OnlineState({ session, hostId, info, compact = false }: { session: Sess
   if (!item) return null;
   const tip = starting && !online ? t("menu.starting") : t(online ? "titlebar.runtimeOnline" : "titlebar.runtimeOffline");
   const click = () => {
+    // Armed only while busy (runtimeItem gives `armed` to a working agent's 停止 alone).
     if (item.armed && !armed) return setArmed(true);
     setArmed(false);
     void runAction(item);
@@ -196,7 +207,7 @@ function OnlineState({ session, hostId, info, compact = false }: { session: Sess
         // Online and idle: shows on hover / focus of the header (the avatar's dot says 在线); offline, starting or armed: always.
         className={`flex h-6 shrink-0 items-center gap-1 rounded-ctl ${compact ? "px-0.5" : "px-1.5"} text-meta ${armed ? `${ARMED_COUNTDOWN} press-solid bg-danger-solid text-white` : `press text-subtle hover:bg-hover ${online ? `hover:text-danger ${starting ? "" : HOVER_ONLY}` : "hover:text-accent"}`}`}
       >
-        {starting && !online ? <LoaderCircle size={11} className="animate-spin text-accent" /> : dot}
+        {starting && !online ? <Icon name="loading" size="xs" className="animate-spin text-accent" /> : dot}
         {!compact && label}
       </button>
       {armed && item.armed && <ArmedHint anchor={ref} text={item.armed} />}
@@ -225,7 +236,7 @@ function ProjectChip({ project, hostId }: { project: NonNullable<ConvHeaderInfo[
           data-tip={t("titlebar.openProject", { name })}
           className="press -mx-0.5 flex min-w-0 items-center gap-1 rounded-chip px-0.5 hover:bg-hover hover:text-foreground"
         >
-          {presentation && <ProjectBadge icon={projectIcon(projectIcons, hostId, projectId)} badge={presentation.badge_label || name.slice(0, 1)} color={presentation.color} />}
+          {presentation && <ProjectBadge icon={projectIcon(projectIcons, hostId, projectId)} badge={presentation.badge_label || name.slice(0, 1)} color={presentation.color} fit />}
           <span className="truncate">
             <ScriptText text={name} />
           </span>
@@ -245,7 +256,7 @@ function ProjectChip({ project, hostId }: { project: NonNullable<ConvHeaderInfo[
         // Unstarred: takes no room until the header is hovered / focused (like the branch's +/−), so line 2 has no gap.
         className={`press-icon ml-1 shrink-0 rounded-chip p-0.5 hover:bg-hover ${starred ? "text-warn" : "hidden text-subtle hover:text-foreground group-hover/phead:inline-flex group-focus-within/phead:inline-flex"}`}
       >
-        <Star size={12} className={starred ? "fill-warn" : ""} />
+        <Icon name="star" size="xs" className={starred ? "fill-warn" : ""} />
       </button>
     </span>
   );
@@ -272,14 +283,18 @@ function AssistantChip({ pa, hostId, cwd }: { pa: PaAgentEntry; hostId: string; 
   // side column or a desk window too). 「今日」 is the second button: it shows the 今日 Shelf (the module's pane kind,
   // through the panes service; a count of what waits); right-click offers the full page.
   const tip = [`${role} · ${pa.name}`, t("personal-assistants.open"), cwd].filter(Boolean).join("\n");
-  const openToday = () => void appServices.panes.open("personal-assistants.today", {}, { focus: true });
+  // Beside its own conversation this is the 「{{agent}}」 page (owner 2026-12-17; lib/paOpen → the module decides).
+  // It names this assistant: the surface shows it, not an earlier pick (Astra review of 1c05ebf31 §1).
+  const openToday = () => openPaSurface("shelf", { host: hostId, id: pa.assistantId });
   const menu = (el: HTMLElement) => openMenuFrom(el, [
+    openInZoneEntry(openToday),
     { label: t("personal-assistants.todayView.title"), onSelect: openToday },
     { label: t("personal-assistants.shelf.openPage"), onSelect: () => openPaSurface("main", { host: hostId, id: pa.assistantId }) },
   ]);
   return (
     <span key="assistant" className="inline-flex min-w-0 shrink-0 items-center gap-1" data-conv-item="assistant">
-      <button type="button" data-side-nodrag data-pa-header-assistant={pa.assistantId} disabled={!pa.sessionId} onClick={() => pa.sessionId && void openHostAgent(hostId, pa.sessionId)} data-tip={tip}
+      {/* Always openable: the header finds the assistant by this very session (paAgentOf), so it has one (review P1-14 r1 P3). */}
+      <button type="button" data-side-nodrag data-pa-header-assistant={pa.assistantId} onClick={() => pa.sessionId && void openHostAgent(hostId, pa.sessionId)} data-tip={tip}
         className="press inline-flex min-w-0 items-center gap-1 rounded-chip px-0.5 text-meta text-muted hover:bg-hover hover:text-foreground">
         <Avatar name={pa.name} avatar={avatar} seed={pa.sessionId ?? pa.assistantId} size={16} />
         <span className="truncate">{pa.name}</span>
@@ -287,7 +302,7 @@ function AssistantChip({ pa, hostId, cwd }: { pa: PaAgentEntry; hostId: string; 
       <button type="button" data-side-nodrag data-pa-header-today="" onClick={openToday} onContextMenu={(e) => (e.preventDefault(), menu(e.currentTarget))}
         data-tip={t("personal-assistants.shelf.headerHint")}
         className="press inline-flex shrink-0 items-center gap-1 rounded-chip border border-border px-1.5 text-meta text-muted hover:bg-hover hover:text-foreground">
-        <CalendarCheck size={11} aria-hidden />
+        <Icon name="today" size="xs" />
         {t("personal-assistants.todayView.title")}
         {decide > 0 && <CountBadge count={decide} tone="attention" />}
       </button>
@@ -299,12 +314,24 @@ function AssistantChip({ pa, hostId, cwd }: { pa: PaAgentEntry; hostId: string; 
  * Line 2 (design 040 step 7): one line of secondary text joined by 「·」 — project (+ star) · host · cwd (keeps its
  * tail) · branch (+/− on hover).
  */
-function LocationLine({ hostId, sessionId, name, cwd, note, project, services }: { hostId: string; sessionId: string; name: string; cwd: string; note: string | null; project: ReactNode; services?: ReactNode }) {
-  const { t } = useI18n();
+function LocationLine({ hostId, sessionId, runtime, name, cwd, note, project, services }: { hostId: string; sessionId: string; runtime: ReactNode; name: string; cwd: string; note: string | null; project: ReactNode; services?: ReactNode }) {
+  const { t, locale } = useI18n();
   const hosts = useHostScope();
   const host = hosts.host(hostId);
   const git = usePaneGit(hostId, sessionId);
   const d = git?.isRepo ? diffTotals(git) : null;
+  const branchTip = gitChipTip(d, t, locale);
+  // A cutex-managed worktree (managed-worktrees-create-v1): cutex's `cutex/…` branch in the agent's Git status; before
+  // that status is read, this window's record of the worktree it asked for. The session resource does not carry the
+  // base yet (cutex phase 1): the record gives it, else 「未记录」.
+  const worktree = useMemo(() => worktreeRecord(hostId, sessionId), [hostId, sessionId]);
+  // managed-worktrees-ownership-v1: cutex's own record of the checkout this agent is bound to (real base, any branch);
+  // older hosts keep the phase-1 guess above.
+  const ownershipOn = useApp((s) => featuresOf(s, hostId).has(MANAGED_WORKTREES_OWNERSHIP_FEATURE));
+  const ownedFilter = useMemo(() => (ownershipOn ? { cutexSessionId: sessionId } : null), [ownershipOn, sessionId]);
+  const owned = useWorktreeRows(hostId, ownedFilter);
+  const ownedRow = owned.state === "ready" || owned.state === "offline" ? (owned.rows[0] ?? null) : null;
+  const inWorktree = ownershipOn ? !!ownedRow : git?.isRepo ? isManagedWorktreeBranch(git.branch) : !!worktree;
   const parts: ReactNode[] = [];
   if (project) parts.push(project);
   if (host)
@@ -314,6 +341,8 @@ function LocationLine({ hostId, sessionId, name, cwd, note, project, services }:
         <span className="truncate">{host.label}</span>
       </span>,
     );
+  // The agent's runtime (owner 2026-12-05): its logo after the host, before the path.
+  parts.push(<Fragment key="runtime">{runtime}</Fragment>);
   if (cwd)
     parts.push(
       // Long paths keep their tail (rtl ellipsis), like the sidebar's project directory.
@@ -321,18 +350,27 @@ function LocationLine({ hostId, sessionId, name, cwd, note, project, services }:
         <bdi>{shortenHome(cwd)}</bdi>
       </span>,
     );
+  if (inWorktree) {
+    const tip = ownedRow
+      ? t("worktree.session.tipOwned", { ownership: ownershipWords(t, ownedRow.ownership), availability: availabilityWords(t, ownedRow.availability), path: ownedRow.path, branch: ownedRow.branch ?? "—", base: ownedRow.baseSha ?? t("worktree.row.noBase"), head: ownedRow.headSha ? shortObjectId(ownedRow.headSha) : "—", uncommitted: ownedRow.uncommittedCount ?? "—" })
+      : t("worktree.session.tip", { path: cwd || "—", branch: (git?.isRepo ? git.branch : worktree?.branch) ?? "—", base: worktree?.baseSha ?? t("worktree.session.baseUnknown") });
+    parts.push(
+      <span key="worktree" data-conv-item="worktree" className="flex shrink-0 items-center gap-1" data-tip={tip} aria-label={tip} role="img">
+        <Icon name="worktree" size="xs" className="shrink-0" />
+        <span className="truncate">{t(ownedRow?.ownership === "external" ? "worktree.session.labelExternal" : "worktree.session.label")}</span>
+      </span>,
+    );
+  }
   if (git?.isRepo)
     parts.push(
-      <button key="branch" data-side-nodrag data-conv-item="branch" onClick={() => void openChanges()} data-tip={t("pane.changes")} className="press -mx-0.5 flex min-w-0 shrink-[8] items-center gap-1.5 rounded-chip px-0.5 hover:bg-hover hover:text-foreground">
-        <span className="flex min-w-0 items-center gap-0.5">
-          <GitBranch size={11} className="shrink-0" />
+      <button key="branch" data-side-nodrag data-conv-item="branch" onClick={() => void openChanges()} data-tip={branchTip} className="press -mx-0.5 flex min-w-0 shrink-[8] items-center gap-1.5 rounded-chip px-0.5 hover:bg-hover hover:text-foreground">
+        {/* The branch keeps up to 6rem before the counts give way (the untracked words cut first). */}
+        <span className="flex min-w-0 max-w-24 shrink-0 items-center gap-0.5">
+          <Icon name="branch" size="xs" />
           <span className="truncate">{git.branch ?? "HEAD"}</span>
         </span>
         {d?.files ? (
-          <span className="hidden items-center gap-1.5 group-hover/phead:flex group-focus-within/phead:flex">
-            <span className="text-ok-text">+{d.added}</span>
-            <span className="text-danger">−{d.deleted}</span>
-          </span>
+          <GitChipCounts totals={d} className="hidden group-hover/phead:flex group-focus-within/phead:flex" />
         ) : null}
       </button>,
     );
@@ -363,7 +401,7 @@ function AgentActions({ paneId, session, hostId, info, folded, compactServices, 
   const notify = useNotify(session, hostId, info);
   const svc = useAgentServiceList(paneId, hostId, session?.cutexSessionId ?? "");
   const look = notifyLook(notify.state);
-  const BellIcon = look === "off" ? BellOff : look === "important" ? BellRing : Bell;
+  const BellIcon = look === "off" ? ICONS.muted : look === "important" ? ICONS.notificationUrgent : ICONS.notification;
   const bellTip = notifyTooltip(notify.state, t);
   const projectName = info?.project ? (info?.project.name ?? t("titlebar.independent")) : "";
   useUiPrefs(); // the star follows the prefs
@@ -383,7 +421,7 @@ function AgentActions({ paneId, session, hostId, info, folded, compactServices, 
           projectId && { label: t("titlebar.openProject", { name: projectName }), icon: <EntityIcon entity={{ kind: "project", id: projectId, hostId }} />, onSelect: () => appServices.ui.openPage("projects.page", { project: projectId, ...hostPageParam(hostId) }) },
           {
             label: t(projectId ? (starred ? "titlebar.unstar" : "titlebar.star") : starred ? "titlebar.unstarIndependent" : "titlebar.starIndependent"),
-            icon: <Star size={14} className={starred ? "fill-warn text-warn" : ""} />,
+            icon: <Icon name="star" className={starred ? "fill-warn text-warn" : ""} />,
             onSelect: () => toggleStarred(groupId, hostId),
           },
         ],
@@ -403,7 +441,7 @@ function AgentActions({ paneId, session, hostId, info, folded, compactServices, 
           aria-haspopup="menu"
           className={`${ctrlBtn(look === "important" ? "text-warn" : "text-muted")} self-center ${look === "on" ? HOVER_ONLY : ""}`}
         >
-          <BellIcon size={PANE_ICON} />
+          <Icon icon={BellIcon} />
         </button>
       )}
     </>
@@ -464,9 +502,9 @@ function StripButton({ paneId, leftSide, title, hostId, sessionId, shelf, others
     const eff = only();
     const exclusive = exclusiveForetell(paneId, true);
     openMenuAt(x, y, [
-      { label: t("shelfOnly.action"), icon: <PanelRightOpen size={14} />, title: t(eff.foretell ? "shelfOnly.hint" : "shelfOnly.noShelf"), disabled: !eff.foretell, foretell: () => eff.foretell, onSelect: () => eff.run() },
-      { label: t("shelfOnly.convOnly"), icon: <PanelRight size={14} />, title: t(shelf === "expanded" ? "shelfOnly.convOnlyHint" : "shelfOnly.noShelf"), disabled: shelf !== "expanded", onSelect: () => toggleConvShelf(paneId, hostId, sessionId) },
-      { label: t("shelfOnly.restore"), icon: <Columns2 size={14} />, title: t(othersStripped ? "shelfOnly.restoreHint" : "shelfOnly.nothingFolded"), disabled: !othersStripped, foretell: () => (othersStripped ? exclusive : null), onSelect: () => toggleExclusive({ area: "work", id: paneId }) },
+      { label: t("shelfOnly.action"), icon: <Icon name="showRightPanel" />, title: t(eff.foretell ? "shelfOnly.hint" : "shelfOnly.noShelf"), disabled: !eff.foretell, foretell: () => eff.foretell, onSelect: () => eff.run() },
+      { label: t("shelfOnly.convOnly"), icon: <Icon name="openSide" />, title: t(shelf === "expanded" ? "shelfOnly.convOnlyHint" : "shelfOnly.noShelf"), disabled: shelf !== "expanded", onSelect: () => toggleConvShelf(paneId, hostId, sessionId) },
+      { label: t("shelfOnly.restore"), icon: <Icon name="shelfOnly" />, title: t(othersStripped ? "shelfOnly.restoreHint" : "shelfOnly.nothingFolded"), disabled: !othersStripped, foretell: () => (othersStripped ? exclusive : null), onSelect: () => toggleExclusive({ area: "work", id: paneId }) },
     ]);
   };
   return (
@@ -483,7 +521,7 @@ function StripButton({ paneId, leftSide, title, hostId, sessionId, shelf, others
       }}
       className={CTRL_BTN}
     >
-      {leftSide ? <ChevronLeft size={15} /> : <ChevronRight size={15} />}
+      {leftSide ? <Icon name="back" size="md" /> : <Icon name="collapsed" size="md" />}
     </button>
   );
 }
@@ -537,21 +575,21 @@ function PaneControls({ paneId, hostId, sessionId, focused, maxed, rows, session
     const to = moveTarget(paneId);
     const entries: MenuEntry[] = [];
     // §24.16 全屏: only this column (sidebar → rail, tray hidden, window bar on hover); F11 / Ctrl+Shift+F; Esc back.
-    entries.push({ label: t(full ? "panel.exitFullscreenShort" : "panel.fullscreen"), icon: full ? <Shrink size={14} /> : <Expand size={14} />, hint: bindingLabel("panelFullscreen"), foretell: () => fullscreenForetell(paneId, full), onSelect: () => void toggleFullscreenPanel({ area: "work", id: paneId }) });
+    entries.push({ label: t(full ? "panel.exitFullscreenShort" : "panel.fullscreen"), icon: full ? <Icon name="exitFullscreen" /> : <Icon name="fullscreen" />, hint: bindingLabel("panelFullscreen"), foretell: () => fullscreenForetell(paneId, full), onSelect: () => void toggleFullscreenPanel({ area: "work", id: paneId }) });
     // 独占 (the former 放大): two workspaces = the other folds to its strip (002, lib/paneActions toggleExclusive →
     // lib/convStrips); one = the whole row, the other panels drawn as their rails.
-    entries.push({ label: t(maxed || othersStripped ? "panel.exclusiveOff" : "panel.exclusive"), icon: <Columns2 size={14} />, title: t("panel.exclusiveHint"), foretell: () => exclusiveForetell(paneId, maxed), onSelect: () => toggleExclusive({ area: "work", id: paneId }) });
+    entries.push({ label: t(maxed || othersStripped ? "panel.exclusiveOff" : "panel.exclusive"), icon: <Icon name="shelfOnly" />, title: t("panel.exclusiveHint"), foretell: () => exclusiveForetell(paneId, maxed), onSelect: () => toggleExclusive({ area: "work", id: paneId }) });
     // 只看 Shelf (002 补充): the menu row's preview and its action share one measured plan.
     const only = shelfOnlyEffect(paneId);
-    entries.push({ label: t("shelfOnly.action"), icon: <PanelRightOpen size={14} />, title: t(only.foretell ? "shelfOnly.hint" : "shelfOnly.noShelf"), disabled: !only.foretell, foretell: () => only.foretell, onSelect: () => only.run() });
+    entries.push({ label: t("shelfOnly.action"), icon: <Icon name="showRightPanel" />, title: t(only.foretell ? "shelfOnly.hint" : "shelfOnly.noShelf"), disabled: !only.foretell, foretell: () => only.foretell, onSelect: () => only.run() });
     entries.push("separator");
     // A column is replaced on purpose only (design 039): a drop on it, or this row.
     entries.push(replaceColumnEntry(paneId, hostId, t));
-    if (to) entries.push({ label: t(to === "left" ? "convHeader.moveLeft" : "convHeader.moveRight"), icon: to === "left" ? <ArrowLeftToLine size={14} /> : <ArrowRightToLine size={14} />, foretell: () => moveForetell(paneId, to), onSelect: () => movePane(paneId, to) });
+    if (to) entries.push({ label: t(to === "left" ? "convHeader.moveLeft" : "convHeader.moveRight"), icon: to === "left" ? <Icon name="moveLeft" /> : <Icon name="moveRight" />, foretell: () => moveForetell(paneId, to), onSelect: () => movePane(paneId, to) });
     // Multi-window (P1; only with the 多窗口 setting on, P6): this conversation in a desk window of its own (lib/deskActions).
-    if (desksEnabled()) entries.push({ label: t("desk.moveToWindow"), icon: <AppWindow size={14} />, title: t("desk.moveToWindowHint"), onSelect: () => void moveToDesk(paneId) });
+    if (desksEnabled()) entries.push({ label: t("desk.moveToWindow"), icon: <Icon name="openWindow" />, title: t("desk.moveToWindowHint"), onSelect: () => void moveToDesk(paneId) });
     // In a desk (P3): this conversation back to the main window (the desk stays).
-    if (deskId && sessionId) entries.push({ label: t("desk.backToMain"), icon: <ArrowLeftToLine size={14} />, onSelect: () => moveToMain(hostId, sessionId) });
+    if (deskId && sessionId) entries.push({ label: t("desk.backToMain"), icon: <Icon name="moveLeft" />, onSelect: () => moveToMain(hostId, sessionId) });
     if (rows.length) {
       // What a narrow column folded, under a note (prototype `#a-two-menu`).
       if (to) entries.push("separator");
@@ -560,8 +598,6 @@ function PaneControls({ paneId, hostId, sessionId, focused, maxed, rows, session
     }
     if (session) {
       if (entries.length) entries.push("separator");
-      // 暂停智能体 / 继续智能体 (agent-pause) right in ⋯, not only in the agent's submenu.
-      if (session.lifecycle !== "retired" && agentPauseSupported(useApp.getState(), hostId)) entries.push(agentPauseItem(hostId, session.cutexSessionId, t));
       entries.push({ label: session.displayName, icon: <EntityIcon entity={{ kind: "agent", id: session.cutexSessionId, name: session.displayName }} />, submenu: agentMenu(session, t, hostId), onSelect: () => {} });
     }
     // Design 006 v1: the last row opens Settings → 会话 (its foretell outlines this conversation).
@@ -575,11 +611,11 @@ function PaneControls({ paneId, hostId, sessionId, focused, maxed, rows, session
       {howTo && <InfoMark text={howTo} className="hover-info px-0.5" />}
       {/* Design 040 step 7: 放大 and 关闭 show on hover / keyboard focus of the header (放大 stays while it is on). */}
       {maxShown && <button data-side-nodrag data-pane-max="" data-pane-full={full ? "" : undefined} data-tip={full || maxed ? maxTip : t(fill ? "fillMode.off" : "fillMode.title")} aria-label={full || maxed ? maxTip : t(fill ? "fillMode.off" : "fillMode.title")} aria-pressed={maxed || full || grown || fill} data-pane-grown={grown ? "" : undefined} {...withHandlers(hold, maxFh)} onClick={() => (maxed ? toggleExclusive({ area: "work", id: paneId }) : full ? toggleFullscreenPanel({ area: "work", id: paneId }) : setAppearance({ fillMode: !fill }))} className={`${CTRL_BTN} ${maxed || full || grown || fill ? "" : noGap ? ON_DEMAND_DIM : ON_DEMAND}`}>
-        {maxed || full || grown || fill ? <Minimize2 size={PANE_ICON} /> : <Maximize2 size={PANE_ICON} />}
+        <Icon name={maxed || full || grown || fill ? "restoreSize" : "maximize"} />
       </button>}
       {/* 关闭 (owner 2026-10-21, §24.13): the pane closes, the agent keeps running in cutex; its workspace is remembered. */}
       <EffectButton effect={() => closeOf(paneId)} data-pane-collapse="" data-pane-close-keep="" data-tip={closeTip} aria-label={closeTip} extra={ON_DEMAND}>
-        <X size={14} />
+        <Icon name="close" />
       </EffectButton>
       <button
         data-side-nodrag
@@ -592,10 +628,10 @@ function PaneControls({ paneId, hostId, sessionId, focused, maxed, rows, session
         className={ctrlBtn(shelf === "expanded" ? "text-foreground" : "text-muted")}
       >
         {/* The Shelf's own toggle icon (a panel; never a page's icon): close it / open it / 打开 Shelf ＋. */}
-        {shelf === "expanded" ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
+        {shelf === "expanded" ? <Icon name="hideRightPanel" /> : <Icon name="showRightPanel" />}
         {shelf === "empty" && (
           <span aria-hidden className="absolute right-0.5 bottom-0.5 flex size-2.5 items-center justify-center rounded-full bg-background text-accent">
-            <Plus size={8} strokeWidth={3} />
+            <ICONS.add size={8} strokeWidth={3} />
           </span>
         )}
       </button>
@@ -603,12 +639,12 @@ function PaneControls({ paneId, hostId, sessionId, focused, maxed, rows, session
         <StripButton paneId={paneId} leftSide={leftSide} title={stripTip} hostId={hostId} sessionId={sessionId} shelf={shelf} othersStripped={othersStripped} />
       )}
       <EffectButton effect={() => minimizeEffect(paneId)} data-pane-minimize="" data-tip={minTip} aria-label={minTip}>
-        <Minus size={14} />
+        <Icon name="remove" />
       </EffectButton>
       <button data-side-nodrag data-pane-more="" data-conv-overflow={rows.length ? rows.map((r) => r.item).join(" ") : undefined} data-tip={moreTip} aria-label={moreTip} aria-haspopup="menu" onClick={(e) => more(e.currentTarget)} className={CTRL_BTN}>
-        <MoreHorizontal size={14} />
+        <Icon name="more" />
         {/* Something is folded into ⋯ (a narrow column). */}
-        {rows.length > 0 && <span aria-hidden data-conv-folded-dot="" className="absolute top-[3px] right-[3px] size-[5px] rounded-full bg-accent" />}
+        {rows.length > 0 && <StatusDot tone="accent" data-conv-folded-dot="" className="absolute top-0.5 right-0.5" />}
       </button>
     </span>
   );
@@ -646,8 +682,9 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
   const retry = useModelOverloadRetry(sessionId, hostId);
   const ledgerEnabled = useApp(s => usesInputLedger([...featuresOf(s, hostId)]));
   const ledgerDelivery = useApp(s => ledgerEnabled && sessionId ? agentState(s.inputs, hostId, sessionId)?.delivery ?? null : null);
-  const { titleTwoLines } = useUiPrefs();
+  const { titleTwoLines, runtimeButton } = useUiPrefs();
   const info = useApp((s) => convHeaderInfoMemo(sidebarOf(s, hostId), sessionId));
+  const hostRow = useApp((s) => (info?.session ? sidebarOf(s, hostId)?.hostRows[info.session.cutexSessionId] : undefined));
   // Only the connection word it shows (perf §9): the whole view changes on every streamed delta, and the header
   // with its actions and controls re-rendered each time.
   const connectionShown = useApp((s) => {
@@ -658,8 +695,14 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
   const headerLayout = useHeaderLayout(ref);
   const folded = useMemo(() => !titleTwoLines && !headerLayout.folded.includes("network") ? ["network" as const, ...headerLayout.folded] : headerLayout.folded, [headerLayout.folded, titleTwoLines]);
   const session = info?.session;
+  // OnlineState shows its ● 在线 / 离线 words (not with the input ledger, not folded to a dot, only with its button):
+  // the pause tag beside it then says 已暂停, not 已暂停 · 离线 (Director 2026-12-26).
+  const runtimeWords = !!session && !!info && !ledgerEnabled && !folded.includes("network")
+    && (runtimeButton === "all" || (runtimeButton === "independent" && !info.project?.id && !isQuickChat(session, hostRow)))
+    && !!runtimeItem(session, t, hostId);
   const name = session?.displayName ?? sessionId ?? t("conversation.empty");
-  const menu = (e: { currentTarget: HTMLElement }) => session && openMenuFrom(e.currentTarget, agentMenu(session, t, hostId));
+  const agentEntries = () => session ? agentMenu(session, t, hostId) : [];
+  const menu = (e: { currentTarget: HTMLElement }) => session && openMenuFrom(e.currentTarget, agentEntries());
   // The pane's controls after the agent's items (`rows`: what a narrow header folded, for its ⋯). A desk window's
   // columns have the same ones (multi-window P3; 放回主窗口 is in ⋯).
   const controls = (rows: FoldedRow[]) => (!sessionId ? null : <PaneControls paneId={paneId} hostId={hostId} sessionId={sessionId} focused={focused} maxed={maxed} rows={rows} session={session ?? null} />);
@@ -673,7 +716,8 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
   // Online / offline / running are the avatar's (design 040 §3.1): green dot, grey, the ring.
   const runtime = session?.runtime;
   const presence: AvatarPresence | null = runtime?.status === "online" ? "online" : runtime?.status === "offline" ? "offline" : null;
-  const avatarStatus = ledgerEnabled ? { presence: ledgerDelivery?.state === "offline" || ledgerDelivery?.state === "disconnected" ? "offline" as const : ledgerDelivery?.runtimeConnected ? "online" as const : null, running: ledgerDelivery?.state === "turn" } : runtime ? { presence, running: presence === "online" && !!runtime.activeTurnId } : null;
+  const problem = connectionProblem(session);
+  const avatarStatus = problem ? { presence: problem === "unconfirmed" ? null : "offline" as const, running: false } : ledgerEnabled ? { presence: ledgerDelivery?.state === "offline" || ledgerDelivery?.state === "disconnected" ? "offline" as const : ledgerDelivery?.runtimeConnected ? "online" as const : null, running: workShownRunning(session, ledgerDelivery?.state === "turn") } : runtime ? { presence, running: presence === "online" && sessionBusy(session) } : null;
   const renderHeader = ({ status = null, services = null, rows = [] }: Partial<HeaderActions> = {}) => (
     <div
       ref={ref}
@@ -695,7 +739,7 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
       {session && (
         // 会话头 (design 040 §3.1): 40 px, the biggest avatar in the conversation, with two lines; 28 px with one line so the
         // header stays compact (owner 2026-10-23, 「会话顶栏显示两行」 off).
-        <button data-side-nodrag data-conv-avatar="" onClick={menu} className="press-avatar shrink-0 rounded-full" data-tip={t("menu.more")} aria-label={t("menu.more")}>
+        <button data-side-nodrag data-conv-avatar="" onClick={menu} onContextMenu={contextMenu(agentEntries)} className="press-avatar shrink-0 rounded-full" data-tip={t("menu.more")} aria-label={t("menu.more")}>
           <Avatar name={session.displayName} avatar={session.avatar} seed={session.cutexSessionId} size={twoLines ? 40 : 28} status={avatarStatus} />
         </button>
       )}
@@ -715,6 +759,7 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
               data-side-nodrag
               data-conv-item="name"
               onClick={menu}
+              onContextMenu={contextMenu(agentEntries)}
               className="press -ml-0.5 flex min-w-0 shrink items-baseline gap-1 rounded-ctl px-0.5 hover:bg-hover"
               data-tip={realNameTip(session) ? `${session.displayName}\n${t("info.realNameTip", { name: realAgentName(session) })}` : session.displayName}
             >
@@ -722,7 +767,7 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
                 <ScriptText text={session.displayName} />
               </span>
               {realNameTip(session) && !folded.includes("network") && <span className="max-w-48 shrink truncate text-meta text-subtle">{realAgentName(session)}</span>}
-              {!folded.includes("network") && <ChevronDown size={14} className="shrink-0 self-center text-subtle" />}
+              {!folded.includes("network") && <Icon name="expand" className="shrink-0 self-center text-subtle" />}
             </button>
           ) : (
             <span className="min-w-0 truncate text-ui">
@@ -732,9 +777,13 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
           {info?.director && (
             <Tag data-conv-item="role">{t("sidebar.director")}</Tag>
           )}
-          {session && <AgentPauseTag hostId={hostId} sessionId={session.cutexSessionId} />}
+          {/* 职责 (cutex project-member-scope-v1, owner 2026-12-05): quiet, shrinks first, full text on hover. */}
+          {session && <HeaderMemberScope hostId={hostId} projectId={info?.project?.id} sessionId={session.cutexSessionId} name={session.displayName} />}
+          {/* ● 离线 sits beside it (LedgerOnlineState): the tag then says 已暂停, not 已暂停 · 离线. */}
+          {session && <AgentPauseTag hostId={hostId} sessionId={session.cutexSessionId} runtimeShown={runtimeWords} />}
           {session && <ProjectPauseTag hostId={hostId} sessionId={session.cutexSessionId} />}
-          {session && <RuntimeTag session={session} />}
+          {/* The runtime mark (owner 2026-12-05) sits on line 2 after the host; with one line, here. */}
+          {session && !twoLines && <RuntimeMark session={session} />}
           {session && <HeaderSpeed hostId={hostId} session={session} />}
           {status}
           {retry && <span className="shrink-0 text-meta text-muted" role="status" data-testid="header-auto-retry-wait">{formatAutoRetryWait(t, retry)}</span>}
@@ -746,7 +795,7 @@ function ConversationHeaderImpl({ paneId, hostId, sessionId, focused, closable, 
             {controls(rows)}
           </span>
         </div>
-        {session && twoLines && <LocationLine hostId={hostId} sessionId={session.cutexSessionId} name={name} cwd={pa ? "" : info!.cwd} note={session.note ?? null} project={project} services={services} />}
+        {session && twoLines && <LocationLine hostId={hostId} sessionId={session.cutexSessionId} runtime={<RuntimeMark session={session} />} name={name} cwd={pa ? "" : info!.cwd} note={session.note ?? null} project={project} services={services} />}
       </div>
     </div>
   );

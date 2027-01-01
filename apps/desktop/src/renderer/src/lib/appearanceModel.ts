@@ -67,6 +67,12 @@ export interface Appearance {
    * other workspace's too. Off: an empty Shelf shows no rail, a closed tool area nothing (one workspace).
    */
   shelfRailAlways: boolean;
+  /**
+   * {{shelf}} Rail 显示文字 (owner 2026-12-14, default off; preview layout-tray-rail ④): the Shelf Rail is 104 px with
+   * each page's name beside its icon (ellipsis, the full name in its tip). A narrow window keeps the icons only
+   * (lib/railLabels).
+   */
+  shelfRailLabels: boolean;
   /** 单个对话的默认宽度. */
   singleWidth: SingleWidthMode;
   /** 自定义百分比 of the work area. */
@@ -133,6 +139,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   wsRailPlacement: "outer",
   shelfRailPlacement: "outer",
   shelfRailAlways: true,
+  shelfRailLabels: false,
   singleWidth: "reading",
   singleWidthPct: SINGLE_PCT_DEFAULT,
   singleColumnW: 0,
@@ -190,6 +197,7 @@ export function parseAppearance(raw: unknown): Appearance {
     wsRailPlacement: v.wsRailPlacement === "right" ? "right" : "outer",
     shelfRailPlacement: v.shelfRailPlacement === "inner" ? "inner" : "outer",
     shelfRailAlways: v.shelfRailAlways !== false,
+    shelfRailLabels: v.shelfRailLabels === true,
     singleWidth: v.singleWidth === "full" || v.singleWidth === "custom" ? v.singleWidth : "reading",
     singleWidthPct: clamp(v.singleWidthPct, RANGES.singleWidthPct, DEFAULT_APPEARANCE.singleWidthPct),
     singleColumnW: v.singleColumnW === 0 || v.singleColumnW === undefined ? 0 : clamp(v.singleColumnW, RANGES.singleColumnW, 0),

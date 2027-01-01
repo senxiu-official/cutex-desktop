@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fitImage, IMAGE_SOURCE_MAX_BYTES, ImageFitError } from "../src/renderer/src/lib/imageFit";
 import { shrinkImage } from "../src/main/imageShrink";
+import { pickImagesForDraft } from "../src/renderer/src/lib/images";
 
 const fake = vi.hoisted(() => ({ alpha: false, w: 4000, h: 3000, failDecode: false, encodes: [] as { type: string; q: number | undefined; w: number; h: number }[] }));
 
@@ -34,6 +35,60 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 const file = (bytes: number, type = "image/jpeg") => new Blob([new Uint8Array(bytes)], { type });
+
+it("consumes selected previews in order, preserves originals and sends a fitted transparent source inline", async () => {
+  Object.assign(fake, { alpha: true, w: 2, h: 2 });
+  const selected = { path: "/picked.png", size: 3, preview: null, mime: "image/png", name: "picked.png" };
+  const chunks = [new Uint8Array([1, 2]), new Uint8Array([3]), new Uint8Array(17)];
+  const readPickedImage = vi.fn(async (ticket: string) => {
+    if (ticket === "gone") throw Error("expired");
+    return chunks.shift()!;
+  });
+  const result = await pickImagesForDraft({
+    pickImages: async () => [
+      { ...selected, ticket: "first" },
+      { ...selected, ticket: "gone" },
+      { ...selected, ticket: "last", size: 17, shrunk: true },
+    ],
+    readPickedImage,
+    releasePickedImages: async () => {},
+  }, 16);
+  expect(readPickedImage.mock.calls.flat()).toEqual(["first", "first", "gone", "last"]);
+  expect(result[0]?.preview).toBe("data:image/png;base64,AQID");
+  expect(result[1]?.error).toBe("unreadable");
+  expect(result[2]).toMatchObject({ shrunk: true, size: 12, preview: expect.stringMatching(/^data:image\/png;base64,/) });
+  expect(result.every(p => !p.ticket)).toBe(true);
+});
+
+it("releases current and unread tickets immediately on abandon and drops a late chunk", async () => {
+  const controller = new AbortController();
+  const selection = ["first", "second", "third"].map(ticket => ({ path: ticket, name: ticket, ticket, size: 1, preview: null }));
+  const releasePickedImages = vi.fn(async () => {});
+  let finish!: (chunk: Uint8Array<ArrayBuffer>) => void;
+  const readPickedImage = vi.fn(() => new Promise<Uint8Array<ArrayBuffer>>(resolve => { finish = resolve; }));
+  const pending = pickImagesForDraft({ pickImages: async () => selection, releasePickedImages, readPickedImage }, 16, controller.signal);
+  await Promise.resolve();
+  controller.abort();
+  expect(releasePickedImages).toHaveBeenCalledWith(["first", "second", "third"]);
+  finish(new Uint8Array([1]));
+  expect(await pending).toEqual([]);
+  expect(readPickedImage).toHaveBeenCalledOnce();
+  expect(releasePickedImages).toHaveBeenCalledOnce();
+});
+
+it("releases late picker results without reading them if the draft closed during selection", async () => {
+  const controller = new AbortController();
+  const releasePickedImages = vi.fn(async () => {});
+  const readPickedImage = vi.fn();
+  const pending = pickImagesForDraft({
+    pickImages: async () => [{ path: "one", name: "one", ticket: "one", size: 1, preview: null }],
+    releasePickedImages, readPickedImage,
+  }, 16, controller.signal);
+  controller.abort();
+  expect(await pending).toEqual([]);
+  expect(readPickedImage).not.toHaveBeenCalled();
+  expect(releasePickedImages).toHaveBeenCalledWith(["one"]);
+});
 
 describe("renderer fitImage", () => {
   it("keeps a file that already fits", async () => {

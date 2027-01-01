@@ -2,13 +2,14 @@
 // identity is always first; each owner identity has a tick that edits that identity's 谁可以用 from the assistant's
 // side (none → chosen with it; 所有助理 can't be unticked here). Core component (lib/browserIdentityAccess), so the
 // personal-assistants module shows it without importing the browser module. Hidden on a main without identity access.
+import { uiFailure, uiFailureCode, unconfirmedWrite } from "../lib/uiFailure";
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 import { BrowserIdentityMark } from "./BrowserIdentityMark";
 import { Checkbox, Section, SettingRow, TextLink } from "./settings/Form";
 import { useApp } from "../store";
 import {
-  accessBridge, accessOf, assistantMayUse, saveIdentityAccess, useBrowserAccess, watchBrowserAccess, withAssistant,
+  accessBridge, accessOf, assistantMayUse, refreshBrowserAccess, saveIdentityAccess, useBrowserAccess, watchBrowserAccess, withAssistant,
   type BrowserAssistantRef, type BrowserIdentityWithAccess,
 } from "../lib/browserIdentityAccess";
 
@@ -26,7 +27,13 @@ export function AssistantBrowserIdentities({ hostId, assistantId, readOnly }: { 
   const toggle = async (view: BrowserIdentityWithAccess, on: boolean) => {
     setBusy(view.id); setError(null);
     try { await saveIdentityAccess(view, withAssistant(accessOf(view), who, on)); }
-    catch (e) { setError(t("paBrowser.failed", { reason: e instanceof Error ? e.message : String(e) })); }
+    catch (e) {
+      const code = uiFailureCode(e);
+      const uncertain = unconfirmedWrite(code);
+      const reason = code === "browser_identity_unavailable" ? t("toolError.not_found") : uiFailure(t, e, uncertain ? "actionFailure.uncertain" : undefined);
+      setError(uncertain ? `${t("paBrowser.title")} · ${reason}` : t("paBrowser.failed", { reason }));
+      refreshBrowserAccess();
+    }
     finally { setBusy(null); }
   };
   const manage = () => useApp.getState().openSettings("browser", { anchor: "browser-identities" });

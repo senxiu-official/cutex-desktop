@@ -5,6 +5,9 @@
 import type { InputRecord, InputSenderKind } from "@cutex-desktop/protocol";
 import type { AskRequester, AskSummary } from "../../../../shared/ipc";
 import type { ExternalMessage } from "../timeline";
+import { translate } from "../../i18n";
+import { isPeerServiceRecord, legacyPeerAlarm, peerNoticeLine, projectedPeerNotice } from "../peerNotice";
+import { ledgerNotice } from "../systemInputLine";
 
 /** What the placeholder reads from the delegation's list row, when this desktop has it. */
 export type PlaceholderAsk = Pick<AskSummary, "title" | "requester" | "target" | "targetName" | "attempt">;
@@ -24,6 +27,11 @@ export function placeholderMessage(record: InputRecord, ask?: PlaceholderAsk | n
   const senderId = senderIdOf(record);
   const preview = record.preview ?? "";
   const base = { senderId, senderName: record.sender.name || senderId, deliveryMode: record.intent?.deliveryMode ?? null, text: preview, eventType: null, sourceKind: sourceKindOf(record.sender.kind) };
+  if (base.sourceKind === "service") {
+    const notice = (isPeerServiceRecord(record) ? projectedPeerNotice(ledgerNotice(record.details)) : null)
+      ?? (record.sender.kind === "alarm" && record.kind === "alarm" ? legacyPeerAlarm(preview) : null);
+    if (notice) return { ...base, peerNotice: notice, text: peerNoticeLine(translate, notice), schema: null, data: {} };
+  }
   const peer = record.sender.kind === "peer";
   const resultKind = record.kind in RESULT_KIND ? RESULT_KIND[record.kind as keyof typeof RESULT_KIND] : null;
   if (record.askId && resultKind) {
@@ -35,7 +43,7 @@ export function placeholderMessage(record: InputRecord, ask?: PlaceholderAsk | n
   if (record.askId && record.kind === "delegationRequest") {
     const requester: AskRequester = ask?.requester ?? (record.sender.kind === "owner" ? { kind: "owner" }
       // peers-v2: keep the paired host's requester a peer (PeerParty, no local jump), as the native row does.
-      : peer ? { kind: "peer", peerId: record.sender.host ?? record.sender.id, cutexSessionId: senderId, name: record.sender.name, label: record.sender.host ?? record.sender.id }
+      : peer ? { kind: "peer", peerId: record.remote?.peerId ?? "", cutexSessionId: record.remote?.senderId ?? senderId, name: record.sender.name, label: record.sender.host ?? record.sender.id }
       : { kind: "agent", cutexSessionId: senderId, name: record.sender.name });
     // The record's preview of an ASK is its title (cutex inputRecord preview).
     return { ...base, schema: "cutex.delegation-ask.v1", data: { askId: record.askId, attempt: ask?.attempt?.n ?? 1, requester, title: ask?.title || preview } };

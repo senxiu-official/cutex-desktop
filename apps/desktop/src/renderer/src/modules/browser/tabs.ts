@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { useI18n } from "../../i18n";
 import type { SideTabInfo, SideTabProps } from "../slots";
 import { browserCache } from "./browserCache";
@@ -9,7 +10,6 @@ import { createElement } from "react";
 import { identityColor, useIdentity } from "./identities";
 import { tabAgentLabel } from "./identityLabel";
 import { Avatar } from "../../components/Avatar";
-import { Undo2 } from "lucide-react";
 import { browserOwnerController } from "./ownerController";
 import { useHostServices } from "../../lib/serviceLinkView";
 import { serviceSlugOf } from "../../lib/serviceLink";
@@ -45,12 +45,12 @@ export function useBrowserTab({ instance, hostId }: SideTabProps<BrowserState>):
     type: "button", "data-side-nodrag": "", "data-side-tab-revoke": "", "aria-label": t("browser.maid.revokeTab", { name: grantee }), title: t("browser.maid.revokeTab", { name: grantee }),
     className: "shrink-0 rounded p-0.5 text-subtle hover:bg-surface hover:text-foreground",
     onClick: (event: { stopPropagation(): void }) => { event.stopPropagation(); void browserOwnerController.revoke(hostId, instance.state.tabKey, lease.leaseId).catch(() => {}); },
-  }, createElement(Undo2, { size: 11, "aria-hidden": true })) : null;
+  }, createElement(ICONS.undo, { size: 11, "aria-hidden": true })) : null;
   const trailing = grantee ? createElement("span", { className: "flex shrink-0 items-center gap-0.5" },
     createElement("span", { className: "shrink-0", title: [t(view?.carrier === "background" ? "browser.maid.background" : "browser.maid.inUse", { name: grantee }), label ? t("browser.label.tip", label) : ""].filter(Boolean).join("\n"), "data-side-tab-grantee": view?.carrier === "background" ? "background" : "" }, createElement(Avatar, { name: grantee, seed: grantee, size: 13 })),
     revoke) : undefined;
   const tooltip = [view?.url ?? instance.state.url, label ? t("browser.label.owner", label) : identity && !identity.isDefault ? t("browser.identity.tabTooltip", { name: identity.name }) : ""].filter(Boolean).join("\n");
-  return { title: view?.title || instance.state.title || t("browser.title"), tooltip, busy: view?.loading || view?.control?.operating || undefined, ...(view?.favicon ? { favicon: view.favicon } : {}), ...(audio ? { audio } : {}), ...(tint ? { tint } : {}), ...(trailing ? { trailing } : {}) };
+  return { title: view?.title || instance.state.title || t(instance.state.site === "chatgpt" ? "browser.chatgpt.title" : "browser.title"), tooltip, busy: view?.loading || view?.control?.operating || undefined, ...(view?.favicon ? { favicon: view.favicon } : {}), ...(audio ? { audio } : {}), ...(tint ? { tint } : {}), ...(trailing ? { trailing } : {}) };
 }
 
 export function useServiceTab(props: SideTabProps<BrowserState>) {

@@ -1,6 +1,8 @@
 /** Management v2 storage-cleanup. The daemon owns discovery, admission and deletion. */
 export const STORAGE_CLEANUP_FEATURE = "storage-cleanup";
-export type StorageCleanupAction = "orphan-homes" | "retired-homes" | "old-backups" | "old-logs" | "vacuum" | "stock-tmp";
+export const STORAGE_CATEGORIES_FEATURE = "storage-cleanup-categories";
+export type CleanupCategory = "native-cache" | "history-reverts" | "stock-tmp";
+export type StorageCleanupAction = "orphan-homes" | "retired-homes" | "old-backups" | "old-logs" | "vacuum" | CleanupCategory;
 /** Inventory store of Native shell temp dirs (runtime/stock-tmp): a host that lists it also takes the stock-tmp cleanup. */
 export const STOCK_TMP_STORE = "stock-tmp";
 export interface StorageCleanupPreviewRequest {
@@ -8,6 +10,8 @@ export interface StorageCleanupPreviewRequest {
   /** Root-relative paths, checked against action allowlists by the daemon. */
   items?: string[];
   olderThanDays?: number;
+  /** An earlier stock-tmp preview's nextCursor: the items after it, as a preview of their own. Never with items. */
+  cursor?: string;
 }
 export interface StorageCleanupExecuteRequest {
   requestId: string;
@@ -18,6 +22,14 @@ export interface StorageCleanupExecuteRequest {
   confirmText?: string;
 }
 export interface StorageCleanupPreviewItem {
+  sessionId?: string;
+  generation?: number;
+  agentName?: string;
+  revertId?: string;
+  beforeTurnId?: string;
+  removedTurns?: number;
+  revertedAt?: string;
+  blockingReason?: string;
   id: string;
   path: string;
   bytes: number;
@@ -39,6 +51,10 @@ export interface StorageCleanupPreview {
   partialReason?: "time_budget" | "item_limit" | "entry_limit";
   inspectedItems?: number;
   elapsedMs?: number;
+  /** More stock-tmp items follow: send it back as `cursor` (same action, no items). Absent at the end and on older hosts. */
+  nextCursor?: string;
+  /** With nextCursor: false when nothing that follows can be cleaned (only listed). */
+  moreEligible?: boolean;
 }
 export interface StorageCleanupRunItem {
   id: string;

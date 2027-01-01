@@ -1,7 +1,7 @@
 // 新建 Profile step ①: one card per provider (lib/newProfileModel providerCards), then — once one is
 // chosen — a single header line with 「换服务商」.
 import { useI18n } from "../../../i18n";
-import { Ellipsis, Settings2 } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import type { Provider } from "../../../lib/provider";
 import type { ProviderCard, ProviderCardId } from "../../../lib/newProfileModel";
 import { cardChips, cardLabel, cardRuntimes } from "../../../lib/newProfileText";
@@ -15,9 +15,9 @@ const BRAND: Record<Exclude<ProviderCardId, "more" | "custom">, Provider> = {
 };
 
 function ProviderMark({ id }: { id: ProviderCardId }) {
-  const Neutral = id === "more" ? Ellipsis : Settings2;
+  const Neutral = id === "more" ? ICONS.more : ICONS.options;
   return (
-    <span aria-hidden className={`inline-flex size-[22px] flex-none items-center justify-center text-foreground ${id === "kimi" ? "rounded-md bg-[#16191e]" : ""}`} data-provider-mark={id}>
+    <span aria-hidden className={`inline-flex size-[22px] flex-none items-center justify-center text-foreground ${id === "kimi" ? "rounded-md bg-[#16191e] [&>span]:text-white" : ""}`} data-provider-mark={id}>
       {id === "more" || id === "custom" ? <Neutral size={22} strokeWidth={1.75} /> : <ProviderIcon provider={BRAND[id]} name={BRAND[id]} size={id === "kimi" ? 18 : 22} />}
     </span>
   );

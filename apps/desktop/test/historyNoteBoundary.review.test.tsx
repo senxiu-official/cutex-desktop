@@ -143,6 +143,35 @@ describe("delegation-347359: a note whose body is in history carries no waiting 
     noWaitUi(host, "note-a"); noWaitUi(host, "note-b");
     await act(async () => root.unmount()); host.remove();
   });
+  // Owner 2026-12-29 (delegation-89fd4e): the runtime exited right after reading three results, so their records stayed
+  // `accepted`; with that turn behind the older page they were drawn after every new message.
+  it("results left accepted in an older, unloaded turn: not in the view until that page loads, then once in their turn", async () => {
+    const { root, show, host } = setup();
+    fx.state.ledgerOutbox = {}; fx.state.ledgerOwnerDrafts = {};
+    const T = 1_798_464_463;
+    const at = (sec: number) => new Date((T + sec) * 1000).toISOString();
+    fx.state.inputs = { [key]: ledger([1, 2, 3].map(n => record(`dlv-${n}`, { kind: "delegationResult", state: "accepted", turnId: "old", timelineItemId: `result-${n}`, askId: `ask-${n}`, createdAt: at(-30), since: at(n), actions: ["dismiss"] }))) };
+    const turn = (id: string, startedAt: number, items: unknown[]) => ({ id, status: "completed", startedAt, completedAt: startedAt + 5, items });
+    const user = (id: string, text: string) => ({ type: "userMessage", id, content: [{ type: "text", text }] });
+    const result = (n: number) => ({ type: "functionCallOutput", id: `result-${n}`, name: "external_event", output: JSON.stringify({ source: { kind: "service", id: "cutex-delegations" }, text: `result body ${n}` }) });
+    const old = turn("old", T, [1, 2, 3].map(result));
+    const read = (...turns: unknown[]) => timelineFromThreadRead({ thread: { id: "thread-s1", turns } } as never);
+    const older = { cursor: "before", loading: false, error: null } as never;
+    try {
+      // The page after them, then a message sent later: neither has them, and the newest message is the last row.
+      for (const turns of [[turn("a", T + 600, [user("ua", "first")])], [turn("a", T + 600, [user("ua", "first")]), turn("b", T + 9000, [user("ub", "newest message")])]]) {
+        await show(read(...turns), false, older);
+        expect(host.querySelectorAll("[data-missing-input]")).toHaveLength(0);
+      }
+      expect([...host.querySelectorAll("[data-tl-row]")].at(-1)?.textContent).toContain("newest message");
+      // Their page is loaded: one row each, in their own turn above the newer ones.
+      await show(read(old, turn("a", T + 600, [user("ua", "first")])));
+      expect(host.querySelectorAll("[data-missing-input]")).toHaveLength(0);
+      const rows = [...host.querySelectorAll("[data-tl-row]")].map(row => row.textContent ?? "");
+      expect(rows.findIndex(text => text.includes("result body 3"))).toBeLessThan(rows.findIndex(text => text.includes("first")));
+      expect(host.textContent?.split("result body 1")).toHaveLength(2);
+    } finally { await act(async () => root.unmount()); host.remove(); }
+  });
   it("a past outcome in history keeps its word and hover lines, but no timer or action", async () => {
     const { root, show, host } = setup();
     fx.state.ledgerOutbox = {}; fx.state.ledgerOwnerDrafts = {};

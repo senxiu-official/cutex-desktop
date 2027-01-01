@@ -72,8 +72,8 @@ describe("alarms model", () => {
   });
 
   it("parties: names, the owner, self, and a short id without a name", () => {
-    expect(alarmParties(alarm("a", NOW))).toEqual({ from: "Eva", to: "Rei", self: false });
-    expect(alarmParties(alarm("a", NOW, "scheduled", { ownerKind: "human", ownerCutexSessionId: null, ownerName: null }))).toEqual({ from: null, to: "Rei", self: false });
+    expect(alarmParties(alarm("a", NOW))).toEqual({ from: "Eva", to: "Rei", self: false, director: null });
+    expect(alarmParties(alarm("a", NOW, "scheduled", { ownerKind: "human", ownerCutexSessionId: null, ownerName: null }))).toEqual({ from: null, to: "Rei", self: false, director: null });
     expect(alarmParties(alarm("a", NOW, "scheduled", { targetCutexSessionId: A })).self).toBe(true);
     expect(alarmParties(alarm("a", NOW, "scheduled", { targetName: null })).to).toBe(shortAgent(B));
     expect(shortAgent(B)).toBe("…0000000b");

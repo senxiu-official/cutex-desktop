@@ -44,3 +44,16 @@ export function runNav(item: NavItem, mods: OpenModifiers = PLAIN_OPEN) {
 export function runBarEntry(item: NavItem, mods: OpenModifiers = PLAIN_OPEN, anchor?: HTMLElement | null) {
   leaveCoveringSettings(() => runNav(item, mods), anchor);
 }
+
+/**
+ * 「在公共区打开」 on a window-bar entry (owner 2026-12-05): a page entry that is not a conversation-column page opens
+ * into this window's Shelf, where the item then moves it. Null for the others (a `run()` entry, 新建{{agent}} and the
+ * column pages): they place nothing in the Shelf, so the menu has no such item.
+ */
+export function shelfOpenOf(item: NavItem): (() => Promise<boolean>) | null {
+  if (!("page" in item.target) || isColumnPage(item.target.page)) return null;
+  const { page, params } = item.target;
+  const pageParams: Record<string, string> = {};
+  for (const [k, v] of Object.entries(params ?? {})) if (typeof v === "string") pageParams[k] = v;
+  return () => openRef({ kind: "page", hostId: useApp.getState().hosts?.active ?? "local", key: page }, "replace", { pageParams });
+}

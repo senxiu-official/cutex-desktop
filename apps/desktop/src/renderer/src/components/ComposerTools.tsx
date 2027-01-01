@@ -7,8 +7,8 @@
 // needed); plan mode and goal need the live native thread. Project memory comes from cutex
 // `GET /v2/projects/{id}/memory` (read-only here; edited on the Projects page).
 import { useState, type ReactNode } from "react";
-import { AtSign, BookOpen, Brain, ChevronRight, Download, Flag, FolderKanban, ImagePlus, ListChecks, Plug, Plus, Sparkles, Wand2 } from "lucide-react";
 import type { ListMcpServerStatusResponse, McpServerStatus, SkillMetadata } from "@cutex-desktop/protocol/codex/v2";
+import { Icon } from "@cutex-desktop/ui-icons";
 import { useI18n, type MessageKey } from "../i18n";
 import { mcpState, mcpSummary, skillsSummary, sortSkills, type McpTone } from "../lib/composerTools";
 import { Popover } from "./Menu";
@@ -46,7 +46,7 @@ function Row({ icon, label, hint, oneLine, right, chevron, active, disabled, onC
         )}
       </span>
       {right}
-      {chevron && <ChevronRight size={14} className="shrink-0 text-subtle" />}
+      {chevron && <Icon name="collapsed" className="shrink-0 text-subtle" />}
     </div>
   );
 }
@@ -80,6 +80,12 @@ export interface ComposerToolsProps {
   /** Why @file is unavailable (default: the cutex has no workspace browsing), e.g. "available once created". */
   filesDisabledReason?: string;
   onPickImages(): void;
+  onOpenFolder?(): void;
+  /**
+   * 上传文件 (shared file transfer 1C: PDFs, archives… to the agent's host). Omitted: no row (a new-chat draft without a
+   * session yet). `disabledReason`: the host cannot take plain files, said in the row.
+   */
+  uploadFiles?: { disabledReason: string | null; onClick(): void };
   onMention(): void;
   /** All skills (enabled and disabled) from `skills/list`; null while loading / not loaded. */
   skills: SkillMetadata[] | null;
@@ -112,7 +118,7 @@ export interface ComposerToolsProps {
   onManage(tab: "skills" | "mcp"): void;
 }
 
-export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisabledReason, onPickImages, onMention, skills, skillsError, onLoadSkills, onInsertSkill, skillRefDisabledReason, skillsManaged, onImportSkills, plan, goal, memory, onManage }: ComposerToolsProps) {
+export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisabledReason, onPickImages, onOpenFolder, uploadFiles, onMention, skills, skillsError, onLoadSkills, onInsertSkill, skillRefDisabledReason, skillsManaged, onImportSkills, plan, goal, memory, onManage }: ComposerToolsProps) {
   const { t } = useI18n();
   const [fly, setFly] = useState<FlyoutId | null>(null);
   const [mcp, setMcp] = useState<McpServerStatus[] | null>(null);
@@ -157,7 +163,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
   return (
     <Popover
       triggerTitle={t("composer.attach")}
-      trigger={<Plus size={15} strokeWidth={2} className="block" />}
+      trigger={<Icon name="add" size="md" className="block" />}
       width="w-72"
       onOpen={() => {
         setFly(null);
@@ -170,7 +176,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
         <>
           <Section title={t("composer.tools.input")} />
           <Row
-            icon={<ImagePlus size={14} />}
+            icon={<Icon name="addImage" />}
             label={t("composer.attachImage")}
             hint={!canImages ? t("composer.image.unsupported") : (imagePickBlocked ?? t("composer.image.hint"))}
             disabled={!canImages || !!imagePickBlocked}
@@ -179,8 +185,24 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
               onPickImages();
             }}
           />
+          {onOpenFolder && (
+            <Row icon={<Icon name="folderOpen" />} label={t("start.folder.open")} hint={t("start.folder.ask")}
+              onClick={() => { close(); onOpenFolder(); }} />
+          )}
+          {uploadFiles && (
+            <Row
+              icon={<Icon name="attach" size="sm" />}
+              label={t("composer.uploadFile")}
+              hint={uploadFiles.disabledReason ?? t("composer.uploadFileHint")}
+              disabled={!!uploadFiles.disabledReason}
+              onClick={() => {
+                close();
+                uploadFiles.onClick();
+              }}
+            />
+          )}
           <Row
-            icon={<AtSign size={14} />}
+            icon={<Icon name="mention" />}
             label={t("composer.attachFile")}
             hint={canFiles ? t("composer.attachFileHint") : (filesDisabledReason ?? t("composer.tools.filesUnavailable"))}
             disabled={!canFiles}
@@ -190,13 +212,13 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
             }}
           />
           {skillRefDisabledReason ? (
-            <Row icon={<Sparkles size={14} />} label={t("composer.tools.skillRef")} hint={skillRefDisabledReason} disabled />
+            <Row icon={<Icon name="toolSkill" />} label={t("composer.tools.skillRef")} hint={skillRefDisabledReason} disabled />
           ) : (
           <FlyoutRow
             id="skillRef"
             open={fly}
             setOpen={setFly}
-            row={(active, toggle) => <Row icon={<Sparkles size={14} />} label={t("composer.tools.skillRef")} hint={t("composer.tools.skillRefHint")} chevron active={active} onClick={toggle} />}
+            row={(active, toggle) => <Row icon={<Icon name="toolSkill" />} label={t("composer.tools.skillRef")} hint={t("composer.tools.skillRefHint")} chevron active={active} onClick={toggle} />}
             header={<Section title={t("composer.tools.skillRefTitle")} />}
           >
             {skillsError && <p className="px-2.5 py-1.5 text-xs text-danger">{skillsError}</p>}
@@ -222,7 +244,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
             <Section title={t("composer.tools.session")} />
             {plan.available && (
               <Row
-                icon={<ListChecks size={14} />}
+                icon={<Icon name="task" />}
                 label={t("composer.tools.plan")}
                 hint={plan.disabledReason ?? t("composer.collab.planHint")}
                 disabled={!!plan.disabledReason}
@@ -236,7 +258,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
             )}
             {goal && (
               <Row
-                icon={<Flag size={14} />}
+                icon={<Icon name="goal" />}
                 label={t("composer.tools.goal")}
                 hint={goal.disabledReason ?? undefined}
                 disabled={!!goal.disabledReason}
@@ -252,11 +274,11 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
               id="memory"
               open={fly}
               setOpen={setFly}
-              row={(active, toggle) => <Row icon={<Brain size={14} />} label={t("composer.tools.memory")} chevron active={active} onClick={toggle} />}
+              row={(active, toggle) => <Row icon={<Icon name="memory" />} label={t("composer.tools.memory")} chevron active={active} onClick={toggle} />}
               header={<Section title={t("composer.tools.memory")} />}
               footer={
                 <Row
-                  icon={<ChevronRight size={14} />}
+                  icon={<Icon name="collapsed" />}
                   label={t("composer.tools.manage")}
                   onClick={() => {
                     close();
@@ -266,7 +288,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
               }
             >
               <Row
-                icon={<FolderKanban size={14} />}
+                icon={<Icon name="project" />}
                 label={t("composer.tools.memory.project")}
                 hint={memory.project ? t("composer.tools.memory.projectHint", { name: memory.project.name }) : t("composer.tools.memory.noProject")}
                 disabled={!memory.project}
@@ -276,7 +298,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
                 }}
               />
               <Row
-                icon={<BookOpen size={14} />}
+                icon={<Icon name="toolNotebook" />}
                 label={t("composer.tools.memory.agent")}
                 hint={memory.agentDisabledReason ?? t("composer.tools.memory.agentHint")}
                 disabled={!!memory.agentDisabledReason}
@@ -292,7 +314,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
               open={fly}
               setOpen={setFly}
               row={(active, toggle) => (
-                <Row icon={<Wand2 size={14} />} label={t("composer.tools.skills")} chevron active={active} onClick={toggle} right={<span className="text-xs text-subtle tabular-nums">{skillsSummary(skills) ?? ""}</span>} />
+                <Row icon={<Icon name="toolSkill" />} label={t("composer.tools.skills")} chevron active={active} onClick={toggle} right={<span className="text-xs text-subtle tabular-nums">{skillsSummary(skills) ?? ""}</span>} />
               )}
               header={
                 <div className="px-2.5 pt-1.5 pb-1">
@@ -301,7 +323,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
                 </div>
               }
               footer={skillsManaged ? (onImportSkills ? <Row
-                  icon={<Download size={14} />}
+                  icon={<Icon name="download" />}
                   label={t("composer.tools.skillsImport")}
                   hint={t("composer.tools.skillsImportHint")}
                   onClick={() => {
@@ -309,7 +331,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
                     onImportSkills();
                   }}
                 /> : undefined) : <Row
-                  icon={<ChevronRight size={14} />}
+                  icon={<Icon name="collapsed" />}
                   label={t("composer.tools.manage")}
                   onClick={() => {
                     close();
@@ -339,7 +361,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
               setOpen={setFly}
               row={(active, toggle) => (
                 <Row
-                  icon={<Plug size={14} />}
+                  icon={<Icon name="mcp" />}
                   label="MCP"
                   chevron
                   active={active}
@@ -354,7 +376,7 @@ export function ComposerTools({ canImages, imagePickBlocked, canFiles, filesDisa
                 </div>
               }
               footer={<Row
-                  icon={<ChevronRight size={14} />}
+                  icon={<Icon name="collapsed" />}
                   label={t("composer.tools.manage")}
                   onClick={() => {
                     close();

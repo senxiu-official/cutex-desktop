@@ -6,13 +6,14 @@
 // 2026-10-21 — or over the conversation column with 页面打开位置 = 占用会话, lib/pageOpen). Kept out of components/*.tsx
 // (Fast Refresh). Shell code: names no feature.
 import type { ReactNode } from "react";
-import { AppWindow } from "lucide-react";
+import { ICONS } from "@cutex-desktop/ui-icons";
 import { appModules } from "../modules/app";
 import type { MessageKey } from "../i18n";
 import type { AppSlotEntry, Icon, PageItem, PaneKindBinding, PaneKindItem, SideBinding, SideBodyProps, SideComponentItem, SideTabProps } from "../modules/slots";
 import type { ItemId, Json, PageParams } from "../modules/types";
 import { CONVERSATION_KIND, DEFAULT_MIN_SIZE, pageKind } from "./paneLayout";
 import { pageContent } from "./pageContent";
+import { PagePaneContext } from "./pagePane";
 import { statusComponent } from "./sideComponents";
 
 /** Where a kind comes from. */
@@ -63,6 +64,7 @@ export function paneKindOfSide(item: SideComponentItem): PaneKindItem {
     popOut: false,
     ...(item.keepAlive ? { keepAlive: item.keepAlive } : {}),
     ...(item.onClose ? { onClose: item.onClose } : {}),
+    ...(item.hideOnClose ? { hideOnClose: item.hideOnClose } : {}),
     ...(item.closeConfirm ? { closeConfirm: item.closeConfirm } : {}),
     ...(item.toRef ? { toRef: item.toRef } : {}),
     ...(item.fromRef ? { fromRef: item.fromRef } : {}),
@@ -108,6 +110,7 @@ export function sideItemOf(item: PaneKindItem): SideComponentItem {
     Body: item.Body,
     ...(item.Actions ? { Actions: item.Actions } : {}),
     ...(item.onClose ? { onClose: item.onClose } : {}),
+    ...(item.hideOnClose ? { hideOnClose: item.hideOnClose } : {}),
     ...(item.closeConfirm ? { closeConfirm: item.closeConfirm } : {}),
     ...(item.toRef ? { toRef: item.toRef } : {}),
     ...(item.fromRef ? { fromRef: item.fromRef } : {}),
@@ -168,7 +171,7 @@ export function paneKindOfPage(item: PageItem, look: PageLook | null = null, mod
     // The page fills its pane and scrolls inside it (pages draw <main className="flex min-w-0 flex-1">).
     return (
       <div data-page-pane={item.id} className="flex h-full min-h-0 w-full min-w-0">
-        {pageContent({ item, moduleId, params: instance.state })}
+        <PagePaneContext.Provider value={instance.id}>{pageContent({ item, moduleId, params: instance.state })}</PagePaneContext.Provider>
       </div>
     );
   }
@@ -176,8 +179,9 @@ export function paneKindOfPage(item: PageItem, look: PageLook | null = null, mod
   const kind: PaneKindItem<any, any> = {
     id: pageKind(item.id) as ItemId,
     ...(item.requires ? { requires: item.requires } : {}),
-    titleKey: look?.titleKey ?? "pane.page",
-    icon: look?.icon ?? AppWindow,
+    titleKey: item.shelf?.titleKey ?? look?.titleKey ?? "pane.page",
+    icon: item.shelf?.icon ?? look?.icon ?? ICONS.openWindow,
+    ...(item.shelf ? { launcher: { page: true, order: item.shelf.order, pin: "never" as const, params: () => ({}) } } : {}),
     instances: "single",
     binding: "none",
     parseParams: parsePageParams,

@@ -24,11 +24,29 @@ it("batch model raw target list must name its folded-out 1M alias from the hands
   const root = createRoot(host);
   try {
     act(() => root.render(h(BatchModelDialog)));
-    const text = host.querySelector('select[data-testid="batch-model-target"] option[value="opus[1m]"]')!.textContent!;
+    // The target is the dialog's picker (UI audit P1-9): open it, read its rows.
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="batch-model-target"]')!.click());
+    const option = (value: string) => document.querySelector(`[role=option][data-value="${value}"]`)!;
+    const text = option("opus[1m]").textContent!;
     expect(text).toContain("Opus 5.5");
     expect(text).not.toContain("(alias)");
     // delegation-252ec5: the same rule as the folded rows; the fixed 5.5 row stays plain.
     expect(text.startsWith("Opus 5.5 · 1M")).toBe(true);
-    expect(host.querySelector('select[data-testid="batch-model-target"] option[value="claude-opus-5-5"]')!.textContent).not.toContain("1M");
+    expect(option("claude-opus-5-5").textContent).not.toContain("1M");
+  } finally { act(() => root.unmount()); host.remove(); }
+});
+
+it("keeps the GPT id on the batch option and its hover, and prefers an account name", () => {
+  fx.state = { scope: { hostId: "local", label: "All" }, sourceKey: "source", target: null, effort: "keep", unticked: new Set(), runtimeModels: new Map(), phase: "choose", results: [], pendingReads: 0,
+    catalog: [{ id: "gpt-6.3-astra", displayName: "GPT-6.3-Astra" }, { id: "gpt-6.2-sol", displayName: "GPT-6.2-Sol", entryDisplayName: "Work" }] };
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    act(() => root.render(h(BatchModelDialog)));
+    act(() => host.querySelector<HTMLButtonElement>('[data-testid="batch-model-target"]')!.click());
+    const astra = document.querySelector('[role=option][data-value="gpt-6.3-astra"]')!;
+    expect(astra.textContent).toBe("Astra 6.3");
+    expect(astra.getAttribute("title")).toBe("gpt-6.3-astra");
+    expect(document.querySelector('[role=option][data-value="gpt-6.2-sol"]')!.textContent).toBe("Work");
   } finally { act(() => root.unmount()); host.remove(); }
 });

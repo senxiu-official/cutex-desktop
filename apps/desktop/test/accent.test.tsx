@@ -223,7 +223,7 @@ describe("stylesheets and components", () => {
       });
     }
     expect(offenders).toEqual([]);
-  });
+  }, 30_000); // scans every renderer source file synchronously (0.5 s alone, past 5 s with the full suite in parallel)
   it("the scan catches the shapes it guards against", () => {
     const FILL = /\bbg-accent(?![\w/-])/;
     const fixed = (tpl: string) => tpl.replace(/"[^"]*"|'[^']*'/g, "");
@@ -238,6 +238,7 @@ describe("stylesheets and components", () => {
 });
 
 describe("picker", () => {
+  const panel = () => document.querySelector<HTMLElement>("[data-color-popover]")!;
   let root: Root, host: HTMLDivElement;
   beforeEach(() => {
     host = document.body.appendChild(document.createElement("div"));
@@ -252,26 +253,28 @@ describe("picker", () => {
     const picks: string[] = [];
     const draw = () => root.render(h(I18nProvider, null, h(AccentPicker, { label: "accent", value: value as never, onChange: (v: string) => { picks.push(v); value = v; draw(); } })));
     await act(async () => draw());
-    const radios = [...host.querySelectorAll<HTMLButtonElement>("[role=radio]")];
+    act(() => host.querySelector<HTMLButtonElement>("[data-color-popover-trigger]")!.click());
+    const radios = [...panel().querySelectorAll<HTMLButtonElement>("[role=radio]")];
     expect(radios.map((r) => r.dataset.accentChoice)).toEqual(ACCENT_PRESETS.map((p) => p.id));
-    expect(host.querySelectorAll("[data-accent-choices] [data-color-swatch]").length).toBeGreaterThan(20);
+    expect(panel().querySelectorAll("[data-color-swatch]").length).toBeGreaterThan(20);
     expect(radios.filter((r) => r.tabIndex === 0)).toHaveLength(1);
     expect(radios[0]!.getAttribute("aria-checked")).toBe("true");
-    act(() => host.querySelector<HTMLButtonElement>("[data-accent-choice=pink]")!.click());
+    act(() => panel().querySelector<HTMLButtonElement>("[data-accent-choice=pink]")!.click());
     expect(picks).toEqual(["pink"]);
-    expect(host.querySelector("[data-accent-choice=pink]")!.getAttribute("aria-checked")).toBe("true");
-    act(() => host.querySelector<HTMLButtonElement>("[data-accent-choice=pink]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(panel().querySelector("[data-accent-choice=pink]")!.getAttribute("aria-checked")).toBe("true");
+    act(() => panel().querySelector<HTMLButtonElement>("[data-accent-choice=pink]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
     expect(picks.at(-1)).toBe("rose");
     // A shared swatch is a custom accent (#rrggbb): no preset stays checked.
-    act(() => host.querySelector<HTMLButtonElement>('[data-color-swatch="#0d9488"]')!.click());
+    act(() => panel().querySelector<HTMLButtonElement>('[data-color-swatch="#0d9488"]')!.click());
     expect(picks.at(-1)).toBe("#0d9488");
     expect(radios.some((r) => r.getAttribute("aria-checked") === "true")).toBe(false);
-    expect(host.querySelector('[data-color-swatch="#0d9488"]')!.getAttribute("aria-pressed")).toBe("true");
+    expect(panel().querySelector('[data-color-swatch="#0d9488"]')!.getAttribute("aria-pressed")).toBe("true");
   });
   it("a custom colour shows as the custom one, its hex in the field", async () => {
     await act(async () => root.render(h(I18nProvider, null, h(AccentPicker, { value: "#22aa88", onChange: () => {} }))));
-    expect(host.querySelector<HTMLElement>("[data-color-custom]")!.dataset.colorCustom).toBe("#22aa88");
-    expect(host.querySelector<HTMLInputElement>("[data-color-hex]")!.value).toBe("#22aa88");
+    act(() => host.querySelector<HTMLButtonElement>("[data-color-popover-trigger]")!.click());
+    expect(panel().querySelector<HTMLElement>("[data-color-custom]")!.dataset.colorCustom).toBe("#22aa88");
+    expect(panel().querySelector<HTMLInputElement>("[data-color-hex]")!.value).toBe("#22aa88");
   });
 });
 

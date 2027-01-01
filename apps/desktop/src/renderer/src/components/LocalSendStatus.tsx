@@ -5,23 +5,30 @@
 import { useState } from "react";
 import { useI18n, type MessageKey } from "../i18n";
 import type { LedgerOwnerOutbox } from "../lib/inputLedger/owner";
-import { LOCAL_HIDE_FAILED, NEXT_UP_EFFECTS, NEXT_UP_STATES, langOf, localSendView, stateLabelKey, type NextUpEffectId } from "../lib/inputLedger/nextUpRegistry";
+import { localInputLimit } from "../lib/transientError";
+import { limitText } from "../lib/inputLimit";
+import { isOwnerIngressWait } from "../../../shared/ipcInput";
+import { INGRESS_LABEL, INGRESS_NOT_SENT_LABEL, LOCAL_HIDE_FAILED, NEXT_UP_EFFECTS, NEXT_UP_STATES, localSendView, stateLabelKey, type NextUpEffectId, type Text } from "../lib/inputLedger/nextUpRegistry";
+import { useNextUpText } from "../lib/inputLedger/nextUpText";
+import { NEXT_UP_TOASTS as TOAST } from "../lib/inputLedger/nextUpMessages";
 import { REFUSAL_TEXT, failureReason } from "../lib/inputLedger/actionResult";
 import { bridge } from "../bridge";
 import { useApp } from "../store";
 
 const TONE = { neutral: "text-subtle", warn: "text-warn-text", danger: "text-danger-text" } as const;
-const RESEND_FAILED = { zh: "未能重新发送，这一行还在", en: "Could not resend; the row stays" } as const;
-/** The same with the error's reason: this row has no 查看详情, so the toast says why (owner 2026-11-28). */
-const RESEND_FAILED_REASON = { zh: "未能重新发送，这一行还在：{reason}", en: "Could not resend; the row stays: {reason}" } as const;
 
 export function LocalSendStatus({ entry, sessionId, hostId, readOnly = false }: { entry: LedgerOwnerOutbox; sessionId: string; hostId: string; readOnly?: boolean }) {
-  const { t, locale } = useI18n();
-  const lang = langOf(locale);
+  const { t } = useI18n();
+  const tx = useNextUpText();
   const [busy, setBusy] = useState(false);
+  const received = entry.phase === "sending" && entry.ingressSequence !== undefined;
   const view = localSendView(entry.phase === "sending" ? "sending" : "unconfirmed", entry.error);
   const def = NEXT_UP_STATES[view.state];
-  const tell = (text: { zh: string; en: string }) => useApp.getState().notify(text[lang], "error", { hostId, sessionId });
+  const notSent = view.state === "failed" && isOwnerIngressWait(entry.error);
+  const limit = view.state === "failed" && localInputLimit(entry.error);
+  const label = limit ? limitText(limit) : received ? t(INGRESS_LABEL) : notSent ? t(INGRESS_NOT_SENT_LABEL) : t(stateLabelKey(view.state) as MessageKey);
+  const tip = received ? t("outbox.heldHint") : notSent ? t("inputLedger.retryNothingSent") : tx(def.meaning);
+  const tell = (text: Text | string) => useApp.getState().notify(typeof text === "string" ? text : tx(text), "error", { hostId, sessionId });
   const effects: Partial<Record<NextUpEffectId, () => Promise<void> | void>> = {
     retry: async () => {
       try {
@@ -30,7 +37,7 @@ export function LocalSendStatus({ entry, sessionId, hostId, readOnly = false }: 
       } catch (error) {
         bridge.shell?.logError({ kind: "reported", message: `local resend failed (${entry.inputId}): ${error instanceof Error ? error.message : String(error)}` });
         const reason = failureReason(error);
-        tell(reason ? { zh: RESEND_FAILED_REASON.zh.replace("{reason}", reason), en: RESEND_FAILED_REASON.en.replace("{reason}", reason) } : RESEND_FAILED);
+        tell(reason ? tx(TOAST.resendFailedReason).replace("{reason}", reason) : tx(TOAST.resendFailed));
       }
     },
     hideLocal: () => { if (!useApp.getState().discardLedgerOutbox(sessionId, entry.inputId, hostId)) tell(LOCAL_HIDE_FAILED); },
@@ -41,11 +48,11 @@ export function LocalSendStatus({ entry, sessionId, hostId, readOnly = false }: 
     try { await effects[effect]?.(); } finally { setBusy(false); }
   };
   return <>
-    <span className={`truncate text-caption ${TONE[def.tone]}`} data-tip={def.meaning[lang]} data-next-up-state={view.state} data-testid="local-send-label">{t(stateLabelKey(view.state) as MessageKey)}</span>
+    <span className={`truncate text-caption ${TONE[def.tone]}`} data-tip={tip} data-next-up-state={view.state} data-testid="local-send-label">{label}</span>
     {view.buttons.map(effect => {
       const e = NEXT_UP_EFFECTS[effect];
-      const tip = "tip" in e ? e.tip[lang] : undefined;
-      return <button key={effect} type="button" disabled={readOnly || busy} className="h-5 shrink-0 rounded px-1 text-caption hover:bg-surface-2 disabled:opacity-50" data-effect={effect} data-tip={tip} aria-label={tip ? `${e.label[lang]} — ${tip}` : undefined} onClick={() => void run(effect)}>{e.label[lang]}</button>;
+      const tip = "tip" in e ? tx(e.tip) : undefined;
+      return <button key={effect} type="button" disabled={readOnly || busy} className="h-5 shrink-0 rounded px-1 text-caption hover:bg-surface-2 disabled:opacity-50" data-effect={effect} data-tip={tip} aria-label={tip ? `${tx(e.label)} — ${tip}` : undefined} onClick={() => void run(effect)}>{tx(e.label)}</button>;
     })}
   </>;
 }

@@ -82,7 +82,7 @@ describe("member settings row", () => {
     await render(changed());
     const row = div.querySelector("[data-member-settings]")!;
     expect(row.textContent).toContain("projects.memberSettings.changed(projects.memberSettings.director(Eva))");
-    expect(row.querySelector('[data-member-settings-change="model"]')!.textContent).toBe("projects.memberSettings.key.model gpt-5.5  gpt-6.1-sol");
+    expect(row.querySelector('[data-member-settings-change="model"]')!.textContent).toBe("projects.memberSettings.key.model gpt-5.5  Sol 6.1");
     expect(row.querySelector('[data-member-settings-change="model"] [data-icon="to"]')).not.toBeNull();
     expect(row.querySelector('[data-member-settings-change="serviceTier"]')!.textContent).toBe("projects.memberSettings.key.serviceTier speed.standard  speed.ultrafast");
     expect(row.textContent).toContain("projects.memberSettings.nextTurn");
@@ -94,6 +94,27 @@ describe("member settings row", () => {
     await act(async () => (div.querySelector("[data-member-settings-undo]") as HTMLButtonElement).click());
     expect(fx.revert).toHaveBeenCalledWith("lead", "e7");
     expect(div.querySelector('[role="alert"]')!.textContent).toBe("projects.memberSettings.error.member_settings_revert_conflict");
+  });
+
+  it("shows the PA's name and lets only the owner undo the applied change", async () => {
+    const record = changed("pa-change", "2026-12-02T01:00:00Z", {
+      actor: { kind: "personalAssistant", sessionId: "pa-session", displayName: "Kai" },
+    });
+    fx.revert.mockResolvedValue({ ok: true });
+    await render(record);
+    expect(div.textContent).toContain("projects.memberSettings.changed(projects.memberSettings.assistant(Kai))");
+    await act(async () => div.querySelector<HTMLButtonElement>("[data-member-settings-undo]")!.click());
+    expect(fx.revert).toHaveBeenCalledWith("lead", "pa-change");
+
+    const undo = changed("u1", "2026-12-02T01:01:00Z", { actor: { kind: "owner" }, revertsEventId: record.eventId });
+    await render(record, [record, undo]);
+    expect(div.querySelector("[data-member-settings-undo]")).toBeNull();
+    expect(div.querySelector("[data-member-settings-undone]")).not.toBeNull();
+    await render({ ...record, outcome: "unknown" });
+    expect(div.querySelector("[data-member-settings-undo]")).toBeNull();
+    fx.owner = false;
+    await render(record);
+    expect(div.querySelector("[data-member-settings-undo]")).toBeNull();
   });
 
   it("an undone change, an unconfirmed request and a non-owner window offer no 撤销", async () => {

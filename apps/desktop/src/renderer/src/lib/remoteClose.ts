@@ -88,7 +88,13 @@ export const CLOSE_REQUEST_TIMEOUT_MS = 15_000;
 // Preserve the target's 15-second cancel countdown, then allow 15 seconds for its report.
 export const CLOSE_CONFIRM_TIMEOUT_MS = 30_000;
 export const CLOSE_POLL_MS = 1_000;
-type CloseResult = RemoteCloseResult<{ instanceId: string; state: ClientState }>;
+/**
+ * What confirmed a close: `started` the target reported it is exiting, `exited` the host saw it exit, `gone` it left the
+ * host's online list (exit, crash or lost connection: the list does not say which).
+ */
+export type CloseOutcome = "started" | "exited" | "gone";
+export type CloseValue = { instanceId: string; state: ClientState; outcome?: CloseOutcome };
+type CloseResult = RemoteCloseResult<CloseValue>;
 interface PendingClose {
   accepted: boolean;
   result: Promise<CloseResult>;
@@ -140,7 +146,8 @@ function acceptRows(hostId: string, rows: OnlineClientView[]): OnlineClientView[
   for (const [id, pending] of pendingCloses.get(hostId) ?? []) {
     if (!pending.accepted) continue;
     const row = rows.find(row => row.instanceId === id);
-    if (!row || row.state === "closing") finishClose(hostId, id, { ok: true, value: { instanceId: id, state: "closing" } });
+    if (!row) finishClose(hostId, id, { ok: true, value: { instanceId: id, state: "closing", outcome: "gone" } });
+    else if (row.state === "closing") finishClose(hostId, id, { ok: true, value: { instanceId: id, state: "closing", outcome: "started" } });
     else if (row.state === "cancelled") finishClose(hostId, id, failure("remote_close_cancelled"));
   }
   // cutex retains closing registrations until their heartbeat expires. A closing report
@@ -239,7 +246,7 @@ export function closeOnlineClient(hostId: string, instanceId: string): Promise<C
     if (!reply.ok) {
       finishClose(hostId, instanceId, reply);
       if (["client_not_found", "remote_close_disabled"].includes(reply.error.code)) void loadOnlineClients(hostId, onlineClientsNow(hostId).epoch);
-    } else if (reply.value.state === "closing") finishClose(hostId, instanceId, reply);
+    } else if (reply.value.state === "closing") finishClose(hostId, instanceId, { ok: true, value: { ...reply.value, outcome: "started" } });
     else if (reply.value.state === "cancelled") finishClose(hostId, instanceId, failure("remote_close_cancelled"));
   })();
   return result;
@@ -255,12 +262,12 @@ if (typeof bridge.on === "function") {
       if (change.state === "exited") {
         // Lifecycle host: the desktop exited (or a newer launch of it replaced this row).
         markClosed(hostId, change.instanceId);
-        finishClose(hostId, change.instanceId, { ok: true, value: { instanceId: change.instanceId, state: "closing" } });
+        finishClose(hostId, change.instanceId, { ok: true, value: { instanceId: change.instanceId, state: "closing", outcome: "exited" } });
         const entry = onlineClientsNow(hostId);
         patchEntry(hostId, { rows: applyClientState(entry.rows, change) });
       } else if (change.state === "closing") {
         markClosed(hostId, change.instanceId);
-        finishClose(hostId, change.instanceId, { ok: true, value: { instanceId: change.instanceId, state: "closing" } });
+        finishClose(hostId, change.instanceId, { ok: true, value: { instanceId: change.instanceId, state: "closing", outcome: "started" } });
         const entry = onlineClientsNow(hostId);
         patchEntry(hostId, { rows: entry.rows.filter(row => row.instanceId !== change.instanceId) });
       } else if (change.state === "cancelled") {
@@ -291,7 +298,7 @@ export interface OnlineClientsView extends Omit<OnlineClientsEntry, "rows"> {
   available: boolean;
   rows: OnlineClientRowView[];
   reload(): void;
-  close(instanceId: string): Promise<RemoteCloseResult<{ instanceId: string; state: ClientState }>>;
+  close(instanceId: string): Promise<RemoteCloseResult<CloseValue>>;
 }
 
 /** The online desktops of one host (target-host pages pass their `useTargetHostId()`); re-read while shown. */

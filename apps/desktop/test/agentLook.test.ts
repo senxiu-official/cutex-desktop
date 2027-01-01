@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SessionResource } from "@cutex-desktop/protocol";
 import type { SidebarSnapshot } from "../src/shared/ipc";
+import { buildSidebar } from "../src/renderer/src/lib/sidebar";
 
 vi.mock("../src/renderer/src/store", () => ({ useApp: Object.assign(() => null, { getState: () => ({}) }), featuresOf: () => new Set(), pinnedOn: (hostId: string) => new Set(hostId === "hosta" ? ["t-pinned"] : []) }));
 
@@ -83,6 +84,22 @@ describe("lookOf", () => {
     expect(lookOf(entry(session("a"), "#123456"), gpt, null).color).toBe("#123456");
   });
 
+  it("uses the SSH host row's fg before the Profile list arrives, with a validated legacy fallback", () => {
+    const sidebar = snapshot([session("a")]);
+    const styles = [
+      [{ fg: "#18ABCD", color: "#111111" }, "#18ABCD"],
+      [{ fg: "url(example)", color: "#abc" }, "#abc"],
+      [{ fg: 123, color: "transparent" }, null],
+    ] as const;
+    for (const [profileStyle, color] of styles) {
+      const remote = { ...sidebar, hostRows: { a: { id: "a", profileStyle } as never } };
+      const index = agentIndex({ hosts: { active: "local" }, sidebar, byHost: { ssh: { sidebar: remote } }, pinned: new Set() }, "ssh");
+      expect(lookOf(index.get("a")!, null, null).color).toBe(color);
+      const rows = buildSidebar(remote, { hostId: "ssh" }).groups.flatMap(group => [...group.online, ...group.offline]);
+      expect(rows.find(row => row.id === "a")?.color).toBe(color);
+    }
+  });
+
   it("a Profile without its own model takes the session's (owner 2026-10-28: Shared agents created with a per-session model)", () => {
     // Profile Shared carries no model; the session's runtimeDefaults says gpt-6-astra → openai, not "other".
     const noModel = { ...gpt, model: null };
@@ -98,6 +115,16 @@ describe("lookOf", () => {
     expect(lookOf(entry(session("q", { effectiveNextLaunch: { profile: "omega", source: "session_configured", model: "qwen3-max" } })), noModel, null)).toMatchObject({ family: "other", tint: "qwen" });
     // A Claude runtime with no model string is claude by itself — the "Profile not loaded" test above covers it
     // (`claude_subscription` backend → animals); a Claude creator is never inherited through an OpenAI Profile.
+  });
+
+  // Owner 2026-12-09: a GPT member's Profile names a model the app cannot place; the session's own model decides.
+  it("a Profile model the app cannot place does not hide the session's known model", () => {
+    const alias = { ...gpt, model: "house-relay-default" };
+    const member = session("peer-relay", { runtimeDefaults: { model: "gpt-6.2-sol" } as never });
+    expect(lookOf(entry(member), alias, null)).toMatchObject({ family: "openai", tint: "openai", themes: ["gems"] });
+    // A known Profile model still wins over the session's; unknown on both sides stays other.
+    expect(lookOf(entry(session("c", { runtimeDefaults: { model: "claude-opus-5-5" } as never })), gpt, null).tint).toBe("openai");
+    expect(lookOf(entry(session("x", { runtimeDefaults: { model: "mystery" } as never })), alias, null).tint).toBe("other");
   });
 
   it("the cached entry carries follow intent and an explicit empty fixed letter", () => {
@@ -130,6 +157,40 @@ describe("lookOf", () => {
 });
 
 describe("portraitsWornIn", () => {
+  it("shares one style scan across project avatars and keeps the last other wearer", async () => {
+    const { projectStyleKeys } = await import("../src/renderer/src/lib/agentLook");
+    const emoji = { kind: "emoji", value: "🦊" } as const;
+    const rows = Array.from({ length: 800 }, (_, n) => session(String(n), {
+      avatar: n === 0 || n === 1 ? emoji : n === 2 ? { kind: "icon", value: "portrait:p/office/a" }
+        : n === 799 ? { kind: "emoji", value: "🦉" } : null,
+    }));
+    const unique = rows[2]!;
+    const portrait = unique.avatar;
+    const readPortrait = vi.fn(() => portrait);
+    Object.defineProperty(unique, "avatar", { get: readPortrait });
+    const sidebar = { ...snapshot(rows), hostRows: Object.fromEntries(rows.map((r, n) =>
+      [r.cutexSessionId, { projectId: n < 200 ? "p" : "other" } as never])) };
+    const remote = { ...snapshot([session("x", { avatar: { kind: "emoji", value: "🐦" } })]), hostRows: { x: { projectId: "p" } as never } };
+    const state = { hosts: { active: "local" }, sidebar, byHost: { remote: { sidebar: remote } }, pinned: new Set<string>() };
+    const index = agentIndex(state);
+    let scans = 0;
+    const iterator = index[Symbol.iterator].bind(index);
+    Object.defineProperty(index, Symbol.iterator, { value: () => { scans++; return iterator(); } });
+    for (let pass = 0; pass < 2; pass++) {
+      for (let n = 0; n < 200; n++) {
+        expect(projectStyleKeys(index, String(n))).toBe(n === 2 ? "🦊" : "p/office/a\n🦊");
+      }
+    }
+    expect(scans).toBe(1);
+    readPortrait.mockClear();
+    expect(projectStyleKeys(index, "2")).toBe("🦊");
+    expect(readPortrait).not.toHaveBeenCalled();
+    expect(projectStyleKeys(index, "x")).toBe("");
+    const next = agentIndex({ ...state, sidebar: { ...sidebar, active: rows.slice(1) } });
+    expect(projectStyleKeys(next, "1")).toBe("p/office/a");
+    expect(projectStyleKeys(next, "3")).toBe("p/office/a\n🦊");
+  });
+
   it("the pack pictures stored in one project on one host; other projects, hosts and avatar kinds don't count", async () => {
     const { portraitsWornIn } = await import("../src/renderer/src/lib/agentLook");
     const pic = (stem: string) => ({ avatar: { kind: "icon" as const, value: `portrait:p/office/${stem}` } });
