@@ -2,6 +2,24 @@
   "schema": 1,
   "issues": [
     {
+      "id": "legacyFollowerInterruptedSwitch",
+      "title": {
+        "zh-CN": "在终端从 0.2.x 升级：切换后中断会阻止之后的升级",
+        "zh-Hant-CN": "在終端機從 0.2.x 升級：切換後中斷會阻止之後的升級",
+        "en": "Updating from 0.2.x in a terminal: an interrupted switch blocks later updates"
+      },
+      "body": {
+        "zh-CN": "在终端用 cutex upgrade apply --confirm-one-way 0.3.1 从 0.2.x 升级时，如果切换到 0.3.1 之后升级进程意外停止（例如崩溃或被终止），而该命令仍在跟随进度，0.2.x 的命令会把这次升级记为需要主人处理，并列出 cutex upgrade rollback。这次升级是单向的，无法回退，这条记录也无法用命令清除。0.3.1 服务会继续运行，但之后的后端升级会被拒绝。",
+        "zh-Hant-CN": "在終端機用 cutex upgrade apply --confirm-one-way 0.3.1 從 0.2.x 升級時，如果切換到 0.3.1 之後升級程序意外停止（例如崩潰或被終止），而該指令仍在跟隨進度，0.2.x 的指令會把這次升級記為需要主人處理，並列出 cutex upgrade rollback。這次升級是單向的，無法回退，這條記錄也無法用指令清除。0.3.1 服務會繼續執行，但之後的後端升級會被拒絕。",
+        "en": "If you update from 0.2.x with cutex upgrade apply --confirm-one-way 0.3.1 in a terminal and the upgrade process stops unexpectedly after the switch to 0.3.1 (for example, it crashes or is killed) while that command is still following it, the 0.2.x command records the update as needing the owner and lists cutex upgrade rollback. This update is one-way and cannot be rolled back, and no command can clear the record. The 0.3.1 services keep running, but later backend updates are refused."
+      },
+      "workaround": {
+        "zh-CN": "不要运行 cutex upgrade rollback。请保留安装目录下的 upgrade/runs/<运行码>/ 并报告问题。为避免这种情况，请加 --no-follow 启动升级并用 cutex upgrade status 查看进度，或在「设置 › 更新 › 主机后端更新」中升级。如果切换后升级中断，但记录没有被标为需要主人处理，请等两分钟后再次运行 cutex upgrade apply 0.3.1 完成升级。",
+        "zh-Hant-CN": "不要執行 cutex upgrade rollback。請保留安裝目錄下的 upgrade/runs/<執行碼>/ 並報告問題。為避免這種情況，請加 --no-follow 啟動升級並用 cutex upgrade status 檢視進度，或在「設定 › 更新 › 主機後端更新」中升級。如果切換後升級中斷，但記錄沒有被標為需要主人處理，請等兩分鐘後再次執行 cutex upgrade apply 0.3.1 完成升級。",
+        "en": "Do not run cutex upgrade rollback. Keep upgrade/runs/<run ID>/ in the installation directory and report the problem. To avoid this, start the update with --no-follow and check progress with cutex upgrade status, or update in Settings › Updates › Host backend updates. If the update stops after the switch and the record is not marked as needing the owner, wait two minutes and run cutex upgrade apply 0.3.1 again to finish it."
+      }
+    },
+    {
       "id": "phone",
       "title": {
         "zh-CN": "手机配对与推送通知不可用",
