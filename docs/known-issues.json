@@ -2,6 +2,24 @@
   "schema": 1,
   "issues": [
     {
+      "id": "bootstrapFreshInstallFails",
+      "title": {
+        "zh-CN": "0.3.1 引导安装器的旧下载需要重新下载",
+        "zh-Hant-CN": "0.3.1 引導安裝器的舊下載需要重新下載",
+        "en": "Older downloads of the 0.3.1 bootstrap installer must be downloaded again"
+      },
+      "body": {
+        "zh-CN": "2027 年 1 月 2 日（UTC 04:00 前），0.3.1 发布中的引导安装器文件（cutex-bootstrap-windows-x64.exe、cutex-bootstrap-linux-x64 及其 .minisig）已经替换。原来的文件无法完成全新安装：在还没有 TethysUNE Core 数据的主机上，会报「…unfinished operation requires recovery」并停止，不安装任何东西。新文件修复了这个问题，安装的仍是同一个 TethysUNE Core 0.3.1；程序包、签名的发布清单和更新通道都没有变。替换前下载的安装器现在会报「引导程序签名无效，请从官方发布页重新下载」后退出，不会改动主机。已有安装及其升级从未受影响。",
+        "zh-Hant-CN": "2027 年 1 月 2 日（UTC 04:00 前），0.3.1 釋出中的引導安裝器檔案（cutex-bootstrap-windows-x64.exe、cutex-bootstrap-linux-x64 及其 .minisig）已經替換。原來的檔案無法完成全新安裝：在還沒有 TethysUNE Core 資料的主機上，會報「…unfinished operation requires recovery」並停止，不安裝任何東西。新檔案修復了這個問題，安裝的仍是同一個 TethysUNE Core 0.3.1；程式包、簽名的釋出清單和更新通道都沒有變。替換前下載的安裝器現在會報「引导程序签名无效，请从官方发布页重新下载」後退出，不會改動主機。已有安裝及其升級從未受影響。",
+        "en": "On 2 January 2027 (by 04:00 UTC) the bootstrap installer files of release 0.3.1 (cutex-bootstrap-windows-x64.exe, cutex-bootstrap-linux-x64 and their .minisig) were replaced. The original files could not complete a new installation: on a host without TethysUNE Core data they stopped with \"… unfinished operation requires recovery\" and installed nothing. The replacements fix this and install the same TethysUNE Core 0.3.1; the program archives, the signed release manifest and the update channel did not change. An installer downloaded before the replacement now stops with \"引导程序签名无效，请从官方发布页重新下载\" without changing the host. Existing installations and their upgrades were never affected."
+      },
+      "workaround": {
+        "zh-CN": "如果安装器报「引导程序签名无效，请从官方发布页重新下载」，或者是在 2027 年 1 月 2 日 UTC 04:00 之前下载的，请从 0.3.1 发布重新下载安装器和它的 .minisig 并校验。请使用 0.3.1 的安装器：0.3.0 的安装器有同样的全新安装问题。旧安装器失败过的主机不需要清理，直接运行新安装器即可。",
+        "zh-Hant-CN": "如果安裝器報「引导程序签名无效，请从官方发布页重新下载」，或者是在 2027 年 1 月 2 日 UTC 04:00 之前下載的，請從 0.3.1 釋出重新下載安裝器和它的 .minisig 並校驗。請使用 0.3.1 的安裝器：0.3.0 的安裝器有同樣的全新安裝問題。舊安裝器失敗過的主機不需要清理，直接執行新安裝器即可。",
+        "en": "If the installer stops with \"引导程序签名无效，请从官方发布页重新下载\", or you downloaded it before 04:00 UTC on 2 January 2027, download the installer and its .minisig again from release 0.3.1 and verify them. Use the 0.3.1 installer: the 0.3.0 installer has the same problem with new installations. A host where the old installer failed needs no cleanup: run the new installer directly."
+      }
+    },
+    {
       "id": "legacyFollowerInterruptedSwitch",
       "title": {
         "zh-CN": "在终端从 0.2.x 升级：切换后中断会阻止之后的升级",
